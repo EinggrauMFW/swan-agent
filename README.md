@@ -156,6 +156,44 @@ files) and pass its output as a `series` or `grid`. Get a STOFS grid by hand wit
 
 Example: `examples/pelabuhanratu_tide.yaml`.
 
+#### Breakwaters, diffraction and wave setup
+
+```yaml
+obstacles:                               # lines that block, pass or reflect waves (OBSTACLE)
+  - name: south_arm
+    line: [[106.5332, -7.0217], [106.5401, -7.0264], [106.5434, -7.0256]]   # x,y or lon,lat corners
+    transmission: 0.0                    # share of Hs let through (default 0 = blocks all);
+                                         # or: transmission: goda, crest: 2.5 (crest m above datum)
+                                         # or: transmission: dangremond, crest: 2.5, slope: 30, width: 5
+    reflection: 0.3                      # share of Hs reflected (default 0); diffuse: true for RDIFF
+    estimated: true                      # position not surveyed: marked in the report and dashed on maps
+    note: "OpenStreetMap way 705330571"
+diffraction: true                        # DIFFRAC, with smoothing; or a dict {idiffr, smpar, smnum, cgmod}
+setup: true                              # wave-induced setup (SETUP); cartesian grids only
+```
+
+All three work at the top level (every grid) and inside a nest (that nest only; a nest gets
+the top-level obstacles that cross it plus its own). Obstacles go only into the grids they
+cross. Corners that sit on a computational grid line are moved a quarter cell off it: SWAN
+applies the transmission twice to a line lying along a grid line (0.2 becomes 0.04).
+`diffraction: true` adds SWAN's smoothing (`DIFFRAC 1 0.2 n 1`, n from the wavelength and
+cell size) and, in stationary runs, under-relaxation (`NUM STOPC STAT 50 0.01`): without
+them SWAN's diffraction did not converge in our tests and grew spikes at grid edges. Cells
+should be L/10 to L/5 near breakwater tips; the report says when they are coarser. Setup
+adds `SETUP` to every table; SWAN sets it to zero at the deepest grid point, computes it for
+open coasts only (not lakes or closed basins), and not on lon/lat grids, so the builder
+refuses `setup` with `coordinates: spherical`. It runs with the OpenMP build (same result as
+serial in our test) but not with MPI.
+
+The checker reports Hs on both sides of every obstacle (`obstacle:<name>`, WARN when the line
+has no visible effect, which happens when it misses the wet grid lines) and the setup range
+(`setup:<table>`). Maps draw the obstacles; `obstacles_zoom.png` is a close-up around them
+and `setup_map.png` maps the setup. Nests can hold their own `nests` (bay, harbour, port).
+`scripts/compare_obstacles.py` compares runs with and without the obstacles.
+
+Validated against reference solutions on synthetic cases: [docs/coastal.md](docs/coastal.md).
+Example: `examples/pelabuhanratu_breakwater.yaml` (port breakwaters from OpenStreetMap).
+
 #### Nested grids
 
 ```yaml
@@ -263,8 +301,8 @@ defaults; they are within 25% of the buoy measurements.
 
 ## Not covered yet
 
-Obstacles (breakwaters), wave setup, diffraction, vegetation, mud and ice; currents
-(tidal or otherwise); WAVEWATCH III or ERA5 2D spectra at the boundary;
+Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D); currents
+(tidal or otherwise); WAVEWATCH III spectra at the boundary;
 rotated or curvilinear nests; plots of unstructured-mesh maps. A swangen spec (`swanagent run`) can still reach SWAN
 features the request format leaves out.
 

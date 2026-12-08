@@ -1,0 +1,216 @@
+"""Obstacles (breakwaters), diffraction and wave setup.
+
+Generator, request-builder, parser and reference-solution tests need no SWAN. Two small
+SWAN runs (a breakwater gap and setup on a beach, about 15 s together) run when a SWAN
+executable is available. The full comparison with reference solutions is
+scripts/validate_coastal.py (docs/coastal.md).
+"""
+import math
+import os
+
+import numpy as np
+import pytest
+
+from swanagent import request as RQ
+from swanagent.paths import swan_exe
+from swancheck import coastal as CO
+from swancheck.parsers import parse_swn
+from swangen import generate
+from swangen.generator import SpecError
+
+
+def _have_swan():
+    try:
+        swan_exe()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+SKIP_SWAN = os.environ.get("SWANAGENT_SKIP_SWAN") == "1" or not _have_swan()
+
+GAP = {
+    "name": "gap",
+    "domain": {"length": [1000, 800], "resolution": 20},
+    "bathymetry": {"depth": 10},
+    "waves": {"hs": 1.0, "tp": 6, "dir": 180, "spread": 15, "sides": ["S"]},
+    "physics": "propagation",
+    "obstacles": [{"name": "west", "line": [[20, 300], [450, 300]]},
+                  {"name": "east", "line": [[550, 300], [980, 300]], "transmission": 0.2, "reflection": 0.4}],
+    "diffraction": True,
+    "map": True,
+}
+
+
+def _spec(tmp_path, req):
+    spec, notes = RQ.build(req, tmp_path)
+    return spec, notes, generate(spec)[0]
+
+
+# ---------------------------------------------------------------- generator
+def _gen_spec(physics, numerics=None):
+    s = {"project": {"name": "t", "nr": "1"},
+         "grid": {"type": "regular", "origin": [0, 0], "angle": 0, "length": [1000, 1000], "cells": [10, 10],
+                  "spectrum": {"circle": True, "mdc": 36, "flow": 0.05, "fhigh": 1, "msc": 30}},
+         "inputs": [{"quantity": "bottom", "grid": {"origin": [0, 0], "angle": 0, "cells": [1, 1],
+                                                    "spacing": [1000, 1000]}, "read": {"file": "b.bot"}}],
+         "physics": physics, "outputs": [], "compute": {}}
+    if numerics:
+        s["numerics"] = numerics
+    return s
+
+
+def test_generator_obstacle_commands_in_manual_order():
+    txt, _ = generate(_gen_spec({
+        "breaking": True,
+        "obstacles": [{"transmission": 0.2, "reflection": {"coef": 0.5, "diffuse": True}, "line": [[1, 2], [3, 4]]},
+                      {"transmission": {"goda": {"hgt": 2.5}}, "reflection": 0.3,
+                       "line": [[1, 2], [3, 4], [5, 6], [7, 8]]},
+                      {"transmission": {"dangremond": {"hgt": 2, "slope": 30, "bk": 5}},
+                       "freeboard": {"hgt": 2, "quay": True}, "line": [[1, 2], [3, 4]]}],
+        "setup": {"supcor": 0.1},
+        "diffraction": {"idiffr": 1, "smpar": 0.2, "smnum": 4, "cgmod": 1},
+        "switch_off": ["quadrupl"]}))
+    lines = [l for l in txt.splitlines() if l and not l.startswith("$")]
+    assert "OBST TRANSM 0.2 REFL 0.5 RDIFF 1. LINE 1. 2. 3. 4." in lines
+    assert "OBST DAM GODA 2.5 REFL 0.3 LINE 1. 2. &" in lines and "     7. 8." in lines
+    assert "OBST DAM DANGREMOND 2. 30. 5. FREEBOARD 2. 1. 1. QUAY LINE 1. 2. 3. 4." in lines
+    # manual order: ... OBSTACLE, SETUP, DIFFRACTION, OFF
+    i = {k: next(n for n, l in enumerate(lines) if l.startswith(k)) for k in ("BREA", "OBST", "SETUP", "DIFFRAC", "OFF")}
+    assert i["BREA"] < i["OBST"] < i["SETUP"] < i["DIFFRAC"] < i["OFF"]
+    assert "SETUP 0.1" in lines and "DIFFRAC 1 0.2 4 1" in lines
+
+
+def test_generator_rejects_bad_obstacles():
+    with pytest.raises(SpecError, match="two"):
+        generate(_gen_spec({"obstacles": [{"line": [[0, 0]]}]}))
+    with pytest.raises(SpecError, match=r"reflection\^2"):
+        generate(_gen_spec({"obstacles": [{"transmission": 0.8, "reflection": 0.8, "line": [[0, 0], [1, 1]]}]}))
+    s = _gen_spec({"obstacles": [{"reflection": 0.5, "line": [[0, 0], [1, 1]]}]})
+    s["grid"]["spectrum"] = {"sector": [0, 90], "mdc": 9, "flow": 0.05, "fhigh": 1, "msc": 30}
+    with pytest.raises(SpecError, match="CIRCLE"):
+        generate(s)
+
+
+def test_generator_stat_needs_stopc():
+    txt, _ = generate(_gen_spec({}, {"stat": {"mxitst": 50, "alfa": 0.01}}))
+    assert "NUM STOPC STAT 50 0.01" in txt
+
+
+# ---------------------------------------------------------------- request builder
+def test_request_obstacles_and_diffraction(tmp_path):
+    spec, notes, txt = _spec(tmp_path, GAP)
+    ph = spec["physics"]
+    assert len(ph["obstacles"]) == 2 and ph["obstacles"][1]["transmission"] == 0.2
+    d = ph["diffraction"]
+    assert d["smpar"] == 0.2 and 1 <= d["smnum"] <= 20
+    assert spec["numerics"]["stat"] == {"mxitst": 50, "alfa": 0.01}
+    # corners on grid lines move a quarter cell (20 m cells): SWAN would apply the transmission twice
+    assert "$ obstacle west" in txt and "OBST TRANSM 0.2 REFL 0.4 LINE 550. 305. 985. 305." in txt
+    assert any("quarter cell" in n for n in notes)
+    assert any("rubble mounds reflect" in n for n in notes)
+    sw = tmp_path / "x.swn"
+    sw.write_text(txt)
+    obs = parse_swn(sw).obstacles
+    assert [o["name"] for o in obs] == ["west", "east"]
+    assert obs[1]["trans"] == 0.2 and obs[1]["refl"] == 0.4 and obs[0]["trans"] == 0.0
+
+
+def test_request_obstacle_options(tmp_path):
+    req = dict(GAP, obstacles=[{"name": "bw", "line": [[20, 300], [450, 300]], "crest": 1.5, "estimated": True,
+                                "note": "from a sketch"}])
+    spec, notes, txt = _spec(tmp_path, req)
+    assert spec["physics"]["obstacles"][0]["transmission"] == {"goda": {"hgt": 1.5}}
+    assert "OBST DAM GODA 1.5 LINE" in txt and "position estimated" in txt
+    assert any("ESTIMATED (from a sketch)" in n for n in notes)
+    for bad, msg in (({"transmission": 1.2}, "0..1"), ({"transmission": "dangremond", "crest": 2}, "slope"),
+                     ({"transmission": 0.9, "reflection": 0.9}, "must not exceed"), ({"colour": 1}, "unknown keys")):
+        r = dict(GAP, obstacles=[{"line": [[20, 300], [450, 300]], **bad}])
+        with pytest.raises(RQ.RequestError, match=msg):
+            RQ.build(r, tmp_path)
+
+
+def test_obstacles_go_to_the_grids_they_cross(tmp_path):
+    req = dict(GAP, diffraction=False, obstacles=[{"name": "far", "line": [[20, 100], [200, 100]]}],
+               nests=[{"name": "fine", "domain": {"origin": [400, 400], "length": [400, 300], "resolution": 10},
+                       "diffraction": True,
+                       "obstacles": [{"name": "inner", "line": [[500, 500], [700, 500]]}]}])
+    runs = RQ.build_runs(req, tmp_path)
+    main, nest = runs[0].spec["physics"], runs[1].spec["physics"]
+    assert len(main["obstacles"]) == 1 and "diffraction" not in main
+    assert len(nest["obstacles"]) == 1 and nest["obstacles"][0]["line"][0] == [502.5, 502.5]   # 'far' misses the nest
+    assert "diffraction" in nest
+
+
+def test_nest_in_nest(tmp_path):
+    req = dict(GAP, obstacles=[], diffraction=False,
+               nests=[{"name": "mid", "domain": {"origin": [200, 200], "length": [600, 400], "resolution": 10},
+                       "nests": [{"name": "fine", "domain": {"origin": [300, 300], "length": [200, 200],
+                                                             "resolution": 5}}]}])
+    runs = RQ.build_runs(req, tmp_path)
+    assert [(r.name, r.parent) for r in runs] == [("gap", None), ("mid", "gap"), ("fine", "mid")]
+    ng = [o for o in runs[1].spec["outputs"] if "ngrid" in o]
+    assert ng and ng[0]["requests"][0]["nestout"]["file"] == runs[2].nest_file
+    assert runs[2].spec["boundary"]["nest"]["file"] == "mid_fine.nst"
+
+
+def test_setup_request(tmp_path):
+    req = {"name": "beach", "domain": {"length": [600, 400], "resolution": [10, 50]},
+           "bathymetry": {"slope": {"start": 8, "end": -2}}, "waves": {"hs": 1, "tp": 8, "dir": 270},
+           "setup": True, "transects": [{"name": "T", "start": [0, 200], "end": [600, 200], "n": 60}]}
+    spec, notes, txt = _spec(tmp_path, req)
+    assert spec["physics"]["setup"] is True and "\nSETUP\n" in txt
+    assert "SETUP" in spec["outputs"][0]["requests"][0]["table"]["quantities"]
+    with pytest.raises(RQ.RequestError, match="lon/lat"):
+        RQ.build(dict(req, coordinates="spherical", domain={"origin": [106, -7], "length": [0.1, 0.1],
+                                                             "resolution": 0.01},
+                      transects=[{"name": "T", "start": [106, -6.95], "end": [106.1, -6.95]}]), tmp_path)
+
+
+# ---------------------------------------------------------------- references
+def test_fresnel_reference():
+    a = CO.fresnel_amp(np.array([-4.0, 0.0, 4.0]))
+    assert a[0] < 0.1 and abs(a[1] - 0.5) < 1e-9 and abs(a[2] - 1) < 0.1
+    # deep shadow small, open sea ~1, shadow line between
+    kd = CO.fresnel_kd(np.array([0.0, 500, 1000]), np.full(3, 700.0), (500, 300), 90, 10, 8, spread=10, open_side=-1)
+    assert kd[0] < 0.2 and 0.5 < kd[1] < 0.75 and abs(kd[2] - 1) < 0.05
+
+
+def test_bj_setup_reference():
+    x = np.linspace(0, 600, 121)
+    hs, eta = CO.bj_setup_1d(x, 10 - x / 50, 1.5, 8)
+    assert np.nanmax(hs) > 1.5                    # shoaling before breaking
+    assert -0.03 < np.nanmin(eta) < 0             # setdown before the break point
+    assert 0.1 < np.nanmax(eta) < 0.25            # setup near the shoreline
+    assert math.isclose(CO.wavelength(8, 10), 70.9, rel_tol=0.01)
+
+
+# ---------------------------------------------------------------- SWAN runs
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_breakwater_gap_run(tmp_path):
+    from swanagent.pipeline import run_request
+    o = run_request(GAP, tmp_path / "gap")
+    assert o.status in ("PASS", "WARN"), o.report_text()
+    obs = {c["name"]: c for c in o.checks if c["name"].startswith("obstacle")}
+    assert set(obs) == {"obstacle:west", "obstacle:east"}
+    assert obs["obstacle:west"]["metrics"]["ratio"] < 0.2
+    # transmission 0.2: sheltered side about 0.2 of the exposed side (plus diffraction from the gap)
+    assert 0.1 < obs["obstacle:east"]["metrics"]["ratio"] < 0.35
+
+
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_setup_run_matches_reference(tmp_path):
+    from swanagent.pipeline import run_request
+    from swancheck.parsers import parse_table
+    req = {"name": "beach", "domain": {"length": [600, 1000], "resolution": [5, 100]},
+           "bathymetry": {"slope": {"start": 8, "end": -4}}, "waves": {"hs": 1.2, "tp": 8, "dir": 270, "spread": 10,
+                                                                       "sides": ["W"]},
+           "physics": {"breaking": True, "switch_off": ["windgrowth", "quadrupl", "wcapping"]},
+           "setup": True, "map": False, "transects": [{"name": "T", "start": [0, 500], "end": [600, 500], "n": 120}]}
+    o = run_request(req, tmp_path / "beach")
+    assert o.status == "PASS", o.report_text()
+    t = parse_table(tmp_path / "beach" / "beach_t.tab")
+    x, h = t["XP"], 8 - 12 * t["XP"] / 600
+    hs_r, su_r = CO.bj_setup_1d(x, h, float(t["HS"][0]), 8, tm01=float(t["TM01"][0]))
+    ok = np.isfinite(t["SETUP"]) & np.isfinite(su_r) & (h > 0.5)
+    assert abs(np.nanmax(t["SETUP"][ok]) - np.nanmax(su_r[ok])) < 0.2 * np.nanmax(su_r[ok])

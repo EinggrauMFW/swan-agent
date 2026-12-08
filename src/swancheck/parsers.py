@@ -53,6 +53,9 @@ class SwnInput:
     points: dict[str, dict] = field(default_factory=dict)   # sname -> {"type","args"}
     n_compute: int = 0
     nonstationary: bool = False
+    obstacles: list[dict] = field(default_factory=list)   # {"line": [(x, y)...], "trans", "refl", "args"}
+    setup: bool = False
+    diffraction: bool = False
 
     def table_for_file(self, fname: str) -> TableCmd | None:
         for t in self.tables:
@@ -91,7 +94,20 @@ def _cmd(word: str, name: str, minlen: int = 4) -> bool:
 def parse_swn(path: str | Path) -> SwnInput:
     path = Path(path)
     swn = SwnInput(path=path)
-    for line in _logical_lines(path.read_text(errors="replace")):
+    text = path.read_text(errors="replace")
+    # names of obstacles from the generator's "$ obstacle NAME" comment just above each OBST
+    obst_names, last = [], None
+    for raw in text.splitlines():
+        st = raw.strip()
+        if st.startswith("$"):
+            m = re.match(r"\$\s*obstacle\s+(\S+)(.*)", st, re.I)
+            last = (m.group(1), "estimated" in m.group(2).lower()) if m else last
+        elif st and _cmd(st.split()[0].upper(), "OBSTACLE"):
+            obst_names.append(last)
+            last = None
+        elif st:
+            last = None
+    for line in _logical_lines(text):
         try:
             raw = shlex.split(line.replace(",", " "), posix=False)
         except ValueError:
@@ -106,6 +122,36 @@ def parse_swn(path: str | Path) -> SwnInput:
             swn.run_id = args[1] if len(args) > 1 else None
         elif _cmd(kw, "MODE") and any(a.upper().startswith("NONST") for a in args):
             swn.nonstationary = True
+        elif _cmd(kw, "OBSTACLE"):
+            up = [a.upper() for a in args]
+            li = next((i for i, a in enumerate(up) if _cmd(a, "LINE", 3)), None)
+            if li is not None and not (up and up[0] == "FIG"):
+                nums = []
+                for a in args[li + 1:]:
+                    try:
+                        nums.append(float(a))
+                    except ValueError:
+                        break
+                ob = {"line": list(zip(nums[0::2], nums[1::2])), "args": args[:li], "trans": None, "refl": 0.0}
+                for i, a in enumerate(up[:li]):
+                    try:
+                        if _cmd(a, "TRANSM", 5) and i + 1 < li:
+                            ob["trans"] = float(args[i + 1])
+                        elif _cmd(a, "REFLECTION", 4):
+                            ob["refl"] = float(args[i + 1]) if i + 1 < li else 1.0
+                    except ValueError:
+                        if _cmd(a, "REFLECTION", 4):
+                            ob["refl"] = 1.0
+                if not any(_cmd(a, "TRANSM", 5) or a in ("DAM", "TRANS1D", "TRANS2D") for a in up[:li]):
+                    ob["trans"] = 0.0
+                k = len(swn.obstacles)
+                nm = obst_names[k] if k < len(obst_names) else None
+                ob["name"], ob["estimated"] = (nm[0], nm[1]) if nm else (f"obstacle{k + 1}", False)
+                swn.obstacles.append(ob)
+        elif kw == "SETUP":
+            swn.setup = True
+        elif _cmd(kw, "DIFFRACTION", 4):
+            swn.diffraction = not (args and args[0].strip() in ("0",))
         elif _cmd(kw, "COMPUTE"):
             swn.n_compute += 1
             if any(a.upper().startswith("NONST") for a in args):

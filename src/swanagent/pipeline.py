@@ -70,7 +70,7 @@ class RunOutcome:
                      f"{r.get('elapsed_s')} s, final accuracy {r.get('final_accuracy_pct')}%, "
                      f"{len(r.get('errors') or [])} errors, {len(set(r.get('warnings') or []))} distinct warnings")
         for c in self.checks:
-            if verbose or c["status"] != "PASS" or c["name"].split(":")[0] in ("analytic", "measured", "reference", "nest_boundary"):
+            if verbose or c["status"] != "PASS" or c["name"].split(":")[0] in ("analytic", "measured", "reference", "nest_boundary", "obstacle", "setup"):
                 L.append(f"  [{c['status']:<4}] {c['name']}: {c['detail']}")
         if self.summary:
             L.append("  -- waves --")

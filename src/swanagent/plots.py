@@ -16,9 +16,14 @@ What gets drawn depends on what the run wrote (all read from the run folder):
   point spectra (.spc)       spectra_polar.png 2D spectra (frequency x direction) at the peak time
                              spectra_1d.png    1D spectra E(f) at the peak time
                              spectrogram.png   E(f, t) at every point (time-varying)
-  transect table (CURVE)     transect_<n>.png  Hs and depth along the line (peak time + run maximum)
+                             setup_map.png     wave setup (SETUP runs)
+                             obstacles_zoom.png  close-up of Hs and direction around the obstacles
+  transect table (CURVE)     transect_<n>.png  Hs, setup (SETUP runs) and depth along the line (peak time + run maximum)
                              transect_<n>_time.png  Hs along the line against time (time-varying)
   benchmark run              bench_analytic.png / bench_measured.png  model vs analytic solution / buoys
+
+Obstacles (OBSTACLE lines: breakwaters, quays) are drawn on every map as thick dark lines
+(dashed when the request marked their position as estimated).
 
 Needs matplotlib (``pip install "swan-agent[plot]"``). Directions follow the run's
 convention (SET NAUTICAL: coming from, clockwise from north). "Peak time" is the map (or
@@ -42,6 +47,7 @@ REF_GREY = "#7a7a7a"
 LAND = "#e3ddd2"
 COAST = "#222222"
 NEST = "#ec4647"
+OBST = "#111111"
 HS_CMAP = "viridis"
 DEPTH_LEVELS = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 4000]
 
@@ -130,6 +136,7 @@ class Run:
     spectra: list[tuple[str, P.Spectra, list[str]]] = field(default_factory=list)
     bottom: Bottom | None = None
     nest_boxes: list[tuple[str, tuple]] = field(default_factory=list)   # name, (x0, y0, angle, lx, ly)
+    obstacles: list[dict] = field(default_factory=list)   # {"line", "trans", "refl", "name", "estimated"}
 
     @property
     def nonstationary(self):
@@ -277,12 +284,16 @@ def load_run(folder) -> Run:
             if len(v) >= 5:
                 run.nest_boxes.append((nm, tuple(v[:5])))
     run.bottom = _read_bottom(folder)
+    run.obstacles = _read_obstacles(folder, swn)
     return run
 
 
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
+def _read_obstacles(folder: Path, swn: P.SwnInput) -> list[dict]:
+    """Obstacle lines from the .swn (names and the 'estimated' flag come from the
+    generator's comment above each OBSTACLE command)."""
+    return [dict(o) for o in swn.obstacles]
+
+
 def _going_to(direction, nautical):
     """Unit vector of propagation from the table direction."""
     th = np.radians(direction)
@@ -408,6 +419,26 @@ def _draw_nests(ax, run: Run, label=True):
                         fontsize=7, color=NEST, path_effects=_halo(), zorder=7)
 
 
+def _draw_obstacles(ax, obstacles, label=True):
+    """Obstacles as thick dark lines with a white halo; estimated ones dashed."""
+    for o in obstacles:
+        xy = np.asarray(o["line"], float)
+        if xy.shape[0] < 2:
+            continue
+        ls = (0, (3, 1.5)) if o.get("estimated") else "-"
+        ax.plot(xy[:, 0], xy[:, 1], color=OBST, lw=3.0, ls=ls, solid_capstyle="butt", path_effects=_halo(5.5),
+                zorder=5.5)
+        if label:
+            txt = o.get("name", "obstacle") + (" (estimated)" if o.get("estimated") else "")
+            seg = np.hypot(*np.diff(xy, axis=0).T)
+            cum = np.r_[0, np.cumsum(seg)]
+            j = min(int(np.searchsorted(cum, cum[-1] / 2)), len(seg)) - 1
+            t = (cum[-1] / 2 - cum[max(j, 0)]) / max(seg[max(j, 0)], 1e-12)
+            mid = xy[max(j, 0)] + t * (xy[max(j, 0) + 1] - xy[max(j, 0)])
+            ax.annotate(txt, mid, xytext=(0, 6), textcoords="offset points", ha="center", fontsize=7,
+                        color=OBST, path_effects=_halo(), zorder=7, annotation_clip=True)
+
+
 def _hs_norm(*maps):
     from matplotlib.colors import Normalize
     vmax = max(float(np.nanmax(m["HS"])) for m in maps)
@@ -451,6 +482,10 @@ def plot_map(run: Run, m: MapData, k="peak", out=None, nests=(), norm=None):
             ax.contour(b.x, b.y, b.depth, levels=[0], colors=[COAST], linewidths=0.6, zorder=3)
     _draw_arrows(ax, run, m, hs, dr)
     _draw_nests(ax, run)
+    _draw_obstacles(ax, run.obstacles)
+    for nrun, nm in nests:
+        _draw_obstacles(ax, [o for o in nrun.obstacles if o["line"] not in [p["line"] for p in run.obstacles]],
+                        label=False)
     _draw_points(ax, run, m)
     _setup_xy_axes(ax, run, m.x, m.y)
     cb = fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02)
@@ -458,9 +493,77 @@ def plot_map(run: Run, m: MapData, k="peak", out=None, nests=(), norm=None):
     dirnote = "arrows: direction waves travel" if dr is not None else ""
     if nests:
         dirnote += ("; " if dirnote else "") + "inside the dashed box: nested fine grid"
+    if run.obstacles or any(r.obstacles for r, _ in nests):
+        dirnote += ("; " if dirnote else "") + "black lines: obstacles (breakwaters)"
     ax.set_title(title, loc="left")
     if dirnote:
         ax.text(0.0, -0.1, dirnote, transform=ax.transAxes, fontsize=7, color="#555555", va="top")
+    return _save(fig, out)
+
+
+def plot_setup_map(run: Run, m: MapData, out, k="peak"):
+    """Wave setup (m above the still-water level; negative: setdown) at the peak time."""
+    if not m.has("SETUP"):
+        return None
+    plt = _mpl()
+    from matplotlib.colors import TwoSlopeNorm
+    if k == "peak":
+        k = _peak_index(run) if len(m.times) > 1 else 0
+    su = m["SETUP"][k]
+    if not np.isfinite(su).any():
+        return None
+    lo, hi = float(np.nanmin(su)), float(np.nanmax(su))
+    norm = TwoSlopeNorm(0.0, min(lo, -0.01), max(hi, 0.01))
+    fig, ax = plt.subplots(figsize=(7.2, 6.0))
+    pc = ax.pcolormesh(m.x, m.y, np.ma.masked_invalid(su), shading="nearest", cmap="RdBu_r", norm=norm, zorder=1)
+    _draw_land_and_depth(ax, run, m)
+    _draw_obstacles(ax, run.obstacles)
+    _draw_points(ax, run, m)
+    _setup_xy_axes(ax, run, m.x, m.y)
+    fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label("Setup (m)")
+    ttl = f"Wave setup: mean water level raised by the waves (max {hi:.2f} m)"
+    if m.times:
+        ttl += f"\n{_tlabel(m.times[k])}"
+    ax.set_title(ttl, loc="left")
+    ax.text(0.0, -0.1, "red: setup, blue: setdown; zero at the deepest grid point", transform=ax.transAxes,
+            fontsize=7, color="#555555", va="top")
+    return _save(fig, out)
+
+
+def plot_obstacles_zoom(run: Run, m: MapData, out, k="peak", nests=()):
+    """Close-up of the obstacles (breakwaters): Hs with dense direction arrows around them, at
+    the peak time (or a nested grid's finer field where one covers them)."""
+    if not run.obstacles:
+        return None
+    plt = _mpl()
+    xy = np.vstack([np.asarray(o["line"], float) for o in run.obstacles])
+    (x0, y0), (x1, y1) = xy.min(axis=0), xy.max(axis=0)
+    dx, dy = m.x[1] - m.x[0], m.y[1] - m.y[0]
+    pad = max(0.6 * max(x1 - x0, y1 - y0), 12 * max(dx, dy))
+    x0, x1, y0, y1 = x0 - pad, x1 + pad, y0 - pad, y1 + pad
+    ix = (m.x >= x0) & (m.x <= x1)
+    iy = (m.y >= y0) & (m.y <= y1)
+    if ix.sum() < 4 or iy.sum() < 4:
+        return None
+    if k == "peak":
+        k = _peak_index(run) if len(m.times) > 1 else 0
+    hs = m["HS"][k][np.ix_(iy, ix)]
+    dr = m["DIR"][k][np.ix_(iy, ix)] if m.has("DIR") else None
+    sub = MapData(m.name, m.x[ix], m.y[iy], m.times[k:k + 1] if m.times else [],
+                  {kk: v[k:k + 1][:, iy][:, :, ix] for kk, v in m.var.items()})
+    fig, ax = plt.subplots(figsize=(7.2, 6.0))
+    pc = ax.pcolormesh(sub.x, sub.y, np.ma.masked_invalid(hs), shading="nearest", cmap=HS_CMAP,
+                       norm=_hs_norm(sub), zorder=1)
+    _draw_land_and_depth(ax, run, sub)
+    _draw_arrows(ax, run, sub, hs, dr, n_across=26)
+    _draw_obstacles(ax, run.obstacles)
+    _draw_points(ax, run, sub)
+    _setup_xy_axes(ax, run, sub.x, sub.y)
+    fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label("Hs (m)")
+    est = any(o.get("estimated") for o in run.obstacles)
+    ax.set_title("Waves around the obstacles" + (f"\n{_tlabel(m.times[k])}" if m.times else ""), loc="left")
+    ax.text(0.0, -0.1, "black lines: obstacles" + ("; dashed: position estimated, not surveyed" if est else "")
+            + "; arrows: direction waves travel", transform=ax.transAxes, fontsize=7, color="#555555", va="top")
     return _save(fig, out)
 
 
@@ -476,6 +579,7 @@ def plot_animation(run: Run, m: MapData, out, fps=4):
     _draw_land_and_depth(ax, run, m, contours=False)
     q = _draw_arrows(ax, run, m, hs_all[0], dr_all[0] if dr_all is not None else None, n_across=18)
     _draw_nests(ax, run, label=False)
+    _draw_obstacles(ax, run.obstacles, label=False)
     _draw_points(ax, run, m)
     _setup_xy_axes(ax, run, m.x, m.y)
     fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label("Hs (m)")
@@ -741,8 +845,10 @@ def plot_transect(run: Run, c: CurveData, out, when=None):
     nt = c.var["HS"].shape[0]
     k = _time_index(c.times, when) if c.times else 0
     has_dep = c.has("DEP")
-    fig, axs = plt.subplots(2 if has_dep else 1, 1, figsize=(7.5, 5.2 if has_dep else 3.2), sharex=True,
-                            gridspec_kw={"height_ratios": [1.4, 1]} if has_dep else None)
+    has_su = c.has("SETUP") and np.isfinite(c.var["SETUP"]).any()
+    ratios = [1.4] + ([0.8] if has_su else []) + ([1] if has_dep else [])
+    fig, axs = plt.subplots(len(ratios), 1, figsize=(7.5, 2.0 + 2.2 * (len(ratios) - 1) + 1.2), sharex=True,
+                            gridspec_kw={"height_ratios": ratios} if len(ratios) > 1 else None)
     axs = np.atleast_1d(axs)
     d = c.dist
     km = np.nanmax(d) > 5000
@@ -758,10 +864,17 @@ def plot_transect(run: Run, c: CurveData, out, when=None):
     ax.set_ylabel("Hs (m)")
     ax.set_ylim(bottom=0)
     ax.grid(True, axis="y")
-    ax.set_title(f"Transect {c.name}: wave height and depth along the line", loc="left")
+    ax.set_title(f"Transect {c.name}: wave height{', setup' if has_su else ''} and depth along the line", loc="left")
+    if has_su:
+        axs_ = axs[1]
+        su = c.var["SETUP"][k if nt > 1 else 0]
+        axs_.axhline(0, color=REF_GREY, lw=0.8)
+        axs_.plot(xd, su, color=SERIES[2], lw=1.6)
+        axs_.set_ylabel("Setup (m)")
+        axs_.grid(True, axis="y")
     if has_dep:
         dep = c.var["DEP"][k if nt > 1 else 0]
-        ax2 = axs[1]
+        ax2 = axs[-1]
         ax2.fill_between(xd, np.nan_to_num(dep, nan=0), np.nanmax(dep) * 1.05 if np.isfinite(dep).any() else 1,
                          color=LAND, lw=0)
         ax2.plot(xd, dep, color=COAST, lw=1.0)
@@ -928,6 +1041,10 @@ def plot_run(folder, outdir=None, *, animate=True, three_d=True, nested=True, lo
                 pass
     for m in run.maps[:1]:
         safe(plot_map, run, m, "peak", outdir / "hs_map_peak.png")
+        if m.has("SETUP"):
+            safe(plot_setup_map, run, m, outdir / "setup_map.png")
+        if run.obstacles:
+            safe(plot_obstacles_zoom, run, m, outdir / "obstacles_zoom.png")
         if len(m.times) > 1:
             safe(plot_map, run, m, "max", outdir / "hs_map_max.png")
             if animate:
