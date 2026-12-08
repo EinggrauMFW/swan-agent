@@ -12,3 +12,4 @@ swan*.tar.gz
 SWAN-Repo/
 runs/
 swan-bench/
+data/

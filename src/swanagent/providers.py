@@ -306,6 +306,150 @@ class UniformWindSeries(Wind):
             "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "nhedvec": 0, "format": "free"}}]}
 
 
+# ---------------------------------------------------------------- water level
+def _cover_box(g: Grid, pad: float = 0.05):
+    """(origin x, origin y, size x, size y) of an unrotated box around a (possibly rotated)
+    grid, with a margin of ``pad`` times its size."""
+    a = math.radians(g.angle)
+    cs = [(g.x0 + px * math.cos(a) - py * math.sin(a), g.y0 + px * math.sin(a) + py * math.cos(a))
+          for px, py in ((0, 0), (g.lx, 0), (0, g.ly), (g.lx, g.ly))]
+    cx, cy = [c[0] for c in cs], [c[1] for c in cs]
+    px_, py_ = pad * (max(cx) - min(cx)), pad * (max(cy) - min(cy))
+    return min(cx) - px_, min(cy) - py_, max(cx) - min(cx) + 2 * px_, max(cy) - min(cy) + 2 * py_
+
+
+class WaterLevel:
+    """Still-water level above the bathymetry datum (positive up, metres).
+    ``spec`` returns {'inputs_extra': [...]} (INPGRID/READINP WLEVEL ... NONSTAT)."""
+    def spec(self, folder: Path, stem: str) -> dict:
+        raise NotImplementedError
+
+    def range(self) -> tuple[float, float]:
+        raise NotImplementedError
+
+
+@dataclass
+class UniformLevelSeries(WaterLevel):
+    """Water level that changes in time but not in space (a tide gauge or a tide prediction
+    at one point): a 1x1-cell INPGRID WLEVEL over the grid with NONSTAT times, linearly
+    interpolated to the smallest step of the series."""
+    series: list                 # [{time, level}] or a CSV path with columns time, level
+    grid: Grid
+    start: str | None = None
+    end: str | None = None
+
+    def _rows(self):
+        rows = _read_series(self.series, ("level",))
+        steps = np.diff([r["time"].timestamp() for r in rows])
+        if np.any(steps <= 0):
+            raise ValueError("water level series has repeated times")
+        step = float(np.min(steps))
+        rs = _resample(rows, step, ("level",))
+        if self.start is not None and parse_time(self.start) < rs["time"][0] or \
+                self.end is not None and parse_time(self.end) > rs["time"][-1]:
+            raise ValueError(f"water level series {rs['time'][0]} .. {rs['time'][-1]} does not cover "
+                             f"the run {self.start} .. {self.end}")
+        return rs, step
+
+    def range(self):
+        rs, _ = self._rows()
+        return float(np.min(rs["level"])), float(np.max(rs["level"]))
+
+    def spec(self, folder, stem):
+        rs, step = self._rows()
+        fname = f"{stem}.wlv"
+        with open(Path(folder) / fname, "w") as f:
+            for t, z in zip(rs["time"], rs["level"]):
+                f.write(f"{swan_time(t)}\n{z:.4f} {z:.4f}\n{z:.4f} {z:.4f}\n")
+        ox, oy, sx, sy = _cover_box(self.grid)
+        val, unit = swan_step(step)
+        return {"inputs_extra": [{
+            "quantity": "wlevel",
+            "grid": {"origin": [round(ox, 6), round(oy, 6)], "angle": 0, "cells": [1, 1],
+                     "spacing": [round(sx, 6), round(sy, 6)]},
+            "nonstat": {"start": swan_time(rs["time"][0]), "step": float(val), "unit": unit,
+                        "end": swan_time(rs["time"][-1])},
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "format": "free"}}]}
+
+
+LEVEL_NAMES = ("wlevel", "zeta", "water_level", "sea_surface_height", "ssh", "elev", "tide", "z")
+
+
+@dataclass
+class GriddedLevelFile(WaterLevel):
+    """Water level on a regular grid from a netCDF file (dims time and lat/lon or y/x), e.g.
+    from ``python -m swanagent.tide``. Cropped to the run grid plus one cell, written as
+    INPGRID WLEVEL REG ... NONSTAT; SWAN interpolates in space, the file's step sets the time
+    step (it must be regular)."""
+    path: str
+    grid: Grid
+    start: str | None = None
+    end: str | None = None
+    var: str | None = None
+
+    def _data(self):
+        import xarray as xr
+        ds = xr.open_dataset(self.path)
+        name = self.var or next((v for v in LEVEL_NAMES if v in ds.data_vars), None)
+        if name is None:
+            raise ValueError(f"{self.path}: no water level variable (looked for {LEVEL_NAMES}); "
+                             "set water_level.var")
+        da = ds[name]
+        xn = next((d for d in ("lon", "longitude", "x") if d in da.dims), None)
+        yn = next((d for d in ("lat", "latitude", "y") if d in da.dims), None)
+        if xn is None or yn is None or "time" not in da.dims:
+            raise ValueError(f"{self.path}:{name} needs dims time and lon/lat (or x/y), has {da.dims}")
+        da = da.transpose("time", yn, xn).sortby(yn).sortby(xn)
+        if self.start or self.end:
+            t0 = np.datetime64(parse_time(self.start)) if self.start else None
+            t1 = np.datetime64(parse_time(self.end)) if self.end else None
+            tv = da.time.values
+            if (t0 is not None and tv[0] > t0) or (t1 is not None and tv[-1] < t1):
+                raise ValueError(f"{self.path} covers {tv[0]} .. {tv[-1]}, not the run "
+                                 f"{self.start} .. {self.end}")
+            # keep one step either side so SWAN can interpolate up to the run's ends
+            i0 = 0 if t0 is None else max(0, int(np.searchsorted(tv, t0, "right")) - 1)
+            i1 = len(tv) if t1 is None else min(len(tv), int(np.searchsorted(tv, t1, "left")) + 1)
+            da = da.isel(time=slice(i0, i1))
+        ox, oy, sx, sy = _cover_box(self.grid, 0.0)
+        xs, ys = da[xn].values, da[yn].values
+        dx, dy = float(xs[1] - xs[0]), float(ys[1] - ys[0])
+        ix = np.nonzero((xs >= ox - dx) & (xs <= ox + sx + dx))[0]
+        iy = np.nonzero((ys >= oy - dy) & (ys <= oy + sy + dy))[0]
+        if xs[0] > ox or xs[-1] < ox + sx or ys[0] > oy or ys[-1] < oy + sy:
+            raise ValueError(f"{self.path} ({xs[0]:g}..{xs[-1]:g}, {ys[0]:g}..{ys[-1]:g}) does not "
+                             f"cover the grid ({ox:g}..{ox + sx:g}, {oy:g}..{oy + sy:g})")
+        da = da.isel({xn: slice(ix[0], ix[-1] + 1), yn: slice(iy[0], iy[-1] + 1)})
+        return da, xn, yn
+
+    def range(self):
+        da, _, _ = self._data()
+        return float(da.min()), float(da.max())
+
+    def spec(self, folder, stem):
+        da, xn, yn = self._data()
+        tv = da.time.values
+        steps = np.diff(tv) / np.timedelta64(1, "s")
+        if len(tv) < 2 or np.any(steps != steps[0]):
+            raise ValueError(f"{self.path}: times must be regular (at least two steps)")
+        z = np.nan_to_num(da.values.astype(float), nan=0.0)
+        fname = f"{stem}.wlv"
+        with open(Path(folder) / fname, "w") as f:
+            for k in range(len(tv)):
+                f.write(f"{swan_time(tv[k])}\n")
+                for row in z[k]:                              # south -> north (idla 3)
+                    f.write(" ".join(f"{v:.3f}" for v in row) + "\n")
+        xs, ys = da[xn].values, da[yn].values
+        val, unit = swan_step(float(steps[0]))
+        return {"inputs_extra": [{
+            "quantity": "wlevel",
+            "grid": {"origin": [round(float(xs[0]), 6), round(float(ys[0]), 6)], "angle": 0,
+                     "cells": [len(xs) - 1, len(ys) - 1],
+                     "spacing": [float(xs[1] - xs[0]), float(ys[1] - ys[0])]},
+            "nonstat": {"start": swan_time(tv[0]), "step": float(val), "unit": unit, "end": swan_time(tv[-1])},
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "format": "free"}}]}
+
+
 # ---------------------------------------------------------------- boundary waves
 class Boundary:
     def conditions(self, sides: list[str], folder: Path, stem: str) -> dict:

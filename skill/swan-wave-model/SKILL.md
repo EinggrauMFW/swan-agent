@@ -41,6 +41,14 @@ If the second line fails there is no SWAN executable. Tell the user, then either
    - Detail near a harbour or beach inside a big domain: keep the main grid coarse and add
      a `nests` entry with a finer domain inside it (its own points/transects/map). Cells
      3-10x finer than the main grid are typical; the nest must lie fully inside.
+   - Tide or a changing water level (matters in shallow water, a few metres deep): in a
+     time-varying lon/lat run from 2023 on, `water_level: {stofs: htp, file: data/stofs_htp.nc}`
+     downloads NOAA STOFS-2D-Global tide (cwl = tide + surge). Otherwise `water_level`
+     takes a number, a `series` (time, level) or a `grid` netCDF. Tables then get WATLEV.
+     To show the tide's effect, run the request with and without it and use
+     `scripts/compare_tide.py`.
+   - Long runs (over ~10 min): push a `run/<name>` branch with a `runs/` folder so
+     GitHub Actions runs them (docs/site-runs.md), if the user chose that.
 2. Preview without running: `swanagent spec REQUEST.yaml -o /tmp/spec`
    (prints the spec and the builder's assumptions).
 3. Run: `swanagent request REQUEST.yaml -o RUNDIR` (the folder is emptied first).
@@ -80,6 +88,6 @@ If the second line fails there is no SWAN executable. Tell the user, then either
 ERA5 inputs need `pip install "swan-agent[era5]"` and a netCDF subset with u10/v10 and the
 wave parameters (Hs, peak period, mean direction, directional width); the package does not
 download data. Not covered: obstacles (breakwaters), wave setup, diffraction, vegetation,
-mud, ice, tides or time-varying water level and currents, WAVEWATCH III / ERA5 2D boundary
+mud, ice, currents, WAVEWATCH III / ERA5 2D boundary
 spectra, rotated nests, maps of unstructured meshes. Say so if asked and offer the closest setup (e.g. a constant
 water level for high tide).

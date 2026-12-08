@@ -1,0 +1,158 @@
+# Long SWAN runs on GitHub's runners: push a branch named run/<anything> that holds a
+# runs/ folder, and this workflow
+#   1. builds SWAN 41.51 (OpenMP) from the official tarball, cached between runs;
+#   2. runs runs/fetch.sh if present (download data with `python -m swanagent.fetch`);
+#   3. runs every request listed in runs/requests.txt as its own parallel job
+#      (`swanagent request <file> -o runs/out/<stem>`);
+#   4. runs runs/report.sh if present, then commits runs/results/ and the small run files
+#      (reports, tables under 20 MB, .swn, outcome.json) back to the branch.
+# See docs/site-runs.md. It can also be started by hand (Actions tab, "Run workflow").
+name: site-run
+on:
+  push:
+    branches: ["run/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SWAN_VERSION: "4151"
+  # tried in order; the official download page is https://swanmodel.sourceforge.io/download/download.htm
+  SWAN_URLS: >-
+    https://swanmodel.sourceforge.io/download/zip/swan4151.tar.gz
+    https://downloads.sourceforge.net/project/swanmodel/swan/41.51/swan4151.tar.gz
+    https://sourceforge.net/projects/swanmodel/files/swan/41.51/swan4151.tar.gz/download
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      requests: ${{ steps.list.outputs.requests }}
+    steps:
+      # actions/checkout does not handle SHA-256 repositories yet, so fetch by hand
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - id: list
+        name: List requests
+        run: |
+          test -f runs/requests.txt || { echo "runs/requests.txt missing" >&2; exit 1; }
+          echo "requests=$(grep -v '^\s*#' runs/requests.txt | grep . | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin]))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: swan
+        with:
+          path: ~/.local/share/swanagent/bin
+          key: swan-${{ env.SWAN_VERSION }}-omp-${{ runner.os }}-${{ hashFiles('scripts/build_swan.sh') }}
+      - name: Build SWAN
+        if: steps.swan.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q gfortran
+          for u in $SWAN_URLS; do
+            curl -fsSL -o /tmp/swan.tar.gz "$u" && gzip -t /tmp/swan.tar.gz && { echo "got $u"; break; }
+            rm -f /tmp/swan.tar.gz
+          done
+          test -f /tmp/swan.tar.gz || { echo "could not download the SWAN source" >&2; exit 1; }
+          sha256sum /tmp/swan.tar.gz
+          scripts/build_swan.sh /tmp/swan.tar.gz omp
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -e ".[era5,tide,plot]"
+      - name: Fetch data
+        run: if [ -f runs/fetch.sh ]; then bash -euo pipefail runs/fetch.sh; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inputs
+          path: |
+            runs/
+            data/
+            ~/.local/share/swanagent/bin/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  run:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        request: ${{ fromJSON(needs.prepare.outputs.requests) }}
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@v4
+        with:
+          name: inputs
+          path: /tmp/inputs
+      - name: Restore inputs
+        run: |
+          # the artifact keeps paths below their common root (the home folder)
+          src=$(dirname "$(find /tmp/inputs -name swan.exe -path '*bin*' -print -quit)")
+          mkdir -p ~/.local/share/swanagent/bin && cp -a "$src"/. ~/.local/share/swanagent/bin/
+          chmod +x ~/.local/share/swanagent/bin/*
+          root=$(dirname "$(find /tmp/inputs -type d -name runs -print -quit)")
+          [ -d "$root/data" ] && cp -a "$root/data" . || true
+          cp -an "$root/runs/." runs/
+          sudo apt-get install -y -q libgfortran5 libgomp1 >/dev/null
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -e ".[era5,tide,plot]"
+      - name: Run SWAN
+        id: name
+        run: |
+          stem=$(basename "${{ matrix.request }}" .yaml)
+          echo "stem=$stem" >> "$GITHUB_OUTPUT"
+          set +e
+          swanagent request "${{ matrix.request }}" -o "runs/out/$stem" --threads "$(nproc)" --timeout 19000
+          echo "exit code $?"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: run-${{ steps.name.outputs.stem }}
+          path: runs/out/${{ steps.name.outputs.stem }}
+          retention-days: 7
+
+  report:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the branch
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}"
+          git fetch -q --depth=1 origin "${{ github.ref_name }}"
+          git checkout -q -B "${{ github.ref_name }}" FETCH_HEAD
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: run-*
+          path: /tmp/runs
+      - name: Collect runs
+        run: |
+          mkdir -p runs/out
+          shopt -s nullglob
+          for d in /tmp/runs/run-*; do cp -a "$d" "runs/out/${d#/tmp/runs/run-}"; done
+          ls runs/out
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -e ".[plot]"
+      - name: Report
+        run: if [ -f runs/report.sh ]; then bash -euo pipefail runs/report.sh; fi
+      - name: Commit results
+        run: |
+          # keep the light files: reports, small tables, command files; drop maps and spectra
+          find runs/out -type f \( -size +20M -o -name '*.mat' -o -name '*.nst' -o -name '*.hot*' \) -delete
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f runs/out runs/results 2>/dev/null || true
+          git commit -q -m "Site run results (workflow run ${{ github.run_id }})" || { echo "nothing to commit"; exit 0; }
+          git push -q origin "HEAD:${{ github.ref_name }}"
