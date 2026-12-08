@@ -1,0 +1,3 @@
+# one parallel job per request (paths from the repository root)
+runs/pratu_notide.yaml
+runs/pratu_tide.yaml

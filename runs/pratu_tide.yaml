@@ -1,0 +1,31 @@
+# Pelabuhan Ratu 8-14 Mar 2024 with STOFS tide (examples/pelabuhanratu_tide.yaml).
+name: pratu_bay
+title: "Pelabuhan Ratu 8-14 Mar 2024 with STOFS tide: bay grid + nested harbour grid"
+coordinates: spherical
+domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution: 0.01}
+bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 2}}
+time: {start: 2024-03-08T00:00, end: 2024-03-14T00:00, step: 20 min, output: 1 hr, map_output: 1 hr}
+wind: {era5: ../data/era5_pelabuhanratu_202403.nc}
+waves: {era5: ../data/era5_pelabuhanratu_202403.nc, spacing: 0.25, sides: [S, E, W]}
+water_level: {stofs: htp, file: ../data/stofs_htp_pratu_202403.nc}
+points:
+  - {name: OFFSHORE, lon: 106.2504, lat: -7.5501}
+  - {name: BAYCENTRE, lon: 106.3295, lat: -7.1502}
+  - {name: UJUNGGENT, lon: 106.3878, lat: -7.3765}
+  - {name: PRATU_PORT, lon: 106.535, lat: -6.9997}
+  - {name: CIMAJA, lon: 106.48, lat: -6.9777}
+  - {name: CISOLOK, lon: 106.4504, lat: -6.9613}
+nests:
+  - name: pratu_harb
+    domain: {origin: [106.38, -7.13], length: [0.22, 0.19], resolution: 0.0015}
+    bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 1}}
+    points:
+      - {name: PRATU_PORT, lon: 106.535, lat: -6.9997}      # ~20 m
+      - {name: PORT_SHORE, lon: 106.535, lat: -6.9860}      # ~8 m, off the beach east of the port
+      - {name: CIMAJA, lon: 106.48, lat: -6.9777}           # ~21 m
+      - {name: CIMAJA_SHORE, lon: 106.48, lat: -6.9655}     # ~8 m, Cimaja surf break
+      - {name: CISOLOK, lon: 106.4504, lat: -6.9613}        # ~13 m
+      - {name: CISOLOK_SHORE, lon: 106.4504, lat: -6.9600}  # shallower, closer to the beach
+    transects:
+      - {name: PORTX, start: [106.42, -7.12], end: [106.535, -7.0], n: 80}
+      - {name: CIMAJAX, start: [106.48, -7.0], end: [106.48, -6.962], n: 40}
