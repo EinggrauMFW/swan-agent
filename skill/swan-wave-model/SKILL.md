@@ -35,7 +35,8 @@ If the second line fails there is no SWAN executable. Tell the user, then either
      `resolution_m` for a cell size in metres, `bathymetry: {esri: file.asc}` for a
      GMRT/GEBCO elevation grid.
    - A storm or any period of time (wind or waves change): add a `time` block (start, end,
-     step, output) and give wind/waves as `series` (inline list or CSV) or `era5` (netCDF).
+     step, output) and give wind/waves as `series` (inline list or CSV) or `era5` (netCDF); waves also as
+     `era5_spectra` (ERA5 2D spectra GRIB) when swell and wind sea arrive together.
      Pick `step` 10-20 min; the builder switches to PROP BSBT when the Courant number is
      high and says so. Keep maps sparse (`map_output: 3 hr` or more).
    - Detail near a harbour or beach inside a big domain: keep the main grid coarse and add
@@ -79,7 +80,13 @@ If the second line fails there is no SWAN executable. Tell the user, then either
    - benchmarks: `bench_analytic.png` / `bench_measured.png`.
    Look at each image before sending it. Redraw with `swanagent plot RUNDIR`;
    `--no-plot` skips figures, `--no-animation` / `--no-3d` the slow ones.
-6. Report to the user: Hs, period (TPS = smoothed peak, Tm01 = mean) and direction at each
+6. Accuracy at a real site (lon/lat, time-varying, with a map): `swanagent validate RUNDIR
+   --era5 auto` scores Hs against satellite altimetry and the ERA5 forcing; read
+   `RUNDIR/validation/altimetry.md` and show `altimetry_scatter.png`. Say how many passes
+   it rests on: a week often has only 1-3 passes over a small domain, so for a firm number
+   run a month or more. Altimetry within 15 km of the coast is not scored, so it says
+   nothing about the harbour itself.
+7. Report to the user: Hs, period (TPS = smoothed peak, Tm01 = mean) and direction at each
    point, max Hs along transects/map and where, plus the assumption lines. For time-varying
    runs give the highest Hs of the run at each point and when it happened (UTC), and the
    last time step. With nests, report each run (coarse first) and use the nested values for
@@ -96,7 +103,10 @@ If the second line fails there is no SWAN executable. Tell the user, then either
 ## Limits
 
 ERA5 inputs need `pip install "swan-agent[era5]"` and a netCDF subset with u10/v10 and the
-wave parameters (Hs, peak period, mean direction, directional width); the package does not
-download data. Not covered: vegetation, mud, ice, wave setup on lon/lat grids, currents, WAVEWATCH III / ERA5 2D boundary
+wave parameters (Hs, peak period, mean direction, directional width); `python -m
+swanagent.fetch` downloads them. ERA5 2D spectra at the boundary (`waves: {era5_spectra:
+file.grib}`, `pip install "swan-agent[spectra]"`) need a CDS key: never ask for it in chat;
+the user keeps it in `~/.cdsapirc` or the `CDSAPI_KEY` repository secret. Not covered:
+vegetation, mud, ice, wave setup on lon/lat grids, currents, WAVEWATCH III boundary
 spectra, rotated nests, maps of unstructured meshes. Say so if asked and offer the closest setup (e.g. a constant
 water level for high tide).

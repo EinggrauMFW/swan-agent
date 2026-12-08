@@ -1,0 +1,621 @@
+"""Check a finished run against satellite altimetry: significant wave height measured along
+the ground tracks of radar altimeters, colocated with the model in space and time.
+
+    swanagent validate RUNDIR                      # fetch altimetry, colocate, report
+    swanagent validate RUNDIR --era5 FILE|auto     # also score the ERA5 forcing as a baseline
+    python -m swanagent.fetch altimetry --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o alt.csv
+
+Data: IMOS / Ribal & Young multi-mission altimeter database (``Wave-Wind-Altimetry-DM00``):
+every altimeter since 1985 (Jason-3, Sentinel-3A/3B, Sentinel-6A, SARAL, CryoSat-2, CFOSAT,
+HY-2B, SWOT, ...), one point per second (~6-7 km along track), Ku-band Hs calibrated
+against buoys, quality flags, distance to coast. Public on AWS S3 (bucket ``imos-data``,
+Sydney region, anonymous), one netCDF file per mission and 1x1 degree tile, CC BY 4.0
+("Data was sourced from Australia's Integrated Marine Observing System (IMOS)").
+It is delayed-mode: the latest months may be missing.
+
+Colocation: each altimeter point is matched to the run's Hs map (bilinear in space,
+linear in time between map outputs; the finest nested grid that holds the point wins).
+A point is used when its quality flag is good, it lies at least ``min_coast_km`` from
+the coast (altimeter waveforms are contaminated by land within ~10-20 km, and coarse model
+grids resolve the coast poorly), all four surrounding model cells are wet and it falls
+after the spin-up. Points closer to the coast are kept in the CSV and drawn, but scored
+separately.
+
+Outputs (RUNDIR/validation/): altimetry_obs.csv (raw points in the box), colocated.csv,
+stats.json, altimetry.md, and figures altimetry_scatter.png, altimetry_tracks.png,
+altimetry_passes.png.
+
+Statistics (model m, altimeter o, over the n used points):
+  bias = mean(m - o); RMSE = sqrt(mean((m - o)^2)); scatter index SI = RMSE / mean(o);
+  r = Pearson correlation; symmetric slope = sqrt(sum m^2 / sum o^2).
+Points 1 s apart on the same pass are not independent: the number of passes is reported
+next to n, and a week usually gives only a handful of passes.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import math
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+
+IMOS_BASE = "https://imos-data.s3-ap-southeast-2.amazonaws.com/IMOS/SRS/Surface-Waves/Wave-Wind-Altimetry-DM00"
+MISSIONS = ["JASON-3", "SENTINEL-3A", "SENTINEL-3B", "SENTINEL-6A", "SARAL", "CRYOSAT-2", "CFOSAT",
+            "HY-2B", "SWOT", "JASON-2", "HY-2", "JASON-1", "ENVISAT", "ERS-2", "GFO", "TOPEX", "ERS-1", "GEOSAT"]
+# years each mission flew (end None = still flying); used to skip tiles that cannot hold data
+MISSION_YEARS = {"GEOSAT": (1985, 1990), "ERS-1": (1991, 1996), "TOPEX": (1992, 2006), "ERS-2": (1995, 2011),
+                 "GFO": (1998, 2008), "JASON-1": (2001, 2013), "ENVISAT": (2002, 2012), "JASON-2": (2008, 2019),
+                 "CRYOSAT-2": (2010, None), "HY-2": (2011, 2020), "SARAL": (2013, None), "JASON-3": (2016, None),
+                 "SENTINEL-3A": (2016, None), "SENTINEL-3B": (2018, None), "CFOSAT": (2018, None),
+                 "HY-2B": (2018, None), "SENTINEL-6A": (2020, None), "SWOT": (2022, None)}
+OBS_FIELDS = ["time", "mission", "lon", "lat", "hs", "hs_raw", "qc", "hs_std", "n_obs", "dist_coast_km", "depth"]
+PASS_GAP_S = 600          # points further apart in time belong to different passes
+
+
+def active_missions(start, end) -> list[str]:
+    y0, y1 = _dt(start).year, _dt(end).year
+    return [m for m in MISSIONS if MISSION_YEARS.get(m, (0, None))[0] <= y1
+            and (MISSION_YEARS.get(m, (0, None))[1] or 9999) >= y0]
+
+
+def _cache_dir() -> Path:
+    import os
+    d = Path(os.environ.get("SWANAGENT_CACHE", Path.home() / ".cache" / "swanagent")) / "altimetry"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def tile_url(mission: str, lat_south: int, lon_west: int) -> str:
+    """URL of the 1x1 degree tile whose south-west corner is (lon_west, lat_south).
+    Folders hold 20x20 degree blocks; longitudes run 0..360 east."""
+    lon_west %= 360
+    blat = math.floor(lat_south / 20) * 20
+    blon = math.floor(lon_west / 20) * 20
+    folder = f"{abs(blat):03d}{'S' if blat < 0 else 'N'}_{blon:03d}E"
+    tile = f"{abs(lat_south):03d}{'S' if lat_south < 0 else 'N'}-{lon_west:03d}E"
+    return f"{IMOS_BASE}/{mission}/{folder}/IMOS_SRS-Surface-Waves_MW_{mission}_FV02_{tile}-DM00.nc"
+
+
+def _tiles(bbox):
+    lon0, lat0, lon1, lat1 = bbox
+    for la in range(math.floor(lat0), math.ceil(lat1)):
+        for lo in range(math.floor(lon0), math.ceil(lon1)):
+            yield la, lo
+
+
+def _download(url: str, dest: Path, log=None) -> Path | None:
+    if dest.exists() and dest.stat().st_size > 0:
+        return dest
+    try:
+        with urllib.request.urlopen(url, timeout=120) as r:
+            data = r.read()
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 404):        # S3 answers 403 for a missing key without list rights
+            return None
+        raise
+    tmp = dest.with_suffix(".part")
+    tmp.write_bytes(data)
+    tmp.replace(dest)
+    if log:
+        log(f"altimetry: {dest.name} ({len(data) / 1e3:.0f} kB)")
+    return dest
+
+
+def fetch_altimetry(bbox, start, end, missions=None, cache=None, log=None) -> list[dict]:
+    """Every altimeter point in ``bbox`` (lon0, lat0, lon1, lat1; degrees east/north) between
+    ``start`` and ``end``, all quality flags, as dicts with OBS_FIELDS."""
+    import xarray as xr
+    cache = Path(cache) if cache else _cache_dir()
+    t0, t1 = np.datetime64(_dt(start)), np.datetime64(_dt(end))
+    lon0, lat0, lon1, lat1 = (float(v) for v in bbox)
+    rows: list[dict] = []
+    for mission in missions or MISSIONS:
+        for la, lo in _tiles((lon0, lat0, lon1, lat1)):
+            url = tile_url(mission, la, lo)
+            f = _download(url, cache / url.rsplit("/", 1)[1], log)
+            if f is None:
+                continue
+            with xr.open_dataset(f) as ds:
+                s = ds.sel(TIME=slice(t0, t1))
+                if s.TIME.size == 0:
+                    continue
+                lon = ((s.LONGITUDE.values + 180) % 360) - 180
+                lat = s.LATITUDE.values
+                lon_b = lon if lon0 >= -180 and lon1 <= 180 else s.LONGITUDE.values
+                inside = (lon_b >= lon0) & (lon_b <= lon1) & (lat >= lat0) & (lat <= lat1)
+                if not inside.any():
+                    continue
+                g = lambda v: s[v].values[inside].astype(float) if v in s else np.full(int(inside.sum()), np.nan)  # noqa: E731
+                tt = s.TIME.values[inside]
+                cols = dict(hs=g("SWH_KU_CAL"), hs_raw=g("SWH_KU"), qc=g("SWH_KU_quality_control"),
+                            hs_std=g("SWH_KU_std_dev"), n_obs=g("SWH_KU_num_obs"),
+                            dist_coast_km=g("DIST2COAST"), depth=g("BOT_DEPTH"))
+                for i in range(tt.size):
+                    r = dict(time=_from64(tt[i]), mission=mission, lon=float(lon_b[inside][i]),
+                             lat=float(lat[inside][i]))
+                    r.update({k: float(v[i]) for k, v in cols.items()})
+                    rows.append(r)
+    rows.sort(key=lambda r: (r["time"], r["mission"]))
+    return rows
+
+
+def write_obs_csv(rows, path) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=OBS_FIELDS, extrasaction="ignore")
+        w.writeheader()
+        for r in rows:
+            w.writerow({**r, "time": r["time"].strftime("%Y-%m-%dT%H:%M:%S")})
+    return path
+
+
+def read_obs_csv(path) -> list[dict]:
+    out = []
+    with Path(path).open() as fh:
+        for r in csv.DictReader(fh):
+            d = {k: (float(v) if v not in ("", "nan") else float("nan")) for k, v in r.items()
+                 if k not in ("time", "mission")}
+            d["time"] = _dt(r["time"])
+            d["mission"] = r["mission"]
+            out.append(d)
+    return out
+
+
+def _dt(v) -> datetime:
+    if isinstance(v, datetime):
+        return v.replace(tzinfo=None)
+    return datetime.fromisoformat(str(v).replace("Z", "").replace(" ", "T"))
+
+
+def _from64(t) -> datetime:
+    return datetime(1970, 1, 1) + timedelta(seconds=round(float(t.astype("datetime64[ms]").astype("int64")) / 1000))
+
+
+def assign_passes(rows) -> None:
+    """Number the passes: same mission, consecutive points closer than PASS_GAP_S."""
+    last: dict[str, tuple[datetime, int]] = {}
+    n = 0
+    for r in sorted(rows, key=lambda r: r["time"]):
+        prev = last.get(r["mission"])
+        if prev is None or (r["time"] - prev[0]).total_seconds() > PASS_GAP_S:
+            n += 1
+            pid = n
+        else:
+            pid = prev[1]
+        r["pass"] = pid
+        last[r["mission"]] = (r["time"], pid)
+
+
+# ---------------------------------------------------------------------------
+# model side
+# ---------------------------------------------------------------------------
+@dataclass
+class Grid:
+    name: str
+    x: np.ndarray
+    y: np.ndarray
+    times: list
+    hs: np.ndarray                  # (nt, ny, nx), NaN where dry / exception
+    res: float = field(init=False)
+
+    def __post_init__(self):
+        self.res = float(min(np.min(np.diff(self.x)), np.min(np.diff(self.y)))) if self.x.size > 1 else 1e9
+
+    def sample(self, x, y, t: datetime, spinup_h: float = 0.0):
+        """Bilinear in space, linear in time; NaN outside the grid/time span (less the first
+        ``spinup_h`` hours) or next to a dry cell."""
+        if not (self.x[0] <= x <= self.x[-1] and self.y[0] <= y <= self.y[-1]):
+            return float("nan")
+        if self.times and (t - self.times[0]).total_seconds() < spinup_h * 3600:
+            return float("nan")
+        i = min(int(np.searchsorted(self.x, x, "right")) - 1, self.x.size - 2)
+        j = min(int(np.searchsorted(self.y, y, "right")) - 1, self.y.size - 2)
+        fx = (x - self.x[i]) / (self.x[i + 1] - self.x[i])
+        fy = (y - self.y[j]) / (self.y[j + 1] - self.y[j])
+        if len(self.times) <= 1:
+            ks, ws = [0], [1.0]
+        else:
+            ts = np.array([(tt - self.times[0]).total_seconds() for tt in self.times])
+            s = (t - self.times[0]).total_seconds()
+            if s < ts[0] or s > ts[-1]:
+                return float("nan")
+            k = min(int(np.searchsorted(ts, s, "right")) - 1, ts.size - 2)
+            w = (s - ts[k]) / (ts[k + 1] - ts[k])
+            ks, ws = [k, k + 1], [1 - w, w]
+        val = 0.0
+        for k, wk in zip(ks, ws):
+            c = self.hs[k, j:j + 2, i:i + 2]
+            if not np.all(np.isfinite(c)):
+                return float("nan")
+            val += wk * ((1 - fx) * (1 - fy) * c[0, 0] + fx * (1 - fy) * c[0, 1]
+                         + (1 - fx) * fy * c[1, 0] + fx * fy * c[1, 1])
+        return float(val)
+
+
+def model_grids(rundir, nested=True) -> list[Grid]:
+    """Hs map grids of the run and (if ``nested``) its nested runs, finest first."""
+    from .plots import load_run
+    rundir = Path(rundir)
+    folders = [rundir]
+    if nested:
+        folders += sorted(p for p in rundir.iterdir() if p.is_dir() and any(p.glob("*.swn")))
+    grids = []
+    for f in folders:
+        try:
+            run = load_run(f)
+        except FileNotFoundError:
+            continue
+        for m in run.maps[:1]:
+            hs = m["HS"].astype(float).copy()
+            bad = ~np.isfinite(hs) | (hs < 0)
+            if m.has("DEP"):
+                bad |= ~(m["DEP"] > 0)
+            hs[bad] = np.nan
+            grids.append(Grid(f"{run.name}", np.asarray(m.x, float), np.asarray(m.y, float), list(m.times), hs))
+    grids.sort(key=lambda g: g.res)
+    return grids
+
+
+def run_info(rundir):
+    """(bbox, start, end, spherical) of the outermost grid of a run."""
+    from .plots import load_run
+    run = load_run(rundir)
+    if not run.maps:
+        raise ValueError(f"{rundir}: the run wrote no Hs map table (FRAME/grid TABLE with XP YP HS)")
+    m = run.maps[0]
+    bbox = (float(m.x.min()), float(m.y.min()), float(m.x.max()), float(m.y.max()))
+    t0, t1 = (m.times[0], m.times[-1]) if m.times else (None, None)
+    return bbox, t0, t1, run.spherical
+
+
+class ERA5Hs:
+    """ERA5 Hs (netCDF from ``swanagent.fetch era5``) sampled like the model: bilinear in
+    space where all four cells hold wave data, else the nearest wave cell within 0.3 degree."""
+    VAR = "significant_height_of_combined_wind_waves_and_swell"
+
+    def __init__(self, path):
+        import xarray as xr
+        ds = xr.open_dataset(path)
+        v = ds[self.VAR] if self.VAR in ds else ds["swh"]
+        tname = "time" if "time" in v.dims else "valid_time"
+        v = v.sortby("latitude").sortby("longitude").load()
+        self.lat = v.latitude.values.astype(float)
+        self.lon = ((v.longitude.values + 180) % 360) - 180
+        self.t = np.array([_from64(t) for t in v[tname].values])
+        self.ts = np.array([(t - self.t[0]).total_seconds() for t in self.t])
+        self.h = v.values.astype(float)               # (nt, nlat, nlon)
+
+    def sample(self, lon, lat, t):
+        s = (t - self.t[0]).total_seconds()
+        if s < self.ts[0] or s > self.ts[-1]:
+            return float("nan")
+        k = min(int(np.searchsorted(self.ts, s, "right")) - 1, self.ts.size - 2)
+        w = (s - self.ts[k]) / (self.ts[k + 1] - self.ts[k])
+        h = (1 - w) * self.h[k] + w * self.h[k + 1]
+        i = int(np.searchsorted(self.lon, lon, "right")) - 1
+        j = int(np.searchsorted(self.lat, lat, "right")) - 1
+        if 0 <= i < self.lon.size - 1 and 0 <= j < self.lat.size - 1:
+            c = h[j:j + 2, i:i + 2]
+            if np.all(np.isfinite(c)):
+                fx = (lon - self.lon[i]) / (self.lon[i + 1] - self.lon[i])
+                fy = (lat - self.lat[j]) / (self.lat[j + 1] - self.lat[j])
+                return float((1 - fx) * (1 - fy) * c[0, 0] + fx * (1 - fy) * c[0, 1]
+                             + (1 - fx) * fy * c[1, 0] + fx * fy * c[1, 1])
+        LO, LA = np.meshgrid(self.lon, self.lat)
+        d = np.hypot((LO - lon) * math.cos(math.radians(lat)), LA - lat)
+        d[~np.isfinite(h)] = np.inf
+        jj, ii = np.unravel_index(np.argmin(d), d.shape)
+        return float(h[jj, ii]) if d[jj, ii] <= 0.3 else float("nan")
+
+
+# ---------------------------------------------------------------------------
+# colocation and statistics
+# ---------------------------------------------------------------------------
+def colocate(rows, grids, *, min_coast_km=15.0, qc_ok=(1,), spinup_h=12.0, era5=None,
+             max_hs=20.0) -> list[dict]:
+    """Add model Hs (and ERA5 Hs) to each altimeter point and a ``use`` / ``why`` verdict.
+    ``grids`` may hold several runs (e.g. consecutive months): finest grid first, and the
+    first grid that covers the point in space and time (after its spin-up) wins."""
+    out = []
+    for r in rows:
+        r = dict(r)
+        r["model_hs"], r["grid"] = float("nan"), ""
+        for g in grids:
+            v = g.sample(r["lon"], r["lat"], r["time"], spinup_h)
+            if np.isfinite(v):
+                r["model_hs"], r["grid"] = v, g.name
+                break
+        r["era5_hs"] = era5.sample(r["lon"], r["lat"], r["time"]) if era5 is not None else float("nan")
+        why = ""
+        if not np.isfinite(r["hs"]) or r["hs"] <= 0 or r["hs"] > max_hs:
+            why = "no valid altimeter Hs"
+        elif not (np.isfinite(r["qc"]) and int(r["qc"]) in qc_ok):
+            why = f"quality flag {r['qc']:g}"
+        elif not np.isfinite(r["model_hs"]):
+            spun = any(np.isfinite(g.sample(r["lon"], r["lat"], r["time"])) for g in grids)
+            why = "spin-up" if spun else "outside wet model grid"
+        elif np.isfinite(r["dist_coast_km"]) and r["dist_coast_km"] < min_coast_km:
+            why = f"within {min_coast_km:g} km of coast"
+        r["use"] = why == ""
+        r["why"] = why or "used"
+        out.append(r)
+    assign_passes(out)
+    return out
+
+
+def stats(m, o) -> dict:
+    m, o = np.asarray(m, float), np.asarray(o, float)
+    ok = np.isfinite(m) & np.isfinite(o)
+    m, o = m[ok], o[ok]
+    n = int(m.size)
+    if n == 0:
+        return dict(n=0)
+    d = m - o
+    rmse = float(np.sqrt(np.mean(d ** 2)))
+    return dict(n=n, obs_mean=float(o.mean()), model_mean=float(m.mean()), bias=float(d.mean()),
+                rmse=rmse, si=rmse / float(o.mean()),
+                r=float(np.corrcoef(m, o)[0, 1]) if n > 2 and o.std() > 0 and m.std() > 0 else float("nan"),
+                slope=float(np.sqrt(np.sum(m ** 2) / np.sum(o ** 2))))
+
+
+def summarise(col: list[dict], min_coast_km: float) -> dict:
+    used = [r for r in col if r["use"]]
+    near = [r for r in col if r["why"].startswith("within") and np.isfinite(r["model_hs"])]
+    res = dict(min_coast_km=min_coast_km, n_points_in_box=len(col),
+               n_passes=len({r["pass"] for r in used}),
+               missions=sorted({r["mission"] for r in used}),
+               excluded={}, swan=stats([r["model_hs"] for r in used], [r["hs"] for r in used]),
+               swan_near_coast=stats([r["model_hs"] for r in near], [r["hs"] for r in near]))
+    for r in col:
+        if not r["use"]:
+            res["excluded"][r["why"]] = res["excluded"].get(r["why"], 0) + 1
+    if any(np.isfinite(r.get("era5_hs", np.nan)) for r in used):
+        both = [r for r in used if np.isfinite(r["era5_hs"])]
+        res["era5"] = stats([r["era5_hs"] for r in both], [r["hs"] for r in both])
+        res["swan_same_points"] = stats([r["model_hs"] for r in both], [r["hs"] for r in both])
+    passes = []
+    for pid in sorted({r["pass"] for r in used}):
+        p = [r for r in used if r["pass"] == pid]
+        s = stats([r["model_hs"] for r in p], [r["hs"] for r in p])
+        s.update(pass_id=pid, mission=p[0]["mission"], time=p[len(p) // 2]["time"].strftime("%Y-%m-%d %H:%M"),
+                 grids=sorted({r["grid"] for r in p}))
+        if "era5" in res:
+            s["era5_bias"] = stats([r["era5_hs"] for r in p], [r["hs"] for r in p]).get("bias")
+        passes.append(s)
+    res["passes"] = passes
+    res["by_mission"] = {ms: stats([r["model_hs"] for r in used if r["mission"] == ms],
+                                   [r["hs"] for r in used if r["mission"] == ms]) for ms in res["missions"]}
+    return res
+
+
+def _fmt(s, key, f="{:+.2f}"):
+    v = s.get(key)
+    return "–" if v is None or (isinstance(v, float) and not np.isfinite(v)) else f.format(v)
+
+
+def report_md(res: dict, title: str) -> str:
+    L = [f"# Altimetry check: {title}", ""]
+    s = res["swan"]
+    if not s.get("n"):
+        L += ["No usable altimeter points: " + ", ".join(f"{k} {v}" for k, v in res["excluded"].items()), ""]
+        return "\n".join(L)
+    L += [f"{s['n']} altimeter points from {res['n_passes']} passes ({', '.join(res['missions'])}), "
+          f"at least {res['min_coast_km']:g} km from the coast.", "",
+          "| Source | n | mean obs (m) | mean model (m) | bias (m) | RMSE (m) | SI | r | slope |",
+          "|---|---|---|---|---|---|---|---|---|"]
+
+    def row(name, st):
+        return (f"| {name} | {st.get('n', 0)} | {_fmt(st, 'obs_mean', '{:.2f}')} | {_fmt(st, 'model_mean', '{:.2f}')} | "
+                f"{_fmt(st, 'bias')} | {_fmt(st, 'rmse', '{:.2f}')} | {_fmt(st, 'si', '{:.2f}')} | "
+                f"{_fmt(st, 'r', '{:.2f}')} | {_fmt(st, 'slope', '{:.2f}')} |")
+    L.append(row("SWAN", s))
+    if "era5" in res:
+        if res["swan_same_points"].get("n") != s["n"]:
+            L.append(row("SWAN (points with ERA5)", res["swan_same_points"]))
+        L.append(row("ERA5 (forcing)", res["era5"]))
+    if res["swan_near_coast"].get("n"):
+        L.append(row(f"SWAN, < {res['min_coast_km']:g} km from coast (not trusted)", res["swan_near_coast"]))
+    L += ["", "## Passes", "", "| pass | mission | time (UTC) | n | mean obs | bias SWAN | bias ERA5 | grid |",
+          "|---|---|---|---|---|---|---|---|"]
+    for p in res["passes"]:
+        L.append(f"| {p['pass_id']} | {p['mission']} | {p['time']} | {p['n']} | {_fmt(p, 'obs_mean', '{:.2f}')} | "
+                 f"{_fmt(p, 'bias')} | {_fmt(p, 'era5_bias')} | {', '.join(p['grids'])} |")
+    L += ["", "Excluded points: " + (", ".join(f"{k}: {v}" for k, v in sorted(res["excluded"].items())) or "none"), "",
+          "Bias = mean(model - altimeter); SI = RMSE / mean altimeter Hs; slope = sqrt(sum m² / sum o²). "
+          "Points one second apart on a pass are not independent, so judge by the number of passes too.", "",
+          "Altimetry: IMOS / Ribal & Young multi-mission altimeter database, calibrated Ku-band Hs "
+          "(CC BY 4.0, sourced from Australia's Integrated Marine Observing System).", ""]
+    return "\n".join(L)
+
+
+def write_colocated(col, path):
+    keys = OBS_FIELDS + ["pass", "grid", "model_hs", "era5_hs", "use", "why"]
+    with Path(path).open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
+        w.writeheader()
+        for r in col:
+            w.writerow({**{k: (f"{v:.4f}" if isinstance(v, float) else v) for k, v in r.items()},
+                        "time": r["time"].strftime("%Y-%m-%dT%H:%M:%S")})
+
+
+# ---------------------------------------------------------------------------
+# figures
+# ---------------------------------------------------------------------------
+def plot_scatter(col, res, out, title=""):
+    from .plots import _mpl, _save, SERIES, REF_GREY
+    plt = _mpl()
+    used = [r for r in col if r["use"]]
+    near = [r for r in col if r["why"].startswith("within") and np.isfinite(r["model_hs"])]
+    panels = [("model_hs", "SWAN", res["swan"])]
+    if "era5" in res:
+        panels.append(("era5_hs", "ERA5 (forcing)", res["era5"]))
+    fig, axs = plt.subplots(1, len(panels), figsize=(4.3 * len(panels) + 0.6, 4.4), squeeze=False)
+    vals = [r["hs"] for r in used + near] + [r[k] for k, _, _ in panels for r in used if np.isfinite(r[k])]
+    lim = (0, max(vals) * 1.12 if vals else 1)
+    missions = res["missions"]
+    for ax, (k, lab, st) in zip(axs[0], panels):
+        ax.plot(lim, lim, color=REF_GREY, lw=1, ls="--", zorder=1)
+        if k == "model_hs" and near:
+            ax.scatter([r["hs"] for r in near], [r[k] for r in near], s=16, facecolor="none", edgecolor="#b5b5b5",
+                       lw=0.8, zorder=2, label=f"< {res['min_coast_km']:g} km from coast (not scored)")
+        for i, ms in enumerate(missions):
+            p = [r for r in used if r["mission"] == ms and np.isfinite(r[k])]
+            ax.scatter([r["hs"] for r in p], [r[k] for r in p], s=20, color=SERIES[i % len(SERIES)],
+                       edgecolor="white", lw=0.5, zorder=3, label=ms)
+        if st.get("n"):
+            ax.text(0.04, 0.96, f"bias {st['bias']:+.2f} m\nRMSE {st['rmse']:.2f} m\nSI {st['si']:.2f}\n"
+                    f"r {st['r']:.2f}\nn {st['n']} ({res['n_passes']} passes)",
+                    transform=ax.transAxes, va="top", fontsize=8)
+        ax.set_xlim(lim)
+        ax.set_ylim(lim)
+        ax.set_aspect("equal")
+        ax.set_xlabel("Altimeter Hs (m)")
+        ax.set_ylabel(f"{lab} Hs (m)")
+        ax.grid(True)
+    axs[0][0].legend(fontsize=7, loc="lower right")
+    fig.suptitle(f"{title}: model vs satellite altimetry (dashed: 1:1)", x=0.02, y=0.98, ha="left", fontsize=10)
+    return _save(fig, out)
+
+
+def plot_tracks(col, res, rundir, out, title=""):
+    """Altimeter points on the run's domain, coloured by SWAN minus altimeter."""
+    from .plots import _mpl, _save, _draw_land_and_depth, _setup_xy_axes, _draw_nests, _halo, load_run
+    plt = _mpl()
+    from matplotlib.colors import TwoSlopeNorm
+    run = load_run(rundir)
+    m = run.maps[0]
+    fig, ax = plt.subplots(figsize=(7.4, 6.2))
+    ax.set_facecolor("#f4f6f8")
+    _draw_land_and_depth(ax, run, m, contours=True)
+    _draw_nests(ax, run, label=False)
+    other = [r for r in col if not r["use"]]
+    ax.scatter([r["lon"] for r in other], [r["lat"] for r in other], s=10, facecolor="none",
+               edgecolor="#8a8a8a", lw=0.7, zorder=5, label="not scored (coast, flag, spin-up)")
+    used = [r for r in col if r["use"]]
+    sc = None
+    if used:
+        d = np.array([r["model_hs"] - r["hs"] for r in used])
+        lim = max(0.25, float(np.nanmax(np.abs(d))))
+        sc = ax.scatter([r["lon"] for r in used], [r["lat"] for r in used], c=d, cmap="RdBu_r",
+                        norm=TwoSlopeNorm(0, -lim, lim), s=26, edgecolor="#333333", lw=0.4, zorder=6)
+        cb = fig.colorbar(sc, ax=ax, shrink=0.8, pad=0.02)
+        cb.set_label("SWAN − altimeter Hs (m)")
+    for p in res["passes"]:
+        pts = [r for r in used if r["pass"] == p["pass_id"]]
+        r0 = max(pts, key=lambda r: r["lat"])
+        ax.annotate(f"{p['mission']}\n{p['time'][5:]}", (r0["lon"], r0["lat"]), xytext=(4, 2),
+                    textcoords="offset points", fontsize=6.5, path_effects=_halo(), zorder=7)
+    _setup_xy_axes(ax, run, m.x, m.y)
+    ax.legend(fontsize=7, loc="lower left")
+    ax.set_title(f"{title}: altimeter tracks (filled: scored, colour = SWAN − altimeter)", loc="left")
+    return _save(fig, out)
+
+
+def plot_passes(col, res, out, title=""):
+    """Hs along each scored pass: altimeter dots, SWAN line, ERA5 dashed."""
+    from .plots import _mpl, _save, SERIES, REF_GREY
+    plt = _mpl()
+    pids = [p["pass_id"] for p in res["passes"]]
+    if not pids:
+        return None
+    n = len(pids)
+    nc = min(3, n)
+    nr = math.ceil(n / nc)
+    fig, axs = plt.subplots(nr, nc, figsize=(3.6 * nc, 2.7 * nr), squeeze=False, sharey=True)
+    for ax in axs.flat[n:]:
+        ax.set_visible(False)
+    for ax, pid, p in zip(axs.flat, pids, res["passes"]):
+        pts = sorted([r for r in col if r["pass"] == pid], key=lambda r: r["lat"])
+        lat = np.array([r["lat"] for r in pts])
+        near = np.array([r["why"].startswith("within") for r in pts])
+        for i in np.where(near)[0]:
+            ax.axvspan(lat[i] - 0.03, lat[i] + 0.03, color="#eeeeee", lw=0, zorder=0)
+        use = np.array([r["use"] for r in pts])
+        ax.plot(lat, [r["model_hs"] for r in pts], color=SERIES[0], lw=2, label="SWAN", zorder=3)
+        if "era5" in res:
+            ax.plot(lat, [r["era5_hs"] for r in pts], color=SERIES[1], lw=1.6, ls="--", label="ERA5", zorder=2)
+        hs = np.array([r["hs"] for r in pts])
+        ax.scatter(lat[use], hs[use], s=14, color="#222222", zorder=4, label="altimeter")
+        ax.scatter(lat[~use], hs[~use], s=14, facecolor="none", edgecolor=REF_GREY, lw=0.8, zorder=4,
+                   label="altimeter, not scored")
+        ax.set_title(f"{p['mission']} {p['time']}  bias {p['bias']:+.2f} m", loc="left", fontsize=8)
+        ax.set_xlabel("Latitude (°)")
+        ax.grid(True, axis="y")
+    for row in axs:
+        row[0].set_ylabel("Hs (m)")
+    ymax = max([r["hs"] for r in col if r["use"]] + [r["model_hs"] for r in col if np.isfinite(r["model_hs"])])
+    axs[0][0].set_ylim(0, min(ymax * 1.25, 15))
+    axs.flat[0].legend(fontsize=6.5, loc="lower left")
+    fig.suptitle(f"{title}: Hs along each altimeter pass (grey band: within {res['min_coast_km']:g} km of the coast)",
+                 x=0.02, y=1.0 + 0.12 / nr, ha="left", fontsize=10)
+    return _save(fig, out)
+
+
+# ---------------------------------------------------------------------------
+def validate_run(rundirs, *, obs=None, outdir=None, min_coast_km=15.0, qc_ok=(1,), spinup_h=12.0,
+                 missions=None, era5=None, plots=True, nested=True, title=None, log=None) -> dict:
+    """Fetch (or read the ``obs`` CSV), colocate, score and draw. ``rundirs`` is one run
+    folder or several (e.g. consecutive months of the same site), scored together.
+    Writes into ``outdir`` (default RUNDIR/validation of the first run); returns the stats."""
+    if isinstance(rundirs, (str, Path)):
+        rundirs = [rundirs]
+    rundirs = [Path(r) for r in rundirs]
+    outdir = Path(outdir) if outdir else rundirs[0] / "validation"
+    outdir.mkdir(parents=True, exist_ok=True)
+    infos = [run_info(r) for r in rundirs]
+    if not all(i[3] for i in infos):
+        raise ValueError("altimetry needs runs in lon/lat (coordinates: spherical)")
+    bbox = (min(i[0][0] for i in infos), min(i[0][1] for i in infos),
+            max(i[0][2] for i in infos), max(i[0][3] for i in infos))
+    starts = [i[1] for i in infos if i[1] is not None]
+    ends = [i[2] for i in infos if i[2] is not None]
+    t0, t1 = (min(starts), max(ends)) if starts else (None, None)
+    if obs:
+        rows = read_obs_csv(obs)
+    else:
+        if t0 is None:
+            raise ValueError("stationary run: give the altimetry CSV (--obs) for the period it stands for")
+        rows = fetch_altimetry(bbox, t0, t1, missions=missions or active_missions(t0, t1), log=log)
+        write_obs_csv(rows, outdir / "altimetry_obs.csv")
+    e5 = None
+    if era5 == "auto":
+        from .fetch import era5 as fetch_era5
+        p = outdir / "era5_baseline.nc"
+        if not p.exists():
+            fetch_era5(bbox, t0, t1, p, log=log or (lambda *_: None))
+        e5 = ERA5Hs(p)
+    elif era5:
+        e5 = ERA5Hs(era5)
+    grids = []
+    for r in rundirs:
+        grids += model_grids(r, nested=nested)
+    grids.sort(key=lambda g: g.res)
+    col = colocate(rows, grids, min_coast_km=min_coast_km, qc_ok=tuple(qc_ok), spinup_h=spinup_h, era5=e5)
+    res = summarise(col, min_coast_km)
+    res.update(runs=[str(r) for r in rundirs], bbox=bbox, start=str(t0), end=str(t1),
+               grids=sorted({g.name for g in grids}), qc_ok=list(qc_ok), spinup_h=spinup_h)
+    write_colocated(col, outdir / "colocated.csv")
+    (outdir / "stats.json").write_text(json.dumps(res, indent=1, default=str))
+    title = title or (grids[-1].name if grids else rundirs[0].name)
+    (outdir / "altimetry.md").write_text(report_md(res, title))
+    res["figures"] = []
+    if plots and res["swan"].get("n"):
+        for fn, args in ((plot_scatter, (col, res, outdir / "altimetry_scatter.png", title)),
+                         (plot_tracks, (col, res, rundirs[0], outdir / "altimetry_tracks.png", title)),
+                         (plot_passes, (col, res, outdir / "altimetry_passes.png", title))):
+            try:
+                f = fn(*args)
+                if f:
+                    res["figures"].append(str(f))
+            except ImportError:
+                break
+            except Exception as e:  # noqa: BLE001 - figures must not sink the numbers
+                if log:
+                    log(f"figure {fn.__name__} failed: {type(e).__name__}: {e}")
+    return res

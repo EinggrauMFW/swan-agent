@@ -112,6 +112,9 @@ waves: {series: [{time: 2024-03-08T00:00, hs: 1.0, tp: 8, dir: 260, spread: 25},
   # or {series: waves.csv}                CSV with columns time,hs,tp,dir[,spread]; TPAR file on all open sides
   # or {era5: data/era5.nc, spacing: 0.25, sides: [S, E, W]}
   #                                       ERA5 Hs/Tp/mean dir/spread every `spacing` deg along the open sides
+  # or {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}
+  #                                       ERA5 2D spectra (30 freq x 24 dir) at the same points, one SWAN
+  #                                       spectral file each: keeps swell + wind sea apart (pip install .[spectra])
   # sides: auto = sides facing the (Hs-weighted mean) wave direction, or a list
 ```
 
@@ -235,12 +238,28 @@ into `RUNDIR/figures` (nested runs into their own sub-folder) and lists them in 
 
 "Peak time" is the map (or point) output time with the highest mean Hs.
 
+#### Check against satellite altimetry
+
+`swanagent validate RUNDIR` compares the run's Hs map with significant wave height measured
+by satellite radar altimeters along their tracks (lon/lat runs with a map table). It
+downloads the IMOS / Ribal & Young multi-mission altimeter database from AWS S3 (all
+missions since 1985, calibrated against buoys, no key), matches each altimeter point to the
+model in space and time, and writes `RUNDIR/validation/`: `altimetry.md` (bias, RMSE,
+scatter index, correlation, per pass), `stats.json`, `colocated.csv` and three figures
+(scatter, track map coloured by model minus altimeter, Hs along each pass).
+`--era5 auto` (or an ERA5 file) also scores the ERA5 forcing at the same points, which shows
+whether SWAN improves on its own boundary data. Altimeter points within 15 km of the coast
+(`--min-coast-km`) are drawn but not scored, since land spoils the radar echo. Several run
+folders (e.g. consecutive months) are scored together. Details: [docs/validation.md](docs/validation.md).
+
 #### Long runs on GitHub
 
 `.github/workflows/site-run.yml` builds SWAN (OpenMP) and runs requests on GitHub's
 runners when you push a branch named `run/<anything>` with a `runs/` folder; see
-[docs/site-runs.md](docs/site-runs.md). `python -m swanagent.fetch era5|gmrt|tide`
-downloads the open data a request needs (ERA5 from ARCO on Google Cloud, GMRT, STOFS).
+[docs/site-runs.md](docs/site-runs.md). `python -m swanagent.fetch era5|gmrt|tide|altimetry`
+downloads the open data a request needs (ERA5 from ARCO on Google Cloud, GMRT, STOFS, IMOS altimetry);
+`fetch era5-spectra` gets ERA5 2D wave spectra from the Copernicus CDS and needs a CDS key
+(`~/.cdsapirc`, or the `CDSAPI_KEY` repository secret on GitHub).
 
 ## Use it from Claude
 
@@ -274,7 +293,7 @@ defaults; they are within 25% of the buoy measurements.
 ## Not covered yet
 
 Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D); currents
-(tidal or otherwise); WAVEWATCH III or ERA5 2D spectra at the boundary;
+(tidal or otherwise); WAVEWATCH III spectra at the boundary;
 rotated or curvilinear nests; plots of unstructured-mesh maps. A swangen spec (`swanagent run`) can still reach SWAN
 features the request format leaves out.
 
