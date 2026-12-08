@@ -1,6 +1,6 @@
 name: long-run
 # Long SWAN runs on GitHub: push a branch named run/<anything> that holds
-# runs/<case>/request.yaml (plus its data). Every request found is run with
+# cases/<case>/request.yaml (plus its data). Every request found is run with
 # figures, and each run folder is uploaded as an artifact (minus the big map tables).
 on:
   push:
@@ -28,8 +28,9 @@ jobs:
       - run: pip install -e ".[plot,era5]"
       - name: Run every request
         run: |
-          mkdir -p out
-          for req in runs/*/request.yaml; do
+          shopt -s nullglob; mkdir -p out; reqs=(cases/*/request.yaml)
+          [ ${#reqs[@]} -gt 0 ] || { echo "no cases/*/request.yaml on this branch"; exit 1; }
+          for req in "${reqs[@]}"; do
             case=$(basename "$(dirname "$req")")
             echo "::group::$case"
             swanagent request "$req" -o "out/$case" --threads "$(nproc)" --timeout 14400 || echo "$case: status FAIL" >> out/FAILED
