@@ -61,7 +61,7 @@ From Python: `from swanagent.pipeline import run_request, run_spec`.
 ```yaml
 name: beach1                       # <= 16 chars, used for file names
 domain: {origin: [0, 0], length: [4000, 2000], resolution: 50, angle: 0}   # metres
-bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15} or {file: {...}}
+bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15}, {file: {...}}, {esri: grid.asc}
 water_level: 0.3                   # optional, m above datum
 waves: {hs: 2.0, tp: 10, dir: 250, spread: 25, gamma: 3.3, sides: auto}   # or {file: spectra.bnd}
 wind: {speed: 12, dir: 260}        # optional
@@ -73,11 +73,73 @@ map: true                          # whole-grid table, for plots
 
 Directions are nautical, *coming from*, clockwise from north. Depth is positive below
 datum, negative on land. Every choice the builder makes (grid, spectral grid, boundary
-sides, physics) is listed as an `assumption:` line in the report.
+sides, physics, time step, scheme) is listed as an `assumption:` line in the report.
+Relative file paths are read from the request file's folder.
 
-The simple request format is cartesian and stationary. Spherical, non-stationary runs with
-ERA5 forcing and GMRT/GEBCO bathymetry are built as full swangen specs using the providers in
-`swanagent/providers.py` (`ElevationGrid`, `ERA5WindFile`, `ERA5BoundaryTPAR`).
+#### Lon/lat (spherical) grids
+
+```yaml
+coordinates: spherical
+domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution: 0.01}   # degrees; or resolution_m: 1000
+bathymetry: {esri: {path: data/gmrt.asc, stride: 2}}   # ESRI ASCII elevation (GMRT, GEBCO export), positive up
+points: [{name: PORT, lon: 106.535, lat: -6.9997}]     # lon/lat or x/y
+```
+
+`resolution_m` converts metres to degrees at the domain's mid latitude. Spherical grids
+are unrotated.
+
+#### Time-varying (non-stationary) runs
+
+Add a `time` block; wind and boundary waves may then change in time.
+
+```yaml
+time:
+  start: 2024-03-08T00:00          # UTC
+  end: 2024-03-14T00:00
+  step: 20 min                     # computational step (default 10 min; bare numbers are minutes)
+  output: 1 hr                     # points and transects (default 1 hr)
+  map_output: 6 hr                 # map (default 3 hr; maps get big)
+  nest_output: 1 hr                # boundary spectra for nests (default = output)
+  spinup: true                     # stationary run at the start time first (default)
+wind: {series: [{time: 2024-03-08T00:00, speed: 5, dir: 250}, {time: 2024-03-09T00:00, speed: 15, dir: 270}]}
+  # or {speed: 12, dir: 260}              constant
+  # or {series: wind.csv}                 CSV with columns time,speed,dir (uniform in space)
+  # or {era5: data/era5.nc}               ERA5 hourly 10 m wind on its own grid (pip install .[era5])
+waves: {series: [{time: 2024-03-08T00:00, hs: 1.0, tp: 8, dir: 260, spread: 25}, ...], sides: auto}
+  # or {hs: 2, tp: 10, dir: 250}          constant
+  # or {series: waves.csv}                CSV with columns time,hs,tp,dir[,spread]; TPAR file on all open sides
+  # or {era5: data/era5.nc, spacing: 0.25, sides: [S, E, W]}
+  #                                       ERA5 Hs/Tp/mean dir/spread every `spacing` deg along the open sides
+  # sides: auto = sides facing the (Hs-weighted mean) wave direction, or a list
+```
+
+Series are interpolated linearly in time (directions as vectors) onto their smallest step
+and must cover the whole run. Tables get a `TIME` column; the report shows the last time
+step plus, for each point, the highest Hs of the run and when it happened. When the
+Courant number (deep-water group speed x step / cell size) is above ~10 the builder picks
+the first-order `PROP BSBT` scheme, because SWAN 41.51 stops on its default higher-order
+scheme there; a shorter `step` keeps the higher-order scheme.
+
+#### Nested grids
+
+```yaml
+nests:
+  - name: harbour                  # <= 16 chars; becomes a sub-folder of the run folder
+    domain: {origin: [14000, 3000], length: [4000, 4000], resolution: 100}
+    bathymetry: {...}              # optional, default: the main grid's
+    physics: coastal               # optional, default: the main grid's
+    points: [...]                  # outputs of the nested run
+    transects: [...]
+    map: true
+```
+
+The main (coarse) run writes 2D spectra along each nest's outline (`NGRID` + `NESTOUT`);
+each nested run then reads them on all four sides (`BOUN NEST`), with the same wind, times
+and physics. Nests must lie inside the main grid, be unrotated, and have cells no larger
+than the main grid's. After each nested run the agent compares Hs on the nest's outer ring
+with the coarse run's map at the same times (`nest_boundary` check; WARN above a 10% median
+difference). The report has one section per run; the overall status is the worst of them.
+Example: `examples/storm_nested.yaml` (12-hour synthetic storm, about 2 minutes).
 
 ## Use it from Claude
 
@@ -92,10 +154,11 @@ request, runs it and reports the result with its assumptions.
 pytest -q
 ```
 
-Without SWAN and test data, 22 tests run (generator, request builder, checker on synthetic
-data). Two more groups switch on by themselves:
+Without SWAN and test data, 36 tests run (generator, request builder, time series, nesting,
+checker on synthetic data). Two more groups switch on by themselves:
 
-- with a SWAN executable: two small end-to-end SWAN runs;
+- with a SWAN executable: three small end-to-end SWAN runs, one of them a 3-hour storm with
+  a nested grid;
 - with `SWAN_REPO` pointing at a folder holding the SWAN test-case tarballs (`refrac.tar.gz`,
   `shoal.tar.gz`, `slancur.tar.gz`, `ring.tar.gz`, `haringvliet.tar.gz`, `f32harin.tar.gz`,
   from the SWAN test bench, not included here): byte-for-byte `.swn` regeneration of the 11
@@ -106,6 +169,13 @@ pipeline (about 8 minutes). Last result: 10 PASS, 2 WARN, 0 FAIL; see
 [docs/benchmarks.md](docs/benchmarks.md). The two warnings are the Haringvliet field runs,
 which differ from their 41.41 reference outputs because SWAN 41.51 changed the GEN3 and TRIAD
 defaults; they are within 25% of the buoy measurements.
+
+## Not covered yet
+
+Obstacles (breakwaters), wave setup, diffraction, vegetation, mud and ice; tides and
+time-varying water level or currents; WAVEWATCH III or ERA5 2D spectra at the boundary;
+rotated or curvilinear nests; plots. A swangen spec (`swanagent run`) can still reach SWAN
+features the request format leaves out.
 
 ## Licence
 

@@ -1,6 +1,6 @@
 ---
 name: swan-wave-model
-description: Run a SWAN spectral wave model from a plain-language request (site, depth, waves, wind, output points) and report Hs, period and direction. Use for wave modelling, nearshore wave transformation or SWAN benchmark runs.
+description: Run a SWAN spectral wave model from a plain-language request (site, depth, waves, wind, output points; storms that change in time; a fine grid nested in a coarse one; lon/lat sites) and report Hs, period and direction. Use for wave modelling, nearshore wave transformation, storm hindcasts or SWAN benchmark runs.
 ---
 
 # SWAN wave modelling
@@ -30,6 +30,16 @@ If the second line fails there is no SWAN executable. Tell the user, then either
    - If the user gives no output points, add 2 to 4 that answer their question (offshore,
      mid-way, nearshore) and a transect along the main wave direction.
    - Anything you had to guess: say so in your reply.
+   - Real site: `coordinates: spherical`, domain and points in lon/lat degrees,
+     `resolution_m` for a cell size in metres, `bathymetry: {esri: file.asc}` for a
+     GMRT/GEBCO elevation grid.
+   - A storm or any period of time (wind or waves change): add a `time` block (start, end,
+     step, output) and give wind/waves as `series` (inline list or CSV) or `era5` (netCDF).
+     Pick `step` 10-20 min; the builder switches to PROP BSBT when the Courant number is
+     high and says so. Keep maps sparse (`map_output: 3 hr` or more).
+   - Detail near a harbour or beach inside a big domain: keep the main grid coarse and add
+     a `nests` entry with a finer domain inside it (its own points/transects/map). Cells
+     3-10x finer than the main grid are typical; the nest must lie fully inside.
 2. Preview without running: `swanagent spec REQUEST.yaml -o /tmp/spec`
    (prints the spec and the builder's assumptions).
 3. Run: `swanagent request REQUEST.yaml -o RUNDIR` (the folder is emptied first).
@@ -37,8 +47,16 @@ If the second line fails there is no SWAN executable. Tell the user, then either
    - FAIL at `request`/`generate`: fix the YAML (the message names the key).
    - FAIL with `prt_errors`: SWAN refused the setup; quote the error and adjust.
    - `accuracy` below 99.5%: not converged; refine, or add `numerics: {stat: {mxitst: 50}}`.
+   - `nest_boundary` WARN: the nested run's edge disagrees with the coarse run (>10%);
+     check that the nest lies in wet, resolved water and that times match.
+   - `prt_warnings` WARN "boundary file exhausted": a series/ERA5/nest file ends before
+     the run does; extend the data or shorten `time`.
 5. Report to the user: Hs, period (TPS = smoothed peak, Tm01 = mean) and direction at each
-   point, max Hs along transects/map and where, plus the assumption lines. Give the run folder path.
+   point, max Hs along transects/map and where, plus the assumption lines. For time-varying
+   runs give the highest Hs of the run at each point and when it happened (UTC), and the
+   last time step. With nests, report each run (coarse first) and use the nested values for
+   points inside the nest. Give the run folder path (nested runs are sub-folders).
+   Runs take time: a 6-day run on ~10k cells with 20-min steps is ~20-30 min serial.
 
 ## Other entry points
 
@@ -49,8 +67,9 @@ If the second line fails there is no SWAN executable. Tell the user, then either
 
 ## Limits
 
-The simple request format is cartesian and stationary only. Real sites in lon/lat with
-time-varying ERA5 wind and boundary waves need a full swangen spec built with the providers
-in `swanagent.providers` (`ElevationGrid`, `ERA5WindFile`, `ERA5BoundaryTPAR`; install with
-`pip install "swan-agent[era5]"`). Not covered: nesting, obstacles, wave setup, vegetation,
-WAVEWATCH III 2D boundary spectra. Say so if asked and offer a synthetic or file-based setup.
+ERA5 inputs need `pip install "swan-agent[era5]"` and a netCDF subset with u10/v10 and the
+wave parameters (Hs, peak period, mean direction, directional width); the package does not
+download data. Not covered: obstacles (breakwaters), wave setup, diffraction, vegetation,
+mud, ice, tides or time-varying water level and currents, WAVEWATCH III / ERA5 2D boundary
+spectra, rotated nests, plots. Say so if asked and offer the closest setup (e.g. a constant
+water level for high tide).

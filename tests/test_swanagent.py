@@ -66,7 +66,7 @@ def test_unknown_request_key(tmp_path):
         RQ.build({"name": "x", "domian": {}}, tmp_path)
 
 
-def test_real_site_providers_not_yet(tmp_path):
+def test_gebco_provider_not_yet(tmp_path):
     req = {"name": "x", "domain": {"length": [1000, 1000], "resolution": 100},
            "bathymetry": {"gebco": "gebco.nc"}, "waves": {"hs": 1, "tp": 8, "dir": 270}}
     with pytest.raises(NotImplementedError):

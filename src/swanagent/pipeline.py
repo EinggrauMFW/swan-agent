@@ -47,11 +47,14 @@ class RunOutcome:
     summary: list = field(default_factory=list)
     convention: str = "cartesian"
     notes: list[str] = field(default_factory=list)
+    coordinates: str = "cartesian"
+    nests: list["RunOutcome"] = field(default_factory=list)     # nested runs fed by this one
 
     def to_dict(self) -> dict:
         d = dict(self.__dict__)
         d["workdir"] = str(self.workdir)
         d["summary"] = S.to_dict(self.summary)
+        d["nests"] = [n.to_dict() for n in self.nests]
         return d
 
     def report_text(self, verbose: bool = False) -> str:
@@ -66,13 +69,16 @@ class RunOutcome:
                      f"{r.get('elapsed_s')} s, final accuracy {r.get('final_accuracy_pct')}%, "
                      f"{len(r.get('errors') or [])} errors, {len(set(r.get('warnings') or []))} distinct warnings")
         for c in self.checks:
-            if verbose or c["status"] != "PASS" or c["name"].split(":")[0] in ("analytic", "measured", "reference"):
+            if verbose or c["status"] != "PASS" or c["name"].split(":")[0] in ("analytic", "measured", "reference", "nest_boundary"):
                 L.append(f"  [{c['status']:<4}] {c['name']}: {c['detail']}")
         if self.summary:
             L.append("  -- waves --")
-            L += ["  " + l for l in S.to_text(self.summary, self.convention).splitlines()]
+            L += ["  " + l for l in S.to_text(self.summary, self.convention, self.coordinates).splitlines()]
         for n in self.notes:
             L.append(f"  note: {n}")
+        for n in self.nests:
+            L.append("")
+            L.append(n.report_text(verbose))
         return "\n".join(L)
 
 
@@ -159,6 +165,7 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
         swn.write_text(text)
         (workdir / "spec.yaml").write_text(yaml.safe_dump(sp, sort_keys=False))
     out.convention = _convention(text)
+    out.coordinates = "spherical" if re.search(r"^\s*COORD\w*\s+SPHE", text, re.I | re.M) else "cartesian"
     swn_name = f"{name}.swn"
     out.name = name
 
@@ -205,9 +212,9 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
 
 
 def _finish(out: RunOutcome) -> None:
-    if out.error or out.check_status == "FAIL":
+    if out.error or out.check_status == "FAIL" or any(n.status == "FAIL" for n in out.nests):
         out.status = "FAIL"
-    elif out.check_status == "WARN" or not out.summary:
+    elif out.check_status == "WARN" or not out.summary or any(n.status == "WARN" for n in out.nests):
         out.status = "WARN"
     else:
         out.status = "PASS"
@@ -230,24 +237,119 @@ def _json_default(o):
     return str(o)
 
 
+def _map_file(spec: dict) -> str | None:
+    for o in spec.get("outputs", []):
+        if "frame" in o:
+            for r in o.get("requests", []):
+                if "table" in r:
+                    return r["table"]["file"]
+    return None
+
+
+def nest_consistency(parent_tab: Path, child_tab: Path, tol: float = 0.10) -> dict:
+    """Compare Hs on the nested grid's outer ring with the coarse grid's Hs there
+    (bilinear interpolation of the coarse map), at every output time both maps share.
+    The nested run takes its boundary from the coarse run, so the two should agree closely;
+    a large gap means a wrong NGRID/CGRID match or a boundary file that does not cover the run."""
+    import numpy as np
+    from swancheck import parsers as P
+    pt, ct = P.parse_table(parent_tab), P.parse_table(child_tab)
+    ptime = np.round(pt["TIME"], 4) if pt.has("TIME") else np.zeros(pt.data.shape[0])
+    ctime = np.round(ct["TIME"], 4) if ct.has("TIME") else np.zeros(ct.data.shape[0])
+    common = sorted(set(ptime.tolist()) & set(ctime.tolist()))
+    if not common:
+        return {"status": "WARN", "detail": "coarse and nested maps share no output time", "metrics": {}}
+    rel, n_pts = [], 0
+    for t in common:
+        p, c = pt.data[ptime == t], ct.data[ctime == t]
+        px, py, ph = p[:, pt.columns.index("XP")], p[:, pt.columns.index("YP")], p[:, pt.columns.index("HS")]
+        xs, ys = np.unique(np.round(px, 7)), np.unique(np.round(py, 7))
+        if xs.size * ys.size != ph.size:
+            return {"status": "WARN", "detail": "coarse map is not a regular unrotated grid; not compared",
+                    "metrics": {}}
+        order = np.lexsort((np.round(px, 7), np.round(py, 7)))
+        H = ph[order].reshape(ys.size, xs.size)
+        cx, cy, ch = c[:, ct.columns.index("XP")], c[:, ct.columns.index("YP")], c[:, ct.columns.index("HS")]
+        eps = 1e-6 * max(np.ptp(cx), np.ptp(cy), 1e-9)
+        ring = (np.abs(cx - cx.min()) < eps) | (np.abs(cx - cx.max()) < eps) | \
+               (np.abs(cy - cy.min()) < eps) | (np.abs(cy - cy.max()) < eps)
+        for x, y, h in zip(cx[ring], cy[ring], ch[ring]):
+            i = int(np.clip(np.searchsorted(xs, x) - 1, 0, xs.size - 2))
+            j = int(np.clip(np.searchsorted(ys, y) - 1, 0, ys.size - 2))
+            fx = (x - xs[i]) / (xs[i + 1] - xs[i])
+            fy = (y - ys[j]) / (ys[j + 1] - ys[j])
+            q = H[j:j + 2, i:i + 2]
+            if not np.all(np.isfinite(q)) or not np.isfinite(h):
+                continue
+            hp = (q[0, 0] * (1 - fx) * (1 - fy) + q[0, 1] * fx * (1 - fy) + q[1, 0] * (1 - fx) * fy
+                  + q[1, 1] * fx * fy)
+            if hp > 0.1:
+                rel.append(abs(h - hp) / hp)
+                n_pts += 1
+    if not rel:
+        return {"status": "WARN", "detail": "no wet nest-boundary points with Hs > 0.1 m to compare", "metrics": {}}
+    rel = np.array(rel)
+    m = {"median_rel_diff": float(np.median(rel)), "p90_rel_diff": float(np.percentile(rel, 90)),
+         "n": n_pts, "times": len(common)}
+    st = "PASS" if m["median_rel_diff"] <= tol else "WARN"
+    return {"status": st, "metrics": m,
+            "detail": f"Hs on the nest boundary vs coarse run: median diff {100 * m['median_rel_diff']:.1f}%, "
+                      f"90th percentile {100 * m['p90_rel_diff']:.1f}% ({n_pts} point-times, {len(common)} times)"}
+
+
 def run_request(request, workdir=".", **kw) -> RunOutcome:
-    """Plain request (dict or YAML path, see request.py) -> spec + inputs -> run_spec."""
+    """Plain request (dict or YAML path, see request.py) -> spec(s) + inputs -> run_spec.
+
+    With ``nests`` in the request the main (coarse) run goes to ``workdir`` and each nested
+    run to ``workdir/<nest name>``, after the run that writes its boundary file. The nested
+    outcomes are in ``outcome.nests``; the overall status is the worst of all runs."""
     import tempfile
     from . import request as RQ
     req = load_spec(request)
+    if not isinstance(request, dict):
+        req = RQ.resolve_paths(req, Path(request).resolve().parent)
     workdir = Path(workdir).resolve()
     with tempfile.TemporaryDirectory(prefix="swanreq_") as tmp:
         try:
-            spec, notes = RQ.build(req, tmp)
-        except (RQ.RequestError, KeyError, NotImplementedError) as e:
+            plan = RQ.build_runs(req, tmp)
+        except (RQ.RequestError, KeyError, NotImplementedError, ValueError, FileNotFoundError) as e:
             out = RunOutcome(name=str(req.get("name", "site")), workdir=workdir, stage="request",
                              error=f"{type(e).__name__}: {e}")
             if workdir.exists():
                 shutil.rmtree(workdir)
             _finish(out)
             return out
-        out = run_spec(spec, workdir, input_dir=tmp, **kw)
-    (workdir / "request.yaml").write_text(yaml.safe_dump(req, sort_keys=False))
-    out.notes = [f"assumption: {n}" for n in notes] + out.notes
+        main = plan[0]
+        out = run_spec(main.spec, workdir, input_dir=main.folder, name=main.name, **kw)
+        out.notes = [f"assumption: {n}" for n in main.notes] + out.notes
+        done = {main.name: out}
+        plan_by_name = {p.name: p for p in plan}
+        for p in plan[1:]:
+            parent = done[p.parent]
+            nest_src = parent.workdir / p.nest_file
+            sub = workdir / p.folder.name
+            if parent.status == "FAIL" or not nest_src.exists():
+                n = RunOutcome(name=p.name, workdir=sub, stage="run",
+                               error=f"not run: {p.parent} did not write {p.nest_file}")
+                _finish(n)
+            else:
+                n = run_spec(p.spec, sub, input_dir=p.folder, input_files=[nest_src], name=p.name, **kw)
+                n.notes = [f"assumption: {x}" for x in p.notes] + n.notes
+                pm, cm = _map_file(plan_by_name[p.parent].spec), _map_file(p.spec)
+                if n.run and n.run.get("completed") and pm and cm \
+                        and (parent.workdir / pm).exists() and (sub / cm).exists():
+                    try:
+                        c = nest_consistency(parent.workdir / pm, sub / cm)
+                    except Exception as e:  # noqa: BLE001
+                        c = {"status": "WARN", "detail": f"not compared: {type(e).__name__}: {e}", "metrics": {}}
+                    n.checks.append({"name": "nest_boundary", **c})
+                    if c["status"] == "WARN" and n.check_status == "PASS":
+                        n.check_status = "WARN"
+                elif not (pm and cm):
+                    n.notes.append("nest boundary not compared with the coarse run (needs map: true on both grids)")
+                _finish(n)
+            out.nests.append(n)
+            done[p.name] = n
+    (workdir / "request.yaml").write_text(yaml.safe_dump(req, sort_keys=False, default_flow_style=None))
     _finish(out)
     return out

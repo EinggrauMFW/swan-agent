@@ -278,6 +278,14 @@ class Generator:
         if not b:
             return []
         lines = []
+        nest = b.get("nest")
+        if nest:
+            # BOUNDNEST1 NEST 'fname' CLOSED|OPEN: boundary spectra from a coarse run's NESTOUT
+            if b.get("conditions"):
+                raise SpecError("boundary.nest and boundary.conditions cannot be combined")
+            lines.append(" ".join([self.kw("BOUNDNEST1"), "NEST", FNAME(nest["file"]),
+                                   "CLOSED" if nest.get("closed", True) else "OPEN"]))
+            return [lines]
         sh = b.get("shape")
         if sh:
             w = [self.kw("BOUND"), "SHAPE"]
@@ -490,13 +498,24 @@ class Generator:
             mx, my = f["cells"]
             body = " ".join([R(ox), R(oy), R(f.get("angle", 0)), R(lx), R(ly), I(mx), I(my)])
             return name, [self.kw("FRAME"), SNAME(name), None, None, body]
+        if "ngrid" in loc:                 # nest boundary for a following nested run
+            n = loc["ngrid"]
+            name = n["name"]
+            if self.grid_type not in (None, "regular"):
+                self.warnings.append("NGRID on a non-regular grid: the manual advises POINTS + SPECOUT")
+            ox, oy = n.get("origin", [0, 0])
+            lx, ly = n["length"]
+            body = [R(ox), R(oy), R(n.get("angle", 0)), R(lx), R(ly)]
+            if "cells" in n:
+                body += [I(n["cells"][0]), I(n["cells"][1])]
+            return name, [self.kw("NGRID"), SNAME(name), None, None, " ".join(body)]
         if "predefined" in loc:            # 'BOTTGRID' / 'COMPGRID'
             name = loc["predefined"]
             if name not in ("BOTTGRID", "COMPGRID"):
                 raise SpecError("predefined location must be BOTTGRID or COMPGRID")
             self.names.add(name)
             return name, None
-        raise SpecError(f"output location needs curve/points/frame: {loc}")
+        raise SpecError(f"output location needs curve/points/frame/ngrid: {loc}")
 
     @staticmethod
     def _outtimes(r):
@@ -532,6 +551,9 @@ class Generator:
                 rest += [self.sub("LAYOUT"), I(t["idla"])]
             return [self.kw("BLOCK"), SNAME(name), opt, FNAME(t["file"]),
                     " ".join(rest + t["quantities"] + self._outtimes(t))]
+        if "nestout" in req:
+            n = req["nestout"]
+            return [self.kw("NESTOUT"), SNAME(name), None, FNAME(n["file"]), " ".join(self._outtimes(n))]
         if "specout" in req:
             s = req["specout"]
             dim = {"1d": "SPEC1D", "2d": "SPEC2D"}[str(s.get("dim", "2d")).lower()]

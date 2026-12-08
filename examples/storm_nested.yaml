@@ -1,0 +1,26 @@
+# Synthetic 12-hour storm on a sloping coast, with a nested 100 m grid near the shore.
+# swanagent request examples/storm_nested.yaml -o runs/storm   (about 2 minutes)
+name: stormbay
+domain: {origin: [0, 0], length: [20000, 10000], resolution: 500}
+bathymetry: {slope: {start: 40, end: -2, axis: x}}
+time: {start: 2024-01-01T00:00, end: 2024-01-01T12:00, step: 10 min, output: 1 hr, map_output: 3 hr}
+wind:
+  series:
+    - {time: 2024-01-01T00:00, speed: 5, dir: 250}
+    - {time: 2024-01-01T06:00, speed: 20, dir: 270}
+    - {time: 2024-01-01T12:00, speed: 8, dir: 290}
+waves:
+  series:
+    - {time: 2024-01-01T00:00, hs: 1.0, tp: 8, dir: 260}
+    - {time: 2024-01-01T06:00, hs: 3.5, tp: 11, dir: 270}
+    - {time: 2024-01-01T12:00, hs: 2.0, tp: 10, dir: 280}
+points:
+  - {name: OFFSH, x: 4000, y: 5000}
+  - {name: MID, x: 12000, y: 5000}
+nests:
+  - name: harbour
+    domain: {origin: [14000, 3000], length: [4000, 4000], resolution: 100}
+    points:
+      - {name: NEAR, x: 16000, y: 5000}
+      - {name: SHORE, x: 17800, y: 5000}
+    transects: [{name: T1, start: [14000, 5000], end: [18000, 5000], n: 40}]
