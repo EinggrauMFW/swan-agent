@@ -12,6 +12,8 @@ Conventions
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+import math
 from pathlib import Path
 
 import numpy as np
@@ -156,9 +158,152 @@ class ConstantWind(Wind):
 
 
 class ERA5Wind(Wind):
-    """Placeholder for step 2: ERA5 u10/v10 on a regular grid -> INPGRID WIND + READINP (nonstationary)."""
+    """Placeholder kept for old requests: use ``wind: {era5: file.nc}`` (ERA5WindFile)."""
     def spec(self, folder, stem):
-        raise NotImplementedError("ERA5 wind is planned for step 2")
+        raise NotImplementedError("give the ERA5 netCDF file: wind: {era5: path.nc}")
+
+
+# ---------------------------------------------------------------- time series helpers
+def parse_time(t) -> datetime:
+    """ISO text ('2024-03-08T06:00', '2024-03-08 06:00'), SWAN text ('20240308.060000'),
+    a datetime/date (YAML reads bare ISO timestamps as datetime) or numpy datetime64."""
+    if isinstance(t, datetime):
+        return t.replace(tzinfo=None)
+    if isinstance(t, date):
+        return datetime(t.year, t.month, t.day)
+    if isinstance(t, np.datetime64):
+        return datetime(1970, 1, 1) + timedelta(seconds=float((t - np.datetime64(0, "s")) / np.timedelta64(1, "s")))
+    s = str(t).strip()
+    if len(s) == 15 and s[8] == ".":
+        return datetime.strptime(s, "%Y%m%d.%H%M%S")
+    try:
+        return datetime.fromisoformat(s.replace("Z", "")).replace(tzinfo=None)
+    except ValueError:
+        raise ValueError(f"cannot read time {t!r}; use ISO like 2024-03-08T06:00") from None
+
+
+def swan_time(t) -> str:
+    return parse_time(t).strftime("%Y%m%d.%H%M%S")
+
+
+_UNITS = {"s": 1, "sec": 1, "second": 1, "min": 60, "minute": 60, "m": 60, "h": 3600, "hr": 3600,
+          "hour": 3600, "d": 86400, "day": 86400}
+
+
+def parse_duration(v, default_unit: str = "min") -> float:
+    """'20 min', '1 hr', '3h', '30s', '1 day' or a bare number in ``default_unit``; returns seconds."""
+    if isinstance(v, (int, float)):
+        return float(v) * _UNITS[default_unit]
+    s = str(v).strip().lower()
+    num = s.rstrip("abcdefghijklmnopqrstuvwxyz ")
+    unit = s[len(num):].strip() or default_unit
+    if unit not in _UNITS and unit.endswith("s") and unit[:-1] in _UNITS:     # plurals: mins, hours
+        unit = unit[:-1]
+    unit = {"hrs": "hr", "secs": "sec"}.get(unit, unit)
+    if unit not in _UNITS or not num:
+        raise ValueError(f"cannot read duration {v!r}; use e.g. '20 min' or '1 hr'")
+    return float(num) * _UNITS[unit]
+
+
+def swan_step(seconds: float) -> tuple[float, str]:
+    """(value, unit) for a SWAN time step: HR, MIN or SEC, whichever is a whole number."""
+    for unit, f in (("HR", 3600), ("MIN", 60)):
+        if seconds % f == 0:
+            return seconds / f, unit
+    return seconds, "SEC"
+
+
+def _read_series(series, cols: tuple[str, ...]) -> list[dict]:
+    """A series given inline (list of dicts) or as a CSV file with a header row."""
+    if isinstance(series, (str, Path)):
+        import csv
+        with open(series, newline="") as f:
+            rows = [{k.strip().lower(): v for k, v in r.items()} for r in csv.DictReader(f)]
+    else:
+        rows = [dict(r) for r in series]
+    if len(rows) < 2:
+        raise ValueError("a time series needs at least two entries")
+    out = []
+    for r in rows:
+        miss = [c for c in ("time",) + cols if c not in r]
+        if miss:
+            raise ValueError(f"time series entry {r} lacks {miss}")
+        out.append({"time": parse_time(r["time"]), **{c: float(r[c]) for c in cols}})
+    out.sort(key=lambda r: r["time"])
+    return out
+
+
+def _resample(rows, step_s: float, cols):
+    """Linear interpolation onto a regular time axis (SWAN NONSTAT input needs equal steps).
+    Directions are interpolated as unit vectors."""
+    t0, t1 = rows[0]["time"], rows[-1]["time"]
+    ts = np.array([(r["time"] - t0).total_seconds() for r in rows])
+    n = int(np.floor((t1 - t0).total_seconds() / step_s + 1e-9)) + 1
+    tg = np.arange(n) * step_s
+    res = {"time": [t0 + timedelta(seconds=float(x)) for x in tg]}
+    for c in cols:
+        v = np.array([r[c] for r in rows])
+        if c == "dir":
+            a = np.radians(v)
+            res[c] = np.degrees(np.arctan2(np.interp(tg, ts, np.sin(a)), np.interp(tg, ts, np.cos(a)))) % 360
+        else:
+            res[c] = np.interp(tg, ts, v)
+    return res
+
+
+def circular_mean(deg, weights=None) -> float:
+    a = np.radians(np.asarray(deg, float))
+    w = np.ones_like(a) if weights is None else np.asarray(weights, float)
+    return float(np.degrees(np.arctan2(np.sum(w * np.sin(a)), np.sum(w * np.cos(a)))) % 360)
+
+
+@dataclass
+class UniformWindSeries(Wind):
+    """Wind that changes in time but not in space (a station or model series at one point).
+
+    Written as a 1x1-cell INPGRID WIND covering the computational grid with NONSTAT times;
+    the series is interpolated to a regular step (the smallest step in the input)."""
+    series: list                 # [{time, speed, dir}] (nautical, coming from) or a CSV path
+    grid: Grid
+    start: str | None = None
+    end: str | None = None
+
+    def spec(self, folder, stem):
+        rows = _read_series(self.series, ("speed", "dir"))
+        steps = np.diff([r["time"].timestamp() for r in rows])
+        if np.any(steps <= 0):
+            raise ValueError("wind series has repeated times")
+        step = float(np.min(steps))
+        rs = _resample(rows, step, ("speed", "dir"))
+        if self.start is not None and parse_time(self.start) < rs["time"][0] or \
+                self.end is not None and parse_time(self.end) > rs["time"][-1]:
+            raise ValueError(f"wind series {rs['time'][0]} .. {rs['time'][-1]} does not cover the run "
+                             f"{self.start} .. {self.end}")
+        # nautical "coming from" -> u, v (blowing towards)
+        a = np.radians(rs["dir"])
+        u, v = -rs["speed"] * np.sin(a), -rs["speed"] * np.cos(a)
+        fname = f"{stem}.wnd"
+        with open(Path(folder) / fname, "w") as f:
+            for k, t in enumerate(rs["time"]):
+                f.write(f"{swan_time(t)}\n")
+                for comp in (u[k], v[k]):
+                    for _ in range(2):
+                        f.write(f"{comp:.3f} {comp:.3f}\n")
+        # one input cell over the bounding box of the (possibly rotated) grid, 5% margin
+        g = self.grid
+        a = math.radians(g.angle)
+        cx = [g.x0 + px * math.cos(a) - py * math.sin(a) for px, py in ((0, 0), (g.lx, 0), (0, g.ly), (g.lx, g.ly))]
+        cy = [g.y0 + px * math.sin(a) + py * math.cos(a) for px, py in ((0, 0), (g.lx, 0), (0, g.ly), (g.lx, g.ly))]
+        pad_x, pad_y = 0.05 * (max(cx) - min(cx)), 0.05 * (max(cy) - min(cy))
+        ox, oy = min(cx) - pad_x, min(cy) - pad_y
+        sx, sy = max(cx) - min(cx) + 2 * pad_x, max(cy) - min(cy) + 2 * pad_y
+        val, unit = swan_step(step)
+        return {"inputs_extra": [{
+            "quantity": "wind",
+            "grid": {"origin": [round(ox, 6), round(oy, 6)], "angle": 0, "cells": [1, 1],
+                     "spacing": [round(sx, 6), round(sy, 6)]},
+            "nonstat": {"start": swan_time(rs["time"][0]), "step": float(val), "unit": unit, "end": swan_time(rs["time"][-1])},
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "nhedvec": 0, "format": "free"}}]}
 
 
 # ---------------------------------------------------------------- boundary waves
@@ -193,6 +338,52 @@ class SpectrumFile(Boundary):
         src = Path(self.file)
         (Path(folder) / src.name).write_bytes(src.read_bytes())
         return {"conditions": [{"side": s, "direction": "ccw", "constant": {"file": src.name, "seq": self.seq}}
+                               for s in sides]}
+
+
+@dataclass
+class TPARSeries(Boundary):
+    """Boundary waves that change in time, the same along every open side: one TPAR file
+    (time Hs Tp dir spread) read with BOUNDSPEC SIDE .. CONSTANT FILE."""
+    series: list                 # [{time, hs, tp, dir[, spread]}] or a CSV path
+    spread: float = 25.0
+    gamma: float = 3.3
+    start: str | None = None
+    end: str | None = None
+
+    def rows(self):
+        rows = _read_series(self.series, ("hs", "tp", "dir"))
+        for r, raw in zip(rows, self._raw_spreads()):
+            r["spread"] = raw
+        return rows
+
+    def _raw_spreads(self):
+        if isinstance(self.series, (str, Path)):
+            import csv
+            with open(self.series, newline="") as f:
+                rows = [{k.strip().lower(): v for k, v in r.items()} for r in csv.DictReader(f)]
+        else:
+            rows = list(self.series)
+        rows = sorted(rows, key=lambda r: parse_time(r["time"]))
+        return [float(r.get("spread", self.spread)) for r in rows]
+
+    def mean_dir(self) -> float:
+        rows = self.rows()
+        return circular_mean([r["dir"] for r in rows], [r["hs"] ** 2 for r in rows])
+
+    def conditions(self, sides, folder, stem):
+        rows = self.rows()
+        if self.start is not None and parse_time(self.start) < rows[0]["time"] or \
+                self.end is not None and parse_time(self.end) > rows[-1]["time"]:
+            raise ValueError(f"wave series {rows[0]['time']} .. {rows[-1]['time']} does not cover the run "
+                             f"{self.start} .. {self.end}")
+        fname = f"{stem}_bnd.tpar"
+        with open(Path(folder) / fname, "w") as f:
+            f.write("TPAR\n")
+            for r in rows:
+                f.write(f"{swan_time(r['time'])} {r['hs']:.3f} {r['tp']:.2f} {r['dir']:.1f} {r['spread']:.1f}\n")
+        return {"shape": {"spectrum": "jonswap", "gamma": self.gamma, "period": "peak", "dspr": "degrees"},
+                "conditions": [{"side": s, "direction": "ccw", "constant": {"file": fname, "seq": 1}}
                                for s in sides]}
 
 
@@ -267,8 +458,7 @@ class ElevationGrid(Bathymetry):
 
 
 def _swan_time(t) -> str:
-    import pandas as pd
-    return pd.Timestamp(t).strftime("%Y%m%d.%H%M%S")
+    return swan_time(t)
 
 
 @dataclass
@@ -326,10 +516,20 @@ class ERA5BoundaryTPAR(Boundary):
                 p["peak_wave_period"].values, p["mean_wave_direction"].values,
                 np.maximum(np.degrees(p["wave_spectral_directional_width"].values), self.min_dspr), sel)
 
+    def mean_dir(self) -> float:
+        """Hs^2-weighted mean wave direction at the ERA5 wave cell nearest the domain centre."""
+        import xarray as xr
+        ds = xr.open_dataset(self.path).sel(time=slice(self.start, self.end))
+        g = self.grid
+        _, hs, _, mwd, _, _ = self._series(ds, g.x0 + g.lx / 2, g.y0 + g.ly / 2)
+        return circular_mean(mwd, hs ** 2)
+
     def conditions(self, sides, folder, stem):
         import xarray as xr
         ds = xr.open_dataset(self.path).sel(time=slice(self.start, self.end))
         g = self.grid
+        if g.angle:
+            raise ValueError("ERA5 boundary needs an unrotated grid (angle 0)")
         corners = {   # counter-clockwise traversal start and direction per side (angle 0 grid)
             "S": ((g.x0, g.y0), (1, 0), g.lx), "E": ((g.x0 + g.lx, g.y0), (0, 1), g.ly),
             "N": ((g.x0 + g.lx, g.y0 + g.ly), (-1, 0), g.lx), "W": ((g.x0, g.y0 + g.ly), (0, -1), g.ly)}

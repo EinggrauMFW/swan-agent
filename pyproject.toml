@@ -13,7 +13,7 @@ requires-python = ">=3.10"
 dependencies = ["numpy", "PyYAML"]
 
 [project.optional-dependencies]
-era5 = ["xarray", "pandas", "zarr", "gcsfs"]
+era5 = ["xarray", "pandas", "netCDF4", "zarr", "gcsfs"]
 test = ["pytest"]
 
 [project.scripts]

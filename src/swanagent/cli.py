@@ -59,12 +59,19 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "spec":
         from . import request as RQ
-        req = PL.load_spec(a.request)
-        spec, notes = RQ.build(req, a.out)
-        Path(a.out, "spec.yaml").write_text(yaml.safe_dump(spec, sort_keys=False))
-        print(yaml.safe_dump(spec, sort_keys=False))
-        for n in notes:
-            print(f"# assumption: {n}")
+        req = RQ.resolve_paths(PL.load_spec(a.request), Path(a.request).resolve().parent)
+        try:
+            runs = RQ.build_runs(req, a.out)
+        except (RQ.RequestError, ValueError, KeyError, FileNotFoundError) as e:
+            print(f"request error: {type(e).__name__}: {e}", file=sys.stderr)
+            return 1
+        for r in runs:
+            Path(r.folder, "spec.yaml").write_text(yaml.safe_dump(r.spec, sort_keys=False))
+            if len(runs) > 1:
+                print(f"# ===== run '{r.name}' (inputs in {r.folder})" + (f", nested in '{r.parent}'" if r.parent else ""))
+            print(yaml.safe_dump(r.spec, sort_keys=False))
+            for n in r.notes:
+                print(f"# assumption: {n}")
         return 0
 
     kw = dict(timeout=a.timeout, omp_threads=a.threads)

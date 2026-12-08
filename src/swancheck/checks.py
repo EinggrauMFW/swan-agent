@@ -1,6 +1,13 @@
 """Checks on one SWAN run directory, optionally against a reference directory."""
 from __future__ import annotations
 
+SERIOUS_WARNINGS = (
+    "boundary file exhausted",        # boundary/nest file ends before the run does
+    "outside comp. grid",             # output point outside the computational grid
+    "outside bottom grid",
+    "no boundary",
+)
+
 import math
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -117,6 +124,10 @@ def check_run(run_dir: str | Path, swn_name: str, case: str = "", ref_dir: str |
         else:
             rep.add("prt_errors", PASS, f"no errors; {len(prt.warnings)} warning(s)",
                     {"warnings": sorted(set(prt.warnings))})
+        # warnings that usually mean the setup does not do what was asked
+        serious = sorted({w for w in prt.warnings for pat in SERIOUS_WARNINGS if pat in w.lower()})
+        if serious:
+            rep.add("prt_warnings", WARN, " | ".join(serious[:5]), {"warnings": serious})
         if not prt.stopped:
             rep.add("prt_stop", FAIL, "PRINT file does not reach STOP (run aborted or still running)")
         if prt.nan_found:

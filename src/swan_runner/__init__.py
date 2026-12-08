@@ -114,7 +114,7 @@ def declared_inputs(swn_text: str) -> list[str]:
             files.extend(s for s in q if s and not s.startswith("("))  # skip '(fmt)'
         elif key.startswith(("POI", "CURVE")) and "FILE" in line.upper() and len(q) >= 2:
             files.append(q[1])
-        elif key.startswith("BOU") and "FILE" in line.upper():
+        elif key.startswith("BOU") and ("FILE" in line.upper() or " NE" in line.upper()):
             files.extend(s for s in q if "." in s)
     return list(dict.fromkeys(files))
 
