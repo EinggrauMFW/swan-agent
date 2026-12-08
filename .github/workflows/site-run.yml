@@ -140,16 +140,24 @@ jobs:
         with:
           pattern: run-*
           path: /tmp/runs
+      - uses: actions/download-artifact@v4
+        with:
+          name: inputs
+          path: /tmp/inputs
       - name: Collect runs
         run: |
           mkdir -p runs/out
           shopt -s nullglob
           for d in /tmp/runs/run-*; do cp -a "$d" "runs/out/${d#/tmp/runs/run-}"; done
           ls runs/out
+          # the fetched data (for report.sh) and anything fetch.sh wrote to runs/results
+          root=$(dirname "$(find /tmp/inputs -type d -name runs -print -quit)")
+          [ -d "$root/data" ] && cp -a "$root/data" . || true
+          [ -d "$root/runs/results" ] && mkdir -p runs/results && cp -an "$root/runs/results/." runs/results/ || true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q -e ".[plot]"
+      - run: pip install -q -e ".[plot,spectra]"
       - name: Report
         run: if [ -f runs/report.sh ]; then bash -euo pipefail runs/report.sh; fi
       - name: Commit results
