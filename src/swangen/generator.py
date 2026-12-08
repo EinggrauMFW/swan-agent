@@ -90,7 +90,8 @@ class Generator:
         if bad:
             raise SpecError(f"unknown top-level keys {bad} (note: YAML reads a bare "
                             f"off/on/no/yes as a boolean)")
-        phys = {"gen", "breaking", "friction", "triad", "scattering", "switch_off"}
+        phys = {"gen", "breaking", "friction", "triad", "scattering", "obstacles", "setup",
+                "diffraction", "switch_off"}
         bad = [k for k in (spec.get("physics") or {}) if k not in phys]
         if bad:
             raise SpecError(f"unknown physics keys {bad}; allowed {sorted(phys)}")
@@ -412,6 +413,29 @@ class Generator:
                 w.append("TRUNC")
                 w += [R(sc[k]) for k in ("alpha", "qmax") if k in sc]
             keyed.append(("scattering", comments(sc) + [" ".join(w)]))
+        for i, ob in enumerate(ph.get("obstacles") or []):
+            keyed.append((f"obstacle:{i}", self.obstacle(ob, i)))
+        su = ph.get("setup")
+        if su:
+            su = su if isinstance(su, dict) else {}
+            keyed.append(("setup", [" ".join([self.kw("SETUP")] + ([R(su["supcor"])] if "supcor" in su else []))]))
+        df = ph.get("diffraction")
+        if df:
+            df = df if isinstance(df, dict) else {}
+            bad = set(df) - {"idiffr", "smpar", "smnum", "cgmod"}
+            if bad:
+                raise SpecError(f"physics.diffraction: unknown keys {sorted(bad)}")
+            w = [self.kw("DIFFRACTION")]
+            vals = [df.get("idiffr", 1), df.get("smpar"), df.get("smnum"), df.get("cgmod")]
+            while vals and vals[-1] is None:
+                vals.pop()
+            if any(v is None for v in vals):
+                raise SpecError("physics.diffraction: give idiffr, smpar, smnum, cgmod in order "
+                                "(a later one needs the earlier ones)")
+            fmt = [I, R, I, I]
+            if len(vals) > 1 or vals[0] != 1:
+                w += [f(v) for f, v in zip(fmt, vals)]
+            keyed.append(("diffraction", [" ".join(w)]))
         for proc in ph.get("switch_off", []):
             if proc not in OFF_PROCESSES:
                 raise SpecError(f"physics.switch_off: unknown process {proc!r}; "
@@ -435,6 +459,76 @@ class Generator:
         if ph.get("switch_off") and ph.get("gen") is None:
             pass  # GEN3 is default; OFF after implicit GEN3 is what the test bench does
         return groups
+
+    def obstacle(self, ob: dict, i: int) -> list:
+        """OBSTACLE command (manual 4.5.4): transmission, reflection, freeboard, LINE."""
+        if not isinstance(ob, dict):
+            raise SpecError(f"physics.obstacles[{i}] must be a mapping")
+        bad = set(ob) - {"transmission", "reflection", "freeboard", "line", "comment"}
+        if bad:
+            raise SpecError(f"physics.obstacles[{i}]: unknown keys {sorted(bad)}")
+        line = ob.get("line") or []
+        if len(line) < 2 or any(len(p) != 2 for p in line):
+            raise SpecError(f"physics.obstacles[{i}].line needs at least two [x, y] corner points")
+        w = [self.kw("OBSTACLE")]
+        tr = ob.get("transmission", 0.0)
+        if isinstance(tr, dict):
+            if len(tr) != 1:
+                raise SpecError(f"physics.obstacles[{i}].transmission: give one of trans, goda, dangremond")
+            (kind, a), = tr.items()
+            kind = kind.lower()
+            if kind == "trans":
+                w += ["TRANSM", R(a)]
+                trc = float(a)
+            elif kind == "goda":
+                a = a if isinstance(a, dict) else {"hgt": a}
+                w += ["DAM", "GODA", R(a["hgt"])]
+                if "alpha" in a or "beta" in a:
+                    w += [R(a.get("alpha", 2.6)), R(a.get("beta", 0.15))]
+                trc = None
+            elif kind == "dangremond":
+                try:
+                    w += ["DAM", "DANGREMOND", R(a["hgt"]), R(a["slope"]), R(a["bk"])]
+                except (KeyError, TypeError):
+                    raise SpecError("transmission.dangremond needs hgt, slope (deg) and bk (crest width)") from None
+                trc = None
+            else:
+                raise SpecError(f"physics.obstacles[{i}].transmission: unknown kind {kind!r}")
+        else:
+            w += ["TRANSM", R(tr)]
+            trc = float(tr)
+        if trc is not None and not 0 <= trc <= 1:
+            raise SpecError(f"physics.obstacles[{i}]: transmission must be within 0..1")
+        rf = ob.get("reflection")
+        if rf not in (None, 0, 0.0, False):
+            rf = rf if isinstance(rf, dict) else {"coef": rf}
+            c = float(rf.get("coef", 1.0))
+            if not 0 <= c <= 1:
+                raise SpecError(f"physics.obstacles[{i}]: reflection must be within 0..1")
+            if trc is not None and c ** 2 + trc ** 2 > 1 + 1e-9:
+                raise SpecError(f"physics.obstacles[{i}]: reflection^2 + transmission^2 must be <= 1")
+            sp = (self.spec.get("grid") or {}).get("spectrum") or {}
+            if sp and not sp.get("circle", False):
+                raise SpecError("obstacle reflection needs a full-circle spectrum (CIRCLE)")
+            w += ["REFL", R(c)]
+            if rf.get("diffuse") not in (None, False):
+                w += ["RDIFF", R(1 if rf["diffuse"] is True else rf["diffuse"])]
+        fb = ob.get("freeboard")
+        if fb:
+            w += ["FREEBOARD", R(fb["hgt"]), R(fb.get("gammat", 1.0)), R(fb.get("gammar", 1.0))]
+            if fb.get("quay"):
+                w.append("QUAY")
+        w.append("LINE")
+        lines = comments(ob)
+        pts = [f"{R(x)} {R(y)}" for x, y in line]
+        head = " ".join(w)
+        # one corner per continuation line keeps long polylines under SWAN's line length
+        if len(pts) <= 3:
+            lines.append(head + " " + " ".join(pts))
+        else:
+            lines.append(head + " " + pts[0] + " &")
+            lines += [f"     {p} &" for p in pts[1:-1]] + [f"     {pts[-1]}"]
+        return lines
 
     # -- (f) numerics -------------------------------------------------------
     def numerics(self):
@@ -464,6 +558,8 @@ class Generator:
             for k in ("dabs", "drel", "curvat", "npnts"):
                 if k in (nm["stopc"] or {}):
                     w.append(R(nm["stopc"][k]))
+        if ("stat" in nm or "nonstat" in nm) and "accur" not in nm and "stopc" not in nm:
+            w.append("STOPC")      # SWAN reads STAT/NONSTAT only after STOPC or ACCUR
         if "stat" in nm:
             w += ["STAT", I(nm["stat"]["mxitst"])]
             if "alfa" in nm["stat"]:

@@ -275,7 +275,10 @@ def check_run(run_dir: str | Path, swn_name: str, case: str = "", ref_dir: str |
                 rep.add("analytic:DIR", PASS if dd.max() <= 2.0 else WARN,
                         f"max direction error {dd.max():.2f} deg (tol 2 deg)", {"max_abs": float(dd.max())})
 
-    # 8. field measurements ---------------------------------------------
+    # 8. coastal features: obstacles and wave setup -----------------------
+    _check_coastal(rep, swn, tables)
+
+    # 9. field measurements ---------------------------------------------
     if spec and spec.measured:
         ms = spec.measured
         tab = tables.get(ms.table_file)
@@ -312,6 +315,63 @@ def check_run(run_dir: str | Path, swn_name: str, case: str = "", ref_dir: str |
                         f"{len(rows)} buoys; worst Hs err {worst['HS']:.1%}, worst Tm01 err {worst['TM01']:.1%} "
                         f"(tol {ms.hs_rtol:.0%}/{ms.tm01_rtol:.0%})", {"buoys": rows})
     return rep
+
+
+def _check_coastal(rep: RunReport, swn: P.SwnInput, tables: dict) -> None:
+    """Obstacles: Hs on both sides of each line (WARN when SWAN left it without effect, which
+    happens when the line has dry cells on one side or misses the grid lines).
+    Setup: finite and plausible next to the run's highest Hs."""
+    from . import coastal as CO
+    maps = []
+    for t in swn.tables:
+        info = swn.points.get(t.sname, {})
+        tab = tables.get(t.fname)
+        if tab is None or info.get("type") not in ("FRAM", None) or tab.has("DIST"):
+            continue
+        if info.get("type") is None and t.sname.upper() not in ("COMPGRID", "BOTTGRID"):
+            continue
+        mf = CO.map_fields(tab, "HS", info.get("args") if info.get("type") == "FRAM" else None)
+        if mf is not None:
+            maps.append((t, tab, mf))
+    for i, ob in enumerate(swn.obstacles):
+        nm = f"obstacle:{ob.get('name') or i + 1}"
+        if not maps:
+            rep.add(nm, SKIP, "no map output to look at both sides of the obstacle")
+            continue
+        x, y, hs = maps[0][2]
+        left, right, n = CO.obstacle_sides(x, y, hs, ob["line"])
+        if not n:
+            rep.add(nm, WARN, "no wet map cells next to the obstacle line: SWAN needs wet cells on both sides")
+            continue
+        hi, lo = max(left, right), min(left, right)
+        ratio = lo / hi if hi > 0 else math.nan
+        tr = ob.get("trans")
+        detail = (f"Hs next to the line: {hi:.2f} m on the exposed side, {lo:.2f} m on the sheltered side "
+                  f"(ratio {ratio:.2f}" + (f", transmission {tr:g}" if tr is not None else "") + ")")
+        no_effect = hi > 0.05 and ratio > 0.98 and (tr is None or tr < 0.9) and not ob.get("refl")
+        rep.add(nm, WARN if no_effect else PASS,
+                detail + ("; the obstacle has no visible effect: check it crosses wet grid lines" if no_effect else ""),
+                {"hs_exposed": hi, "hs_sheltered": lo, "ratio": ratio, "line": [list(p) for p in ob["line"]]})
+    if swn.setup:
+        found = False
+        for t in swn.tables:
+            tab = tables.get(t.fname)
+            if tab is None or not tab.has("SETUP") or not tab.has("HS"):
+                continue
+            found = True
+            su, hs = tab["SETUP"], tab["HS"]
+            ok = np.isfinite(su)
+            if not ok.any():
+                rep.add(f"setup:{t.fname}", WARN, "SETUP has no finite values")
+                continue
+            smax, smin, hmax = float(np.nanmax(su)), float(np.nanmin(su)), float(np.nanmax(hs))
+            plaus = smax <= 0.5 * max(hmax, 0.1) and smin >= -0.25 * max(hmax, 0.1)
+            rep.add(f"setup:{t.fname}", PASS if plaus else WARN,
+                    f"setup {smin:+.3f} to {smax:+.3f} m (highest Hs in the table {hmax:.2f} m)"
+                    + ("" if plaus else "; larger than the usual 0.2-0.3 x Hs at a beach, check the grid edges"),
+                    {"setup_max": smax, "setup_min": smin, "hs_max": hmax})
+        if not found:
+            rep.add("setup", WARN, "SETUP computed but no table writes it")
 
 
 def check_case(case: str, run_dir: str | Path, ref_dir: str | Path | None = None,

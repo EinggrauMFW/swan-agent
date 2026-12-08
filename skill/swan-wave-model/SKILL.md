@@ -1,6 +1,6 @@
 ---
 name: swan-wave-model
-description: Run a SWAN spectral wave model from a plain-language request (site, depth, waves, wind, output points; storms that change in time; a fine grid nested in a coarse one; lon/lat sites) and report Hs, period and direction. Use for wave modelling, nearshore wave transformation, storm hindcasts or SWAN benchmark runs.
+description: Run a SWAN spectral wave model from a plain-language request (site, depth, waves, wind, output points; storms that change in time; a fine grid nested in a coarse one; lon/lat sites; breakwaters, diffraction, wave setup) and report Hs, period and direction. Use for wave modelling, nearshore wave transformation, storm hindcasts or SWAN benchmark runs.
 ---
 
 # SWAN wave modelling
@@ -47,6 +47,13 @@ If the second line fails there is no SWAN executable. Tell the user, then either
      takes a number, a `series` (time, level) or a `grid` netCDF. Tables then get WATLEV.
      To show the tide's effect, run the request with and without it and use
      `scripts/compare_tide.py`.
+   - Harbours and breakwaters: `obstacles` (lines, transmission 0..1 or `goda` + `crest`,
+     `reflection`), `diffraction: true` in the grid that resolves the harbour (cells L/10-L/5),
+     usually a nest inside a nest (bay -> harbour -> port). If you take a breakwater from a
+     map or OpenStreetMap, or guess crest height/reflection, set `estimated: true` and a
+     `note`, and say so. Show the effect by running with and without the obstacles and
+     `scripts/compare_obstacles.py`.
+   - Wave setup on a beach: `setup: true` (cartesian grids only).
    - Long runs (over ~10 min): push a `run/<name>` branch with a `runs/` folder so
      GitHub Actions runs them (docs/site-runs.md), if the user chose that.
 2. Preview without running: `swanagent spec REQUEST.yaml -o /tmp/spec`
@@ -65,7 +72,10 @@ If the second line fails there is no SWAN executable. Tell the user, then either
    - always `hs_map_peak.png` (or `hs_map_nested.png` when there are nests);
    - time-varying runs: `timeseries.png` and `hs_map_max.png`; offer `hs_animation.gif`;
    - a question about swell vs wind sea or sheltering: `spectra_polar.png`;
-   - a question about a beach profile or breaking: `transect_<name>.png`;
+   - a question about a beach profile or breaking: `transect_<name>.png` (with a setup panel
+     when `setup` is on) and `setup_map.png`;
+   - breakwaters: `obstacles_zoom.png` and the `obstacle:<name>` lines of the report
+     (Hs on the exposed and the sheltered side);
    - benchmarks: `bench_analytic.png` / `bench_measured.png`.
    Look at each image before sending it. Redraw with `swanagent plot RUNDIR`;
    `--no-plot` skips figures, `--no-animation` / `--no-3d` the slow ones.
@@ -87,7 +97,6 @@ If the second line fails there is no SWAN executable. Tell the user, then either
 
 ERA5 inputs need `pip install "swan-agent[era5]"` and a netCDF subset with u10/v10 and the
 wave parameters (Hs, peak period, mean direction, directional width); the package does not
-download data. Not covered: obstacles (breakwaters), wave setup, diffraction, vegetation,
-mud, ice, currents, WAVEWATCH III / ERA5 2D boundary
+download data. Not covered: vegetation, mud, ice, wave setup on lon/lat grids, currents, WAVEWATCH III / ERA5 2D boundary
 spectra, rotated nests, maps of unstructured meshes. Say so if asked and offer the closest setup (e.g. a constant
 water level for high tide).

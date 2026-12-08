@@ -60,8 +60,12 @@ PRESETS = {
     "propagation": {"switch_off": ["windgrowth", "quadrupl", "wcapping"]},   # linear propagation only
 }
 REQUEST_KEYS = {"name", "title", "coordinates", "domain", "bathymetry", "water_level", "waves",
-                "wind", "physics", "points", "transects", "map", "spectrum", "spectra", "numerics", "time", "nests"}
-NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum", "spectra"}
+                "wind", "physics", "points", "transects", "map", "spectrum", "spectra", "numerics", "time", "nests",
+                "obstacles", "setup", "diffraction"}
+NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum", "spectra",
+             "obstacles", "setup", "diffraction", "nests"}
+OBSTACLE_KEYS = {"name", "line", "transmission", "crest", "slope", "width", "alpha", "beta", "reflection",
+                 "diffuse", "note", "estimated"}
 TIME_KEYS = {"start", "end", "step", "output", "map_output", "nest_output", "spinup"}
 G = 9.81
 M_PER_DEG = 111_320.0
@@ -361,6 +365,194 @@ def _resolve_stofs(request: dict, g: PV.Grid, tm: dict | None, folder: Path, not
     return new
 
 
+
+# ---------------------------------------------------------------- coastal features
+def _crosses(line, g: PV.Grid) -> tuple[bool, bool]:
+    """(any part inside the grid, whole line inside) for a polyline in problem coordinates."""
+    pts = np.asarray(line, float)
+    inside = []
+    for a, b in zip(pts[:-1], pts[1:]):
+        for t in np.linspace(0, 1, 41):
+            p = a + t * (b - a)
+            inside.append(_point_in(g, p[0], p[1]))
+    return any(inside), all(inside)
+
+
+def _off_grid_lines(line, g: PV.Grid) -> tuple[list, int]:
+    """Move obstacle corners that sit on a computational grid line a quarter cell off it.
+    SWAN 41.51 tests every link between neighbouring grid points for a crossing; an obstacle
+    lying along a grid line crosses two links per cell and gets its transmission applied
+    twice (0.2 becomes 0.04, found with the synthetic tests)."""
+    a = math.radians(g.angle)
+    ca, sa = math.cos(a), math.sin(a)
+    out, moved = [], 0
+    for x, y in line:
+        u = (x - g.x0) * ca + (y - g.y0) * sa
+        v = -(x - g.x0) * sa + (y - g.y0) * ca
+        du = dv = 0.0
+        if abs(u / g.dx - round(u / g.dx)) < 0.05:
+            du = 0.25 * g.dx
+        if abs(v / g.dy - round(v / g.dy)) < 0.05:
+            dv = 0.25 * g.dy
+        if du or dv:
+            moved += 1
+        out.append([x + du * ca - dv * sa, y + du * sa + dv * ca])
+    return out, moved
+
+
+def _line_length_m(line, spherical: bool) -> float:
+    pts = np.asarray(line, float)
+    d = np.diff(pts, axis=0)
+    if spherical:
+        lat = np.radians(pts[:, 1].mean())
+        d = d * [M_PER_DEG * math.cos(lat), M_PER_DEG]
+    return float(np.hypot(d[:, 0], d[:, 1]).sum())
+
+
+def _obstacle(ob: dict, i: int, coords: str) -> tuple[str, dict, list[str]]:
+    """Request obstacle -> (name, swangen obstacle, notes)."""
+    if not isinstance(ob, dict):
+        raise RequestError(f"obstacles[{i}] must be a mapping with at least a line")
+    bad = set(ob) - OBSTACLE_KEYS
+    if bad:
+        raise RequestError(f"obstacle {ob.get('name', i + 1)}: unknown keys {sorted(bad)}; "
+                           f"allowed {sorted(OBSTACLE_KEYS)}")
+    name = str(ob.get("name", f"obstacle{i + 1}"))
+    line = ob.get("line") or []
+    try:
+        line = [[float(p[0]), float(p[1])] for p in line]
+    except (TypeError, ValueError, IndexError):
+        raise RequestError(f"obstacle {name}: line must be a list of [x, y] "
+                           f"({'lon, lat' if coords == 'spherical' else 'metres'}) corner points") from None
+    if len(line) < 2:
+        raise RequestError(f"obstacle {name}: line needs at least two corner points")
+    out: dict = {"line": line, "comment": f"obstacle {name}" + (" (position estimated)" if ob.get("estimated") else "")}
+    notes = []
+    tr = ob.get("transmission", "goda" if "crest" in ob else 0.0)
+    if isinstance(tr, str):
+        kind = tr.lower()
+        if "crest" not in ob:
+            raise RequestError(f"obstacle {name}: transmission {tr!r} needs crest (crest elevation above datum, m)")
+        if kind == "goda":
+            g = {"hgt": float(ob["crest"])}
+            if "alpha" in ob or "beta" in ob:
+                g |= {"alpha": float(ob.get("alpha", 2.6)), "beta": float(ob.get("beta", 0.15))}
+            out["transmission"] = {"goda": g}
+            how = f"Goda/Seelig transmission over a crest {ob['crest']:g} m above datum"
+        elif kind in ("dangremond", "d'angremond", "vandermeer"):
+            if "slope" not in ob or "width" not in ob:
+                raise RequestError(f"obstacle {name}: transmission dangremond needs crest, slope (deg) and width (m)")
+            out["transmission"] = {"dangremond": {"hgt": float(ob["crest"]), "slope": float(ob["slope"]),
+                                                  "bk": float(ob["width"])}}
+            how = (f"d'Angremond/Van der Meer transmission (crest {ob['crest']:g} m above datum, "
+                   f"slope {ob['slope']:g} deg, crest width {ob['width']:g} m)")
+        else:
+            raise RequestError(f"obstacle {name}: transmission is a number (0..1), goda or dangremond")
+    else:
+        t = float(tr)
+        if not 0 <= t <= 1:
+            raise RequestError(f"obstacle {name}: transmission must be within 0..1")
+        out["transmission"] = t
+        how = "blocks all waves (transmission 0)" if t == 0 else f"lets through {t:g} of the wave height"
+        if "transmission" not in ob:
+            how += ", the default; give transmission or crest for a low or porous structure"
+    r = float(ob.get("reflection", 0.0))
+    if not 0 <= r <= 1:
+        raise RequestError(f"obstacle {name}: reflection must be within 0..1")
+    if isinstance(out["transmission"], float) and r ** 2 + out["transmission"] ** 2 > 1 + 1e-9:
+        raise RequestError(f"obstacle {name}: reflection^2 + transmission^2 must not exceed 1")
+    if r:
+        out["reflection"] = {"coef": r} | ({"diffuse": ob["diffuse"]} if ob.get("diffuse") else {})
+        how += f", reflects {r:g} of the wave height" + (" (diffuse)" if ob.get("diffuse") else " (specular)")
+    else:
+        how += ", no reflection" + ("" if "reflection" in ob else
+                                    " (default; rubble mounds reflect about 0.3-0.5, vertical walls up to 0.9)")
+    notes.append(f"obstacle {name}: {len(line)}-point line, {_line_length_m(line, coords == 'spherical'):.0f} m; {how}")
+    if ob.get("estimated"):
+        notes.append(f"obstacle {name}: position and shape are ESTIMATED"
+                     + (f" ({ob['note']})" if ob.get("note") else "") + ", not surveyed")
+    elif ob.get("note"):
+        notes.append(f"obstacle {name}: {ob['note']}")
+    return name, out, notes
+
+
+def _coastal(req: dict, base: dict, g: PV.Grid, bathy, wv, tm, coords: str, dxm: float, dym: float,
+             notes: list[str], is_nest: bool) -> dict:
+    """Physics additions for obstacles, wave setup and diffraction on one grid."""
+    add: dict = {}
+    sph = coords == "spherical"
+    obs = list(base.get("obstacles") or []) + (list(req.get("obstacles") or []) if is_nest else [])
+    for i, ob in enumerate(obs):
+        name, o, onotes = _obstacle(ob, i, coords)
+        some, whole = _crosses(o["line"], g)
+        if not some:
+            continue
+        if not whole:
+            notes.append(f"obstacle {name} runs past the grid edge: SWAN ignores reflection at the edge, "
+                         "keep obstacles inside the grid")
+        length = _line_length_m(o["line"], sph)
+        if length < max(dxm, dym):
+            notes.append(f"obstacle {name} ({length:.0f} m) is shorter than one cell ({max(dxm, dym):.0f} m): "
+                         "SWAN may not see it; use a finer grid or nest")
+        o["line"], moved = _off_grid_lines(o["line"], g)
+        if moved:
+            notes.append(f"obstacle {name}: {moved} corner(s) moved a quarter cell off the grid lines "
+                         "(on a grid line SWAN applies the transmission twice)")
+        add.setdefault("obstacles", []).append(o)
+        notes += onotes
+    su = req.get("setup", base.get("setup", False)) if is_nest else base.get("setup", False)
+    if su:
+        if sph:
+            raise RequestError("setup: SWAN 41.51 does not compute wave setup correctly on lon/lat grids "
+                               "(manual, SETUP); use a cartesian (metres) request for setup")
+        add["setup"] = su if isinstance(su, dict) else True
+        notes.append("wave setup computed (SETUP) and added to the depth; zero at the deepest grid point"
+                     + (f" plus {su['supcor']:g} m" if isinstance(su, dict) and "supcor" in su else "")
+                     + "; open coasts only, not lakes or closed basins; not with MPI builds")
+    df = req.get("diffraction", base.get("diffraction", False)) if is_nest else base.get("diffraction", False)
+    if df:
+        tp = _tp_max(wv)
+        L = _wavelength(tp, _typical_depth(bathy, g))
+        cell = max(dxm, dym)
+        if isinstance(df, dict):
+            add["diffraction"] = df
+            how = f"DIFFRAC {df}"
+        else:
+            # without smoothing SWAN's diffraction often does not converge or grows spikes at
+            # sharp Hs gradients (grid edges, obstacle ends); a filter about L/4 wide fixes that
+            # (manual, DIFFRACTION: smpar 0.2, smnum ~ 4 eps^2 / (3 dx^2))
+            smnum = int(min(20, max(1, round(L * L / (12 * cell * cell)))))
+            add["diffraction"] = {"idiffr": 1, "smpar": 0.2, "smnum": smnum, "cgmod": 1}
+            how = f"DIFFRAC 1 0.2 {smnum} 1: smoothing over about {math.sqrt(3 * smnum) / 2 * cell:.0f} m"
+        notes.append(f"diffraction on ({how}); a {tp:g} s wave is about {L:.0f} m long here, cells {cell:.0f} m"
+                     + ("" if cell <= L / 5 + 1e-9 else
+                        f": SWAN wants cells of L/10-L/5 ({L / 10:.0f}-{L / 5:.0f} m) near the tips, so the shadow "
+                        "edges come out smeared; use a finer nest"))
+    return add
+
+
+def _typical_depth(bathy, g: PV.Grid) -> float:
+    """Median wet depth over a 21 x 21 sample of the grid (10 m if the bathymetry can't tell)."""
+    try:
+        u, v = np.meshgrid(np.linspace(0, 1, 21), np.linspace(0, 1, 21))
+        a = math.radians(g.angle)
+        x = g.x0 + u * g.lx * math.cos(a) - v * g.ly * math.sin(a)
+        y = g.y0 + u * g.lx * math.sin(a) + v * g.ly * math.cos(a)
+        d = np.asarray(bathy.depth_at(x.ravel(), y.ravel()), float)
+        d = d[np.isfinite(d) & (d > 0.5)]
+        return float(np.median(d)) if d.size else 10.0
+    except Exception:      # noqa: BLE001
+        return 10.0
+
+
+def _wavelength(T: float, h: float) -> float:
+    L0 = G * T * T / (2 * math.pi)
+    L = L0
+    for _ in range(60):
+        L = L0 * math.tanh(2 * math.pi * h / L)
+    return L
+
+
 # ---------------------------------------------------------------- one grid
 def _spec_dim(req: dict) -> str:
     """Point spectra: 2d (frequency x direction, default; needed for the polar plots) or 1d."""
@@ -371,10 +563,10 @@ def _spec_dim(req: dict) -> str:
 
 
 def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, has_wind: bool,
-             has_wlev: bool = False) -> list:
+             has_wlev: bool = False, has_setup: bool = False) -> list:
     outs = []
     tq = ["TIME"] if tm else []
-    wq = ["WATLEV"] if has_wlev else []
+    wq = (["WATLEV"] if has_wlev else []) + (["SETUP"] if has_setup else [])
     pts = req.get("points") or []
     if pts:
         names = [p.get("name", f"P{i + 1}") for i, p in enumerate(pts)]
@@ -492,8 +684,17 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         # SWAN 41.51 stops with "not recommended to use quadruplets in combination with zero wind"
         ph = dict(ph, switch_off=list(ph.get("switch_off", [])) + ["quadrupl"])
         notes.append("no wind: quadruplets switched off (SWAN 41.51 refuses them with zero wind)")
+    coastal = _coastal(req, base, g, bathy, wv, tm, coords, dxm, dym, notes, nest_file is not None)
+    if coastal:
+        if not isinstance(ph, dict):
+            raise RequestError("obstacles, setup and diffraction need a physics preset or dict")
+        ph = dict(ph) | coastal
     spec["physics"] = ph
     num = dict(req.get("numerics", base.get("numerics")) or {})
+    if ph.get("diffraction") and not tm and "stat" not in num:
+        # manual, DIFFRACTION: without under-relaxation the iterations often do not converge
+        num["stat"] = {"mxitst": 50, "alfa": 0.01}
+        notes.append("diffraction: under-relaxation NUM STAT 50 0.01 (manual's advice for convergence)")
     if tm and "prop" not in num:
         # SWAN 41.51 stops on the default higher-order scheme (S&L) at Courant numbers above ~10
         cg = G * _tp_max(wv) / (4 * math.pi)
@@ -506,7 +707,7 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     if num:
         spec["numerics"] = num
 
-    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None)
+    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None, bool(ph.get("setup")))
     if tm:
         v, u = PV.swan_step(tm["step"])
         spec["compute"] = {"nonstationary": True, "start": PV.swan_time(tm["start"]), "step": v, "unit": u,
@@ -542,7 +743,12 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
         if isinstance(d, dict) and isinstance(d.get(key), str) and not Path(d[key]).is_absolute():
             d[key] = str(base / d[key])
 
-    for part in [req] + list(req.get("nests") or []):
+    def parts(d):
+        yield d
+        for n in d.get("nests") or []:
+            yield from parts(n)
+
+    for part in parts(req):
         b = part.get("bathymetry")
         if isinstance(b, dict):
             if isinstance(b.get("esri"), str):
@@ -585,39 +791,45 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
 
     runs = [PlannedRun(name, spec, notes, main_dir)]
     seen = {stem}
-    for i, n in enumerate(nests):
-        bad = set(n) - NEST_KEYS
-        if bad:
-            raise RequestError(f"nest {i + 1}: unknown keys {sorted(bad)}; allowed {sorted(NEST_KEYS)}")
-        nname = str(n.get("name", f"{name[:12]}_n{i + 1}"))[:16]
-        nstem = nname.lower()[:12]
-        if nstem in seen:
-            raise RequestError(f"nest name {nname!r} repeats another run's name")
-        seen.add(nstem)
-        if "domain" not in n:
-            raise RequestError(f"nest {nname}: domain is required")
-        ng = _grid(n["domain"], sph)
-        if not _inside(ng, g):
-            raise RequestError(f"nest {nname}: domain must lie inside the main domain")
-        if ng.angle or g.angle:
-            raise RequestError("nesting is supported for unrotated grids only (angle 0)")
-        if ng.dx > g.dx * 1.01 or ng.dy > g.dy * 1.01:
-            raise RequestError(f"nest {nname}: cells must be no larger than the main grid's")
-        nb = _bathy(n["bathymetry"], ng) if n.get("bathymetry") else bathy
-        sname = f"NEST{i + 1}"
-        nfile = f"{stem}_{nstem}.nst"[:36]
-        spec["outputs"].append({"ngrid": {"name": sname, "origin": [ng.x0, ng.y0], "angle": 0,
-                                          "length": [ng.lx, ng.ly]},
-                                "requests": [{"nestout": {"file": nfile, **_out_times(tm, "nest_output")}}]})
-        notes.append(f"nest '{nname}': boundary spectra written to {nfile}"
-                     + (f" every {tm['nest_output'] / 3600:g} h" if tm else ""))
-        nd = folder / nstem
-        nd.mkdir(parents=True, exist_ok=True)
-        nnotes: list[str] = [f"nested in '{name}' (cells {g.dx / ng.dx:.1f}x finer)"]
-        if tm:
-            nnotes.append(f"time-varying run, same times as '{name}'")
-        nspec = _one_grid(n, request, ng, nb, nd, nstem, nname, tm, nnotes, nest_file=nfile)
-        runs.append(PlannedRun(nname, nspec, nnotes, nd, parent=name, nest_file=nfile))
+
+    def add_nests(nests, pspec, pg, pbathy, pname, pstem):
+        for i, n in enumerate(nests):
+            bad = set(n) - NEST_KEYS
+            if bad:
+                raise RequestError(f"nest {i + 1} of {pname}: unknown keys {sorted(bad)}; allowed {sorted(NEST_KEYS)}")
+            nname = str(n.get("name", f"{pname[:12]}_n{i + 1}"))[:16]
+            nstem = nname.lower()[:12]
+            if nstem in seen:
+                raise RequestError(f"nest name {nname!r} repeats another run's name")
+            seen.add(nstem)
+            if "domain" not in n:
+                raise RequestError(f"nest {nname}: domain is required")
+            ng = _grid(n["domain"], sph)
+            if not _inside(ng, pg):
+                raise RequestError(f"nest {nname}: domain must lie inside the {pname} domain")
+            if ng.angle or pg.angle:
+                raise RequestError("nesting is supported for unrotated grids only (angle 0)")
+            if ng.dx > pg.dx * 1.01 or ng.dy > pg.dy * 1.01:
+                raise RequestError(f"nest {nname}: cells must be no larger than {pname}'s")
+            nb = _bathy(n["bathymetry"], ng) if n.get("bathymetry") else pbathy
+            sname = f"NEST{len(runs)}"
+            nfile = f"{pstem}_{nstem}.nst"[:36]
+            pspec["outputs"].append({"ngrid": {"name": sname, "origin": [ng.x0, ng.y0], "angle": 0,
+                                               "length": [ng.lx, ng.ly]},
+                                     "requests": [{"nestout": {"file": nfile, **_out_times(tm, "nest_output")}}]})
+            runs[[r.name for r in runs].index(pname)].notes.append(
+                f"nest '{nname}': boundary spectra written to {nfile}" + (f" every {tm['nest_output'] / 3600:g} h" if tm else ""))
+            nd = folder / nstem
+            nd.mkdir(parents=True, exist_ok=True)
+            nnotes: list[str] = [f"nested in '{pname}' (cells {pg.dx / ng.dx:.1f}x finer)"]
+            if tm:
+                nnotes.append(f"time-varying run, same times as '{name}'")
+            nspec = _one_grid(n, request, ng, nb, nd, nstem, nname, tm, nnotes, nest_file=nfile)
+            runs.append(PlannedRun(nname, nspec, nnotes, nd, parent=pname, nest_file=nfile))
+            if n.get("nests"):
+                add_nests(n["nests"], nspec, ng, nb, nname, nstem)
+
+    add_nests(nests, spec, g, bathy, name, stem)
     return runs
 
 
