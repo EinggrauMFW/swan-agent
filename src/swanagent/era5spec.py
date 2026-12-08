@@ -1,0 +1,357 @@
+"""ERA5 2D wave spectra -> SWAN spectral files (.sp2) for the boundary.
+
+ERA5 archives the full wave spectrum as parameter 251 (``d2fd``, "2D wave spectra
+(single)") of the ``reanalysis-era5-complete`` dataset: 30 frequencies x 24 directions per
+grid cell and hour. How ECMWF stores it (https://www.ecmwf.int/en/forecasts/documentation-and-support/2d-wave-spectra):
+
+* values are log10 of the variance density in m2 s rad-1 (m2/Hz/rad); components below a
+  threshold, and all land cells, are "missing", which means 0;
+* frequencies f(n) = 0.03453 * 1.1**(n-1) Hz, n = 1..30;
+* directions are bin centres 7.5, 22.5, ..., 352.5 degrees, clockwise from north, and give
+  the direction the waves travel TO (oceanographic convention), the opposite of the
+  "coming from" convention of mean wave direction and of SWAN's NAUTICAL directions.
+
+This module reads the GRIB that the CDS delivers (with cfgrib) or a netCDF conversion of it,
+converts to m2/Hz/degree on nautical "coming from" directions, and writes one SWAN
+spectral file per boundary point for ``BOUNDSPEC SIDE .. VARIABLE FILE``.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+ERA5_F1 = 0.03453
+ERA5_NFREQ = 30
+ERA5_NDIR = 24
+
+
+def era5_frequencies(n: int = ERA5_NFREQ, f1: float = ERA5_F1) -> np.ndarray:
+    return f1 * 1.1 ** np.arange(n)
+
+
+def era5_directions(n: int = ERA5_NDIR) -> np.ndarray:
+    """Bin centres in degrees, clockwise from north, direction waves travel TO."""
+    d = 360.0 / n
+    return d / 2 + d * np.arange(n)
+
+
+def open_spectra(path, start=None, end=None):
+    """Open an ERA5 2D-spectra file as an xarray Dataset with variable ``efth``
+    (time, latitude, longitude, freq, dir) in m2/Hz/deg, ``dir`` nautical coming-from
+    degrees, and a boolean ``wet`` (latitude, longitude) for cells that carry spectra."""
+    import xarray as xr
+    path = str(path)
+    if path.endswith((".grib", ".grb", ".grib1", ".grb1")):
+        ds = xr.open_dataset(path, engine="cfgrib", indexpath="")
+    else:
+        ds = xr.open_dataset(path)
+    var = next((v for v in ("d2fd", "var251", "param251.140.128") if v in ds), None)
+    if var is None:
+        raise ValueError(f"{path}: no 2D wave spectrum variable (d2fd) in {list(ds.data_vars)}")
+    da = ds[var]
+    ren = {}
+    for name, new in (("valid_time", "time"), ("directionNumber", "direction"),
+                      ("frequencyNumber", "frequency")):
+        if name in da.dims:
+            ren[name] = new
+    if "time" in da.dims and "valid_time" in da.dims:
+        raise ValueError("file has both time and valid_time dimensions; give one analysis per hour")
+    da = da.rename(ren)
+    if "time" not in da.dims:                      # a single time
+        t = da.coords.get("valid_time", da.coords.get("time"))
+        da = da.expand_dims(time=np.atleast_1d(t.values))
+    for c in ("number", "step", "surface", "valid_time"):
+        if c in da.coords and c not in da.dims:
+            da = da.drop_vars(c)
+    da = da.sortby("time")
+    if start is not None or end is not None:
+        da = da.sel(time=slice(start, end))
+    da = da.transpose("time", "latitude", "longitude", "frequency", "direction")
+    nf, nd = da.sizes["frequency"], da.sizes["direction"]
+    logv = da.values.astype("float64")
+    wet = np.isfinite(logv).any(axis=(0, 3, 4))
+    e_rad = np.where(np.isfinite(logv), 10.0 ** logv, 0.0)     # missing = 0
+    e_deg = e_rad * math.pi / 180.0                             # per radian -> per degree
+    freqs = era5_frequencies(nf)
+    to_dir = era5_directions(nd)
+    from_dir = (to_dir + 180.0) % 360.0
+    order = np.argsort(from_dir)
+    e_deg = e_deg[..., order]
+    lon = ((da.longitude.values + 180.0) % 360.0) - 180.0
+    out = xr.Dataset(
+        {"efth": (("time", "latitude", "longitude", "freq", "dir"), e_deg,
+                  {"units": "m2/Hz/deg", "long_name": "variance density"}),
+         "wet": (("latitude", "longitude"), wet)},
+        coords={"time": da.time.values, "latitude": da.latitude.values, "longitude": lon,
+                "freq": ("freq", freqs, {"units": "Hz"}),
+                "dir": ("dir", from_dir[order], {"units": "deg", "convention": "nautical, coming from"})})
+    return out
+
+
+def integrate(efth, freqs, dirs):
+    """Integral parameters of spectra (..., freq, dir) in m2/Hz/deg: Hs, Tp (from the
+    frequency bin with most energy), Tm01, mean direction (nautical, coming from)."""
+    efth = np.asarray(efth, float)
+    f = np.asarray(freqs, float)
+    df = np.gradient(f)
+    dd = 360.0 / len(dirs)
+    ef = (efth * dd).sum(-1)                         # m2/Hz
+    m0 = (ef * df).sum(-1)
+    m1 = (ef * df * f).sum(-1)
+    hs = 4 * np.sqrt(m0)
+    tp = 1.0 / f[np.argmax(ef, axis=-1)]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        tm01 = np.where(m1 > 0, m0 / np.where(m1 > 0, m1, 1), np.nan)
+    rad = np.radians(np.asarray(dirs, float))
+    ed = (efth * df[:, None]).sum(-2)                # energy per direction
+    s, c = (ed * np.sin(rad)).sum(-1), (ed * np.cos(rad)).sum(-1)
+    mdir = np.degrees(np.arctan2(s, c)) % 360.0
+    return {"hs": hs, "tp": tp, "tm01": tm01, "dir": mdir}
+
+
+def _swan_time(t) -> str:
+    import pandas as pd
+    return pd.Timestamp(t).strftime("%Y%m%d.%H%M%S")
+
+
+def write_sp2(path, times, lon: float, lat: float, freqs, dirs, efth, source: str = "ERA5 2D wave spectra"):
+    """Write one location's spectra (time, freq, dir) in m2/Hz/deg as a SWAN spectral file,
+    nautical directions, spherical coordinates."""
+    efth = np.asarray(efth, float)
+    with open(path, "w") as f:
+        f.write("SWAN   1                                Swan standard spectral file, version\n")
+        f.write(f"$   {source}, converted by swanagent.era5spec\n")
+        f.write("TIME                                    time-dependent data\n")
+        f.write("     1                                  time coding option\n")
+        f.write("LONLAT                                  locations in spherical coordinates\n")
+        f.write("     1                                  number of locations\n")
+        f.write(f"{lon:12.5f} {lat:12.5f}\n")
+        f.write("AFREQ                                   absolute frequencies in Hz\n")
+        f.write(f"{len(freqs):6d}                                  number of frequencies\n")
+        for v in freqs:
+            f.write(f"{v:12.6f}\n")
+        f.write("NDIR                                    spectral nautical directions in degr\n")
+        f.write(f"{len(dirs):6d}                                  number of directions\n")
+        for v in dirs:
+            f.write(f"{v:10.4f}\n")
+        f.write("QUANT\n     1                                  number of quantities in table\n")
+        f.write("VaDens                                  variance densities in m2/Hz/degr\n")
+        f.write("m2/Hz/degr                              unit\n")
+        f.write("   -0.9900E+02                          exception value\n")
+        for k, t in enumerate(times):
+            f.write(f"{_swan_time(t)}                         date and time\n")
+            e = efth[k]
+            mx = e.max()
+            if not mx > 0:
+                f.write("ZERO\n")
+                continue
+            fac = mx / 99999.0
+            f.write(f"FACTOR\n{fac:14.6E}\n")
+            ints = np.rint(e / fac).astype(int)
+            for row in ints:
+                f.write(" ".join(f"{v:5d}" for v in row) + "\n")
+    return path
+
+
+def read_sp2(path):
+    """Read a single- or multi-location SWAN spectral file written by write_sp2 (or by SWAN
+    with SPECOUT ... SPEC2D ABS): returns times, freqs, dirs, efth (time, loc, freq, dir)."""
+    lines = Path(path).read_text().splitlines()
+    i = 0
+    def nxt():
+        nonlocal i
+        while lines[i].startswith("$"):
+            i += 1
+        s = lines[i]; i += 1
+        return s
+    times, freqs, dirs, nloc, data, timed = [], [], [], 1, [], False
+    while i < len(lines):
+        s = nxt().split()
+        if not s:
+            continue
+        key = s[0]
+        if key == "TIME":
+            timed = True; nxt()
+        elif key in ("LONLAT", "LOCATIONS"):
+            nloc = int(nxt().split()[0]); [nxt() for _ in range(nloc)]
+        elif key in ("AFREQ", "RFREQ"):
+            n = int(nxt().split()[0]); freqs = [float(nxt().split()[0]) for _ in range(n)]
+        elif key in ("NDIR", "CDIR"):
+            n = int(nxt().split()[0]); dirs = [float(nxt().split()[0]) for _ in range(n)]
+        elif key == "QUANT":
+            nq = int(nxt().split()[0]); [nxt() for _ in range(3 * nq)]
+            break
+    while i < len(lines):
+        if timed:
+            times.append(nxt().split()[0])
+        block = []
+        for _ in range(nloc):
+            s = nxt().strip()
+            if s in ("ZERO", "NODATA"):
+                block.append(np.zeros((len(freqs), len(dirs))))
+                continue
+            fac = float(nxt().split()[0])
+            rows = [[float(v) for v in nxt().split()] for _ in range(len(freqs))]
+            block.append(fac * np.array(rows))
+        data.append(block)
+        if not timed:
+            break
+    return times, np.array(freqs), np.array(dirs), np.array(data)
+
+
+@dataclass
+class ERA5SpectraBoundary:
+    """ERA5 2D spectra along the open sides -> one SWAN spectral file per boundary point
+    (BOUNDSPEC SIDE .. VARIABLE FILE). Each point takes the nearest ERA5 cell that carries
+    spectra. Same point layout as the parametric ERA5BoundaryTPAR, so the two compare 1:1."""
+    path: str
+    grid: object
+    spacing: float = 0.25
+    start: str | None = None
+    end: str | None = None
+    points: list = field(default_factory=list)
+
+    def _ds(self):
+        if not hasattr(self, "_cache"):
+            self._cache = open_spectra(self.path, self.start, self.end)
+        return self._cache
+
+    def _nearest(self, x, y):
+        ds = self._ds()
+        LON, LAT = np.meshgrid(ds.longitude.values, ds.latitude.values)
+        d2 = np.where(ds.wet.values, (LON - x) ** 2 + (LAT - y) ** 2, np.inf)
+        if not np.isfinite(d2).any():
+            raise ValueError(f"{self.path}: no ERA5 cell carries spectra")
+        i, j = np.unravel_index(np.argmin(d2), d2.shape)
+        return i, j
+
+    def mean_dir(self) -> float:
+        """Energy-weighted mean wave direction (nautical, from) at the cell nearest the domain centre."""
+        ds = self._ds()
+        g = self.grid
+        i, j = self._nearest(g.x0 + g.lx / 2, g.y0 + g.ly / 2)
+        p = integrate(ds.efth.values[:, i, j], ds.freq.values, ds.dir.values)
+        w = p["hs"] ** 2
+        r = np.radians(p["dir"])
+        return float(np.degrees(np.arctan2((w * np.sin(r)).sum(), (w * np.cos(r)).sum())) % 360.0)
+
+    def check_cover(self):
+        ds = self._ds()
+        import pandas as pd
+        t0, t1 = pd.Timestamp(ds.time.values[0]), pd.Timestamp(ds.time.values[-1])
+        if self.start is not None and pd.Timestamp(self.start) < t0 or \
+                self.end is not None and pd.Timestamp(self.end) > t1:
+            raise ValueError(f"ERA5 spectra {t0} .. {t1} do not cover the run {self.start} .. {self.end}")
+
+    def conditions(self, sides, folder, stem):
+        g = self.grid
+        if getattr(g, "angle", 0):
+            raise ValueError("ERA5 boundary spectra need an unrotated grid (angle 0)")
+        self.check_cover()
+        ds = self._ds()
+        corners = {
+            "S": ((g.x0, g.y0), (1, 0), g.lx), "E": ((g.x0 + g.lx, g.y0), (0, 1), g.ly),
+            "N": ((g.x0 + g.lx, g.y0 + g.ly), (-1, 0), g.lx), "W": ((g.x0, g.y0 + g.ly), (0, -1), g.ly)}
+        conds, self.points = [], []
+        for s in sides:
+            (x0, y0), (ex, ey), L = corners[s]
+            n = max(1, int(round(L / self.spacing)))
+            items = []
+            for k in range(n + 1):
+                ln = L * k / n
+                x, y = x0 + ex * ln, y0 + ey * ln
+                i, j = self._nearest(x, y)
+                lon, lat = float(ds.longitude.values[j]), float(ds.latitude.values[i])
+                # one file per point: SWAN refuses to open the same boundary file twice
+                fname = f"{stem}_{s}{k:02d}.sp2"
+                write_sp2(Path(folder) / fname, ds.time.values, lon, lat,
+                          ds.freq.values, ds.dir.values, ds.efth.values[:, i, j])
+                items.append({"len": round(ln, 6), "file": fname, "seq": 1})
+                self.points.append({"side": s, "len": ln, "x": x, "y": y,
+                                    "era5": {"latitude": lat, "longitude": lon}})
+            conds.append({"side": s, "direction": "ccw", "variable": items})
+        # SHAPE is ignored for spectral files; given only to keep swangen from warning
+        return {"shape": {"spectrum": "jonswap", "gamma": 3.3, "period": "peak", "dspr": "degrees"},
+                "conditions": conds}
+
+
+# ---------------------------------------------------------------- CDS download
+CDS_DATASET = "reanalysis-era5-complete"
+
+
+def cds_request(bbox, day, hours, grid: float = 0.25) -> dict:
+    """MARS-style request for one day of ERA5 2D wave spectra over a box (lon0, lat0, lon1,
+    lat1), padded by two grid steps so every boundary point has a wet cell nearby. One day
+    per request: the wave stream is archived by day, so this is what the tape system serves
+    fastest, and it keeps each request under the CDS field limit (24 h x 720 fields)."""
+    lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
+    pad = 2 * grid
+    return {
+        "class": "ea", "expver": "1", "stream": "wave", "type": "an", "levtype": "sfc",
+        "param": "251.140",
+        "date": f"{day:%Y-%m-%d}",
+        "time": "/".join(f"{h:02d}:00:00" for h in hours),
+        "direction": "/".join(str(i) for i in range(1, ERA5_NDIR + 1)),
+        "frequency": "/".join(str(i) for i in range(1, ERA5_NFREQ + 1)),
+        "area": "/".join(f"{round(v, 4):g}" for v in (lat1 + pad, lon0 - pad, lat0 - pad, lon1 + pad)),  # N/W/S/E
+        "grid": f"{grid}/{grid}",
+        "format": "grib",
+    }
+
+
+def cds_days(start, end, step_h: int = 1):
+    """[(day, [hours])] covering start..end inclusive."""
+    import pandas as pd
+    t = pd.date_range(pd.Timestamp(start).floor(f"{step_h}h"), pd.Timestamp(end).ceil(f"{step_h}h"),
+                      freq=f"{step_h}h")
+    days = {}
+    for x in t:
+        days.setdefault(x.normalize(), []).append(x.hour)
+    return sorted(days.items())
+
+
+def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=print):
+    """Download ERA5 2D spectra from the Copernicus Climate Data Store into one GRIB file.
+    Needs the cdsapi package and a CDS key, in ~/.cdsapirc or in the CDSAPI_KEY environment
+    variable (CDSAPI_URL defaults to the current CDS). The key is never printed or written.
+    All days are requested at once (spectra come from tape and each request can queue for
+    an hour or more), then joined: GRIB files concatenate byte for byte."""
+    import os
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    import cdsapi
+    kw = {}
+    if os.environ.get("CDSAPI_KEY"):
+        kw = {"url": os.environ.get("CDSAPI_URL", "https://cds.climate.copernicus.eu/api"),
+              "key": os.environ["CDSAPI_KEY"]}
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    days = cds_days(start, end, step_h)
+    parts = [out.with_name(f"{out.stem}.{d:%Y%m%d}.part") for d, _ in days]
+    t0 = time.time()
+
+    def one(k):
+        day, hours = days[k]
+        if parts[k].exists() and parts[k].stat().st_size > 0:
+            return parts[k]
+        req = cds_request(bbox, day, hours, grid)
+        tmp = parts[k].with_suffix(".tmp")
+        cdsapi.Client(quiet=True, **kw).retrieve(CDS_DATASET, req, str(tmp))
+        tmp.rename(parts[k])
+        log(f"  {day:%Y-%m-%d}: {parts[k].stat().st_size / 1e6:.1f} MB after {(time.time() - t0) / 60:.0f} min")
+        return parts[k]
+
+    log(f"CDS {CDS_DATASET}: {len(days)} day request(s), {start} .. {end} every {step_h} h, grid {grid} deg "
+        "(spectra are on tape: requests can queue for an hour or more)")
+    with ThreadPoolExecutor(max_workers=min(8, len(days))) as ex:
+        list(ex.map(one, range(len(days))))
+    with open(out, "wb") as f:
+        for p in parts:
+            f.write(p.read_bytes())
+    for p in parts:
+        p.unlink()
+    log(f"wrote {out}: {out.stat().st_size / 1e6:.1f} MB")
+    return out
