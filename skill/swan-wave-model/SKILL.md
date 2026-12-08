@@ -89,6 +89,12 @@ If the second line fails there is no SWAN executable. Tell the user, then either
 - Existing .swn: `swanagent swn FILE.swn -o RUNDIR --inputs DIR`
 - Benchmarks: `SWAN_REPO=DIR swanagent bench -o RUNDIR` (12 runs, ~8 min; DIR holds the
   SWAN test-case tarballs)
+- Design waves ("1-in-50 year wave", return periods): follow docs/design-waves.md. ERA5
+  record with `python -m swanagent.fetch era5-record`, then `scripts/design_waves.py
+  offshore` (statistics offshore + storm requests), SWAN for the storms on GitHub (tell the
+  user the runner-minutes first), then `scripts/design_waves.py nearshore`. Report GEV and
+  GPD values with their 90% intervals, the transfer scatter per point, and the
+  assumptions (ERA5 offshore, no tide, extrapolation beyond the record).
 
 ## Limits
 

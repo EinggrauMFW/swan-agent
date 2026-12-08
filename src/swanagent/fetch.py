@@ -3,6 +3,7 @@
   python -m swanagent.fetch era5 --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o era5.nc
   python -m swanagent.fetch gmrt --bbox LON0 LAT0 LON1 LAT1 -o gmrt.asc
   python -m swanagent.fetch tide --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 [--kind htp] -o tide.nc
+  python -m swanagent.fetch era5-record --bbox LON0 LAT0 LON1 LAT1 --start 1979 --end 2025 [--every 1] -o rec/
   python -m swanagent.fetch era5-spectra --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o spec.grib
   python -m swanagent.fetch altimetry --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o alt.csv
 
@@ -11,6 +12,10 @@ era5  hourly ERA5 wind and wave parameters from ARCO-ERA5 on Google Cloud (publi
       padded by 0.6 degree so the boundary points always find a wet ERA5 cell.
 gmrt  GMRT topography/bathymetry (Lamont-Doherty, CC BY 4.0) as an ESRI ASCII grid, the
       format ``bathymetry: {esri}`` reads, at the highest resolution GMRT serves.
+era5-record  decades of hourly ERA5 Hs (or any ARCO variable) in a small box, for
+      extreme-value statistics. ARCO stores one global field per hour, so this reads the
+      chunks directly in parallel (~130 hours/s) and keeps only the box; one .npz per
+      year in the output folder, so an interrupted fetch resumes where it stopped.
 tide  NOAA STOFS-2D-Global water level on a lon/lat grid (see swanagent.tide).
 era5-spectra  ERA5 2D wave spectra (30 freq x 24 dir, hourly) from the Copernicus Climate
       Data Store, for ``waves: {era5_spectra}``. This one needs a free CDS key, in
@@ -49,6 +54,82 @@ def era5(bbox, start, end, out, pad: float = 0.6, log=print):
     return out
 
 
+ERA5_REC_VARS = {"hs": "significant_height_of_combined_wind_waves_and_swell",
+                 "tp": "peak_wave_period", "dir": "mean_wave_direction",
+                 "u10": "10m_u_component_of_wind", "v10": "10m_v_component_of_wind"}
+_ARCO_T0 = "1900-01-01T00"           # ARCO time axis: hours since 1900-01-01, one chunk per hour
+
+
+def _arco_box(bbox, pad=0.0):
+    """Index slices of the ARCO 0.25 degree global grid (lat 90..-90, lon 0..359.75) for a box."""
+    import numpy as np
+    lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
+    i0 = int(np.floor((90 - (lat1 + pad)) / 0.25)); i1 = int(np.ceil((90 - (lat0 - pad)) / 0.25))
+    j0 = int(np.floor(((lon0 - pad) % 360) / 0.25)); j1 = int(np.ceil(((lon1 + pad) % 360) / 0.25))
+    if j1 < j0:
+        raise ValueError("era5-record boxes may not cross the 0 meridian")
+    lat = 90 - 0.25 * np.arange(i0, i1 + 1)
+    lon = 0.25 * np.arange(j0, j1 + 1); lon = ((lon + 180) % 360) - 180
+    return slice(i0, i1 + 1), slice(j0, j1 + 1), lat, lon
+
+
+def era5_record(bbox, start, end, out, variables=("hs",), every: int = 1, hours=None,
+                batch: int = 256, log=print):
+    """Hourly (or every N hours) ERA5 fields in a small box, straight from the ARCO chunks.
+
+    ``start``/``end`` are years (whole years, one file per year: ``out/era5_<year>.npz`` with
+    ``time`` (datetime64[h]), ``lat``, ``lon`` and one (time, lat, lon) float32 array per
+    variable). ``hours`` instead of years: an explicit list of datetime64 hours, written to
+    ``out`` as a single .npz (used to read period/direction/wind around storm peaks only).
+    """
+    import gcsfs
+    import numcodecs
+    import numpy as np
+    fs = gcsfs.GCSFileSystem(token="anon")
+    root = ARCO_ERA5.replace("gs://", "")
+    codec = numcodecs.Blosc()
+    si, sj, lat, lon = _arco_box(bbox)
+    t0 = np.datetime64(_ARCO_T0, "h")
+    names = [ERA5_REC_VARS.get(v, v) for v in variables]
+
+    def read(times):
+        idx = ((times - t0) / np.timedelta64(1, "h")).astype(int)
+        res = {}
+        for v, name in zip(variables, names):
+            arr = np.full((len(idx), len(lat), len(lon)), np.nan, np.float32)
+            for b in range(0, len(idx), batch):
+                keys = [f"{root}/{name}/{i}.0.0" for i in idx[b:b + batch]]
+                raw = fs.cat(keys, batch_size=batch, on_error="omit")
+                for k, key in enumerate(keys):
+                    if key in raw:
+                        f = np.frombuffer(codec.decode(raw[key]), "<f4").reshape(721, 1440)
+                        arr[b + k] = f[si, sj]
+            res[v] = arr
+        return res
+
+    out = Path(out)
+    if hours is not None:
+        times = np.asarray(hours, "datetime64[h]")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(out, time=times, lat=lat, lon=lon, **read(times))
+        log(f"wrote {out}: {len(times)} hours")
+        return out
+    out.mkdir(parents=True, exist_ok=True)
+    for year in range(int(start), int(end) + 1):
+        f = out / f"era5_{year}.npz"
+        if f.exists():
+            continue
+        times = np.arange(np.datetime64(f"{year}-01-01T00", "h"), np.datetime64(f"{year + 1}-01-01T00", "h"),
+                          np.timedelta64(every, "h"))
+        data = read(times)
+        tmp = f.with_suffix(".tmp.npz")
+        np.savez_compressed(tmp, time=times, lat=lat, lon=lon, **data)
+        tmp.rename(f)
+        nan = float(np.mean(np.isnan(data[variables[0]])))
+        log(f"wrote {f}: {len(times)} hours, {len(lat)}x{len(lon)} cells ({nan:.0%} NaN)")
+    return out
+
+
 def gmrt(bbox, out, resolution: str = "max", log=print):
     import urllib.parse
     import urllib.request
@@ -70,19 +151,23 @@ def gmrt(bbox, out, resolution: str = "max", log=print):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m swanagent.fetch", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["era5", "gmrt", "tide", "era5-spectra", "altimetry"])
+    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "tide", "era5-spectra", "altimetry"])
     ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("LON0", "LAT0", "LON1", "LAT1"))
     ap.add_argument("--start")
     ap.add_argument("--end")
     ap.add_argument("--kind", default="htp", help="tide: htp (tide), cwl (tide + surge), swl (surge)")
+    ap.add_argument("--every", type=int, default=1, help="era5-record: hours between samples")
+    ap.add_argument("--vars", default="hs", help="era5-record: comma list (hs,tp,dir,u10,v10)")
     ap.add_argument("--step", type=int, default=1, help="era5-spectra: hours between spectra")
     ap.add_argument("--grid", type=float, default=0.25, help="era5-spectra: lon/lat grid step, degrees")
     ap.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
-    if a.what in ("era5", "tide", "era5-spectra", "altimetry") and not (a.start and a.end):
+    if a.what in ("era5", "tide", "era5-spectra", "altimetry", "era5-record") and not (a.start and a.end):
         ap.error(f"{a.what} needs --start and --end")
     if a.what == "era5":
         era5(a.bbox, a.start, a.end, a.out)
+    elif a.what == "era5-record":
+        era5_record(a.bbox, a.start, a.end, a.out, variables=a.vars.split(","), every=a.every)
     elif a.what == "era5-spectra":
         from .era5spec import fetch_cds
         fetch_cds(a.bbox, a.start, a.end, a.out, step_h=a.step, grid=a.grid)

@@ -1,0 +1,79 @@
+# Design wave heights (return periods)
+
+`swanagent.extremes` estimates the wave height that is exceeded on average once every T
+years (1, 10, 50, 100 ...) from a long record, with confidence intervals and a
+return-level plot. `swanagent.transfer` and `scripts/design_waves.py` carry offshore
+design values to nearshore points through SWAN without running SWAN for decades.
+
+## Methods
+
+| | annual maxima + GEV | peaks over threshold + GPD |
+|---|---|---|
+| sample | the largest Hs of each year (years with at least 80 % of hours) | independent storm peaks above a threshold; peaks closer than 48 h below the threshold are one storm |
+| threshold | none | set so that on average 3 storms per year exceed it (`--rate`); `threshold_stability()` shows how the 100-year value moves with 1.5 to 8 storms/yr |
+| fit | maximum likelihood, started from L-moments, shape limited to +-0.5 | same |
+| intervals | 90 % nonparametric bootstrap (1000 resamples) | same, storm count resampled as Poisson |
+
+Return period = mean time between exceedances. For the GEV the annual-maximum
+probability is converted with `F = exp(-1/T)`, so both methods answer the same question and
+the 1-year value exists (it is the level reached in about 63 % of years). Above 10 years
+the two conventions differ by under 1 %.
+
+Use both: when GEV and GPD agree within their intervals the answer is not an artefact of
+the method. Values beyond about 2 to 3 times the record length are extrapolation; the
+report says so.
+
+```python
+from swanagent.extremes import analyse, to_text, return_level_plot
+res = analyse(time, hs, periods=(1, 10, 50, 100))
+print(to_text(res)); return_level_plot(res, "rl.png")
+```
+
+## Offshore to nearshore: storm-event transfer
+
+SWAN for 47 years of hours at the Pelabuhan Ratu nested grid would take about 400 000
+runner-minutes. Instead:
+
+1. **Record.** `python -m swanagent.fetch era5-record --bbox ... --start 1979 --end 2025 -o rec/`
+   reads hourly ERA5 Hs in a small box straight from the ARCO-ERA5 chunks on Google Cloud
+   (one global field per hour, so about 130 hours/s; several processes can share the work,
+   each year is one file and finished years are skipped). 1979 on: before the satellite
+   era ERA5 waves are less reliable.
+2. **Catalogue and selection.** `scripts/design_waves.py offshore` fits the offshore cell,
+   lists every independent storm above the 90th percentile with its ERA5 peak period,
+   direction and wind, and selects storms for SWAN: the 30 largest, up to 8 more so every
+   direction band has at least two, and 4 moderate ones (`swanagent.transfer.select_storms`).
+   Each becomes a request from a template (36 h before the offshore peak to 12 h after,
+   ERA5 wind and boundary waves, nested harbour grid) plus `requests.txt`, `fetch.sh` and
+   `report.sh` for the GitHub site-run workflow.
+3. **SWAN.** Push the folder as `runs/` on a `run/<name>` branch (docs/site-runs.md).
+4. **Transfer and nearshore statistics.** `scripts/design_waves.py nearshore runs/` (run by
+   `report.sh`) takes the storm-peak Hs at every output point, fits per point
+   `log Hs_near = a + b log Hs_off + c log Tp + d cos(dir) + e sin(dir)` (fewer terms with
+   few storms), reports R2 and leave-one-out scatter, pushes every catalogue storm through
+   the fit and runs GEV and GPD on the nearshore storm peaks. The bootstrap multiplies each
+   value by a random transfer error with the leave-one-out scatter, so the intervals
+   include the transfer uncertainty.
+
+Outputs in `runs/results/`: `offshore_return_levels.png`, `offshore.txt/json`,
+`return_levels_<point>.png`, `transfer_fit.png`, `design_hs.md/csv`, `design.json`.
+
+## Assumptions to keep in mind
+
+- ERA5 is the truth offshore. ERA5 tends to underestimate the highest sea states (a few
+  to 10 % in published altimeter comparisons); no correction is applied here.
+- Mean sea level, no tide or surge in the storm runs. Points in less than ~10 m of water
+  are depth-limited and sensitive to the water level.
+- The fit is extrapolated for offshore storms larger than the largest simulated one
+  (the report gives the simulated Hs range).
+- Storms are independent if separated by 48 h below the threshold; a swell train that
+  lasts longer counts once.
+- No climate trend: the 1979-2025 climate is assumed stationary.
+
+## Cost on GitHub Actions
+
+Each storm run (2 days, bay grid plus harbour nest) is one job of roughly 5 to 10 minutes
+on a 4-core runner, plus a few minutes of shared set-up. 40 storms are about 300 to 400
+runner-minutes. Standard runners are free for public repositories; on a private
+repository that comes out of the account's monthly quota (2000 minutes on GitHub Free).
+At most 20 jobs run at once on a free account.
