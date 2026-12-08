@@ -1,0 +1,205 @@
+project:
+  name: s1988032706
+  nr: A1
+  titles:
+  - Pelabuhan Ratu design storm 1988-03-27T06 UTC, ERA5 Hs 3.80 m
+set:
+  convention: nautical
+  depmin: 0.05
+mode:
+  nonstationary: true
+  dim: 2
+coordinates: spherical
+grid:
+  type: regular
+  origin:
+  - 105.8
+  - -7.7
+  angle: 0.0
+  length:
+  - 1.1
+  - 0.9
+  cells:
+  - 110
+  - 90
+  spectrum:
+    circle: true
+    mdc: 36
+    flow: 0.03
+    fhigh: 1.0
+    msc: 37
+inputs:
+- quantity: bottom
+  grid:
+    origin:
+    - 105.800262
+    - -7.699825
+    angle: 0
+    cells:
+    - 1001
+    - 818
+    spacing:
+    - 0.00109863
+    - 0.00109863
+    exception: -99
+  read:
+    fac: 1
+    file: s1988032706.bot
+    idla: 3
+    nhedf: 0
+    format: free
+- quantity: wind
+  grid:
+    origin:
+    - 105.25
+    - -8.25
+    angle: 0
+    cells:
+    - 9
+    - 8
+    spacing:
+    - 0.25
+    - 0.25
+  nonstat:
+    start: '19880325.180000'
+    step: 1.0
+    unit: HR
+    end: '19880327.180000'
+  read:
+    fac: 1
+    file: s1988032706.wnd
+    idla: 3
+    nhedf: 0
+    nhedt: 1
+    nhedvec: 0
+    format: free
+boundary:
+  shape:
+    spectrum: jonswap
+    gamma: 3.3
+    period: peak
+    dspr: degrees
+  conditions:
+  - side: S
+    direction: ccw
+    variable:
+    - len: 0.0
+      file: s1988032706_S00.tpar
+      seq: 1
+    - len: 0.275
+      file: s1988032706_S01.tpar
+      seq: 1
+    - len: 0.55
+      file: s1988032706_S02.tpar
+      seq: 1
+    - len: 0.825
+      file: s1988032706_S03.tpar
+      seq: 1
+    - len: 1.1
+      file: s1988032706_S04.tpar
+      seq: 1
+  - side: E
+    direction: ccw
+    variable:
+    - len: 0.0
+      file: s1988032706_E00.tpar
+      seq: 1
+    - len: 0.225
+      file: s1988032706_E01.tpar
+      seq: 1
+    - len: 0.45
+      file: s1988032706_E02.tpar
+      seq: 1
+    - len: 0.675
+      file: s1988032706_E03.tpar
+      seq: 1
+    - len: 0.9
+      file: s1988032706_E04.tpar
+      seq: 1
+  - side: W
+    direction: ccw
+    variable:
+    - len: 0.0
+      file: s1988032706_W00.tpar
+      seq: 1
+    - len: 0.225
+      file: s1988032706_W01.tpar
+      seq: 1
+    - len: 0.45
+      file: s1988032706_W02.tpar
+      seq: 1
+    - len: 0.675
+      file: s1988032706_W03.tpar
+      seq: 1
+    - len: 0.9
+      file: s1988032706_W04.tpar
+      seq: 1
+physics:
+  gen:
+    generation: 3
+  breaking: true
+  friction: true
+  triad: true
+numerics:
+  prop: bsbt
+outputs:
+- points:
+    name: PTS
+    xy:
+    - - 106.2504
+      - -7.5501
+    - - 106.3295
+      - -7.1502
+    - - 106.3878
+      - -7.3765
+  requests:
+  - table:
+      header: true
+      file: s1988032706_pts.tab
+      quantities:
+      - TIME
+      - XP
+      - YP
+      - DEP
+      - HS
+      - TPS
+      - RTP
+      - TM01
+      - DIR
+      - PDIR
+      - DSPR
+      - WIND
+      output:
+        start: '19880325.180000'
+        step: 1.0
+        unit: HR
+  - specout:
+      dim: 2d
+      file: s1988032706_pts.spc
+      output:
+        start: '19880325.180000'
+        step: 1.0
+        unit: HR
+- ngrid:
+    name: NEST1
+    origin:
+    - 106.38
+    - -7.13
+    angle: 0
+    length:
+    - 0.22
+    - 0.19
+  requests:
+  - nestout:
+      file: s1988032706_harb.nst
+      output:
+        start: '19880325.180000'
+        step: 1.0
+        unit: HR
+compute:
+  nonstationary: true
+  start: '19880325.180000'
+  step: 20.0
+  unit: MIN
+  end: '19880327.180000'
+  stationary_start: true

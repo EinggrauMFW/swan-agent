@@ -1,0 +1,18 @@
+{
+ "name": "harb",
+ "workdir": "/home/runner/work/swan-agent/swan-agent/runs/out/s2014082402/harb",
+ "status": "FAIL",
+ "stage": "run",
+ "swn_source": "generated",
+ "gen_warnings": [],
+ "error": "not run: s2014082402 did not write s2014082402_harb.nst",
+ "run": null,
+ "checks": [],
+ "check_status": null,
+ "summary": [],
+ "convention": "cartesian",
+ "notes": [],
+ "coordinates": "cartesian",
+ "nests": [],
+ "figures": []
+}

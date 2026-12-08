@@ -1,0 +1,3401 @@
+1
+
+                    Execution started at 20261208.141142         
+
+
+
+                    ---------------------------------------
+                                     SWAN
+                    SIMULATION OF WAVES IN NEAR SHORE AREAS
+                             VERSION NUMBER 41.51AB             
+                    ---------------------------------------
+
+
+    
+ $*************HEADING****************************************
+    
+ $
+    
+ PROJ 'harb' 'A1'
+    
+         'Pelabuhan Ratu design storm 2014-06-19T20 UTC, ERA5 Hs 2.95 m'
+    
+ $
+    
+ $***********MODEL INPUT**************************************
+    
+ $
+    
+ SET DEPMIN 0.05 NAUTICAL
+    
+ MODE NONSTATIONARY TWODIMENSIONAL
+    
+ COORD SPHERICAL
+    
+ $
+    
+ CGRID 106.38 -7.13 0. 0.22 0.19 147 127 CIRCLE 36 0.03 1. 37
+ Resolution in sigma-space: df/f =  0.0994
+    
+ $
+    
+ INPGRID BOTTOM 105.800262 -7.699825 0. 2003 1637 0.00054932 0.00054932 EXC -99.
+    
+ READINP BOTTOM 1. 'harb.bot'  3 0 FREE
+    
+ $
+    
+ INPGRID WIND 105.25 -8.25 0. 9 8 0.25 0.25 NONSTAT 20140618.080000 1. HR 20140620.080000
+    
+ READINP WIND 1. 'harb.wnd'  3 0 1 0 FREE
+ **  Heading lines  **
+ -> 20140618.080000                                                                 
+    
+ $
+    
+ BOUN NEST 's2014061920_harb.nst' CLOSED
+    
+ $
+    
+ GEN3
+    
+ BREA
+    
+ FRIC
+    
+ TRIAD
+    
+ $
+    
+ PROP BSBT
+    
+ $
+    
+ $************ OUTPUT REQUESTS *************************
+    
+ $
+    
+ POINTS 'PTS' 106.535 -6.9997 106.535 -6.986 106.48 -6.9777 106.48 -6.9655 106.4504 -6.9613
+    
+ TABLE 'PTS' HEAD 'harb_pts.tab' TIME XP YP DEP HS TPS RTP TM01 DIR PDIR DSPR WIND OUTPUT 20140618.080000 1. HR
+    
+ SPEC 'PTS' SPEC2D 'harb_pts.spc' OUTPUT 20140618.080000 1. HR
+    
+ $
+    
+ COMPUTE STAT 20140618.080000
+ Boundary data type SWNT processed, time:       28800.
+
+----------------------------------------------------------------
+                  COMPUTATIONAL PART OF SWAN
+----------------------------------------------------------------
+
+ Gridresolution       : MXC             148 MYC            128
+                      : MCGRD         18945
+                      : MSC              38 MDC             36
+                      : MTC               1
+                      : NSTATC            0 ITERMX          50
+ Propagation flags    : ITFRE             1 IREFR            1
+ Source term flags    : IBOT              1 ISURF            1
+                      : IWCAP             7 IWIND            5
+                      : ITRIAD            5 IQUAD            2
+                      : IBRAG             0 IQCM             0
+                      : IVEG              0 ITURBV           0
+                      : IMUD              0 IICE             0
+ Spatial step         : DX       0.1497E-02 DY      0.1496E-02
+ Spectral bin         : df/f     0.9941E-01 DDIR    0.1000E+02
+ Physical constants   : GRAV     0.9810E+01 RHO     0.1025E+04
+ Wind input           : WSPEED   0.0000E+00 DIR     0.0000E+00
+                      : ICEWIND  0.00
+ Tail parameters      : E(f)     0.4000E+01 E(k)    0.2500E+01
+                      : A(f)     0.5000E+01 A(k)    0.3000E+01
+ Accuracy parameters  : DREL     0.1000E-01 NPNTS   0.9950E+02
+                      : DHABS    0.5000E-02 CURVAT  0.5000E-02
+                      : GRWMX    0.1000E+00
+ Drying/flooding      : LEVEL    0.0000E+00 DEPMIN  0.5000E-01
+ The nautical  convention for wind and wave directions is used
+ Scheme for geographic propagation is BSBT  
+ Scheme geogr. space  : PROPSC            1 ICMAX            5
+ Scheme spectral space: CSS      0.5000E+00 CDD     0.5000E+00
+ Current is off
+ Quadruplets          : IQUAD             2
+                      : LAMBDA   0.2500E+00 CNL4    0.3000E+08
+                      : CSH1     0.5500E+01 CSH2    0.8330E+00
+                      : CSH3    -0.1250E+01
+ Maximum Ursell nr for Snl4 :    0.1000E+02
+ Triads               : ITRIAD            5 TRFAC   0.4400E+01
+                      : POWER    0.1333E+01 URCRI   0.6300E+00
+ Minimum Ursell nr for Snl3 :    0.1000E+00
+ DCTA (Booij et al, 2009) is employed
+ Biphase based on Eldeberky (1996)
+ Bragg scattering is off
+ QC scattering is off
+ Surfbeat (IEM) is off
+ JONSWAP (`73)        : GAMMA    0.3800E-01
+ Vegetation is off
+ Turbulence is off
+ Fluid mud is off
+ Dissipation by sea ice is off
+ W-cap Alves-Banner   : CDS2     0.5000E-04 BR      0.1750E-02
+ Wind drag is Wu
+ Yan/Westhuysen wind input
+ Battjes&Janssen (`78): ALPHA    0.1000E+01 GAMMA   0.7300E+00
+ Set-up is off
+ Diffraction is off
+ Janssen (`89,`90)    : ALPHA    0.1000E-01 KAPPA   0.4100E+00
+ Janssen (`89,`90)    : RHOA     0.1280E+01 RHOW    0.1025E+04
+
+ 1st and 2nd gen. wind: CF10     0.1880E+03 CF20    0.5900E+00
+                      : CF30     0.1200E+00 CF40    0.2500E+03
+                      : CF50     0.2300E-02 CF60   -0.2230E+00
+                      : CF70     0.0000E+00 CF80   -0.5600E+00
+                      : RHOAW    0.1249E-02 EDMLPM  0.3600E-02
+                      : CDRAG    0.1230E-02 UMIN    0.1000E+01
+                      : LIM_PM   0.1300E+00
+
+  ---------------------------------------------------------------
+  First guess by 2nd generation model flags for first iteration:
+  ITER       1 GRWMX      0.1000E+23 ALFA       0.0000E+00
+  IWIND      2 IWCAP      0 IQUAD      0
+  ITRIAD     5 IBOT       1 ISURF      1
+  IVEG       0 ITURBV     0 IMUD       0        IBRAG    0
+  IICE       0 ICEWIND    0.00
+  ---------------------------------------------------------------
+ iteration    1; sweep 1
+ iteration    1; sweep 2
+ iteration    1; sweep 3
+ iteration    1; sweep 4
+ not possible to compute, first iteration
+
+  ---------------------------------------------------------------
+  Options given by user are activated for proceeding calculation:
+  ITER       2 GRWMX      0.1000E+00 ALFA       0.0000E+00
+  IWIND      5 IWCAP      7 IQUAD      2
+  ITRIAD     5 IBOT       1 ISURF      1
+  IVEG       0 ITURBV     0 IMUD       0        IBRAG    0
+  IICE       0 ICEWIND    0.00
+  ---------------------------------------------------------------
+ iteration    2; sweep 1
+ iteration    2; sweep 2
+ iteration    2; sweep 3
+ iteration    2; sweep 4
+ accuracy OK in  55.19 % of wet grid points ( 99.50 % required)
+
+ iteration    3; sweep 1
+ iteration    3; sweep 2
+ iteration    3; sweep 3
+ iteration    3; sweep 4
+ accuracy OK in  96.20 % of wet grid points ( 99.50 % required)
+
+ iteration    4; sweep 1
+ iteration    4; sweep 2
+ iteration    4; sweep 3
+ iteration    4; sweep 4
+ accuracy OK in  98.76 % of wet grid points ( 99.50 % required)
+
+ iteration    5; sweep 1
+ iteration    5; sweep 2
+ iteration    5; sweep 3
+ iteration    5; sweep 4
+ accuracy OK in  99.32 % of wet grid points ( 99.50 % required)
+
+ iteration    6; sweep 1
+ iteration    6; sweep 2
+ iteration    6; sweep 3
+ iteration    6; sweep 4
+ accuracy OK in  99.64 % of wet grid points ( 99.50 % required)
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.16
+    50     1   6274       0.51       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.29       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+    
+ COMPUTE NONSTAT 20140618.080000 20. MIN 20140620.080000
+ Time of computation ->  20140618.082000      in sec:      30000.
+ Boundary data type SWNT processed, time:       32400.
+ **  Heading lines  **
+ -> 20140618.090000                                                                 
+
+----------------------------------------------------------------
+                  COMPUTATIONAL PART OF SWAN
+----------------------------------------------------------------
+
+ Gridresolution       : MXC             148 MYC            128
+                      : MCGRD         18945
+                      : MSC              38 MDC             36
+                      : MTC             144
+                      : NSTATC            1 ITERMX           1
+ Propagation flags    : ITFRE             1 IREFR            1
+ Source term flags    : IBOT              1 ISURF            1
+                      : IWCAP             7 IWIND            5
+                      : ITRIAD            5 IQUAD            2
+                      : IBRAG             0 IQCM             0
+                      : IVEG              0 ITURBV           0
+                      : IMUD              0 IICE             0
+ Spatial step         : DX       0.1497E-02 DY      0.1496E-02
+ Spectral bin         : df/f     0.9941E-01 DDIR    0.1000E+02
+ Physical constants   : GRAV     0.9810E+01 RHO     0.1025E+04
+ Wind input           : WSPEED   0.0000E+00 DIR     0.0000E+00
+                      : ICEWIND  0.00
+ Tail parameters      : E(f)     0.4000E+01 E(k)    0.2500E+01
+                      : A(f)     0.5000E+01 A(k)    0.3000E+01
+ Accuracy parameters  : DREL     0.1000E-01 NPNTS   0.9950E+02
+                      : DHABS    0.5000E-02 CURVAT  0.5000E-02
+                      : GRWMX    0.1000E+00
+ Drying/flooding      : LEVEL    0.0000E+00 DEPMIN  0.5000E-01
+ The nautical  convention for wind and wave directions is used
+ Scheme for geographic propagation is BSBT  
+ Scheme geogr. space  : PROPSC            1 ICMAX            5
+ Scheme spectral space: CSS      0.5000E+00 CDD     0.5000E+00
+ Current is off
+ Quadruplets          : IQUAD             2
+                      : LAMBDA   0.2500E+00 CNL4    0.3000E+08
+                      : CSH1     0.5500E+01 CSH2    0.8330E+00
+                      : CSH3    -0.1250E+01
+ Maximum Ursell nr for Snl4 :    0.1000E+02
+ Triads               : ITRIAD            5 TRFAC   0.4400E+01
+                      : POWER    0.1333E+01 URCRI   0.6300E+00
+ Minimum Ursell nr for Snl3 :    0.1000E+00
+ DCTA (Booij et al, 2009) is employed
+ Biphase based on Eldeberky (1996)
+ Bragg scattering is off
+ QC scattering is off
+ Surfbeat (IEM) is off
+ JONSWAP (`73)        : GAMMA    0.3800E-01
+ Vegetation is off
+ Turbulence is off
+ Fluid mud is off
+ Dissipation by sea ice is off
+ W-cap Alves-Banner   : CDS2     0.5000E-04 BR      0.1750E-02
+ Wind drag is Wu
+ Yan/Westhuysen wind input
+ Battjes&Janssen (`78): ALPHA    0.1000E+01 GAMMA   0.7300E+00
+ Set-up is off
+ Diffraction is off
+ Janssen (`89,`90)    : ALPHA    0.1000E-01 KAPPA   0.4100E+00
+ Janssen (`89,`90)    : RHOA     0.1280E+01 RHOW    0.1025E+04
+
+ 1st and 2nd gen. wind: CF10     0.1880E+03 CF20    0.5900E+00
+                      : CF30     0.1200E+00 CF40    0.2500E+03
+                      : CF50     0.2300E-02 CF60   -0.2230E+00
+                      : CF70     0.0000E+00 CF80   -0.5600E+00
+                      : RHOAW    0.1249E-02 EDMLPM  0.3600E-02
+                      : CDRAG    0.1230E-02 UMIN    0.1000E+01
+                      : LIM_PM   0.1300E+00
+
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.15
+    50     1   6274       0.51       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.29       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+ Time of computation ->  20140618.084000      in sec:      31200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.15
+    50     1   6274       0.51       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.29       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+ Time of computation ->  20140618.090000      in sec:      32400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.15
+    50     1   6274       0.51       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.29       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+ Time of computation ->  20140618.092000      in sec:      33600.
+ Boundary data type SWNT processed, time:       36000.
+ **  Heading lines  **
+ -> 20140618.100000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.15
+    50     1   6274       0.51       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.29       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+ Time of computation ->  20140618.094000      in sec:      34800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.15
+    50     1   6274       0.51       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.29       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+ Time of computation ->  20140618.100000      in sec:      36000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.15
+    50     1   6274       0.51       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.29       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+ Time of computation ->  20140618.102000      in sec:      37200.
+ Boundary data type SWNT processed, time:       39600.
+ **  Heading lines  **
+ -> 20140618.110000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.15
+    50     1   6274       0.52       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.29       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+ Time of computation ->  20140618.104000      in sec:      38400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.15
+    50     1   6274       0.52       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.29       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+ Time of computation ->  20140618.110000      in sec:      39600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.61       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.90       1.04       0.15
+    50     1   6274       0.52       0.65       0.26
+    51     1   6402       0.45       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.30       0.00       1.00
+    54     1   6786       0.16       0.00       1.00
+
+ Time of computation ->  20140618.112000      in sec:      40800.
+ Boundary data type SWNT processed, time:       43200.
+ **  Heading lines  **
+ -> 20140618.120000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.62       0.00       1.00
+     1    91     92       0.72       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.91       1.05       0.15
+    50     1   6274       0.52       0.65       0.26
+    51     1   6402       0.46       0.00       1.00
+    52     1   6530       0.38       0.00       1.00
+    53     1   6658       0.30       0.00       1.00
+    54     1   6786       0.17       0.00       1.00
+
+ Time of computation ->  20140618.114000      in sec:      42000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.62       0.00       1.00
+     1    91     92       0.73       0.00       1.00
+     1    90     91       0.82       0.00       1.00
+     1    89     90       0.91       1.05       0.15
+    50     1   6274       0.52       0.65       0.26
+    51     1   6402       0.46       0.00       1.00
+    52     1   6530       0.39       0.00       1.00
+    53     1   6658       0.30       0.00       1.00
+    54     1   6786       0.17       0.00       1.00
+
+ Time of computation ->  20140618.120000      in sec:      43200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.29       0.00       1.00
+     1    93     94       0.48       0.00       1.00
+     1    92     93       0.62       0.00       1.00
+     1    91     92       0.73       0.00       1.00
+     1    90     91       0.83       0.00       1.00
+     1    89     90       0.91       1.05       0.15
+    50     1   6274       0.52       0.66       0.26
+    51     1   6402       0.46       0.00       1.00
+    52     1   6530       0.39       0.00       1.00
+    53     1   6658       0.30       0.00       1.00
+    54     1   6786       0.17       0.00       1.00
+
+ Time of computation ->  20140618.122000      in sec:      44400.
+ Boundary data type SWNT processed, time:       46800.
+ **  Heading lines  **
+ -> 20140618.130000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.30       0.00       1.00
+     1    93     94       0.49       0.00       1.00
+     1    92     93       0.63       0.00       1.00
+     1    91     92       0.74       0.00       1.00
+     1    90     91       0.84       0.00       1.00
+     1    89     90       0.93       1.07       0.16
+    50     1   6274       0.53       0.67       0.26
+    51     1   6402       0.47       0.00       1.00
+    52     1   6530       0.39       0.00       1.00
+    53     1   6658       0.30       0.00       1.00
+    54     1   6786       0.17       0.00       1.00
+
+ Time of computation ->  20140618.124000      in sec:      45600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.30       0.00       1.00
+     1    93     94       0.50       0.00       1.00
+     1    92     93       0.64       0.00       1.00
+     1    91     92       0.75       0.00       1.00
+     1    90     91       0.85       0.00       1.00
+     1    89     90       0.94       1.09       0.16
+    50     1   6274       0.54       0.68       0.27
+    51     1   6402       0.47       0.00       1.00
+    52     1   6530       0.40       0.00       1.00
+    53     1   6658       0.31       0.00       1.00
+    54     1   6786       0.17       0.00       1.00
+
+ Time of computation ->  20140618.130000      in sec:      46800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.31       0.00       1.00
+     1    93     94       0.51       0.00       1.00
+     1    92     93       0.65       0.00       1.00
+     1    91     92       0.76       0.00       1.00
+     1    90     91       0.86       0.00       1.00
+     1    89     90       0.95       1.11       0.16
+    50     1   6274       0.54       0.70       0.28
+    51     1   6402       0.48       0.00       1.00
+    52     1   6530       0.40       0.00       1.00
+    53     1   6658       0.31       0.00       1.00
+    54     1   6786       0.17       0.00       1.00
+
+ Time of computation ->  20140618.132000      in sec:      48000.
+ Boundary data type SWNT processed, time:       50400.
+ **  Heading lines  **
+ -> 20140618.140000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.32       0.00       1.00
+     1    93     94       0.52       0.00       1.00
+     1    92     93       0.66       0.00       1.00
+     1    91     92       0.78       0.00       1.00
+     1    90     91       0.88       0.00       1.00
+     1    89     90       0.98       1.14       0.16
+    50     1   6274       0.56       0.72       0.30
+    51     1   6402       0.49       0.00       1.00
+    52     1   6530       0.41       0.00       1.00
+    53     1   6658       0.32       0.00       1.00
+    54     1   6786       0.18       0.00       1.00
+
+ Time of computation ->  20140618.134000      in sec:      49200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.32       0.00       1.00
+     1    93     94       0.53       0.00       1.00
+     1    92     93       0.68       0.00       1.00
+     1    91     92       0.80       0.00       1.00
+     1    90     91       0.91       0.00       1.00
+     1    89     90       1.00       1.17       0.17
+    50     1   6274       0.57       0.75       0.31
+    51     1   6402       0.50       0.00       1.00
+    52     1   6530       0.42       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.18       0.00       1.00
+
+ Time of computation ->  20140618.140000      in sec:      50400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.33       0.00       1.00
+     1    93     94       0.54       0.00       1.00
+     1    92     93       0.69       0.00       1.00
+     1    91     92       0.82       0.00       1.00
+     1    90     91       0.93       0.00       1.00
+     1    89     90       1.02       1.20       0.18
+    49     1   6146       0.64       0.71       0.10
+    50     1   6274       0.58       0.77       0.33
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.142000      in sec:      51600.
+ Boundary data type SWNT processed, time:       54000.
+ **  Heading lines  **
+ -> 20140618.150000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.33       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.70       0.00       1.00
+     1    91     92       0.82       0.00       1.00
+     1    90     91       0.93       0.00       1.00
+     1    89     90       1.03       1.21       0.18
+    49     1   6146       0.64       0.71       0.11
+    50     1   6274       0.58       0.78       0.34
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.144000      in sec:      52800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.33       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.70       0.00       1.00
+     1    91     92       0.83       0.00       1.00
+     1    90     91       0.94       0.00       1.00
+     1    89     90       1.04       1.22       0.18
+    49     1   6146       0.65       0.72       0.11
+    50     1   6274       0.58       0.79       0.35
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.150000      in sec:      54000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.34       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.71       0.00       1.00
+     1    91     92       0.83       0.00       1.00
+     1    90     91       0.94       0.00       1.00
+     1    89     90       1.04       1.24       0.19
+    49     1   6146       0.65       0.72       0.12
+    50     1   6274       0.58       0.80       0.37
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.152000      in sec:      55200.
+ Boundary data type SWNT processed, time:       57600.
+ **  Heading lines  **
+ -> 20140618.160000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.34       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.71       0.00       1.00
+     1    91     92       0.83       0.00       1.00
+     1    90     91       0.94       0.00       1.00
+     1    89     90       1.04       1.24       0.19
+    49     1   6146       0.64       0.72       0.12
+    50     1   6274       0.58       0.80       0.37
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.154000      in sec:      56400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.33       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.71       0.00       1.00
+     1    91     92       0.83       0.00       1.00
+     1    90     91       0.94       0.00       1.00
+     1    89     90       1.04       1.24       0.19
+    49     1   6146       0.64       0.72       0.13
+    50     1   6274       0.58       0.80       0.38
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.160000      in sec:      57600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.33       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.70       0.00       1.00
+     1    91     92       0.83       0.00       1.00
+     1    90     91       0.94       0.00       1.00
+     1    89     90       1.03       1.23       0.20
+    49     1   6146       0.64       0.72       0.13
+    50     1   6274       0.58       0.80       0.39
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.18       0.00       1.00
+
+ Time of computation ->  20140618.162000      in sec:      58800.
+ Boundary data type SWNT processed, time:       61200.
+ **  Heading lines  **
+ -> 20140618.170000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.33       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.70       0.00       1.00
+     1    91     92       0.83       0.00       1.00
+     1    90     91       0.94       0.00       1.00
+     1    89     90       1.04       1.24       0.20
+    49     1   6146       0.64       0.72       0.13
+    50     1   6274       0.58       0.81       0.39
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.18       0.00       1.00
+
+ Time of computation ->  20140618.164000      in sec:      60000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.33       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.71       0.00       1.00
+     1    91     92       0.83       0.00       1.00
+     1    90     91       0.94       0.00       1.00
+     1    89     90       1.04       1.24       0.20
+    49     1   6146       0.64       0.73       0.13
+    50     1   6274       0.58       0.81       0.40
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.170000      in sec:      61200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.34       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.71       0.00       1.00
+     1    91     92       0.83       0.00       1.00
+     1    90     91       0.94       0.00       1.00
+     1    89     90       1.04       1.25       0.20
+    49     1   6146       0.64       0.73       0.13
+    50     1   6274       0.58       0.81       0.40
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.172000      in sec:      62400.
+ Boundary data type SWNT processed, time:       64800.
+ **  Heading lines  **
+ -> 20140618.180000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.34       0.00       1.00
+     1    93     94       0.55       0.00       1.00
+     1    92     93       0.71       0.00       1.00
+     1    91     92       0.83       0.00       1.00
+     1    90     91       0.94       0.00       1.00
+     1    89     90       1.04       1.25       0.20
+    49     1   6146       0.65       0.73       0.13
+    50     1   6274       0.58       0.82       0.40
+    51     1   6402       0.51       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.33       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.174000      in sec:      63600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.34       0.00       1.00
+     1    93     94       0.56       0.00       1.00
+     1    92     93       0.71       0.00       1.00
+     1    91     92       0.84       0.00       1.00
+     1    90     91       0.95       0.00       1.00
+     1    89     90       1.05       1.26       0.20
+    49     1   6146       0.65       0.74       0.13
+    50     1   6274       0.59       0.82       0.40
+    51     1   6402       0.52       0.00       1.00
+    52     1   6530       0.43       0.00       1.00
+    53     1   6658       0.34       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.180000      in sec:      64800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.34       0.00       1.00
+     1    93     94       0.56       0.00       1.00
+     1    92     93       0.72       0.00       1.00
+     1    91     92       0.84       0.00       1.00
+     1    90     91       0.95       0.00       1.00
+     1    89     90       1.05       1.26       0.20
+    49     1   6146       0.65       0.74       0.13
+    50     1   6274       0.59       0.82       0.40
+    51     1   6402       0.52       0.00       1.00
+    52     1   6530       0.44       0.00       1.00
+    53     1   6658       0.34       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.182000      in sec:      66000.
+ Boundary data type SWNT processed, time:       68400.
+ **  Heading lines  **
+ -> 20140618.190000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.34       0.00       1.00
+     1    93     94       0.56       0.00       1.00
+     1    92     93       0.72       0.00       1.00
+     1    91     92       0.85       0.00       1.00
+     1    90     91       0.96       0.00       1.00
+     1    89     90       1.06       1.27       0.20
+    49     1   6146       0.65       0.74       0.13
+    50     1   6274       0.59       0.83       0.40
+    51     1   6402       0.52       0.00       1.00
+    52     1   6530       0.44       0.00       1.00
+    53     1   6658       0.34       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.184000      in sec:      67200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.34       0.00       1.00
+     1    93     94       0.57       0.00       1.00
+     1    92     93       0.72       0.00       1.00
+     1    91     92       0.85       0.00       1.00
+     1    90     91       0.96       0.00       1.00
+     1    89     90       1.06       1.28       0.20
+    49     1   6146       0.66       0.75       0.13
+    50     1   6274       0.59       0.83       0.40
+    51     1   6402       0.52       0.00       1.00
+    52     1   6530       0.44       0.00       1.00
+    53     1   6658       0.34       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.190000      in sec:      68400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.35       0.00       1.00
+     1    93     94       0.57       0.00       1.00
+     1    92     93       0.73       0.00       1.00
+     1    91     92       0.86       0.00       1.00
+     1    90     91       0.97       0.00       1.00
+     1    89     90       1.07       1.28       0.20
+    49     1   6146       0.66       0.75       0.13
+    50     1   6274       0.60       0.84       0.40
+    51     1   6402       0.53       0.00       1.00
+    52     1   6530       0.44       0.00       1.00
+    53     1   6658       0.34       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.192000      in sec:      69600.
+ Boundary data type SWNT processed, time:       72000.
+ **  Heading lines  **
+ -> 20140618.200000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.35       0.00       1.00
+     1    93     94       0.57       0.00       1.00
+     1    92     93       0.73       0.00       1.00
+     1    91     92       0.86       0.00       1.00
+     1    90     91       0.97       0.00       1.00
+     1    89     90       1.08       1.29       0.20
+    49     1   6146       0.66       0.75       0.13
+    50     1   6274       0.60       0.84       0.40
+    51     1   6402       0.53       0.00       1.00
+    52     1   6530       0.45       0.00       1.00
+    53     1   6658       0.34       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.194000      in sec:      70800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.35       0.00       1.00
+     1    93     94       0.58       0.00       1.00
+     1    92     93       0.74       0.00       1.00
+     1    91     92       0.87       0.00       1.00
+     1    90     91       0.98       0.00       1.00
+     1    89     90       1.08       1.30       0.20
+    49     1   6146       0.67       0.76       0.13
+    50     1   6274       0.60       0.84       0.40
+    51     1   6402       0.53       0.00       1.00
+    52     1   6530       0.45       0.00       1.00
+    53     1   6658       0.35       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.200000      in sec:      72000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.35       0.00       1.00
+     1    93     94       0.58       0.00       1.00
+     1    92     93       0.74       0.00       1.00
+     1    91     92       0.87       0.00       1.00
+     1    90     91       0.99       0.00       1.00
+     1    89     90       1.09       1.31       0.20
+    49     1   6146       0.67       0.76       0.13
+    50     1   6274       0.61       0.85       0.40
+    51     1   6402       0.53       0.00       1.00
+    52     1   6530       0.45       0.00       1.00
+    53     1   6658       0.35       0.00       1.00
+    54     1   6786       0.19       0.00       1.00
+
+ Time of computation ->  20140618.202000      in sec:      73200.
+ Boundary data type SWNT processed, time:       75600.
+ **  Heading lines  **
+ -> 20140618.210000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.35       0.00       1.00
+     1    93     94       0.58       0.00       1.00
+     1    92     93       0.74       0.00       1.00
+     1    91     92       0.88       0.00       1.00
+     1    90     91       0.99       0.00       1.00
+     1    89     90       1.09       1.31       0.20
+    49     1   6146       0.68       0.76       0.13
+    50     1   6274       0.61       0.85       0.40
+    51     1   6402       0.54       0.00       1.00
+    52     1   6530       0.45       0.00       1.00
+    53     1   6658       0.35       0.00       1.00
+    54     1   6786       0.20       0.00       1.00
+
+ Time of computation ->  20140618.204000      in sec:      74400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.36       0.00       1.00
+     1    93     94       0.59       0.00       1.00
+     1    92     93       0.75       0.00       1.00
+     1    91     92       0.88       0.00       1.00
+     1    90     91       1.00       0.00       1.00
+     1    89     90       1.10       1.32       0.20
+    49     1   6146       0.68       0.77       0.13
+    50     1   6274       0.61       0.86       0.40
+    51     1   6402       0.54       0.00       1.00
+    52     1   6530       0.46       0.00       1.00
+    53     1   6658       0.35       0.00       1.00
+    54     1   6786       0.20       0.00       1.00
+
+ Time of computation ->  20140618.210000      in sec:      75600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.36       0.00       1.00
+     1    93     94       0.59       0.00       1.00
+     1    92     93       0.75       0.00       1.00
+     1    91     92       0.89       0.00       1.00
+     1    90     91       1.00       0.00       1.00
+     1    89     90       1.11       1.33       0.20
+    49     1   6146       0.68       0.77       0.13
+    50     1   6274       0.62       0.86       0.40
+    51     1   6402       0.54       0.00       1.00
+    52     1   6530       0.46       0.00       1.00
+    53     1   6658       0.35       0.00       1.00
+    54     1   6786       0.20       0.00       1.00
+
+ Time of computation ->  20140618.212000      in sec:      76800.
+ Boundary data type SWNT processed, time:       79200.
+ **  Heading lines  **
+ -> 20140618.220000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.36       0.00       1.00
+     1    93     94       0.59       0.00       1.00
+     1    92     93       0.76       0.00       1.00
+     1    91     92       0.89       0.00       1.00
+     1    90     91       1.01       0.00       1.00
+     1    89     90       1.12       1.34       0.20
+    49     1   6146       0.69       0.78       0.13
+    50     1   6274       0.62       0.87       0.39
+    51     1   6402       0.55       0.00       1.00
+    52     1   6530       0.46       0.00       1.00
+    53     1   6658       0.36       0.00       1.00
+    54     1   6786       0.20       0.00       1.00
+
+ Time of computation ->  20140618.214000      in sec:      78000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.36       0.00       1.00
+     1    93     94       0.60       0.00       1.00
+     1    92     93       0.76       0.00       1.00
+     1    91     92       0.90       0.00       1.00
+     1    90     91       1.02       0.00       1.00
+     1    89     90       1.12       1.34       0.20
+    49     1   6146       0.69       0.78       0.13
+    50     1   6274       0.63       0.87       0.39
+    51     1   6402       0.55       0.00       1.00
+    52     1   6530       0.46       0.00       1.00
+    53     1   6658       0.36       0.00       1.00
+    54     1   6786       0.20       0.00       1.00
+
+ Time of computation ->  20140618.220000      in sec:      79200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.37       0.00       1.00
+     1    93     94       0.60       0.00       1.00
+     1    92     93       0.77       0.00       1.00
+     1    91     92       0.91       0.00       1.00
+     1    90     91       1.02       0.00       1.00
+     1    89     90       1.13       1.35       0.20
+    49     1   6146       0.70       0.79       0.13
+    50     1   6274       0.63       0.88       0.39
+    51     1   6402       0.56       0.00       1.00
+    52     1   6530       0.47       0.00       1.00
+    53     1   6658       0.36       0.00       1.00
+    54     1   6786       0.20       0.00       1.00
+
+ Time of computation ->  20140618.222000      in sec:      80400.
+ Boundary data type SWNT processed, time:       82800.
+ **  Heading lines  **
+ -> 20140618.230000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.37       0.00       1.00
+     1    93     94       0.61       0.00       1.00
+     1    92     93       0.78       0.00       1.00
+     1    91     92       0.91       0.00       1.00
+     1    90     91       1.03       0.00       1.00
+     1    89     90       1.14       1.36       0.19
+    49     1   6146       0.70       0.79       0.13
+    50     1   6274       0.64       0.88       0.39
+    51     1   6402       0.56       0.00       1.00
+    52     1   6530       0.47       0.00       1.00
+    53     1   6658       0.36       0.00       1.00
+    54     1   6786       0.20       0.00       1.00
+
+ Time of computation ->  20140618.224000      in sec:      81600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.37       0.00       1.00
+     1    93     94       0.61       0.00       1.00
+     1    92     93       0.78       0.00       1.00
+     1    91     92       0.92       0.00       1.00
+     1    90     91       1.04       0.00       1.00
+     1    89     90       1.15       1.37       0.19
+    49     1   6146       0.71       0.80       0.13
+    50     1   6274       0.64       0.89       0.39
+    51     1   6402       0.56       0.00       1.00
+    52     1   6530       0.47       0.00       1.00
+    53     1   6658       0.37       0.00       1.00
+    54     1   6786       0.20       0.00       1.00
+
+ Time of computation ->  20140618.230000      in sec:      82800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.37       0.00       1.00
+     1    93     94       0.62       0.00       1.00
+     1    92     93       0.79       0.00       1.00
+     1    91     92       0.93       0.00       1.00
+     1    90     91       1.05       0.00       1.00
+     1    89     90       1.16       1.38       0.19
+    49     1   6146       0.71       0.80       0.13
+    50     1   6274       0.64       0.89       0.39
+    51     1   6402       0.57       0.00       1.00
+    52     1   6530       0.48       0.00       1.00
+    53     1   6658       0.37       0.00       1.00
+    54     1   6786       0.21       0.00       1.00
+
+ Time of computation ->  20140618.232000      in sec:      84000.
+ Boundary data type SWNT processed, time:       86400.
+ **  Heading lines  **
+ -> 20140619.000000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.38       0.00       1.00
+     1    93     94       0.62       0.00       1.00
+     1    92     93       0.80       0.00       1.00
+     1    91     92       0.94       0.00       1.00
+     1    90     91       1.06       0.00       1.00
+     1    89     90       1.17       1.40       0.19
+    49     1   6146       0.72       0.81       0.13
+    50     1   6274       0.65       0.90       0.39
+    51     1   6402       0.57       0.00       1.00
+    52     1   6530       0.48       0.00       1.00
+    53     1   6658       0.37       0.00       1.00
+    54     1   6786       0.21       0.00       1.00
+
+ Time of computation ->  20140618.234000      in sec:      85200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.38       0.00       1.00
+     1    93     94       0.63       0.00       1.00
+     1    92     93       0.80       0.00       1.00
+     1    91     92       0.95       0.00       1.00
+     1    90     91       1.07       0.00       1.00
+     1    89     90       1.18       1.41       0.19
+    49     1   6146       0.72       0.82       0.13
+    50     1   6274       0.66       0.91       0.39
+    51     1   6402       0.58       0.00       1.00
+    52     1   6530       0.49       0.00       1.00
+    53     1   6658       0.37       0.00       1.00
+    54     1   6786       0.21       0.00       1.00
+
+ Time of computation ->  20140619.000000      in sec:      86400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.39       0.00       1.00
+     1    93     94       0.64       0.00       1.00
+     1    92     93       0.81       0.00       1.00
+     1    91     92       0.96       0.00       1.00
+     1    90     91       1.08       0.00       1.00
+     1    89     90       1.20       1.42       0.19
+    49     1   6146       0.73       0.82       0.13
+    50     1   6274       0.66       0.92       0.39
+    51     1   6402       0.58       0.00       1.00
+    52     1   6530       0.49       0.00       1.00
+    53     1   6658       0.38       0.00       1.00
+    54     1   6786       0.21       0.00       1.00
+
+ Time of computation ->  20140619.002000      in sec:      87600.
+ Boundary data type SWNT processed, time:       90000.
+ **  Heading lines  **
+ -> 20140619.010000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.39       0.00       1.00
+     1    93     94       0.64       0.00       1.00
+     1    92     93       0.82       0.00       1.00
+     1    91     92       0.97       0.00       1.00
+     1    90     91       1.09       0.00       1.00
+     1    89     90       1.21       1.44       0.19
+    49     1   6146       0.74       0.83       0.13
+    50     1   6274       0.67       0.93       0.39
+    51     1   6402       0.59       0.00       1.00
+    52     1   6530       0.49       0.00       1.00
+    53     1   6658       0.38       0.00       1.00
+    54     1   6786       0.21       0.00       1.00
+
+ Time of computation ->  20140619.004000      in sec:      88800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.39       0.00       1.00
+     1    93     94       0.65       0.00       1.00
+     1    92     93       0.83       0.00       1.00
+     1    91     92       0.98       0.00       1.00
+     1    90     91       1.11       0.00       1.00
+     1    89     90       1.22       1.45       0.19
+    49     1   6146       0.74       0.84       0.13
+    50     1   6274       0.67       0.93       0.39
+    51     1   6402       0.59       0.00       1.00
+    52     1   6530       0.50       0.00       1.00
+    53     1   6658       0.38       0.00       1.00
+    54     1   6786       0.21       0.00       1.00
+
+ Time of computation ->  20140619.010000      in sec:      90000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.40       0.00       1.00
+     1    93     94       0.66       0.00       1.00
+     1    92     93       0.84       0.00       1.00
+     1    91     92       0.99       0.00       1.00
+     1    90     91       1.12       0.00       1.00
+     1    89     90       1.23       1.47       0.19
+    49     1   6146       0.75       0.84       0.13
+    50     1   6274       0.68       0.94       0.39
+    51     1   6402       0.60       0.00       1.00
+    52     1   6530       0.50       0.00       1.00
+    53     1   6658       0.39       0.00       1.00
+    54     1   6786       0.22       0.00       1.00
+
+ Time of computation ->  20140619.012000      in sec:      91200.
+ Boundary data type SWNT processed, time:       93600.
+ **  Heading lines  **
+ -> 20140619.020000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.40       0.00       1.00
+     1    93     94       0.66       0.00       1.00
+     1    92     93       0.85       0.00       1.00
+     1    91     92       1.00       0.00       1.00
+     1    90     91       1.13       0.00       1.00
+     1    89     90       1.24       1.48       0.19
+    49     1   6146       0.75       0.85       0.13
+    50     1   6274       0.68       0.95       0.39
+    51     1   6402       0.60       0.00       1.00
+    52     1   6530       0.51       0.00       1.00
+    53     1   6658       0.39       0.00       1.00
+    54     1   6786       0.22       0.00       1.00
+
+ Time of computation ->  20140619.014000      in sec:      92400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.40       0.00       1.00
+     1    93     94       0.67       0.00       1.00
+     1    92     93       0.85       0.00       1.00
+     1    91     92       1.00       0.00       1.00
+     1    90     91       1.14       0.00       1.00
+     1    89     90       1.25       1.49       0.19
+    49     1   6146       0.76       0.85       0.12
+    50     1   6274       0.69       0.95       0.38
+    51     1   6402       0.60       0.00       1.00
+    52     1   6530       0.51       0.00       1.00
+    53     1   6658       0.39       0.00       1.00
+    54     1   6786       0.22       0.00       1.00
+
+ Time of computation ->  20140619.020000      in sec:      93600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.41       0.00       1.00
+     1    93     94       0.67       0.00       1.00
+     1    92     93       0.86       0.00       1.00
+     1    91     92       1.01       0.00       1.00
+     1    90     91       1.14       0.00       1.00
+     1    89     90       1.26       1.50       0.19
+    49     1   6146       0.76       0.86       0.12
+    50     1   6274       0.69       0.96       0.38
+    51     1   6402       0.61       0.00       1.00
+    52     1   6530       0.51       0.00       1.00
+    53     1   6658       0.39       0.00       1.00
+    54     1   6786       0.22       0.00       1.00
+
+ Time of computation ->  20140619.022000      in sec:      94800.
+ Boundary data type SWNT processed, time:       97200.
+ **  Heading lines  **
+ -> 20140619.030000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.41       0.00       1.00
+     1    93     94       0.68       0.00       1.00
+     1    92     93       0.87       0.00       1.00
+     1    91     92       1.02       0.00       1.00
+     1    90     91       1.15       0.00       1.00
+     1    89     90       1.27       1.51       0.19
+    49     1   6146       0.77       0.86       0.12
+    50     1   6274       0.69       0.96       0.38
+    51     1   6402       0.61       0.00       1.00
+    52     1   6530       0.52       0.00       1.00
+    53     1   6658       0.40       0.00       1.00
+    54     1   6786       0.22       0.00       1.00
+
+ Time of computation ->  20140619.024000      in sec:      96000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.41       0.00       1.00
+     1    93     94       0.68       0.00       1.00
+     1    92     93       0.87       0.00       1.00
+     1    91     92       1.03       0.00       1.00
+     1    90     91       1.16       0.00       1.00
+     1    89     90       1.28       1.52       0.19
+    49     1   6146       0.77       0.87       0.12
+    50     1   6274       0.70       0.96       0.38
+    51     1   6402       0.61       0.00       1.00
+    52     1   6530       0.52       0.00       1.00
+    53     1   6658       0.40       0.00       1.00
+    54     1   6786       0.22       0.00       1.00
+
+ Time of computation ->  20140619.030000      in sec:      97200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.42       0.00       1.00
+     1    93     94       0.69       0.00       1.00
+     1    92     93       0.88       0.00       1.00
+     1    91     92       1.03       0.00       1.00
+     1    90     91       1.17       0.00       1.00
+     1    89     90       1.29       1.53       0.18
+    49     1   6146       0.78       0.87       0.12
+    50     1   6274       0.70       0.97       0.38
+    51     1   6402       0.62       0.00       1.00
+    52     1   6530       0.52       0.00       1.00
+    53     1   6658       0.40       0.00       1.00
+    54     1   6786       0.22       0.00       1.00
+
+ Time of computation ->  20140619.032000      in sec:      98400.
+ Boundary data type SWNT processed, time:      100800.
+ **  Heading lines  **
+ -> 20140619.040000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.42       0.00       1.00
+     1    93     94       0.69       0.00       1.00
+     1    92     93       0.88       0.00       1.00
+     1    91     92       1.04       0.00       1.00
+     1    90     91       1.18       0.00       1.00
+     1    89     90       1.30       1.54       0.18
+    49     1   6146       0.78       0.88       0.12
+    50     1   6274       0.71       0.97       0.38
+    51     1   6402       0.62       0.00       1.00
+    52     1   6530       0.52       0.00       1.00
+    53     1   6658       0.40       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.034000      in sec:      99600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.42       0.00       1.00
+     1    93     94       0.69       0.00       1.00
+     1    92     93       0.89       0.00       1.00
+     1    91     92       1.05       0.00       1.00
+     1    90     91       1.18       0.00       1.00
+     1    89     90       1.31       1.55       0.18
+    49     1   6146       0.78       0.88       0.12
+    50     1   6274       0.71       0.98       0.38
+    51     1   6402       0.62       0.00       1.00
+    52     1   6530       0.53       0.00       1.00
+    53     1   6658       0.41       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.040000      in sec:     100800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.42       0.00       1.00
+     1    93     94       0.70       0.00       1.00
+     1    92     93       0.89       0.00       1.00
+     1    91     92       1.05       0.00       1.00
+     1    90     91       1.19       0.00       1.00
+     1    89     90       1.31       1.55       0.18
+    49     1   6146       0.79       0.88       0.12
+    50     1   6274       0.71       0.98       0.38
+    51     1   6402       0.63       0.00       1.00
+    52     1   6530       0.53       0.00       1.00
+    53     1   6658       0.41       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.042000      in sec:     102000.
+ Boundary data type SWNT processed, time:      104400.
+ **  Heading lines  **
+ -> 20140619.050000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.43       0.00       1.00
+     1    93     94       0.70       0.00       1.00
+     1    92     93       0.90       0.00       1.00
+     1    91     92       1.06       0.00       1.00
+     1    90     91       1.20       0.00       1.00
+     1    89     90       1.32       1.56       0.18
+    49     1   6146       0.79       0.89       0.12
+    50     1   6274       0.72       0.98       0.37
+    51     1   6402       0.63       0.00       1.00
+    52     1   6530       0.53       0.00       1.00
+    53     1   6658       0.41       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.044000      in sec:     103200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.43       0.00       1.00
+     1    93     94       0.71       0.00       1.00
+     1    92     93       0.90       0.00       1.00
+     1    91     92       1.06       0.00       1.00
+     1    90     91       1.20       0.00       1.00
+     1    89     90       1.33       1.57       0.18
+    49     1   6146       0.79       0.89       0.12
+    50     1   6274       0.72       0.99       0.37
+    51     1   6402       0.63       0.00       1.00
+    52     1   6530       0.53       0.00       1.00
+    53     1   6658       0.41       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.050000      in sec:     104400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.43       0.00       1.00
+     1    93     94       0.71       0.00       1.00
+     1    92     93       0.91       0.00       1.00
+     1    91     92       1.07       0.00       1.00
+     1    90     91       1.21       0.00       1.00
+     1    89     90       1.34       1.58       0.18
+    49     1   6146       0.80       0.89       0.12
+    50     1   6274       0.72       0.99       0.37
+    51     1   6402       0.64       0.00       1.00
+    52     1   6530       0.54       0.00       1.00
+    53     1   6658       0.41       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.052000      in sec:     105600.
+ Boundary data type SWNT processed, time:      108000.
+ **  Heading lines  **
+ -> 20140619.060000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.43       0.00       1.00
+     1    93     94       0.71       0.00       1.00
+     1    92     93       0.91       0.00       1.00
+     1    91     92       1.08       0.00       1.00
+     1    90     91       1.22       0.00       1.00
+     1    89     90       1.34       1.58       0.18
+    49     1   6146       0.80       0.90       0.12
+    50     1   6274       0.72       0.99       0.37
+    51     1   6402       0.64       0.00       1.00
+    52     1   6530       0.54       0.00       1.00
+    53     1   6658       0.41       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.054000      in sec:     106800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.72       0.00       1.00
+     1    92     93       0.92       0.00       1.00
+     1    91     92       1.08       0.00       1.00
+     1    90     91       1.22       0.00       1.00
+     1    89     90       1.35       1.59       0.18
+    49     1   6146       0.81       0.90       0.12
+    50     1   6274       0.73       1.00       0.37
+    51     1   6402       0.64       0.00       1.00
+    52     1   6530       0.54       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.060000      in sec:     108000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.72       0.00       1.00
+     1    92     93       0.92       0.00       1.00
+     1    91     92       1.09       0.00       1.00
+     1    90     91       1.23       0.00       1.00
+     1    89     90       1.36       1.60       0.18
+    49     1   6146       0.81       0.90       0.12
+    50     1   6274       0.73       1.00       0.37
+    51     1   6402       0.64       0.00       1.00
+    52     1   6530       0.54       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.062000      in sec:     109200.
+ Boundary data type SWNT processed, time:      111600.
+ **  Heading lines  **
+ -> 20140619.070000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.73       0.00       1.00
+     1    92     93       0.93       0.00       1.00
+     1    91     92       1.09       0.00       1.00
+     1    90     91       1.24       0.00       1.00
+     1    89     90       1.36       1.60       0.17
+    49     1   6146       0.81       0.91       0.12
+    50     1   6274       0.73       1.00       0.37
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.54       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.064000      in sec:     110400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.73       0.00       1.00
+     1    92     93       0.93       0.00       1.00
+     1    91     92       1.10       0.00       1.00
+     1    90     91       1.24       0.00       1.00
+     1    89     90       1.37       1.61       0.17
+    49     1   6146       0.81       0.91       0.12
+    50     1   6274       0.74       1.00       0.36
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.23       0.00       1.00
+
+ Time of computation ->  20140619.070000      in sec:     111600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.73       0.00       1.00
+     1    92     93       0.94       0.00       1.00
+     1    91     92       1.10       0.00       1.00
+     1    90     91       1.25       0.00       1.00
+     1    89     90       1.38       1.61       0.17
+    49     1   6146       0.82       0.91       0.12
+    50     1   6274       0.74       1.01       0.36
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.072000      in sec:     112800.
+ Boundary data type SWNT processed, time:      115200.
+ **  Heading lines  **
+ -> 20140619.080000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.73       0.00       1.00
+     1    92     93       0.94       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.25       0.00       1.00
+     1    89     90       1.38       1.62       0.17
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.01       0.36
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.074000      in sec:     114000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.94       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.62       0.17
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.01       0.36
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.080000      in sec:     115200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.63       0.17
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.01       0.36
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.082000      in sec:     116400.
+ Boundary data type SWNT processed, time:      118800.
+ **  Heading lines  **
+ -> 20140619.090000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.63       0.17
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.01       0.36
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.084000      in sec:     117600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.12       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.63       0.17
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.00       0.35
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.090000      in sec:     118800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.62       0.17
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.00       0.35
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.092000      in sec:     120000.
+ Boundary data type SWNT processed, time:      122400.
+ **  Heading lines  **
+ -> 20140619.100000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.62       0.17
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.00       0.35
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.094000      in sec:     121200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.62       0.17
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.00       0.35
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.100000      in sec:     122400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.62       0.16
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.00       0.35
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.102000      in sec:     123600.
+ Boundary data type SWNT processed, time:      126000.
+ **  Heading lines  **
+ -> 20140619.110000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.12       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.62       0.16
+    49     1   6146       0.82       0.91       0.11
+    50     1   6274       0.74       1.00       0.34
+    51     1   6402       0.65       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.42       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.104000      in sec:     124800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.12       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.40       1.62       0.16
+    49     1   6146       0.82       0.91       0.10
+    50     1   6274       0.74       1.00       0.34
+    51     1   6402       0.66       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.43       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.110000      in sec:     126000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.12       0.00       1.00
+     1    90     91       1.27       0.00       1.00
+     1    89     90       1.40       1.62       0.16
+    49     1   6146       0.82       0.91       0.10
+    50     1   6274       0.75       1.00       0.34
+    51     1   6402       0.66       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.43       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.112000      in sec:     127200.
+ Boundary data type SWNT processed, time:      129600.
+ **  Heading lines  **
+ -> 20140619.120000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.12       0.00       1.00
+     1    90     91       1.27       0.00       1.00
+     1    89     90       1.40       1.63       0.16
+    49     1   6146       0.83       0.91       0.10
+    50     1   6274       0.75       1.00       0.34
+    51     1   6402       0.66       0.00       1.00
+    52     1   6530       0.55       0.00       1.00
+    53     1   6658       0.43       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.114000      in sec:     128400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.75       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.12       0.00       1.00
+     1    90     91       1.27       0.00       1.00
+     1    89     90       1.40       1.63       0.16
+    49     1   6146       0.83       0.91       0.10
+    50     1   6274       0.75       1.00       0.34
+    51     1   6402       0.66       0.00       1.00
+    52     1   6530       0.56       0.00       1.00
+    53     1   6658       0.43       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.120000      in sec:     129600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.75       0.00       1.00
+     1    92     93       0.96       0.00       1.00
+     1    91     92       1.13       0.00       1.00
+     1    90     91       1.27       0.00       1.00
+     1    89     90       1.41       1.63       0.16
+    49     1   6146       0.83       0.92       0.10
+    50     1   6274       0.75       1.00       0.34
+    51     1   6402       0.66       0.00       1.00
+    52     1   6530       0.56       0.00       1.00
+    53     1   6658       0.43       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.122000      in sec:     130800.
+ Boundary data type SWNT processed, time:      133200.
+ **  Heading lines  **
+ -> 20140619.130000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.75       0.00       1.00
+     1    92     93       0.96       0.00       1.00
+     1    91     92       1.13       0.00       1.00
+     1    90     91       1.28       0.00       1.00
+     1    89     90       1.41       1.64       0.16
+    49     1   6146       0.83       0.92       0.10
+    50     1   6274       0.75       1.01       0.34
+    51     1   6402       0.66       0.00       1.00
+    52     1   6530       0.56       0.00       1.00
+    53     1   6658       0.43       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.124000      in sec:     132000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.75       0.00       1.00
+     1    92     93       0.96       0.00       1.00
+     1    91     92       1.13       0.00       1.00
+     1    90     91       1.28       0.00       1.00
+     1    89     90       1.41       1.64       0.16
+    49     1   6146       0.84       0.92       0.10
+    50     1   6274       0.75       1.01       0.34
+    51     1   6402       0.66       0.00       1.00
+    52     1   6530       0.56       0.00       1.00
+    53     1   6658       0.43       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.130000      in sec:     133200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.75       0.00       1.00
+     1    92     93       0.96       0.00       1.00
+     1    91     92       1.13       0.00       1.00
+     1    90     91       1.28       0.00       1.00
+     1    89     90       1.42       1.64       0.16
+    49     1   6146       0.84       0.92       0.10
+    50     1   6274       0.76       1.01       0.34
+    51     1   6402       0.67       0.00       1.00
+    52     1   6530       0.56       0.00       1.00
+    53     1   6658       0.43       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.132000      in sec:     134400.
+ Boundary data type SWNT processed, time:      136800.
+ **  Heading lines  **
+ -> 20140619.140000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.76       0.00       1.00
+     1    92     93       0.97       0.00       1.00
+     1    91     92       1.14       0.00       1.00
+     1    90     91       1.29       0.00       1.00
+     1    89     90       1.42       1.65       0.16
+    49     1   6146       0.84       0.93       0.10
+    50     1   6274       0.76       1.01       0.33
+    51     1   6402       0.67       0.00       1.00
+    52     1   6530       0.56       0.00       1.00
+    53     1   6658       0.43       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.134000      in sec:     135600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.76       0.00       1.00
+     1    92     93       0.97       0.00       1.00
+     1    91     92       1.14       0.00       1.00
+     1    90     91       1.29       0.00       1.00
+     1    89     90       1.42       1.65       0.16
+    49     1   6146       0.84       0.93       0.10
+    50     1   6274       0.76       1.02       0.33
+    51     1   6402       0.67       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.140000      in sec:     136800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.76       0.00       1.00
+     1    92     93       0.97       0.00       1.00
+     1    91     92       1.14       0.00       1.00
+     1    90     91       1.29       0.00       1.00
+     1    89     90       1.43       1.65       0.16
+    49     1   6146       0.85       0.93       0.10
+    50     1   6274       0.76       1.02       0.33
+    51     1   6402       0.67       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.142000      in sec:     138000.
+ Boundary data type SWNT processed, time:      140400.
+ **  Heading lines  **
+ -> 20140619.150000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.76       0.00       1.00
+     1    92     93       0.97       0.00       1.00
+     1    91     92       1.15       0.00       1.00
+     1    90     91       1.30       0.00       1.00
+     1    89     90       1.43       1.66       0.16
+    49     1   6146       0.85       0.93       0.10
+    50     1   6274       0.77       1.02       0.33
+    51     1   6402       0.67       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140619.144000      in sec:     139200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.76       0.00       1.00
+     1    92     93       0.98       0.00       1.00
+     1    91     92       1.15       0.00       1.00
+     1    90     91       1.30       0.00       1.00
+     1    89     90       1.44       1.66       0.16
+    49     1   6146       0.85       0.94       0.10
+    50     1   6274       0.77       1.02       0.33
+    51     1   6402       0.68       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.150000      in sec:     140400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.98       0.00       1.00
+     1    91     92       1.15       0.00       1.00
+     1    90     91       1.30       0.00       1.00
+     1    89     90       1.44       1.66       0.16
+    49     1   6146       0.85       0.94       0.10
+    50     1   6274       0.77       1.03       0.33
+    51     1   6402       0.68       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.152000      in sec:     141600.
+ Boundary data type SWNT processed, time:      144000.
+ **  Heading lines  **
+ -> 20140619.160000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.98       0.00       1.00
+     1    91     92       1.16       0.00       1.00
+     1    90     91       1.31       0.00       1.00
+     1    89     90       1.44       1.67       0.16
+    49     1   6146       0.86       0.94       0.10
+    50     1   6274       0.77       1.03       0.33
+    51     1   6402       0.68       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.154000      in sec:     142800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.98       0.00       1.00
+     1    91     92       1.16       0.00       1.00
+     1    90     91       1.31       0.00       1.00
+     1    89     90       1.45       1.67       0.15
+    49     1   6146       0.86       0.95       0.10
+    50     1   6274       0.78       1.03       0.33
+    51     1   6402       0.68       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.160000      in sec:     144000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.16       0.00       1.00
+     1    90     91       1.31       0.00       1.00
+     1    89     90       1.45       1.67       0.15
+    49     1   6146       0.86       0.95       0.10
+    50     1   6274       0.78       1.04       0.33
+    51     1   6402       0.69       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.162000      in sec:     145200.
+ Boundary data type SWNT processed, time:      147600.
+ **  Heading lines  **
+ -> 20140619.170000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.16       0.00       1.00
+     1    90     91       1.32       0.00       1.00
+     1    89     90       1.45       1.68       0.15
+    49     1   6146       0.87       0.95       0.10
+    50     1   6274       0.78       1.04       0.33
+    51     1   6402       0.69       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.164000      in sec:     146400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.32       0.00       1.00
+     1    89     90       1.46       1.68       0.15
+    49     1   6146       0.87       0.96       0.10
+    50     1   6274       0.79       1.05       0.33
+    51     1   6402       0.69       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.170000      in sec:     147600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.32       0.00       1.00
+     1    89     90       1.46       1.68       0.15
+    50     1   6274       0.79       1.05       0.33
+    51     1   6402       0.69       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.172000      in sec:     148800.
+ Boundary data type SWNT processed, time:      151200.
+ **  Heading lines  **
+ -> 20140619.180000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.32       0.00       1.00
+     1    89     90       1.46       1.69       0.15
+    50     1   6274       0.79       1.05       0.33
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.174000      in sec:     150000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       1.00       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.46       1.69       0.15
+    50     1   6274       0.79       1.05       0.33
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.180000      in sec:     151200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       1.00       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.47       1.69       0.15
+    50     1   6274       0.79       1.06       0.33
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.182000      in sec:     152400.
+ Boundary data type SWNT processed, time:      154800.
+ **  Heading lines  **
+ -> 20140619.190000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       1.00       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.47       1.69       0.15
+    50     1   6274       0.80       1.06       0.33
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.184000      in sec:     153600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       1.00       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.47       1.69       0.15
+    50     1   6274       0.80       1.06       0.33
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140619.190000      in sec:     154800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       1.00       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.47       1.69       0.15
+    50     1   6274       0.80       1.06       0.33
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.192000      in sec:     156000.
+ Boundary data type SWNT processed, time:      158400.
+ **  Heading lines  **
+ -> 20140619.200000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       1.00       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.47       1.69       0.15
+    50     1   6274       0.80       1.07       0.33
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.194000      in sec:     157200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       1.00       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.47       1.69       0.15
+    50     1   6274       0.80       1.07       0.33
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.200000      in sec:     158400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       1.00       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.47       1.69       0.15
+    50     1   6274       0.80       1.07       0.33
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.202000      in sec:     159600.
+ Boundary data type SWNT processed, time:      162000.
+ **  Heading lines  **
+ -> 20140619.210000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       1.00       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.46       1.69       0.15
+    50     1   6274       0.81       1.07       0.33
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.204000      in sec:     160800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.33       0.00       1.00
+     1    89     90       1.46       1.68       0.15
+    50     1   6274       0.81       1.07       0.33
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.210000      in sec:     162000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.32       0.00       1.00
+     1    89     90       1.46       1.68       0.15
+    50     1   6274       0.81       1.08       0.33
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.212000      in sec:     163200.
+ Boundary data type SWNT processed, time:      165600.
+ **  Heading lines  **
+ -> 20140619.220000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.32       0.00       1.00
+     1    89     90       1.46       1.68       0.15
+    50     1   6274       0.81       1.08       0.33
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.214000      in sec:     164400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.78       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.32       0.00       1.00
+     1    89     90       1.46       1.68       0.15
+    50     1   6274       0.81       1.08       0.33
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.220000      in sec:     165600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.17       0.00       1.00
+     1    90     91       1.32       0.00       1.00
+     1    89     90       1.46       1.68       0.15
+    50     1   6274       0.81       1.08       0.33
+    51     1   6402       0.72       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.222000      in sec:     166800.
+ Boundary data type SWNT processed, time:      169200.
+ **  Heading lines  **
+ -> 20140619.230000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.16       0.00       1.00
+     1    90     91       1.32       0.00       1.00
+     1    89     90       1.45       1.67       0.15
+    50     1   6274       0.81       1.08       0.33
+    51     1   6402       0.72       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.224000      in sec:     168000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.99       0.00       1.00
+     1    91     92       1.16       0.00       1.00
+     1    90     91       1.31       0.00       1.00
+     1    89     90       1.45       1.67       0.15
+    50     1   6274       0.81       1.08       0.33
+    51     1   6402       0.72       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.230000      in sec:     169200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.98       0.00       1.00
+     1    91     92       1.16       0.00       1.00
+     1    90     91       1.31       0.00       1.00
+     1    89     90       1.45       1.66       0.15
+    50     1   6274       0.81       1.08       0.33
+    51     1   6402       0.72       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.232000      in sec:     170400.
+ Boundary data type SWNT processed, time:      172800.
+ **  Heading lines  **
+ -> 20140620.000000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.47       0.00       1.00
+     1    93     94       0.77       0.00       1.00
+     1    92     93       0.98       0.00       1.00
+     1    91     92       1.15       0.00       1.00
+     1    90     91       1.31       0.00       1.00
+     1    89     90       1.44       1.66       0.15
+    50     1   6274       0.81       1.08       0.33
+    51     1   6402       0.72       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140619.234000      in sec:     171600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.76       0.00       1.00
+     1    92     93       0.98       0.00       1.00
+     1    91     92       1.15       0.00       1.00
+     1    90     91       1.30       0.00       1.00
+     1    89     90       1.44       1.65       0.15
+    50     1   6274       0.81       1.08       0.33
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.000000      in sec:     172800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.76       0.00       1.00
+     1    92     93       0.97       0.00       1.00
+     1    91     92       1.15       0.00       1.00
+     1    90     91       1.30       0.00       1.00
+     1    89     90       1.43       1.65       0.15
+    50     1   6274       0.81       1.07       0.32
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.002000      in sec:     174000.
+ Boundary data type SWNT processed, time:      176400.
+ **  Heading lines  **
+ -> 20140620.010000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.76       0.00       1.00
+     1    92     93       0.97       0.00       1.00
+     1    91     92       1.14       0.00       1.00
+     1    90     91       1.29       0.00       1.00
+     1    89     90       1.43       1.64       0.15
+    50     1   6274       0.81       1.07       0.32
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.004000      in sec:     175200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.76       0.00       1.00
+     1    92     93       0.97       0.00       1.00
+     1    91     92       1.14       0.00       1.00
+     1    90     91       1.29       0.00       1.00
+     1    89     90       1.42       1.64       0.15
+    50     1   6274       0.81       1.07       0.32
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.010000      in sec:     176400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.75       0.00       1.00
+     1    92     93       0.96       0.00       1.00
+     1    91     92       1.14       0.00       1.00
+     1    90     91       1.28       0.00       1.00
+     1    89     90       1.42       1.63       0.15
+    50     1   6274       0.81       1.07       0.32
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.012000      in sec:     177600.
+ Boundary data type SWNT processed, time:      180000.
+ **  Heading lines  **
+ -> 20140620.020000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.46       0.00       1.00
+     1    93     94       0.75       0.00       1.00
+     1    92     93       0.96       0.00       1.00
+     1    91     92       1.13       0.00       1.00
+     1    90     91       1.28       0.00       1.00
+     1    89     90       1.41       1.63       0.15
+    50     1   6274       0.81       1.07       0.32
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.014000      in sec:     178800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.75       0.00       1.00
+     1    92     93       0.96       0.00       1.00
+     1    91     92       1.13       0.00       1.00
+     1    90     91       1.27       0.00       1.00
+     1    89     90       1.41       1.62       0.15
+    50     1   6274       0.80       1.06       0.32
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.020000      in sec:     180000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.75       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.12       0.00       1.00
+     1    90     91       1.27       0.00       1.00
+     1    89     90       1.40       1.61       0.15
+    50     1   6274       0.80       1.06       0.32
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.60       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.022000      in sec:     181200.
+ Boundary data type SWNT processed, time:      183600.
+ **  Heading lines  **
+ -> 20140620.030000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.12       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.40       1.61       0.15
+    50     1   6274       0.80       1.06       0.32
+    51     1   6402       0.71       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.024000      in sec:     182400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.95       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.26       0.00       1.00
+     1    89     90       1.39       1.60       0.15
+    50     1   6274       0.80       1.06       0.32
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.26       0.00       1.00
+
+ Time of computation ->  20140620.030000      in sec:     183600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.45       0.00       1.00
+     1    93     94       0.74       0.00       1.00
+     1    92     93       0.94       0.00       1.00
+     1    91     92       1.11       0.00       1.00
+     1    90     91       1.25       0.00       1.00
+     1    89     90       1.38       1.59       0.15
+    50     1   6274       0.80       1.05       0.32
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.032000      in sec:     184800.
+ Boundary data type SWNT processed, time:      187200.
+ **  Heading lines  **
+ -> 20140620.040000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.73       0.00       1.00
+     1    92     93       0.94       0.00       1.00
+     1    91     92       1.10       0.00       1.00
+     1    90     91       1.25       0.00       1.00
+     1    89     90       1.38       1.59       0.15
+    50     1   6274       0.80       1.05       0.32
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.46       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.034000      in sec:     186000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.73       0.00       1.00
+     1    92     93       0.93       0.00       1.00
+     1    91     92       1.10       0.00       1.00
+     1    90     91       1.24       0.00       1.00
+     1    89     90       1.37       1.58       0.15
+    50     1   6274       0.79       1.05       0.32
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.040000      in sec:     187200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.73       0.00       1.00
+     1    92     93       0.93       0.00       1.00
+     1    91     92       1.09       0.00       1.00
+     1    90     91       1.24       0.00       1.00
+     1    89     90       1.36       1.57       0.15
+    50     1   6274       0.79       1.05       0.32
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.042000      in sec:     188400.
+ Boundary data type SWNT processed, time:      190800.
+ **  Heading lines  **
+ -> 20140620.050000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.72       0.00       1.00
+     1    92     93       0.92       0.00       1.00
+     1    91     92       1.09       0.00       1.00
+     1    90     91       1.23       0.00       1.00
+     1    89     90       1.36       1.56       0.15
+    50     1   6274       0.79       1.04       0.32
+    51     1   6402       0.70       0.00       1.00
+    52     1   6530       0.59       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.044000      in sec:     189600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.44       0.00       1.00
+     1    93     94       0.72       0.00       1.00
+     1    92     93       0.92       0.00       1.00
+     1    91     92       1.08       0.00       1.00
+     1    90     91       1.22       0.00       1.00
+     1    89     90       1.35       1.56       0.15
+    50     1   6274       0.79       1.04       0.32
+    51     1   6402       0.69       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.050000      in sec:     190800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.43       0.00       1.00
+     1    93     94       0.71       0.00       1.00
+     1    92     93       0.91       0.00       1.00
+     1    91     92       1.08       0.00       1.00
+     1    90     91       1.22       0.00       1.00
+     1    89     90       1.34       1.55       0.15
+    50     1   6274       0.79       1.04       0.32
+    51     1   6402       0.69       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.052000      in sec:     192000.
+ Boundary data type SWNT processed, time:      194400.
+ **  Heading lines  **
+ -> 20140620.060000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.43       0.00       1.00
+     1    93     94       0.71       0.00       1.00
+     1    92     93       0.91       0.00       1.00
+     1    91     92       1.07       0.00       1.00
+     1    90     91       1.21       0.00       1.00
+     1    89     90       1.34       1.54       0.15
+    50     1   6274       0.78       1.03       0.32
+    51     1   6402       0.69       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.054000      in sec:     193200.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.43       0.00       1.00
+     1    93     94       0.71       0.00       1.00
+     1    92     93       0.90       0.00       1.00
+     1    91     92       1.06       0.00       1.00
+     1    90     91       1.20       0.00       1.00
+     1    89     90       1.33       1.53       0.15
+    50     1   6274       0.78       1.03       0.31
+    51     1   6402       0.69       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.060000      in sec:     194400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.43       0.00       1.00
+     1    93     94       0.70       0.00       1.00
+     1    92     93       0.90       0.00       1.00
+     1    91     92       1.06       0.00       1.00
+     1    90     91       1.20       0.00       1.00
+     1    89     90       1.32       1.52       0.15
+    50     1   6274       0.78       1.02       0.31
+    51     1   6402       0.69       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.45       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.062000      in sec:     195600.
+ Boundary data type SWNT processed, time:      198000.
+ **  Heading lines  **
+ -> 20140620.070000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.42       0.00       1.00
+     1    93     94       0.70       0.00       1.00
+     1    92     93       0.89       0.00       1.00
+     1    91     92       1.05       0.00       1.00
+     1    90     91       1.19       0.00       1.00
+     1    89     90       1.31       1.51       0.15
+    50     1   6274       0.78       1.02       0.31
+    51     1   6402       0.68       0.00       1.00
+    52     1   6530       0.58       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.064000      in sec:     196800.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.42       0.00       1.00
+     1    93     94       0.69       0.00       1.00
+     1    92     93       0.89       0.00       1.00
+     1    91     92       1.04       0.00       1.00
+     1    90     91       1.18       0.00       1.00
+     1    89     90       1.30       1.50       0.15
+    50     1   6274       0.77       1.01       0.31
+    51     1   6402       0.68       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.070000      in sec:     198000.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.42       0.00       1.00
+     1    93     94       0.69       0.00       1.00
+     1    92     93       0.88       0.00       1.00
+     1    91     92       1.04       0.00       1.00
+     1    90     91       1.17       0.00       1.00
+     1    89     90       1.30       1.49       0.15
+    50     1   6274       0.77       1.01       0.31
+    51     1   6402       0.68       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.072000      in sec:     199200.
+ Boundary data type SWNT processed, time:      201600.
+ **  Heading lines  **
+ -> 20140620.080000                                                                 
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.42       0.00       1.00
+     1    93     94       0.69       0.00       1.00
+     1    92     93       0.88       0.00       1.00
+     1    91     92       1.03       0.00       1.00
+     1    90     91       1.17       0.00       1.00
+     1    89     90       1.29       1.48       0.15
+    50     1   6274       0.77       1.00       0.31
+    51     1   6402       0.68       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.25       0.00       1.00
+
+ Time of computation ->  20140620.074000      in sec:     200400.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.41       0.00       1.00
+     1    93     94       0.68       0.00       1.00
+     1    92     93       0.87       0.00       1.00
+     1    91     92       1.03       0.00       1.00
+     1    90     91       1.16       0.00       1.00
+     1    89     90       1.28       1.47       0.15
+    50     1   6274       0.76       1.00       0.31
+    51     1   6402       0.67       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+ Time of computation ->  20140620.080000      in sec:     201600.
+ not possible to compute, first iteration
+
+  ** WARNING : Differences in wave height at the boundary
+ Relative difference between input and computation >=   0.10
+                         Hs[m]      Hs[m]      Hs[-]
+     ix    iy  index   (input) (computed) (relative)
+  --------------------------------------------------
+     1    94     95       0.41       0.00       1.00
+     1    93     94       0.68       0.00       1.00
+     1    92     93       0.87       0.00       1.00
+     1    91     92       1.02       0.00       1.00
+     1    90     91       1.15       0.00       1.00
+     1    89     90       1.27       1.46       0.15
+    50     1   6274       0.76       0.99       0.31
+    51     1   6402       0.67       0.00       1.00
+    52     1   6530       0.57       0.00       1.00
+    53     1   6658       0.44       0.00       1.00
+    54     1   6786       0.24       0.00       1.00
+
+    
+ STOP

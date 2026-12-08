@@ -1,0 +1,49 @@
+== s2019071616: PASS (generated .swn; folder /home/runner/work/swan-agent/swan-agent/runs/out/s2019071616)
+  SWAN 41.51AB: normal end, 133.52 s, final accuracy 99.5%, 0 errors, 1 distinct warnings
+  -- waves --
+  s2019071616_pts.tab (points 'PTS'), 49 output times 2019-07-15 04:00 to 2019-07-17 04:00; rows show the last
+    point               lon        lat    Hs m    TPS s     DIR    TM01    PDIR    DSPR     DEP
+    OFFSHORE       106.2500    -7.5501    3.14    16.06   169.7    9.99   175.0    31.4 1017.95
+    BAYCENTRE      106.3290    -7.1502    1.70    16.16   197.1   10.28   175.0    24.0  958.93
+    UJUNGGENT      106.3880    -7.3765    2.49    16.37   208.1   11.85   215.0    24.6   27.84
+    highest Hs of the run:
+    point           Hs m    TPS s     DIR  time (UTC)
+    OFFSHORE        4.02    18.93   170.2  2019-07-16 16:00
+    BAYCENTRE       2.16    19.63   196.1  2019-07-16 12:00
+    UJUNGGENT       3.39    19.36   213.2  2019-07-16 14:00
+  Directions in deg, coming from, clockwise from N.
+  figures: 4 in /home/runner/work/swan-agent/swan-agent/runs/out/s2019071616/figures (timeseries.png, spectra_polar.png, spectra_1d.png, spectrogram.png)
+  note: assumption: map written every 3 h (time.map_output) to keep the file small
+  note: assumption: grid 110x90 cells of 0.01 x 0.01 deg (about 1104 x 1113 m); spectrum {'circle': True, 'mdc': 36, 'flow': 0.03, 'fhigh': 1.0, 'msc': 37}
+  note: assumption: physics preset 'coastal': {'gen': {'generation': 3}, 'breaking': True, 'friction': True, 'triad': True}
+  note: assumption: Courant number ~13 (deep-water group speed 11.7 m/s, step 20 min, cell 1104 m): first-order PROP BSBT, which SWAN needs above ~10; use a shorter time.step for the S&L scheme
+  note: assumption: time-varying run 2019-07-15 04:00 to 2019-07-17 04:00, step 20 MIN, starting from a stationary run at the start time
+  note: assumption: nest 'harb': boundary spectra written to s2019071616_harb.nst every 1 h
+
+== harb: PASS (generated .swn; folder /home/runner/work/swan-agent/swan-agent/runs/out/s2019071616/harb)
+  SWAN 41.51AB: normal end, 210.32 s, final accuracy 99.63%, 0 errors, 1 distinct warnings
+  -- waves --
+  harb_pts.tab (points 'PTS'), 49 output times 2019-07-15 04:00 to 2019-07-17 04:00; rows show the last
+    point               lon        lat    Hs m    TPS s     DIR    TM01    PDIR    DSPR     DEP
+    PRATU_PORT     106.5350    -6.9997    0.49    16.26   248.3   12.43   245.0    12.2   21.04
+    PORT_SHORE     106.5350    -6.9860    0.52    16.15   228.6   12.22   225.0     7.3   10.49
+    CIMAJA         106.4800    -6.9777    0.87    16.42   211.9   12.54   215.0    10.1   22.90
+    CIMAJA_SHORE   106.4800    -6.9655    0.92    16.41   204.3   12.79   205.0     8.6    6.82
+    CISOLOK        106.4500    -6.9613    0.75    16.35   193.8   11.27   195.0     9.2   12.27
+    highest Hs of the run:
+    point           Hs m    TPS s     DIR  time (UTC)
+    PRATU_PORT      0.61    19.24   248.2  2019-07-16 13:00
+    PORT_SHORE      0.64    19.22   227.7  2019-07-16 13:00
+    CIMAJA          1.16    19.46   209.8  2019-07-16 13:00
+    CIMAJA_SHORE    1.21    19.48   203.1  2019-07-16 13:00
+    CISOLOK         1.00    19.87   191.1  2019-07-16 12:00
+  Directions in deg, coming from, clockwise from N.
+  figures: 4 in /home/runner/work/swan-agent/swan-agent/runs/out/s2019071616/harb/figures (timeseries.png, spectra_polar.png, spectra_1d.png, spectrogram.png)
+  note: assumption: nested in 's2019071616' (cells 6.7x finer)
+  note: assumption: time-varying run, same times as 's2019071616'
+  note: assumption: grid 147x127 cells of 0.0014966 x 0.00149606 deg (about 165 x 167 m); spectrum {'circle': True, 'mdc': 36, 'flow': 0.03, 'fhigh': 1.0, 'msc': 37}
+  note: assumption: boundary spectra on all four sides from the coarse run (s2019071616_harb.nst)
+  note: assumption: physics preset 'coastal': {'gen': {'generation': 3}, 'breaking': True, 'friction': True, 'triad': True}
+  note: assumption: Courant number ~85 (deep-water group speed 11.7 m/s, step 20 min, cell 165 m): first-order PROP BSBT, which SWAN needs above ~10; use a shorter time.step for the S&L scheme
+  note: assumption: time-varying run 2019-07-15 04:00 to 2019-07-17 04:00, step 20 MIN, starting from a stationary run at the start time
+  note: nest boundary not compared with the coarse run (needs map: true on both grids)

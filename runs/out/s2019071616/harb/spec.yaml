@@ -1,0 +1,136 @@
+project:
+  name: harb
+  nr: A1
+  titles:
+  - Pelabuhan Ratu design storm 2019-07-16T16 UTC, ERA5 Hs 3.71 m
+set:
+  convention: nautical
+  depmin: 0.05
+mode:
+  nonstationary: true
+  dim: 2
+coordinates: spherical
+grid:
+  type: regular
+  origin:
+  - 106.38
+  - -7.13
+  angle: 0.0
+  length:
+  - 0.22
+  - 0.19
+  cells:
+  - 147
+  - 127
+  spectrum:
+    circle: true
+    mdc: 36
+    flow: 0.03
+    fhigh: 1.0
+    msc: 37
+inputs:
+- quantity: bottom
+  grid:
+    origin:
+    - 105.800262
+    - -7.699825
+    angle: 0
+    cells:
+    - 2003
+    - 1637
+    spacing:
+    - 0.00054932
+    - 0.00054932
+    exception: -99
+  read:
+    fac: 1
+    file: harb.bot
+    idla: 3
+    nhedf: 0
+    format: free
+- quantity: wind
+  grid:
+    origin:
+    - 105.25
+    - -8.25
+    angle: 0
+    cells:
+    - 9
+    - 8
+    spacing:
+    - 0.25
+    - 0.25
+  nonstat:
+    start: '20190715.040000'
+    step: 1.0
+    unit: HR
+    end: '20190717.040000'
+  read:
+    fac: 1
+    file: harb.wnd
+    idla: 3
+    nhedf: 0
+    nhedt: 1
+    nhedvec: 0
+    format: free
+boundary:
+  nest:
+    file: s2019071616_harb.nst
+    closed: true
+physics:
+  gen:
+    generation: 3
+  breaking: true
+  friction: true
+  triad: true
+numerics:
+  prop: bsbt
+outputs:
+- points:
+    name: PTS
+    xy:
+    - - 106.535
+      - -6.9997
+    - - 106.535
+      - -6.986
+    - - 106.48
+      - -6.9777
+    - - 106.48
+      - -6.9655
+    - - 106.4504
+      - -6.9613
+  requests:
+  - table:
+      header: true
+      file: harb_pts.tab
+      quantities:
+      - TIME
+      - XP
+      - YP
+      - DEP
+      - HS
+      - TPS
+      - RTP
+      - TM01
+      - DIR
+      - PDIR
+      - DSPR
+      - WIND
+      output:
+        start: '20190715.040000'
+        step: 1.0
+        unit: HR
+  - specout:
+      dim: 2d
+      file: harb_pts.spc
+      output:
+        start: '20190715.040000'
+        step: 1.0
+        unit: HR
+compute:
+  nonstationary: true
+  start: '20190715.040000'
+  step: 20.0
+  unit: MIN
+  end: '20190717.040000'
+  stationary_start: true

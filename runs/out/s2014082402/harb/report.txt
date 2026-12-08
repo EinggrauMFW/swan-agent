@@ -1,0 +1,2 @@
+== harb: FAIL (generated .swn; folder /home/runner/work/swan-agent/swan-agent/runs/out/s2014082402/harb)
+  error at run: not run: s2014082402 did not write s2014082402_harb.nst
