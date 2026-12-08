@@ -6,6 +6,13 @@
   swanagent bench [-o ROOT] [--case refrac ...]      all benchmark runs, pass/fail table
   swanagent summary RUNDIR                           re-print the report of a finished run
   swanagent spec REQUEST.yaml [-o DIR]               only build the spec + inputs (no run)
+  swanagent plot RUNDIR [-o FIGDIR]                  (re)draw the figures of a finished run
+
+Runs draw their figures into RUNDIR/figures when matplotlib is installed
+(pip install "swan-agent[plot]"): Hs maps with direction arrows, point time series,
+directional spectra, transects, an Hs animation and a 3D view; benchmark runs also get
+model-vs-analytic or model-vs-buoy plots. --no-plot skips them, --no-animation and
+--no-3d skip the slower ones.
 
 Add --case NAME --ref DIR to `run`/`swn` to switch on benchmark checks.
 Exit code 1 when the run fails (generator error, SWAN error, or a failed check).
@@ -31,6 +38,12 @@ def main(argv=None) -> int:
         p.add_argument("--timeout", type=float, default=3600)
         p.add_argument("--json", action="store_true", help="print outcome.json instead of the text report")
         p.add_argument("-v", "--verbose", action="store_true")
+        plotopts(p)
+
+    def plotopts(p):
+        p.add_argument("--no-plot", action="store_true", help="do not draw figures")
+        p.add_argument("--no-animation", action="store_true", help="no Hs animation (GIF)")
+        p.add_argument("--no-3d", action="store_true", help="no 3D view")
 
     p = sub.add_parser("request"); p.add_argument("request"); runopts(p)
     for name in ("run", "swn"):
@@ -42,6 +55,12 @@ def main(argv=None) -> int:
     p.add_argument("-o", "--out", default="swan-bench")
     p.add_argument("--case", action="append")
     p.add_argument("--threads", type=int)
+    plotopts(p)
+    p = sub.add_parser("plot")
+    p.add_argument("rundir")
+    p.add_argument("-o", "--out", help="figure folder (default RUNDIR/figures)")
+    p.add_argument("--no-animation", action="store_true")
+    p.add_argument("--no-3d", action="store_true")
     p = sub.add_parser("summary"); p.add_argument("rundir"); p.add_argument("-v", "--verbose", action="store_true")
     p = sub.add_parser("spec"); p.add_argument("request"); p.add_argument("-o", "--out", default=".")
 
@@ -50,9 +69,17 @@ def main(argv=None) -> int:
 
     if a.cmd == "bench":
         from .bench import run_benchmarks
-        rows = run_benchmarks(a.out, a.case, omp_threads=a.threads)
+        rows = run_benchmarks(a.out, a.case, omp_threads=a.threads,
+                              plots=None if a.no_plot else dict(animate=not a.no_animation, three_d=not a.no_3d))
         print("\n" + (Path(a.out) / "bench.md").read_text())
         return 1 if any(r["status"] == "FAIL" for r in rows) else 0
+    if a.cmd == "plot":
+        from .plots import plot_run
+        files = plot_run(a.rundir, a.out, animate=not a.no_animation, three_d=not a.no_3d,
+                         log=lambda m: print(m, file=sys.stderr))
+        for f in files:
+            print(f)
+        return 0 if files else 1
     if a.cmd == "summary":
         d = json.loads((Path(a.rundir) / "outcome.json").read_text())
         print((Path(a.rundir) / "report.txt").read_text() if not a.verbose else json.dumps(d, indent=1))
@@ -89,6 +116,8 @@ def main(argv=None) -> int:
         src = dict(spec=a.file) if a.cmd == "run" else dict(swn=a.file)
         out = PL.run_spec(workdir=a.out, input_dir=a.inputs, case=a.case, ref_dir=a.ref,
                           data_dirs=data_dirs, **src, **kw)
+    if not a.no_plot:
+        PL.make_figures(out, animate=not a.no_animation, three_d=not a.no_3d)
     print(json.dumps(out.to_dict(), indent=1, default=PL._json_default) if a.json else out.report_text(a.verbose))
     return 1 if out.status == "FAIL" else 0
 

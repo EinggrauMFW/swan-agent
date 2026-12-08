@@ -11,7 +11,8 @@ swangen writes the SWAN command file, swan_runner runs SWAN 41.51, swancheck che
 ## Setup (once per machine)
 
 ```bash
-swanagent --help >/dev/null 2>&1 || pip install "git+https://github.com/EinggrauMFW/swan-agent"
+swanagent --help >/dev/null 2>&1 || pip install "swan-agent[plot] @ git+https://github.com/EinggrauMFW/swan-agent"
+python3 -c "import matplotlib" 2>/dev/null || pip install matplotlib pillow     # figures
 python3 -c "from swanagent.paths import swan_exe; print(swan_exe())"
 ```
 If the second line fails there is no SWAN executable. Tell the user, then either:
@@ -51,7 +52,16 @@ If the second line fails there is no SWAN executable. Tell the user, then either
      check that the nest lies in wet, resolved water and that times match.
    - `prt_warnings` WARN "boundary file exhausted": a series/ERA5/nest file ends before
      the run does; extend the data or shorten `time`.
-5. Report to the user: Hs, period (TPS = smoothed peak, Tm01 = mean) and direction at each
+5. Figures are drawn into `RUNDIR/figures` (nested runs: `RUNDIR/<nest>/figures`) and
+   listed on the report's `figures:` line. Show the user the ones that answer their question:
+   - always `hs_map_peak.png` (or `hs_map_nested.png` when there are nests);
+   - time-varying runs: `timeseries.png` and `hs_map_max.png`; offer `hs_animation.gif`;
+   - a question about swell vs wind sea or sheltering: `spectra_polar.png`;
+   - a question about a beach profile or breaking: `transect_<name>.png`;
+   - benchmarks: `bench_analytic.png` / `bench_measured.png`.
+   Look at each image before sending it. Redraw with `swanagent plot RUNDIR`;
+   `--no-plot` skips figures, `--no-animation` / `--no-3d` the slow ones.
+6. Report to the user: Hs, period (TPS = smoothed peak, Tm01 = mean) and direction at each
    point, max Hs along transects/map and where, plus the assumption lines. For time-varying
    runs give the highest Hs of the run at each point and when it happened (UTC), and the
    last time step. With nests, report each run (coarse first) and use the nested values for
@@ -71,5 +81,5 @@ ERA5 inputs need `pip install "swan-agent[era5]"` and a netCDF subset with u10/v
 wave parameters (Hs, peak period, mean direction, directional width); the package does not
 download data. Not covered: obstacles (breakwaters), wave setup, diffraction, vegetation,
 mud, ice, tides or time-varying water level and currents, WAVEWATCH III / ERA5 2D boundary
-spectra, rotated nests, plots. Say so if asked and offer the closest setup (e.g. a constant
+spectra, rotated nests, maps of unstructured meshes. Say so if asked and offer the closest setup (e.g. a constant
 water level for high tide).

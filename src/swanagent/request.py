@@ -60,8 +60,8 @@ PRESETS = {
     "propagation": {"switch_off": ["windgrowth", "quadrupl", "wcapping"]},   # linear propagation only
 }
 REQUEST_KEYS = {"name", "title", "coordinates", "domain", "bathymetry", "water_level", "waves",
-                "wind", "physics", "points", "transects", "map", "spectrum", "numerics", "time", "nests"}
-NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum"}
+                "wind", "physics", "points", "transects", "map", "spectrum", "spectra", "numerics", "time", "nests"}
+NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum", "spectra"}
 TIME_KEYS = {"start", "end", "step", "output", "map_output", "nest_output", "spinup"}
 G = 9.81
 M_PER_DEG = 111_320.0
@@ -294,6 +294,14 @@ def _inside(child: PV.Grid, parent: PV.Grid) -> bool:
 
 
 # ---------------------------------------------------------------- one grid
+def _spec_dim(req: dict) -> str:
+    """Point spectra: 2d (frequency x direction, default; needed for the polar plots) or 1d."""
+    d = str(req.get("spectra", "2d")).lower()
+    if d not in ("1d", "2d"):
+        raise RequestError(f"spectra: {d!r}; use 1d or 2d")
+    return d
+
+
 def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, has_wind: bool) -> list:
     outs = []
     tq = ["TIME"] if tm else []
@@ -319,7 +327,8 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
         outs.append({"points": {"name": "PTS", "xy": xy},
                      "requests": [{"table": {"header": True, "file": f"{stem}_pts.tab", "quantities": q,
                                              **_out_times(tm, "output")}},
-                                  {"specout": {"dim": "1d", "file": f"{stem}_pts.spc", **_out_times(tm, "output")}}]})
+                                  {"specout": {"dim": _spec_dim(req), "file": f"{stem}_pts.spc",
+                                               **_out_times(tm, "output")}}]})
     for i, t in enumerate(req.get("transects") or []):
         nm = str(t.get("name", f"T{i + 1}"))[:8]
         outs.append({"curve": {"name": nm, "start": list(t["start"]), "segments": [[int(t.get("n", 50)), *t["end"]]]},
