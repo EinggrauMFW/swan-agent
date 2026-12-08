@@ -35,7 +35,8 @@ If the second line fails there is no SWAN executable. Tell the user, then either
      `resolution_m` for a cell size in metres, `bathymetry: {esri: file.asc}` for a
      GMRT/GEBCO elevation grid.
    - A storm or any period of time (wind or waves change): add a `time` block (start, end,
-     step, output) and give wind/waves as `series` (inline list or CSV) or `era5` (netCDF).
+     step, output) and give wind/waves as `series` (inline list or CSV) or `era5` (netCDF); waves also as
+     `era5_spectra` (ERA5 2D spectra GRIB) when swell and wind sea arrive together.
      Pick `step` 10-20 min; the builder switches to PROP BSBT when the Courant number is
      high and says so. Keep maps sparse (`map_output: 3 hr` or more).
    - Detail near a harbour or beach inside a big domain: keep the main grid coarse and add
@@ -92,8 +93,10 @@ If the second line fails there is no SWAN executable. Tell the user, then either
 ## Limits
 
 ERA5 inputs need `pip install "swan-agent[era5]"` and a netCDF subset with u10/v10 and the
-wave parameters (Hs, peak period, mean direction, directional width); the package does not
-download data. Not covered: obstacles (breakwaters), wave setup, diffraction, vegetation,
-mud, ice, currents, WAVEWATCH III / ERA5 2D boundary
+wave parameters (Hs, peak period, mean direction, directional width); `python -m
+swanagent.fetch` downloads them. ERA5 2D spectra at the boundary (`waves: {era5_spectra:
+file.grib}`, `pip install "swan-agent[spectra]"`) need a CDS key: never ask for it in chat;
+the user keeps it in `~/.cdsapirc` or the `CDSAPI_KEY` repository secret. Not covered: obstacles (breakwaters), wave setup, diffraction, vegetation,
+mud, ice, currents, WAVEWATCH III boundary
 spectra, rotated nests, maps of unstructured meshes. Say so if asked and offer the closest setup (e.g. a constant
 water level for high tide).

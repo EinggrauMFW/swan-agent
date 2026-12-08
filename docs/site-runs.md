@@ -41,3 +41,21 @@ A job may run 6 hours (the workflow stops a run after about 5.5). Public reposit
 free minutes on standard runners (4 cores, 16 GB); private ones use the account's quota.
 The runners can reach SourceForge, Google Cloud, AWS and gmrt.org, which the Claude
 sandbox cannot.
+
+## ERA5 2D spectra (needs a CDS key)
+
+`python -m swanagent.fetch era5-spectra` downloads ERA5 2D wave spectra from the
+Copernicus Climate Data Store, which needs a free CDS account. To use it in this workflow,
+add the key once as a repository secret: Settings > Secrets and variables > Actions > New
+repository secret, name `CDSAPI_KEY`, value = the key from your `~/.cdsapirc` (the part
+after `key:`). The workflow passes it to `runs/fetch.sh` as an environment variable; it is
+never written to the repository or the logs. Spectra come from tape, so the fetch step can
+wait an hour or more in the CDS queue; all days are requested at once.
+
+Example, parametric vs spectral boundary at Pelabuhan Ratu:
+
+```
+runs/requests.txt   runs/pratu_param.yaml, runs/pratu_spec.yaml
+runs/fetch.sh       GMRT, ERA5 parameters (ARCO), ERA5 2D spectra (CDS)
+runs/report.sh      scripts/compare_spectra.py: boundary input check + points on both grids
+```
