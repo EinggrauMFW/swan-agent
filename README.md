@@ -112,6 +112,9 @@ waves: {series: [{time: 2024-03-08T00:00, hs: 1.0, tp: 8, dir: 260, spread: 25},
   # or {series: waves.csv}                CSV with columns time,hs,tp,dir[,spread]; TPAR file on all open sides
   # or {era5: data/era5.nc, spacing: 0.25, sides: [S, E, W]}
   #                                       ERA5 Hs/Tp/mean dir/spread every `spacing` deg along the open sides
+  # or {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}
+  #                                       ERA5 2D spectra (30 freq x 24 dir) at the same points, one SWAN
+  #                                       spectral file each: keeps swell + wind sea apart (pip install .[spectra])
   # sides: auto = sides facing the (Hs-weighted mean) wave direction, or a list
 ```
 
@@ -202,7 +205,9 @@ into `RUNDIR/figures` (nested runs into their own sub-folder) and lists them in 
 `.github/workflows/site-run.yml` builds SWAN (OpenMP) and runs requests on GitHub's
 runners when you push a branch named `run/<anything>` with a `runs/` folder; see
 [docs/site-runs.md](docs/site-runs.md). `python -m swanagent.fetch era5|gmrt|tide`
-downloads the open data a request needs (ERA5 from ARCO on Google Cloud, GMRT, STOFS).
+downloads the open data a request needs (ERA5 from ARCO on Google Cloud, GMRT, STOFS);
+`fetch era5-spectra` gets ERA5 2D wave spectra from the Copernicus CDS and needs a CDS key
+(`~/.cdsapirc`, or the `CDSAPI_KEY` repository secret on GitHub).
 
 ## Use it from Claude
 

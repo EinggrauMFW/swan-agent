@@ -521,14 +521,16 @@ class TPARSeries(Boundary):
                 self.end is not None and parse_time(self.end) > rows[-1]["time"]:
             raise ValueError(f"wave series {rows[0]['time']} .. {rows[-1]['time']} does not cover the run "
                              f"{self.start} .. {self.end}")
-        fname = f"{stem}_bnd.tpar"
-        with open(Path(folder) / fname, "w") as f:
-            f.write("TPAR\n")
-            for r in rows:
-                f.write(f"{swan_time(r['time'])} {r['hs']:.3f} {r['tp']:.2f} {r['dir']:.1f} {r['spread']:.1f}\n")
+        text = "TPAR\n" + "".join(
+            f"{swan_time(r['time'])} {r['hs']:.3f} {r['tp']:.2f} {r['dir']:.1f} {r['spread']:.1f}\n" for r in rows)
+        names = []
+        for k, s in enumerate(sides):      # SWAN refuses to open one boundary file twice: a copy per side
+            fname = f"{stem}_bnd.tpar" if k == 0 else f"{stem}_bnd_{s}.tpar"
+            (Path(folder) / fname).write_text(text)
+            names.append(fname)
         return {"shape": {"spectrum": "jonswap", "gamma": self.gamma, "period": "peak", "dspr": "degrees"},
-                "conditions": [{"side": s, "direction": "ccw", "constant": {"file": fname, "seq": 1}}
-                               for s in sides]}
+                "conditions": [{"side": s, "direction": "ccw", "constant": {"file": n, "seq": 1}}
+                               for s, n in zip(sides, names)]}
 
 
 class WW3Spectra(Boundary):
