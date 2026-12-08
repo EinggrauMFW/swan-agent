@@ -171,21 +171,18 @@ def nearshore(a):
         tr = TR.fit_transfer(p, hs[ii], tp[ii], dr[ii], near)
         fits[p] = tr
         pred = tr.predict(hs, tp, dr)
-        # annual maxima of the predicted storm peaks; POT on the predicted peaks
-        yr = t.astype("datetime64[Y]").astype(int) + 1970
-        am = np.array([pred[yr == y].max() for y in np.unique(yr)])
-        gev = EV.gev_analysis(am, PERIODS, a.boot, noise_log=tr.sigma)
-        n_pot = int(round(a.rate * years))
-        srt = np.sort(pred)[::-1]
-        u = 0.5 * (srt[n_pot - 1] + srt[n_pot])
-        gpd = EV.gpd_analysis(pred[pred > u], u, years, PERIODS, a.boot, noise_log=tr.sigma)
-        res = {"gev": gev, "gpd": gpd}
+        # storm peaks pushed through the transfer, with its scatter (see transfer.nearshore_extremes)
+        res = TR.nearshore_extremes(t, pred, tr.sigma, years, PERIODS, rate=a.rate, n_boot=a.boot)
+        gev, gpd = res["gev"], res["gpd"]
         design[p] = res
         safe = p.lower()
         EV.return_level_plot(res, out / f"return_levels_{safe}.png",
                              title=f"{p}: Hs design values (ERA5 storms {meta.get('record', ['', ''])[0][:4]}-"
                                    f"{meta.get('record', ['', ''])[1][:4]} through SWAN, transfer scatter "
-                                   f"{100 * (np.exp(tr.sigma) - 1):.0f}%)")
+                                   f"{100 * (np.exp(tr.sigma) - 1):.0f}%)",
+                             sample_labels=("annual maxima of transfer predictions (no scatter)",
+                                            "storm peaks, transfer predictions (no scatter)"),
+                             ref_lines=[(float(near.max()), f"largest SWAN storm peak ({names[int(np.argmax(near))][1:9]})")])
         for T in (1, 10, 50, 100):
             table.append({"point": p, "T": T,
                           "gev": gev.level(T), "gev_lo": float(np.interp(T, gev.periods, gev.lower)),
@@ -227,13 +224,14 @@ def _transfer_plot(fits, sim, idx, hs, tp, dr, path):
     import matplotlib.pyplot as plt
     n = len(fits)
     cols = min(4, n); rows = int(np.ceil(n / cols))
-    fig, axs = plt.subplots(rows, cols, figsize=(3.2 * cols, 3.0 * rows), dpi=120, squeeze=False)
+    fig, axs = plt.subplots(rows, cols, figsize=(3.4 * cols, 3.3 * rows), dpi=120, squeeze=False,
+                            layout="constrained")
     for ax, (p, tr) in zip(axs.flat, fits.items()):
         names = [s for s in sim if p in sim[s]]
         ii = np.array([idx[s] for s in names])
         obs = np.array([sim[s][p][0] for s in names])
         pr = tr.predict(hs[ii], tp[ii], dr[ii])
-        sc = ax.scatter(pr, obs, c=dr[ii], cmap="twilight", vmin=0, vmax=360, s=14)
+        sc = ax.scatter(pr, obs, c=dr[ii], cmap="hsv", vmin=0, vmax=360, s=14)
         lim = [0, max(obs.max(), pr.max()) * 1.08]
         ax.plot(lim, lim, color="0.6", lw=0.8)
         ax.set_xlim(lim); ax.set_ylim(lim)

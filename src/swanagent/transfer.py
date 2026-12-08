@@ -103,3 +103,70 @@ def select_storms(hs, tp, dirn, n_top: int = 30, n_dir: int = 8, n_mid: int = 4,
         step = max(1, len(mid) // n_mid)
         chosen += mid[::step][:n_mid]
     return np.array(sorted(set(int(i) for i in chosen)))
+
+
+def nearshore_extremes(time, pred, sigma: float, years: float, periods, rate: float = 3.0,
+                       n_rep: int = 50, n_boot: int = 1000, conf: float = 0.90, seed: int = 11):
+    """GEV and GPD design values from transfer predictions of every storm, with the scatter.
+
+    A regression prediction is smoother than the real storm-to-storm response, so using
+    the predictions as they are biases the extremes low. Instead every storm gets a
+    multiplicative error exp(N(0, sigma)) (sigma = leave-one-out scatter of the fit):
+    the central values are fitted to ``n_rep`` pooled replicates of the noisy record, and
+    the intervals come from a bootstrap that resamples years (GEV) or storms (GPD) and
+    draws new errors each time, its spread centred on the pooled value (single-record fits
+    of a bounded tail are biased low, which would otherwise put the interval below it).
+    """
+    from . import extremes as EV
+    t = np.asarray(time, "datetime64[h]")
+    pred = np.asarray(pred, float)
+    yr = t.astype("datetime64[Y]").astype(int) + 1970
+    years_u, inv = np.unique(yr, return_inverse=True)
+    T = np.asarray(periods, float)
+    rng = np.random.default_rng(seed)
+    noisy = lambda v: v * np.exp(rng.normal(0, sigma, v.shape)) if sigma else v
+
+    def ann_max(v, ix=inv, ny=len(years_u)):
+        out = np.full(ny, -np.inf)
+        np.maximum.at(out, ix, v)
+        return out[np.isfinite(out)]
+
+    def pot(v, yrs):
+        n = int(round(rate * yrs))
+        s = np.sort(v)[::-1]
+        u = 0.5 * (s[n - 1] + s[n])
+        return u, v[v > u]
+
+    # central values: pooled replicates
+    am = np.concatenate([ann_max(noisy(pred)) for _ in range(n_rep)])
+    pg = EV.fit_gev(am)
+    pool = np.concatenate([noisy(pred) for _ in range(n_rep)])
+    u, exc = pot(pool, years * n_rep)
+    pp = EV.fit_gpd(exc - u)
+    rate_eff = len(exc) / (years * n_rep)
+    # bootstrap
+    bg, bp = [], []
+    for _ in range(n_boot):
+        pick = rng.integers(0, len(years_u), len(years_u))          # resample whole years
+        sel = np.concatenate([np.flatnonzero(inv == k) for k in pick])
+        ix = np.repeat(np.arange(len(pick)), [np.sum(inv == k) for k in pick])
+        bg.append(EV.gev_level(EV.fit_gev(ann_max(noisy(pred[sel]), ix, len(pick))), T))
+        vb = noisy(rng.choice(pred, max(10, rng.poisson(len(pred)))))
+        ub, eb = pot(vb, years)
+        bp.append(EV.gpd_level(EV.fit_gpd(eb - ub), ub, len(eb) / years, T))
+    a = (1 - conf) / 2
+    bg, bp = np.array(bg), np.array(bp)
+    # The pooled fit (n_rep x the record) is less biased than one-record fits, whose
+    # bounded-tail shapes come out too negative; centre the bootstrap spread on it.
+    lg, lp = EV.gev_level(pg, T), EV.gpd_level(pp, u, rate_eff, T)
+    bg = bg - np.median(bg, axis=0) + lg
+    bp = bp - np.median(bp, axis=0) + lp
+    note = f"transfer scatter {100 * (np.exp(sigma) - 1):.0f}% included ({n_rep} noisy replicates)"
+    gev = EV.EVResult("GEV (annual maxima)", {"xi": pg[0], "loc": pg[1], "scale": pg[2]}, T, EV.gev_level(pg, T),
+                      np.quantile(bg, a, axis=0), np.quantile(bg, 1 - a, axis=0), ann_max(pred),
+                      float(len(years_u)), conf, notes=[note])
+    gpd = EV.EVResult("GPD (peaks over threshold)", {"xi": pp[0], "scale": pp[1]}, T,
+                      EV.gpd_level(pp, u, rate_eff, T), np.quantile(bp, a, axis=0), np.quantile(bp, 1 - a, axis=0),
+                      pot(pred, years)[1], years, conf, threshold=float(u), rate=float(rate_eff),
+                      notes=[note])
+    return {"gev": gev, "gpd": gpd}

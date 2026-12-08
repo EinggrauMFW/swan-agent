@@ -51,9 +51,14 @@ runner-minutes. Instead:
    `report.sh`) takes the storm-peak Hs at every output point, fits per point
    `log Hs_near = a + b log Hs_off + c log Tp + d cos(dir) + e sin(dir)` (fewer terms with
    few storms), reports R2 and leave-one-out scatter, pushes every catalogue storm through
-   the fit and runs GEV and GPD on the nearshore storm peaks. The bootstrap multiplies each
-   value by a random transfer error with the leave-one-out scatter, so the intervals
-   include the transfer uncertainty.
+   the fit and runs GEV and GPD on the nearshore storm peaks
+   (`swanagent.transfer.nearshore_extremes`). A regression prediction is smoother than the
+   real storm-to-storm response, so the predictions alone bias the extremes low (at the
+   Pelabuhan Ratu port the largest simulated storm, 2.2 m, sat above the scatter-free
+   100-year value of 1.8 m). Every storm therefore gets a random multiplicative error with
+   the leave-one-out scatter: central values are fitted to 50 pooled noisy copies of the
+   record, intervals come from a bootstrap over years (GEV) or storms (GPD) with new errors
+   each time, centred on the pooled value.
 
 Outputs in `runs/results/`: `offshore_return_levels.png`, `offshore.txt/json`,
 `return_levels_<point>.png`, `transfer_fit.png`, `design_hs.md/csv`, `design.json`.
