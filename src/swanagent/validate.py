@@ -506,31 +506,35 @@ def plot_tracks(col, res, rundir, out, title=""):
                         norm=TwoSlopeNorm(0, -lim, lim), s=26, edgecolor="#333333", lw=0.4, zorder=6)
         cb = fig.colorbar(sc, ax=ax, shrink=0.8, pad=0.02)
         cb.set_label("SWAN − altimeter Hs (m)")
-    for p in res["passes"]:
+    for p in (res["passes"] if len(res["passes"]) <= 8 else []):     # labels only while they stay legible
         pts = [r for r in used if r["pass"] == p["pass_id"]]
         r0 = max(pts, key=lambda r: r["lat"])
         ax.annotate(f"{p['mission']}\n{p['time'][5:]}", (r0["lon"], r0["lat"]), xytext=(4, 2),
                     textcoords="offset points", fontsize=6.5, path_effects=_halo(), zorder=7)
     _setup_xy_axes(ax, run, m.x, m.y)
     ax.legend(fontsize=7, loc="lower left")
-    ax.set_title(f"{title}: altimeter tracks (filled: scored, colour = SWAN − altimeter)", loc="left")
+    ax.set_title(f"{title}: altimeter tracks, {len(res['passes'])} scored passes "
+                 f"(filled: scored, colour = SWAN − altimeter)", loc="left")
     return _save(fig, out)
 
 
-def plot_passes(col, res, out, title=""):
-    """Hs along each scored pass: altimeter dots, SWAN line, ERA5 dashed."""
+def plot_passes(col, res, out, title="", max_panels=12):
+    """Hs along each scored pass: altimeter dots, SWAN line, ERA5 dashed. With more than
+    ``max_panels`` passes, the passes with the most scored points are drawn (in time order)."""
     from .plots import _mpl, _save, SERIES, REF_GREY
     plt = _mpl()
-    pids = [p["pass_id"] for p in res["passes"]]
-    if not pids:
+    passes = res["passes"]
+    if not passes:
         return None
+    shown = sorted(sorted(passes, key=lambda p: -p["n"])[:max_panels], key=lambda p: p["pass_id"])
+    pids = [p["pass_id"] for p in shown]
     n = len(pids)
     nc = min(3, n)
     nr = math.ceil(n / nc)
     fig, axs = plt.subplots(nr, nc, figsize=(3.6 * nc, 2.7 * nr), squeeze=False, sharey=True)
     for ax in axs.flat[n:]:
         ax.set_visible(False)
-    for ax, pid, p in zip(axs.flat, pids, res["passes"]):
+    for ax, pid, p in zip(axs.flat, pids, shown):
         pts = sorted([r for r in col if r["pass"] == pid], key=lambda r: r["lat"])
         lat = np.array([r["lat"] for r in pts])
         near = np.array([r["why"].startswith("within") for r in pts])
@@ -552,8 +556,10 @@ def plot_passes(col, res, out, title=""):
     ymax = max([r["hs"] for r in col if r["use"]] + [r["model_hs"] for r in col if np.isfinite(r["model_hs"])])
     axs[0][0].set_ylim(0, min(ymax * 1.25, 15))
     axs.flat[0].legend(fontsize=6.5, loc="lower left")
-    fig.suptitle(f"{title}: Hs along each altimeter pass (grey band: within {res['min_coast_km']:g} km of the coast)",
-                 x=0.02, y=1.0 + 0.12 / nr, ha="left", fontsize=10)
+    what = "each altimeter pass" if n == len(passes) else f"the {n} longest of {len(passes)} altimeter passes"
+    fig.suptitle(f"{title}: Hs along {what} (grey band: within {res['min_coast_km']:g} km of the coast)",
+                 x=0.02, ha="left", fontsize=10)
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.35 / (2.7 * nr)))
     return _save(fig, out)
 
 
