@@ -213,10 +213,14 @@ def test_swan_spectra_match_parametric(tmp_path, era5_nc):
     assert abs((ra.direction - 200 + 180) % 360 - 180) < 5
 
 
-def test_cds_request_by_day():
+def test_cds_requests_grouped_by_month():
     days = E5.cds_days("2024-03-08T00:00", "2024-03-14T00:00")
     assert len(days) == 7 and days[0][1] == list(range(24)) and days[-1][1] == [0]
-    r = E5.cds_request((105.8, -7.7, 106.9, -6.8), days[0][0], days[0][1])
-    assert r["param"] == "251.140" and r["stream"] == "wave" and r["date"] == "2024-03-08"
+    ch = E5.cds_chunks("2024-03-08T00:00", "2024-03-14T00:00")
+    assert [(a.day, b.day, len(h)) for (a, b), h in ch] == [(8, 13, 24), (14, 14, 1)]
+    r = E5.cds_request((105.8, -7.7, 106.9, -6.8), ch[0][0], ch[0][1])
+    assert r["param"] == "251.140" and r["stream"] == "wave" and r["date"] == "2024-03-08/to/2024-03-13"
     assert r["area"] == "-6.3/105.3/-8.2/107.4" and r["grid"] == "0.25/0.25"
     assert len(r["direction"].split("/")) == 24 and len(r["frequency"].split("/")) == 30
+    ch = E5.cds_chunks("2024-02-27T00:00", "2024-03-02T23:00")            # month edge
+    assert [(a.month, a.day, b.day) for (a, b), _ in ch] == [(2, 27, 29), (3, 1, 2)]

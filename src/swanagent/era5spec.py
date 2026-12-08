@@ -282,17 +282,17 @@ class ERA5SpectraBoundary:
 CDS_DATASET = "reanalysis-era5-complete"
 
 
-def cds_request(bbox, day, hours, grid: float = 0.25) -> dict:
-    """MARS-style request for one day of ERA5 2D wave spectra over a box (lon0, lat0, lon1,
-    lat1), padded by two grid steps so every boundary point has a wet cell nearby. One day
-    per request: the wave stream is archived by day, so this is what the tape system serves
-    fastest, and it keeps each request under the CDS field limit (24 h x 720 fields)."""
+def cds_request(bbox, days, hours, grid: float = 0.25) -> dict:
+    """MARS-style request for ERA5 2D wave spectra over a box (lon0, lat0, lon1, lat1),
+    padded by two grid steps so every boundary point has a wet cell nearby. ``days`` is one
+    day or a (first, last) pair of consecutive days in one month, all with the same hours."""
     lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
     pad = 2 * grid
+    d0, d1 = (days, days) if not isinstance(days, (tuple, list)) else days
     return {
         "class": "ea", "expver": "1", "stream": "wave", "type": "an", "levtype": "sfc",
         "param": "251.140",
-        "date": f"{day:%Y-%m-%d}",
+        "date": f"{d0:%Y-%m-%d}" if d0 == d1 else f"{d0:%Y-%m-%d}/to/{d1:%Y-%m-%d}",
         "time": "/".join(f"{h:02d}:00:00" for h in hours),
         "direction": "/".join(str(i) for i in range(1, ERA5_NDIR + 1)),
         "frequency": "/".join(str(i) for i in range(1, ERA5_NFREQ + 1)),
@@ -313,15 +313,34 @@ def cds_days(start, end, step_h: int = 1):
     return sorted(days.items())
 
 
-def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=print):
+def cds_chunks(start, end, step_h: int = 1, max_fields: int = 110_000):
+    """Group the days into as few requests as possible: consecutive days of one month with
+    the same hours, at most ``max_fields`` fields each. ECMWF archives ERA5 by month, so one
+    request per month is what the tape system serves best, and the CDS limits how many
+    requests may wait in its queue, so they are sent one after the other."""
+    per = ERA5_NDIR * ERA5_NFREQ
+    out = []
+    for day, hours in cds_days(start, end, step_h):
+        if out:
+            (d0, d1), h = out[-1]
+            if h == hours and day.month == d1.month and (day - d1).days == 1 \
+                    and ((day - d0).days + 1) * len(h) * per <= max_fields:
+                out[-1] = ((d0, day), h)
+                continue
+        out.append(((day, day), hours))
+    return out
+
+
+def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=print,
+              retries: int = 24, wait_s: int = 300):
     """Download ERA5 2D spectra from the Copernicus Climate Data Store into one GRIB file.
     Needs the cdsapi package and a CDS key, in ~/.cdsapirc or in the CDSAPI_KEY environment
     variable (CDSAPI_URL defaults to the current CDS). The key is never printed or written.
-    All days are requested at once (spectra come from tape and each request can queue for
-    an hour or more), then joined: GRIB files concatenate byte for byte."""
+    Requests go one at a time (the CDS rejects more than a few queued requests per user and
+    dataset); a rejection for a full queue is retried every ``wait_s`` seconds. Parts are
+    kept, so a rerun resumes. GRIB files concatenate byte for byte."""
     import os
     import time
-    from concurrent.futures import ThreadPoolExecutor
     import cdsapi
     kw = {}
     if os.environ.get("CDSAPI_KEY"):
@@ -329,25 +348,30 @@ def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=pr
               "key": os.environ["CDSAPI_KEY"]}
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    days = cds_days(start, end, step_h)
-    parts = [out.with_name(f"{out.stem}.{d:%Y%m%d}.part") for d, _ in days]
+    chunks = cds_chunks(start, end, step_h)
+    parts = [out.with_name(f"{out.stem}.{d0:%Y%m%d}-{d1:%Y%m%d}.part") for (d0, d1), _ in chunks]
     t0 = time.time()
-
-    def one(k):
-        day, hours = days[k]
-        if parts[k].exists() and parts[k].stat().st_size > 0:
-            return parts[k]
-        req = cds_request(bbox, day, hours, grid)
-        tmp = parts[k].with_suffix(".tmp")
-        cdsapi.Client(quiet=True, **kw).retrieve(CDS_DATASET, req, str(tmp))
-        tmp.rename(parts[k])
-        log(f"  {day:%Y-%m-%d}: {parts[k].stat().st_size / 1e6:.1f} MB after {(time.time() - t0) / 60:.0f} min")
-        return parts[k]
-
-    log(f"CDS {CDS_DATASET}: {len(days)} day request(s), {start} .. {end} every {step_h} h, grid {grid} deg "
-        "(spectra are on tape: requests can queue for an hour or more)")
-    with ThreadPoolExecutor(max_workers=min(8, len(days))) as ex:
-        list(ex.map(one, range(len(days))))
+    log(f"CDS {CDS_DATASET}: {len(chunks)} request(s), {start} .. {end} every {step_h} h, grid {grid} deg "
+        "(spectra are on tape: each request can queue for an hour or more)")
+    client = cdsapi.Client(quiet=True, **kw)
+    for (days, hours), part in zip(chunks, parts):
+        if part.exists() and part.stat().st_size > 0:
+            continue
+        req = cds_request(bbox, days, hours, grid)
+        tmp = part.with_suffix(".tmp")
+        for attempt in range(retries + 1):
+            try:
+                client.retrieve(CDS_DATASET, req, str(tmp))
+                break
+            except Exception as e:                       # noqa: BLE001 - CDS raises plain HTTPError
+                resp = getattr(e, "response", None)
+                msg = str(e) + (getattr(resp, "text", "") or "")
+                if "queued requests" not in msg or attempt == retries:
+                    raise
+                log(f"  CDS queue full (earlier requests still waiting); retry in {wait_s // 60} min")
+                time.sleep(wait_s)
+        tmp.rename(part)
+        log(f"  {req['date']}: {part.stat().st_size / 1e6:.1f} MB after {(time.time() - t0) / 60:.0f} min")
     with open(out, "wb") as f:
         for p in parts:
             f.write(p.read_bytes())

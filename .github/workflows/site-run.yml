@@ -67,7 +67,11 @@ jobs:
         # holding a Copernicus CDS key, for `swanagent.fetch era5-spectra`. Never echo it.
         env:
           CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
-        run: if [ -f runs/fetch.sh ]; then bash -euo pipefail runs/fetch.sh; fi
+        run: |
+          [ -f runs/fetch.sh ] || exit 0
+          # on failure, show the last error lines as annotations (readable through the checks API)
+          bash -euo pipefail runs/fetch.sh 2> >(tee /tmp/fetch.err >&2) || {
+            sleep 1; grep -v '^\s*$' /tmp/fetch.err | tail -n 6 | cut -c1-300 | sed 's/^/::error title=fetch::/'; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: inputs
