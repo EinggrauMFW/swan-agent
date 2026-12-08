@@ -4,7 +4,7 @@
   python scripts/compare_tide.py NOTIDE_RUN TIDE_RUN -o OUTDIR [--grid pratu_harb]
 
 Each run folder is what `swanagent request` wrote (nested runs in sub-folders; --grid picks
-one, default the finest). Writes to OUTDIR:
+one by name, `.` is the main grid; default the finest). Writes to OUTDIR:
   tide_points.md         per point: depth, tide range, max Hs both runs, Hs change at high
                          and low water, largest change
   tide_timeseries.png    water level, Hs (both runs) and Hs change at the points
@@ -28,6 +28,8 @@ INK, MUTED = "#222222", "#6b6b6b"
 
 
 def _grid_dir(run: Path, grid: str | None) -> Path:
+    if grid == ".":
+        return run
     if grid:
         d = run / grid
         if not d.is_dir():
@@ -181,6 +183,30 @@ def main(argv=None) -> int:
                                np.abs(dmap[khi][wet[khi]]) > 0.05 * m0["hs"][khi][wet[khi]]) * 100),
                            "wet_cells_changed_over_5pct_low": float(np.mean(
                                np.abs(dmap[klo][wet[klo]]) > 0.05 * m0["hs"][klo][wet[klo]]) * 100)}
+        # how much the tide changes Hs by water depth, near the storm peak
+        bins = [0, 2, 5, 10, 20, 50]
+        lines = ["", "Hs change by depth around the storm peak (wet cells, mean of |tide - no tide| / Hs, "
+                 "and the share of cells changed by more than 5%):", "",
+                 "| depth (no tide) | cells | high water | low water | >5% at high | >5% at low |",
+                 "|---|---|---|---|---|---|"]
+        summary["by_depth"] = []
+        for lo_, hi_ in zip(bins[:-1], bins[1:]):
+            row = {"depth": f"{lo_}-{hi_} m"}
+            for k, lab in ((khi, "high"), (klo, "low")):
+                d_ = m0["dep"][k]
+                sel = wet[k] & (d_ >= lo_) & (d_ < hi_) & (m0["hs"][k] > 0.05)
+                r_ = np.abs(dmap[k][sel]) / m0["hs"][k][sel]
+                row["cells"] = int(sel.sum())
+                row[f"mean_{lab}_pct"] = float(np.mean(r_) * 100) if sel.any() else None
+                row[f"over5_{lab}_pct"] = float(np.mean(r_ > 0.05) * 100) if sel.any() else None
+            summary["by_depth"].append(row)
+            f_ = lambda v: "-" if v is None else f"{v:.1f}%"
+            lines.append(f"| {row['depth']} | {row['cells']} | {f_(row['mean_high_pct'])} | {f_(row['mean_low_pct'])} "
+                         f"| {f_(row['over5_high_pct'])} | {f_(row['over5_low_pct'])} |")
+        lines.append(f"\nHigh water {mt[khi]:%d %b %H:%M} (mean level {wl_mean[khi]:+.2f} m), low water "
+                     f"{mt[klo]:%d %b %H:%M} ({wl_mean[klo]:+.2f} m), storm peak {mt[kp]:%d %b %H:%M} UTC.")
+        with open(out / "tide_points.md", "a") as fh:
+            fh.write("\n".join(lines) + "\n")
     (out / "tide_summary.json").write_text(json.dumps(summary, indent=1))
     print((out / "tide_points.md").read_text())
     return 0
