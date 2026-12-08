@@ -16,6 +16,7 @@ dependencies = ["numpy", "PyYAML"]
 era5 = ["xarray", "pandas", "netCDF4", "zarr", "gcsfs"]
 plot = ["matplotlib>=3.7", "pillow"]
 tide = ["xarray", "netCDF4", "h5py", "fsspec", "s3fs", "scipy"]
+validate = ["xarray", "netCDF4"]
 test = ["pytest"]
 
 [project.scripts]

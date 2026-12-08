@@ -197,12 +197,26 @@ into `RUNDIR/figures` (nested runs into their own sub-folder) and lists them in 
 
 "Peak time" is the map (or point) output time with the highest mean Hs.
 
+#### Check against satellite altimetry
+
+`swanagent validate RUNDIR` compares the run's Hs map with significant wave height measured
+by satellite radar altimeters along their tracks (lon/lat runs with a map table). It
+downloads the IMOS / Ribal & Young multi-mission altimeter database from AWS S3 (all
+missions since 1985, calibrated against buoys, no key), matches each altimeter point to the
+model in space and time, and writes `RUNDIR/validation/`: `altimetry.md` (bias, RMSE,
+scatter index, correlation, per pass), `stats.json`, `colocated.csv` and three figures
+(scatter, track map coloured by model minus altimeter, Hs along each pass).
+`--era5 auto` (or an ERA5 file) also scores the ERA5 forcing at the same points, which shows
+whether SWAN improves on its own boundary data. Altimeter points within 15 km of the coast
+(`--min-coast-km`) are drawn but not scored, since land spoils the radar echo. Several run
+folders (e.g. consecutive months) are scored together. Details: [docs/validation.md](docs/validation.md).
+
 #### Long runs on GitHub
 
 `.github/workflows/site-run.yml` builds SWAN (OpenMP) and runs requests on GitHub's
 runners when you push a branch named `run/<anything>` with a `runs/` folder; see
-[docs/site-runs.md](docs/site-runs.md). `python -m swanagent.fetch era5|gmrt|tide`
-downloads the open data a request needs (ERA5 from ARCO on Google Cloud, GMRT, STOFS).
+[docs/site-runs.md](docs/site-runs.md). `python -m swanagent.fetch era5|gmrt|tide|altimetry`
+downloads the open data a request needs (ERA5 from ARCO on Google Cloud, GMRT, STOFS, IMOS altimetry).
 
 ## Use it from Claude
 

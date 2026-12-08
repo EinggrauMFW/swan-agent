@@ -7,6 +7,7 @@
   swanagent summary RUNDIR                           re-print the report of a finished run
   swanagent spec REQUEST.yaml [-o DIR]               only build the spec + inputs (no run)
   swanagent plot RUNDIR [-o FIGDIR]                  (re)draw the figures of a finished run
+  swanagent validate RUNDIR [RUNDIR ...] [--era5 FILE|auto]   score Hs against satellite altimetry
 
 Runs draw their figures into RUNDIR/figures when matplotlib is installed
 (pip install "swan-agent[plot]"): Hs maps with direction arrows, point time series,
@@ -61,6 +62,18 @@ def main(argv=None) -> int:
     p.add_argument("-o", "--out", help="figure folder (default RUNDIR/figures)")
     p.add_argument("--no-animation", action="store_true")
     p.add_argument("--no-3d", action="store_true")
+    p = sub.add_parser("validate", help="compare Hs maps with satellite altimetry (lon/lat runs)")
+    p.add_argument("rundirs", nargs="+", help="run folder(s); several are scored together (e.g. months)")
+    p.add_argument("-o", "--out", help="output folder (default RUNDIR/validation)")
+    p.add_argument("--obs", help="altimetry CSV (from `python -m swanagent.fetch altimetry`) instead of downloading")
+    p.add_argument("--era5", help="ERA5 netCDF (from `swanagent.fetch era5`) or 'auto' to score the forcing too")
+    p.add_argument("--min-coast-km", type=float, default=15.0, help="skip altimeter points nearer the coast (default 15)")
+    p.add_argument("--qc", default="1", help="accepted quality flags, comma separated (default 1 = good; 1,2 adds probably good)")
+    p.add_argument("--spinup", type=float, default=12.0, help="hours at the start of each run not scored (default 12)")
+    p.add_argument("--mission", action="append", help="only these missions (default: all that flew in the period)")
+    p.add_argument("--title")
+    p.add_argument("--no-plot", action="store_true")
+    p.add_argument("--no-nested", action="store_true", help="use only the outer grid")
     p = sub.add_parser("summary"); p.add_argument("rundir"); p.add_argument("-v", "--verbose", action="store_true")
     p = sub.add_parser("spec"); p.add_argument("request"); p.add_argument("-o", "--out", default=".")
 
@@ -80,6 +93,15 @@ def main(argv=None) -> int:
         for f in files:
             print(f)
         return 0 if files else 1
+    if a.cmd == "validate":
+        from .validate import validate_run
+        res = validate_run(a.rundirs, obs=a.obs, outdir=a.out, min_coast_km=a.min_coast_km,
+                           qc_ok=[int(q) for q in a.qc.split(",")], spinup_h=a.spinup, missions=a.mission,
+                           era5=a.era5, plots=not a.no_plot, nested=not a.no_nested, title=a.title,
+                           log=lambda m: print(m, file=sys.stderr))
+        out = Path(a.out) if a.out else Path(a.rundirs[0]) / "validation"
+        print((out / "altimetry.md").read_text())
+        return 0 if res["swan"].get("n") else 1
     if a.cmd == "summary":
         d = json.loads((Path(a.rundir) / "outcome.json").read_text())
         print((Path(a.rundir) / "report.txt").read_text() if not a.verbose else json.dumps(d, indent=1))
