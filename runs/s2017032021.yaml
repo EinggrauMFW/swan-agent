@@ -1,0 +1,72 @@
+# storm 636: ERA5 offshore peak 2017-03-20T21 UTC, Hs 3.35 m, Tp 16.0 s, dir 220
+name: s2017032021
+title: Pelabuhan Ratu design storm 2017-03-20T21 UTC, ERA5 Hs 3.35 m
+coordinates: spherical
+domain:
+  origin:
+  - 105.8
+  - -7.7
+  length:
+  - 1.1
+  - 0.9
+  resolution: 0.01
+bathymetry:
+  esri:
+    path: ../data/gmrt_pelabuhanratu.asc
+    stride: 2
+time:
+  start: 2017-03-19T09:00
+  end: 2017-03-21T09:00
+  step: 20 min
+  output: 1 hr
+wind:
+  era5: ../data/era5_s2017032021.nc
+waves:
+  era5: ../data/era5_s2017032021.nc
+  spacing: 0.25
+  sides:
+  - S
+  - E
+  - W
+map: false
+points:
+- name: OFFSHORE
+  lon: 106.2504
+  lat: -7.5501
+- name: BAYCENTRE
+  lon: 106.3295
+  lat: -7.1502
+- name: UJUNGGENT
+  lon: 106.3878
+  lat: -7.3765
+nests:
+- name: harb
+  domain:
+    origin:
+    - 106.38
+    - -7.13
+    length:
+    - 0.22
+    - 0.19
+    resolution: 0.0015
+  bathymetry:
+    esri:
+      path: ../data/gmrt_pelabuhanratu.asc
+      stride: 1
+  map: false
+  points:
+  - name: PRATU_PORT
+    lon: 106.535
+    lat: -6.9997
+  - name: PORT_SHORE
+    lon: 106.535
+    lat: -6.986
+  - name: CIMAJA
+    lon: 106.48
+    lat: -6.9777
+  - name: CIMAJA_SHORE
+    lon: 106.48
+    lat: -6.9655
+  - name: CISOLOK
+    lon: 106.4504
+    lat: -6.9613

@@ -1,0 +1,41 @@
+# ERA5 for every storm window (into data/, which the requests read as ../data)
+B="105.8 -7.7 106.9 -6.8"
+python -m swanagent.fetch gmrt --bbox $B -o data/gmrt_pelabuhanratu.asc
+python -m swanagent.fetch era5 --bbox $B --start 1982-01-16T22 --end 1982-01-18T22 -o data/era5_s1982011810.nc
+python -m swanagent.fetch era5 --bbox $B --start 1988-03-25T18 --end 1988-03-27T18 -o data/era5_s1988032706.nc
+python -m swanagent.fetch era5 --bbox $B --start 1991-09-07T06 --end 1991-09-09T06 -o data/era5_s1991090818.nc
+python -m swanagent.fetch era5 --bbox $B --start 1992-07-14T04 --end 1992-07-16T04 -o data/era5_s1992071516.nc
+python -m swanagent.fetch era5 --bbox $B --start 1995-06-27T07 --end 1995-06-29T07 -o data/era5_s1995062819.nc
+python -m swanagent.fetch era5 --bbox $B --start 1996-07-01T16 --end 1996-07-03T16 -o data/era5_s1996070304.nc
+python -m swanagent.fetch era5 --bbox $B --start 1997-05-23T16 --end 1997-05-25T16 -o data/era5_s1997052504.nc
+python -m swanagent.fetch era5 --bbox $B --start 1998-08-05T23 --end 1998-08-07T23 -o data/era5_s1998080711.nc
+python -m swanagent.fetch era5 --bbox $B --start 1999-12-10T16 --end 1999-12-12T16 -o data/era5_s1999121204.nc
+python -m swanagent.fetch era5 --bbox $B --start 2000-07-13T20 --end 2000-07-15T20 -o data/era5_s2000071508.nc
+python -m swanagent.fetch era5 --bbox $B --start 2001-07-30T04 --end 2001-08-01T04 -o data/era5_s2001073116.nc
+python -m swanagent.fetch era5 --bbox $B --start 2002-08-16T03 --end 2002-08-18T03 -o data/era5_s2002081715.nc
+python -m swanagent.fetch era5 --bbox $B --start 2003-09-21T04 --end 2003-09-23T04 -o data/era5_s2003092216.nc
+python -m swanagent.fetch era5 --bbox $B --start 2005-07-21T05 --end 2005-07-23T05 -o data/era5_s2005072217.nc
+python -m swanagent.fetch era5 --bbox $B --start 2006-08-02T17 --end 2006-08-04T17 -o data/era5_s2006080405.nc
+python -m swanagent.fetch era5 --bbox $B --start 2006-12-31T04 --end 2007-01-02T04 -o data/era5_s2007010116.nc
+python -m swanagent.fetch era5 --bbox $B --start 2007-05-16T14 --end 2007-05-18T14 -o data/era5_s2007051802.nc
+python -m swanagent.fetch era5 --bbox $B --start 2008-02-19T10 --end 2008-02-21T10 -o data/era5_s2008022022.nc
+python -m swanagent.fetch era5 --bbox $B --start 2009-09-12T02 --end 2009-09-14T02 -o data/era5_s2009091314.nc
+python -m swanagent.fetch era5 --bbox $B --start 2010-07-17T08 --end 2010-07-19T08 -o data/era5_s2010071820.nc
+python -m swanagent.fetch era5 --bbox $B --start 2011-09-22T05 --end 2011-09-24T05 -o data/era5_s2011092317.nc
+python -m swanagent.fetch era5 --bbox $B --start 2012-01-23T19 --end 2012-01-25T19 -o data/era5_s2012012507.nc
+python -m swanagent.fetch era5 --bbox $B --start 2012-03-08T19 --end 2012-03-10T19 -o data/era5_s2012031007.nc
+python -m swanagent.fetch era5 --bbox $B --start 2013-10-08T06 --end 2013-10-10T06 -o data/era5_s2013100918.nc
+python -m swanagent.fetch era5 --bbox $B --start 2014-06-18T08 --end 2014-06-20T08 -o data/era5_s2014061920.nc
+python -m swanagent.fetch era5 --bbox $B --start 2014-08-22T14 --end 2014-08-24T14 -o data/era5_s2014082402.nc
+python -m swanagent.fetch era5 --bbox $B --start 2017-03-19T09 --end 2017-03-21T09 -o data/era5_s2017032021.nc
+python -m swanagent.fetch era5 --bbox $B --start 2017-11-28T19 --end 2017-11-30T19 -o data/era5_s2017113007.nc
+python -m swanagent.fetch era5 --bbox $B --start 2017-12-18T15 --end 2017-12-20T15 -o data/era5_s2017122003.nc
+python -m swanagent.fetch era5 --bbox $B --start 2018-07-17T11 --end 2018-07-19T11 -o data/era5_s2018071823.nc
+python -m swanagent.fetch era5 --bbox $B --start 2018-07-23T18 --end 2018-07-25T18 -o data/era5_s2018072506.nc
+python -m swanagent.fetch era5 --bbox $B --start 2018-08-02T05 --end 2018-08-04T05 -o data/era5_s2018080317.nc
+python -m swanagent.fetch era5 --bbox $B --start 2019-06-27T05 --end 2019-06-29T05 -o data/era5_s2019062817.nc
+python -m swanagent.fetch era5 --bbox $B --start 2019-07-15T04 --end 2019-07-17T04 -o data/era5_s2019071616.nc
+python -m swanagent.fetch era5 --bbox $B --start 2021-08-10T03 --end 2021-08-12T03 -o data/era5_s2021081115.nc
+python -m swanagent.fetch era5 --bbox $B --start 2023-08-03T03 --end 2023-08-05T03 -o data/era5_s2023080415.nc
+python -m swanagent.fetch era5 --bbox $B --start 2024-03-10T11 --end 2024-03-12T11 -o data/era5_s2024031123.nc
+python -m swanagent.fetch era5 --bbox $B --start 2025-02-04T08 --end 2025-02-06T08 -o data/era5_s2025020520.nc
