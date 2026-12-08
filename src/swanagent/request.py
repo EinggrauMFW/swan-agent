@@ -293,10 +293,80 @@ def _inside(child: PV.Grid, parent: PV.Grid) -> bool:
             and child.y0 + child.ly <= parent.y0 + parent.ly + eps)
 
 
+WL_KEYS = {"level", "offset", "series", "grid", "var", "stofs", "file", "spacing"}
+
+
+def _water_level(wl, g: PV.Grid, tm: dict | None, coords: str):
+    """(constant rise for SET LEVEL, time-varying provider or None) from the request's
+    ``water_level``: a number, or {level|offset, series, grid (+var)}. ``stofs`` is turned
+    into ``grid`` by build_runs (it downloads once for all grids)."""
+    if isinstance(wl, (int, float)) and not isinstance(wl, bool):
+        return float(wl), None
+    if not isinstance(wl, dict):
+        raise RequestError("water_level: give a number (m) or a dict with level, series, grid or stofs")
+    bad = set(wl) - WL_KEYS
+    if bad:
+        raise RequestError(f"water_level: unknown keys {sorted(bad)}; allowed {sorted(WL_KEYS)}")
+    lvl = float(wl.get("offset", wl.get("level", 0.0)))
+    kinds = [k for k in ("series", "grid") if k in wl]
+    if len(kinds) > 1:
+        raise RequestError("water_level: give series or grid, not both")
+    if not kinds:
+        if "level" not in wl and "offset" not in wl:
+            raise RequestError("water_level: give level, series, grid or stofs")
+        return lvl, None
+    if not tm:
+        raise RequestError(f"water_level.{kinds[0]} needs a time block (time-varying run); "
+                           "for a stationary run give one level")
+    t0, t1 = tm["start"].isoformat(), tm["end"].isoformat()
+    if "series" in wl:
+        return lvl, PV.UniformLevelSeries(wl["series"], g, t0, t1)
+    return lvl, PV.GriddedLevelFile(str(wl["grid"]), g, t0, t1, wl.get("var"))
+
+
+def _resolve_stofs(request: dict, g: PV.Grid, tm: dict | None, folder: Path, notes: list[str]) -> dict:
+    """``water_level: {stofs: htp|cwl|swl, file: cache.nc}`` -> {grid: cache.nc}, downloading
+    the STOFS-2D-Global levels over the main domain when the cache is missing or too short."""
+    wl = request.get("water_level")
+    if not (isinstance(wl, dict) and "stofs" in wl):
+        return request
+    from . import tide
+    kind = str(wl["stofs"]).lower()
+    if kind not in tide.KINDS:
+        raise RequestError(f"water_level.stofs must be one of {sorted(tide.KINDS)}")
+    if request.get("coordinates", "cartesian") != "spherical":
+        raise RequestError("water_level.stofs needs coordinates: spherical (lon/lat)")
+    if not tm:
+        raise RequestError("water_level.stofs needs a time block (time-varying run)")
+    cache = Path(wl.get("file") or folder / f"stofs_{kind}.nc")
+    ok = False
+    if cache.exists():
+        import xarray as xr
+        with xr.open_dataset(cache) as ds:
+            tv = ds.time.values
+            ok = (tv[0] <= np.datetime64(tm["start"]) and tv[-1] >= np.datetime64(tm["end"])
+                  and float(ds.lon.min()) <= g.x0 and float(ds.lon.max()) >= g.x0 + g.lx
+                  and float(ds.lat.min()) <= g.y0 and float(ds.lat.max()) >= g.y0 + g.ly)
+    if not ok:
+        try:
+            tide.fetch_stofs((g.x0, g.y0, g.x0 + g.lx, g.y0 + g.ly), tm["start"], tm["end"], kind, cache,
+                             wl.get("spacing"), log=lambda m: None)
+        except Exception as e:      # network, missing days
+            raise RequestError(f"water_level.stofs: could not get STOFS-2D-Global {kind}: {e}") from None
+        notes.append(f"water level: STOFS-2D-Global {kind} ({tide.KINDS[kind]}) downloaded to {cache}")
+    else:
+        notes.append(f"water level: STOFS-2D-Global {kind} ({tide.KINDS[kind]}) from {cache}")
+    new = dict(request)
+    new["water_level"] = {k: v for k, v in wl.items() if k not in ("stofs", "file", "spacing")} | {"grid": str(cache)}
+    return new
+
+
 # ---------------------------------------------------------------- one grid
-def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, has_wind: bool) -> list:
+def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, has_wind: bool,
+             has_wlev: bool = False) -> list:
     outs = []
     tq = ["TIME"] if tm else []
+    wq = ["WATLEV"] if has_wlev else []
     pts = req.get("points") or []
     if pts:
         names = [p.get("name", f"P{i + 1}") for i, p in enumerate(pts)]
@@ -315,7 +385,7 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
             if not _point_in(g, x, y):
                 raise RequestError(f"point {p.get('name')} ({x}, {y}) lies outside its grid "
                                    f"({g.x0}..{g.x0 + g.lx}, {g.y0}..{g.y0 + g.ly})")
-        q = tq + ["XP", "YP", "DEP", "HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else [])
+        q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else [])
         outs.append({"points": {"name": "PTS", "xy": xy},
                      "requests": [{"table": {"header": True, "file": f"{stem}_pts.tab", "quantities": q,
                                              **_out_times(tm, "output")}},
@@ -324,13 +394,13 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
         nm = str(t.get("name", f"T{i + 1}"))[:8]
         outs.append({"curve": {"name": nm, "start": list(t["start"]), "segments": [[int(t.get("n", 50)), *t["end"]]]},
                      "requests": [{"table": {"header": True, "file": f"{stem}_{nm.lower()}.tab",
-                                             "quantities": tq + ["XP", "YP", "DIST", "DEP", "HS", "TPS", "TM01", "DIR"],
+                                             "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"],
                                              **_out_times(tm, "output")}}]})
     if req.get("map", True):
         outs.append({"frame": {"name": "MAP", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
                                "cells": [g.mx, g.my]},
                      "requests": [{"table": {"header": True, "file": f"{stem}_map.tab",
-                                             "quantities": tq + ["XP", "YP", "DEP", "HS", "TPS", "TM01", "DIR"],
+                                             "quantities": tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"],
                                              **_out_times(tm, "map_output")}}]})
     if not outs:
         raise RequestError("ask for at least one of points, transects or map")
@@ -345,8 +415,13 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     spec: dict = {"project": {"name": name, "nr": "A1",
                               "titles": [str(base["title"])[:72]] if base.get("title") else []}}
     st = {"convention": "nautical"}
-    if base.get("water_level"):
-        st["level"] = base["water_level"]
+    wl = base.get("water_level")
+    wlp = None
+    if wl not in (None, 0, {}):
+        lvl, wlp = _water_level(wl, g, tm, coords)
+        if lvl:
+            st["level"] = lvl
+            notes.append(f"water level raised {lvl:g} m everywhere (SET LEVEL)")
     if coords == "spherical" and bathy.__class__.__name__ == "ElevationGrid":
         st["depmin"] = 0.05
     spec["set"] = st
@@ -361,6 +436,17 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
                  + (f" (about {dxm:.0f} x {dym:.0f} m)" if coords == "spherical" else "")
                  + f"; spectrum {spec['grid']['spectrum']}")
     spec["inputs"] = [bathy.write(g, folder, stem)]
+
+    if wlp is not None:
+        try:
+            frag = wlp.spec(folder, stem)
+            lo, hi = wlp.range()
+        except (ValueError, FileNotFoundError) as e:
+            raise RequestError(f"water_level: {e}") from None
+        spec["inputs"] += frag["inputs_extra"]
+        notes.append(f"time-varying water level ({wlp.__class__.__name__}, {lo:+.2f} to {hi:+.2f} m"
+                     + (f", from {Path(wl['grid']).name}" if isinstance(wl, dict) and "grid" in wl else "")
+                     + "); WATLEV added to the outputs")
 
     w = base.get("wind")
     if w:
@@ -411,7 +497,7 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     if num:
         spec["numerics"] = num
 
-    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w))
+    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None)
     if tm:
         v, u = PV.swan_step(tm["step"])
         spec["compute"] = {"nonstationary": True, "start": PV.swan_time(tm["start"]), "step": v, "unit": u,
@@ -455,8 +541,8 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
             fix(b.get("esri"), "path")
             fix(b.get("file"), "path")
             fix(b, "gebco")
-    for k in ("wind", "waves"):
-        for key in ("era5", "series", "file"):
+    for k in ("wind", "waves", "water_level"):
+        for key in ("era5", "series", "file", "grid"):
             fix(req.get(k), key)
     return req
 
@@ -483,6 +569,7 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
         raise RequestError("domain is required")
     g = _grid(request["domain"], sph)
     bathy = _bathy(request.get("bathymetry"), g)
+    request = _resolve_stofs(request, g, tm, folder, notes)
     main_dir = folder / stem if nests else folder
     main_dir.mkdir(parents=True, exist_ok=True)
     spec = _one_grid(request, request, g, bathy, main_dir, stem, name, tm, notes)

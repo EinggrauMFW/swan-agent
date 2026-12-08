@@ -62,7 +62,7 @@ From Python: `from swanagent.pipeline import run_request, run_spec`.
 name: beach1                       # <= 16 chars, used for file names
 domain: {origin: [0, 0], length: [4000, 2000], resolution: 50, angle: 0}   # metres
 bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15}, {file: {...}}, {esri: grid.asc}
-water_level: 0.3                   # optional, m above datum
+water_level: 0.3                   # optional, m above datum; or tide, see below
 waves: {hs: 2.0, tp: 10, dir: 250, spread: 25, gamma: 3.3, sides: auto}   # or {file: spectra.bnd}
 wind: {speed: 12, dir: 260}        # optional
 physics: coastal                   # coastal | ocean | swell | propagation | a swangen physics dict
@@ -120,6 +120,37 @@ Courant number (deep-water group speed x step / cell size) is above ~10 the buil
 the first-order `PROP BSBT` scheme, because SWAN 41.51 stops on its default higher-order
 scheme there; a shorter `step` keeps the higher-order scheme.
 
+#### Water level and tide
+
+The still-water level is added to the depth everywhere (positive up, metres relative to
+the bathymetry's datum). A run reports `WATLEV` in its tables whenever the level changes.
+
+```yaml
+water_level: 0.3                         # constant (SET LEVEL); also {level: 0.3}
+water_level: {series: [{time: 2024-03-08T00:00, level: 0.4}, {time: 2024-03-08T01:00, level: 0.6}, ...]}
+  # or {series: tide.csv}                 CSV with columns time,level: one level for the whole grid
+water_level: {grid: data/tide.nc, var: zeta}
+  # netCDF with dims time and lat/lon (or y/x): a level that changes in time and space
+water_level: {stofs: htp, file: data/stofs_htp.nc}
+  # NOAA STOFS-2D-Global from AWS Open Data (no key): htp = astronomical tide,
+  # cwl = tide + storm surge, swl = surge only; downloaded once to `file` (pip install .[tide])
+  # add offset: 0.2 to any of these to raise the level by a constant
+```
+
+Series and grids need a `time` block and must cover the run; they are passed to SWAN as
+`INPGRID WLEVEL ... NONSTAT` (series on one cell over the grid, grids cropped to the grid
+plus one cell; SWAN interpolates in space and time). Nested grids get the same water level.
+
+STOFS-2D-Global is NOAA's global ADCIRC tide and surge model (about 1-5 km near most
+coasts, hourly, from 2023). Its levels are relative to the model's mean sea level, which is
+close to the mean sea level of GMRT/GEBCO bathymetry. Its `cwl` carries a steady offset of
+some tens of centimetres in places (sea-level anomaly); `htp` is the safer choice for tide
+alone. For dates before 2023 use another tide model (e.g. pyTMD with TPXO, FES or GOT
+files) and pass its output as a `series` or `grid`. Get a STOFS grid by hand with
+`python -m swanagent.fetch tide --bbox LON0 LAT0 LON1 LAT1 --start .. --end .. -o tide.nc`.
+
+Example: `examples/pelabuhanratu_tide.yaml`.
+
 #### Nested grids
 
 ```yaml
@@ -140,6 +171,13 @@ than the main grid's. After each nested run the agent compares Hs on the nest's 
 with the coarse run's map at the same times (`nest_boundary` check; WARN above a 10% median
 difference). The report has one section per run; the overall status is the worst of them.
 Example: `examples/storm_nested.yaml` (12-hour synthetic storm, about 2 minutes).
+
+#### Long runs on GitHub
+
+`.github/workflows/site-run.yml` builds SWAN (OpenMP) and runs requests on GitHub's
+runners when you push a branch named `run/<anything>` with a `runs/` folder; see
+[docs/site-runs.md](docs/site-runs.md). `python -m swanagent.fetch era5|gmrt|tide`
+downloads the open data a request needs (ERA5 from ARCO on Google Cloud, GMRT, STOFS).
 
 ## Use it from Claude
 
@@ -172,8 +210,8 @@ defaults; they are within 25% of the buoy measurements.
 
 ## Not covered yet
 
-Obstacles (breakwaters), wave setup, diffraction, vegetation, mud and ice; tides and
-time-varying water level or currents; WAVEWATCH III or ERA5 2D spectra at the boundary;
+Obstacles (breakwaters), wave setup, diffraction, vegetation, mud and ice; currents
+(tidal or otherwise); WAVEWATCH III or ERA5 2D spectra at the boundary;
 rotated or curvilinear nests; plots. A swangen spec (`swanagent run`) can still reach SWAN
 features the request format leaves out.
 
