@@ -82,3 +82,24 @@ on a 4-core runner, plus a few minutes of shared set-up. 40 storms are about 300
 runner-minutes. Standard runners are free for public repositories; on a private
 repository that comes out of the account's monthly quota (2000 minutes on GitHub Free).
 At most 20 jobs run at once on a free account.
+
+## Pelabuhan Ratu: corrected port point (Dec 2026)
+
+The `PRATU_PORT` point of the runs before December 2026 (106.535E, 6.9997S, ~20 m) lies
+about 1.3 km south-west of the PPN Palabuhanratu fishing port, in open water. The design
+storms were run again (branch `run/pratu-design-ppn`) with `PRATU_PORT` 200 m off the real
+entrance (106.5400E, 6.9885S, ~11 m) and the old point kept as `PRATU_OLD`:
+
+| point | T (yr) | GEV (90 %) | GPD (90 %) |
+|---|---|---|---|
+| PRATU_OLD (old position) | 100 | 2.26 (2.09-2.49) | 2.42 (2.27-2.63) |
+| PRATU_PORT (corrected) | 10 | 1.75 (1.66-1.84) | 1.83 (1.74-1.92) |
+| PRATU_PORT (corrected) | 50 | 1.93 (1.80-2.10) | 2.05 (1.93-2.21) |
+| PRATU_PORT (corrected) | 100 | 1.99 (1.84-2.20) | 2.13 (1.98-2.31) |
+
+`PRATU_OLD` reproduces the earlier 2.3-2.4 m; the 100-year Hs off the real entrance is
+about 12 % lower, 2.0-2.1 m. Inside the port (docs/coastal.md), the 11 Mar 2024 swell gives
+1.88 m off the entrance and 0.17 m in the west basin with a +3 m crest (0.34 m at +2 m,
+0.10 m at +4 m). Scaling those ratios to the 100-year entrance value gives roughly 0.2 m in
+the west basin (0.1-0.4 m over the crest range); transmission over the crest grows faster
+than linearly with Hs, so this is a lower-end estimate until a port-grid storm run is made.
