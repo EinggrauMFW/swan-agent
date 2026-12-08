@@ -1,0 +1,127 @@
+{
+ "grid": "pratu_harb",
+ "points": {
+  "PRATU_PORT": {
+   "depth_m": 21.0443,
+   "tide_min": -0.6003,
+   "tide_max": 0.6731,
+   "hs_max_notide": 1.82221,
+   "hs_max_tide": 1.82597,
+   "dhs_at_storm_peak": 0.0037599999999999856,
+   "dhs_high_water_pct": 0.3907885217992271,
+   "dhs_low_water_pct": -0.3672532248666357,
+   "dhs_largest": 0.008790000000000076,
+   "dhs_largest_time": "2024-03-13T03:00:00"
+  },
+  "PORT_SHORE": {
+   "depth_m": 10.4903,
+   "tide_min": -0.6,
+   "tide_max": 0.673,
+   "hs_max_notide": 1.74087,
+   "hs_max_tide": 1.7372,
+   "dhs_at_storm_peak": -0.00366999999999984,
+   "dhs_high_water_pct": 0.017271422749519007,
+   "dhs_low_water_pct": 0.03282073118258839,
+   "dhs_largest": 0.005079999999999973,
+   "dhs_largest_time": "2024-03-12T06:00:00"
+  },
+  "CIMAJA": {
+   "depth_m": 22.901999999999994,
+   "tide_min": -0.5994,
+   "tide_max": 0.6724,
+   "hs_max_notide": 1.67463,
+   "hs_max_tide": 1.67771,
+   "dhs_at_storm_peak": 0.0030799999999999716,
+   "dhs_high_water_pct": 0.4109165853157183,
+   "dhs_low_water_pct": -0.3273476183013876,
+   "dhs_largest": 0.008460000000000134,
+   "dhs_largest_time": "2024-03-11T14:00:00"
+  },
+  "CIMAJA_SHORE": {
+   "depth_m": 6.817400000000003,
+   "tide_min": -0.5987,
+   "tide_max": 0.6717,
+   "hs_max_notide": 1.55571,
+   "hs_max_tide": 1.54528,
+   "dhs_at_storm_peak": -0.01042999999999994,
+   "dhs_high_water_pct": -0.3177816690905237,
+   "dhs_low_water_pct": 0.4176892443528143,
+   "dhs_largest": 0.011260000000000048,
+   "dhs_largest_time": "2024-03-11T19:00:00"
+  },
+  "CISOLOK": {
+   "depth_m": 12.270199999999997,
+   "tide_min": -0.5983,
+   "tide_max": 0.6715,
+   "hs_max_notide": 1.04476,
+   "hs_max_tide": 1.04925,
+   "dhs_at_storm_peak": 0.0035000000000000586,
+   "dhs_high_water_pct": 0.6061137507827403,
+   "dhs_low_water_pct": -0.4789038889881036,
+   "dhs_largest": 0.00821000000000005,
+   "dhs_largest_time": "2024-03-13T03:00:00"
+  },
+  "CISOLOK_SHORE": {
+   "depth_m": 6.102000000000002,
+   "tide_min": -0.5982,
+   "tide_max": 0.6714,
+   "hs_max_notide": 1.18688,
+   "hs_max_tide": 1.19603,
+   "dhs_at_storm_peak": 0.009149999999999991,
+   "dhs_high_water_pct": -1.090754475251867,
+   "dhs_low_water_pct": -0.8452372623165111,
+   "dhs_largest": -0.045829999999999815,
+   "dhs_largest_time": "2024-03-12T08:00:00"
+  }
+ },
+ "maps": {
+  "peak": "2024-03-12T00:00:00",
+  "high_water": "2024-03-12T02:00:00",
+  "low_water": "2024-03-12T08:00:00",
+  "dhs_p99_abs_m": 0.22265450000000003,
+  "wet_cells_changed_over_5pct_high": 2.2333726879181426,
+  "wet_cells_changed_over_5pct_low": 2.3058730784391015
+ },
+ "by_depth": [
+  {
+   "depth": "0-2 m",
+   "cells": 64,
+   "mean_high_pct": 49.73664676936405,
+   "over5_high_pct": 98.75,
+   "mean_low_pct": 35.752311815588314,
+   "over5_low_pct": 100.0
+  },
+  {
+   "depth": "2-5 m",
+   "cells": 212,
+   "mean_high_pct": 8.881251892529335,
+   "over5_high_pct": 66.0377358490566,
+   "mean_low_pct": 9.765303757688637,
+   "over5_low_pct": 75.47169811320755
+  },
+  {
+   "depth": "5-10 m",
+   "cells": 290,
+   "mean_high_pct": 0.8448325768751165,
+   "over5_high_pct": 2.7586206896551726,
+   "mean_low_pct": 1.0310808763430586,
+   "over5_low_pct": 3.103448275862069
+  },
+  {
+   "depth": "10-20 m",
+   "cells": 631,
+   "mean_high_pct": 0.4536044412215636,
+   "over5_high_pct": 0.0,
+   "mean_low_pct": 0.4403850141306734,
+   "over5_low_pct": 0.15847860538827258
+  },
+  {
+   "depth": "20-50 m",
+   "cells": 1302,
+   "mean_high_pct": 0.6390733333325745,
+   "over5_high_pct": 0.0,
+   "mean_low_pct": 0.5622310403008904,
+   "over5_low_pct": 0.0
+  }
+ ]
+}
