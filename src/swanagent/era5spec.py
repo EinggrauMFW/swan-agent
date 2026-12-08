@@ -313,10 +313,10 @@ def cds_days(start, end, step_h: int = 1):
     return sorted(days.items())
 
 
-def cds_chunks(start, end, step_h: int = 1, max_fields: int = 110_000):
+def cds_chunks(start, end, step_h: int = 1, max_fields: int = 17_280):
     """Group the days into as few requests as possible: consecutive days of one month with
-    the same hours, at most ``max_fields`` fields each. ECMWF archives ERA5 by month, so one
-    request per month is what the tape system serves best, and the CDS limits how many
+    the same hours, at most ``max_fields`` fields each (one day of hourly spectra; the CDS
+    refused 6 days, 103,680 fields, as "cost limits exceeded"). The CDS also limits how many
     requests may wait in its queue, so they are sent one after the other."""
     per = ERA5_NDIR * ERA5_NFREQ
     out = []

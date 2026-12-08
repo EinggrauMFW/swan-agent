@@ -50,8 +50,9 @@ add the key once as a repository secret: Settings > Secrets and variables > Acti
 repository secret, name `CDSAPI_KEY`, value = the key from your `~/.cdsapirc` (the part
 after `key:`). The workflow passes it to `runs/fetch.sh` as an environment variable; it is
 never written to the repository or the logs. Spectra come from tape, so the fetch step can
-wait an hour or more in the CDS queue. Requests go one per month, one after the other: the
-CDS rejects new requests while a few of yours are still queued (the fetch then waits and
+wait an hour or more in the CDS queue. Requests hold at most one day of hourly spectra (17,280
+fields; larger ones fail with "cost limits exceeded", so 3-hourly spectra need fewer
+requests) and go one after the other: the CDS rejects new requests while a few of yours are still queued (the fetch then waits and
 retries every 5 minutes). Your queue is at https://cds.climate.copernicus.eu/requests.
 
 Example, parametric vs spectral boundary at Pelabuhan Ratu:
