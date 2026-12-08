@@ -11,7 +11,7 @@ Conventions
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import math
 from pathlib import Path
@@ -575,6 +575,7 @@ class ElevationGrid(Bathymetry):
     elev: np.ndarray
     stride: int = 1          # take every n-th point to thin a very fine grid
     source: str = ""
+    notes: list = field(default_factory=list)   # what was done to the source grid (for the report)
 
     @classmethod
     def from_esri_ascii(cls, path, stride=1):

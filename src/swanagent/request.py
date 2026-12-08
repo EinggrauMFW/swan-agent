@@ -124,10 +124,39 @@ def _bathy(b: dict, g: PV.Grid) -> PV.Bathymetry:
                              f.get("idla", 1), f.get("nhedf", 0), f.get("exception"), f.get("fac", 1.0))
     if "esri" in b:            # ESRI ASCII elevation grid (GMRT GridServer, GEBCO export), lon/lat
         e = b["esri"] if isinstance(b["esri"], dict) else {"path": b["esri"]}
-        return PV.ElevationGrid.from_esri_ascii(e["path"], int(e.get("stride", 1)))
+        bad = set(b) - {"esri", "resample", "edits"}
+        if bad:
+            raise RequestError(f"bathymetry: unknown keys {sorted(bad)} next to esri; allowed resample, edits")
+        eg = PV.ElevationGrid.from_esri_ascii(e["path"], int(e.get("stride", 1)))
+        if "resample" in b or b.get("edits"):
+            return _edited_elevation(eg, b, g)
+        return eg
     if "gebco" in b:
         return PV.GEBCO(b["gebco"])
     raise RequestError(f"bathymetry: use depth, slope, file, esri or gebco, not {sorted(b)}")
+
+
+def _edited_elevation(eg: PV.ElevationGrid, b: dict, g: PV.Grid) -> PV.ElevationGrid:
+    """Resample an elevation grid onto a finer lon/lat grid over the computational grid
+    (two cells of margin) and apply bathymetry edits (swanagent.bathyedit)."""
+    from . import bathyedit as BE
+    lon, lat, z = eg.lon, eg.lat, eg.elev
+    src = float(np.mean(np.diff(lon)))
+    step = float(b.get("resample", min(src, g.dx, g.dy)))
+    if not 0 < step <= src * 1.0001:
+        raise RequestError(f"bathymetry.resample {step:g}: give a spacing in degrees no coarser than the file's ({src:g})")
+    if g.angle:
+        raise RequestError("bathymetry.resample and edits need an unrotated grid")
+    m = 2 * step
+    box = (g.x0 - m, g.y0 - m, g.x0 + g.lx + m, g.y0 + g.ly + m)
+    try:
+        lo, la, el = BE.resample(lon, lat, z, box, step)
+        el, notes = BE.apply(lo, la, el, b.get("edits") or [])
+    except (ValueError, KeyError, OSError) as e:
+        raise RequestError(f"bathymetry: {e}") from None
+    notes.insert(0, f"bathymetry from {Path(eg.source).name} ({src * M_PER_DEG:.0f} m cells) "
+                    f"interpolated to {step:g} deg (about {step * M_PER_DEG:.0f} m)")
+    return PV.ElevationGrid(lo, la, el, 1, eg.source, notes)
 
 
 def _side_mid(side: str, g: PV.Grid, n: int = 21):
@@ -649,6 +678,7 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
                  + (f" (about {dxm:.0f} x {dym:.0f} m)" if coords == "spherical" else "")
                  + f"; spectrum {spec['grid']['spectrum']}")
     spec["inputs"] = [bathy.write(g, folder, stem)]
+    notes += getattr(bathy, "notes", None) or []
 
     if wlp is not None:
         try:
@@ -768,6 +798,9 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
             fix(b.get("esri"), "path")
             fix(b.get("file"), "path")
             fix(b, "gebco")
+            for e in b.get("edits") or []:
+                fix(e, "land")
+                fix(e, "polygon")
     for k in ("wind", "waves", "water_level"):
         for key in ("era5", "era5_spectra", "series", "file", "grid"):
             fix(req.get(k), key)

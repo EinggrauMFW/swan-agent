@@ -1,5 +1,7 @@
-# Pelabuhan Ratu fishing port (PPN Palabuhanratu, West Java): design-storm waves around the
-# harbour breakwaters, stationary, at the peak of the 8-14 Mar 2024 swell
+# Harbour of the PLTU Palabuhan Ratu coal power plant (Indonesia Power, by the Cimandiri river
+# mouth, about 106.54E 7.02S): design-storm waves around its two breakwaters. Until Dec 2026
+# this file was taken for the PPN Palabuhanratu fishing port, which lies 3.5 km further north
+# (examples/pelabuhanratu_port.yaml). Stationary, at the peak of the 8-14 Mar 2024 swell
 # (ERA5 11 Mar 23 UTC at 106.25E 7.5S: Hs 3.8 m, Tp 11.6 s, from 266 deg, spread ~28 deg;
 # wind 13 m/s from 319 deg). Three grids: bay (~1.1 km) -> harbour (~165 m) -> port (~22 m).
 #
@@ -9,9 +11,9 @@
 # reflection 0.3 are guesses for a rubble-mound breakwater: replace them with design data.
 # Depth inside the port comes from GMRT (~120 m cells), which does not resolve the dredged
 # basin or the entrance channel.
-#   swanagent request pelabuhanratu_breakwater.yaml -o run         (about 5 minutes serial)
+#   swanagent request pelabuhanratu_pltu.yaml -o run               (about 5 minutes serial)
 name: pratu_bw
-title: "Pelabuhan Ratu port: breakwaters, diffraction, design swell 11 Mar 2024 23 UTC"
+title: "PLTU Palabuhan Ratu harbour: breakwaters, diffraction, design swell 11 Mar 2024 23 UTC"
 coordinates: spherical
 domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution: 0.01}
 bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 2}}
@@ -27,7 +29,6 @@ nests:
     bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 1}}
     points:
       - {name: PORT_OFF, lon: 106.525, lat: -7.025}
-      - {name: PRATU_PORT, lon: 106.535, lat: -6.9997}   # the earlier runs' port point: 2 km north of the port
     nests:
       - name: pratu_port
         domain: {origin: [106.515, -7.045], length: [0.04, 0.04], resolution: 0.0002}
