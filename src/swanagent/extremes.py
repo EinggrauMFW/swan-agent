@@ -381,8 +381,12 @@ def to_text(res: dict, unit: str = "m", label: str = "Hs") -> str:
 # --------------------------------------------------------------------------- figure
 
 def return_level_plot(res: dict, path, title: str = "", unit: str = "m", label: str = "Hs",
-                      mark=(1, 10, 50, 100)):
-    """Return-level plot: both fits with their intervals and the empirical points."""
+                      mark=(1, 10, 50, 100), sample_labels=("annual maxima", "storm peaks"),
+                      ref_lines=()):
+    """Return-level plot: both fits with their intervals and the empirical points.
+
+    ``ref_lines``: (value, label) pairs drawn as dashed horizontal lines.
+    """
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -402,7 +406,9 @@ def return_level_plot(res: dict, path, title: str = "", unit: str = "m", label: 
                 label=f"{r.method}, {int(r.conf * 100)}% interval shaded")
         Te, xe = plotting_positions(r.sample, r.years, rate_based=key == "gpd")
         ax.plot(Te, xe, "o" if key == "gev" else "s", ms=3.5, mfc="none", mec=c, mew=0.9,
-                label="annual maxima" if key == "gev" else "storm peaks")
+                label=sample_labels[0] if key == "gev" else sample_labels[1])
+    for v, lab in ref_lines:
+        ax.axhline(v, color="0.35", lw=0.9, ls="--", label=lab)
     for T in mark:
         ax.axvline(T, color="0.85", lw=0.8, zorder=0)
         v = res["gev"].level(T)

@@ -113,3 +113,15 @@ def test_select_storms_covers_top_and_directions():
     assert 24 <= len(sel) <= 32 and len(set(sel)) == len(sel)
     bins = np.digitize(d[sel], [150, 195, 215, 235, 255, 300])
     assert len(set(bins)) >= 5
+
+
+def test_nearshore_extremes_scatter_raises_tail_and_brackets():
+    from swanagent import transfer as TR
+    rng = np.random.default_rng(9)
+    t = np.sort(np.datetime64("1980-01-01T00", "h") + rng.integers(0, 40 * 8766, 600).astype("timedelta64[h]"))
+    pred = 1.0 + rng.gumbel(0.3, 0.15, 600)
+    r0 = TR.nearshore_extremes(t, pred, 0.0, 40.0, (1, 10, 100), n_rep=5, n_boot=100)
+    r1 = TR.nearshore_extremes(t, pred, 0.12, 40.0, (1, 10, 100), n_rep=20, n_boot=100)
+    for k in ("gev", "gpd"):
+        assert r1[k].level(100) > r0[k].level(100)
+        assert np.all(r1[k].lower <= r1[k].levels) and np.all(r1[k].upper >= r1[k].levels)
