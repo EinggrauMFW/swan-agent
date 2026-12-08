@@ -1,0 +1,49 @@
+name: long-run
+# Long SWAN runs on GitHub: push a branch named run/<anything> that holds
+# runs/<case>/request.yaml (plus its data). Every request found is run with
+# figures, and each run folder is uploaded as an artifact (minus the big map tables).
+on:
+  push:
+    branches: ["run/**"]
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      # actions/checkout does not handle SHA-256 repositories yet, so fetch by hand
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build SWAN 41.51 (OpenMP)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q gfortran make perl cmake ninja-build
+          curl -fsSL -o swan4151.tar.gz https://swanmodel.sourceforge.io/download/zip/swan4151.tar.gz
+          scripts/build_swan.sh swan4151.tar.gz omp
+      - run: pip install -e ".[plot,era5]"
+      - name: Run every request
+        run: |
+          mkdir -p out
+          for req in runs/*/request.yaml; do
+            case=$(basename "$(dirname "$req")")
+            echo "::group::$case"
+            swanagent request "$req" -o "out/$case" --threads "$(nproc)" --timeout 14400 || echo "$case: status FAIL" >> out/FAILED
+            echo "::endgroup::"
+            cat "out/$case/report.txt" >> "$GITHUB_STEP_SUMMARY" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runs
+          path: |
+            out/
+            !out/**/*.nst
+            !out/**/*.bot
+            !out/**/*.wnd
+            !out/**/*.tpar
+          retention-days: 14
