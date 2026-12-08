@@ -23,7 +23,7 @@ Needs Python 3.10+ and a SWAN executable.
 
 ```bash
 git clone https://github.com/EinggrauMFW/swan-agent && cd swan-agent
-pip install -e ".[test]"          # add ,era5 for the ERA5 wind/boundary providers
+pip install -e ".[test,plot]"     # plot: figures; add ,era5 for the ERA5 wind/boundary providers
 ```
 
 ### SWAN itself
@@ -48,6 +48,7 @@ swanagent spec    examples/sloping_beach.yaml -o tmp/          # show the spec a
 swanagent run  SPEC.yaml -o runs/x --inputs DIR                # full swangen spec
 swanagent swn  FILE.swn  -o runs/x --inputs DIR                # existing command file
 swanagent summary runs/beach                                   # re-print a report
+swanagent plot runs/beach                                      # (re)draw the figures of a run
 swangen spec.yaml -o out.swn                                   # just write the .swn
 swancheck check RUN_DIR --case refrac --ref REF_DIR            # just check a run
 ```
@@ -68,7 +69,8 @@ wind: {speed: 12, dir: 260}        # optional
 physics: coastal                   # coastal | ocean | swell | propagation | a swangen physics dict
 points: [{name: P1, x: 2000, y: 1000}]
 transects: [{name: T1, start: [0, 1000], end: [4000, 1000], n: 80}]
-map: true                          # whole-grid table, for plots
+map: true                          # whole-grid table, for the maps
+spectra: 2d                        # point spectra: 2d (default, for polar plots) or 1d
 ```
 
 Directions are nautical, *coming from*, clockwise from north. Depth is positive below
@@ -172,6 +174,29 @@ with the coarse run's map at the same times (`nest_boundary` check; WARN above a
 difference). The report has one section per run; the overall status is the worst of them.
 Example: `examples/storm_nested.yaml` (12-hour synthetic storm, about 2 minutes).
 
+### Figures
+
+With matplotlib installed (`pip install "swan-agent[plot]"`), every run draws its figures
+into `RUNDIR/figures` (nested runs into their own sub-folder) and lists them in the report.
+`--no-plot` skips them; `--no-animation` and `--no-3d` skip the two slower ones.
+
+| figure | needs | shows |
+|---|---|---|
+| `hs_map_peak.png` | `map` | Hs (viridis, m) at the peak time, mean-direction arrows (where waves go), coastline, depth contours, output points, nest outlines |
+| `hs_map_max.png` | `map`, `time` | highest Hs in every cell over the run |
+| `hs_map_nested.png` | `map`, `nests` | the nested grids' finer Hs drawn over the coarse map, same colour scale |
+| `hs_animation.gif` | `map`, `time` | Hs and direction at every map time, one fixed colour scale |
+| `hs_3d.png` | `map` | 3D seabed relief (to 200 m depth) painted with Hs at the peak time |
+| `timeseries.png` | `points`, `time` | Hs, peak period and direction (dots, so 0/360 does not jump); the deepest point dashed grey as offshore reference |
+| `spectra_polar.png` | `points` | directional spectrum at each point at the peak time (angle: direction, rings: period, log colour) |
+| `spectra_1d.png` | `points` | E(f) at each point at the peak time |
+| `spectrogram.png` | `points`, `time` | E(f, t) per point: swell arrivals and wind-sea growth |
+| `transect_<name>.png` | `transects` | Hs along the line (peak time and run maximum) above the depth profile |
+| `transect_<name>_time.png` | `transects`, `time` | Hs along the line against time |
+| `bench_analytic.png`, `bench_measured.png` | benchmark run | SWAN vs analytical solution; SWAN vs buoys with 1:1 line, bias, RMSE, scatter index |
+
+"Peak time" is the map (or point) output time with the highest mean Hs.
+
 #### Long runs on GitHub
 
 `.github/workflows/site-run.yml` builds SWAN (OpenMP) and runs requests on GitHub's
@@ -192,8 +217,8 @@ request, runs it and reports the result with its assumptions.
 pytest -q
 ```
 
-Without SWAN and test data, 36 tests run (generator, request builder, time series, nesting,
-checker on synthetic data). Two more groups switch on by themselves:
+Without SWAN and test data, the generator, request builder, time series, nesting, checker
+and figure tests run on synthetic data. Two more groups switch on by themselves:
 
 - with a SWAN executable: three small end-to-end SWAN runs, one of them a 3-hour storm with
   a nested grid;
@@ -212,7 +237,7 @@ defaults; they are within 25% of the buoy measurements.
 
 Obstacles (breakwaters), wave setup, diffraction, vegetation, mud and ice; currents
 (tidal or otherwise); WAVEWATCH III or ERA5 2D spectra at the boundary;
-rotated or curvilinear nests; plots. A swangen spec (`swanagent run`) can still reach SWAN
+rotated or curvilinear nests; plots of unstructured-mesh maps. A swangen spec (`swanagent run`) can still reach SWAN
 features the request format leaves out.
 
 ## Licence

@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from .paths import SPEC_DIR, CACHE, swan_repo
-from .pipeline import run_spec
+from .pipeline import run_spec, make_figures
 from swancheck.cases import CASES
 from swancheck.cli import extract_reference, case_dir
 from swancheck.checks import Options
@@ -25,7 +25,9 @@ def reference_root(repo: Path | None = None) -> Path:
     return extract_reference(repo, dest)
 
 
-def run_benchmarks(runs_root, cases=None, ref_root=None, omp_threads=None, log=print) -> list[dict]:
+def run_benchmarks(runs_root, cases=None, ref_root=None, omp_threads=None, log=print,
+                   plots: dict | None = None) -> list[dict]:
+    """``plots``: None for no figures, else keyword arguments for pipeline.make_figures."""
     runs_root = Path(runs_root)
     ref_root = Path(ref_root) if ref_root else reference_root()
     data_dirs = {c: case_dir(ref_root, c) for c in CASES}
@@ -54,6 +56,8 @@ def run_benchmarks(runs_root, cases=None, ref_root=None, omp_threads=None, log=p
             out = run_spec(workdir=runs_root / cname / stem, input_dir=ref, case=cname,
                            ref_dir=ref, data_dirs=data_dirs, check_opts=opts,
                            omp_threads=omp_threads, name=stem, exclude=others, **kw)
+            if plots is not None:
+                make_figures(out, **plots)
             row = {
                 "case": cname, "run": stem, "status": out.status, "swn": out.swn_source,
                 "seconds": round(time.time() - t0, 1),
@@ -61,7 +65,7 @@ def run_benchmarks(runs_root, cases=None, ref_root=None, omp_threads=None, log=p
                 "checks": {c["name"]: c["status"] for c in out.checks},
                 "key": [f"{c['name']}: {c['detail']}" for c in out.checks
                         if c["name"].split(":")[0] in ("analytic", "measured", "reference") or c["status"] != "PASS"],
-                "error": out.error, "workdir": str(out.workdir),
+                "error": out.error, "workdir": str(out.workdir), "figures": out.figures,
             }
             rows.append(row)
             log(out.report_text())

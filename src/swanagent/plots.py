@@ -1,0 +1,962 @@
+"""Figures for a finished SWAN run.
+
+    from swanagent.plots import plot_run
+    files = plot_run("runs/pratu")            # -> list of PNG/GIF paths in runs/pratu/figures
+
+What gets drawn depends on what the run wrote (all read from the run folder):
+
+  map table (FRAME / grid)   hs_map_peak.png   Hs at the peak time + mean direction arrows,
+                                               coastline, depth contours, output points,
+                                               nested-grid outlines
+                             hs_map_max.png    highest Hs at every cell over the run (time-varying)
+                             hs_map_nested.png the nested grids' own Hs drawn over the coarse map
+                             hs_animation.gif  Hs map at every map output time (time-varying)
+                             hs_3d.png         3D view: seabed relief with the peak Hs field at sea level
+  point table (POINTS)       timeseries.png    Hs, peak period and direction at every point
+  point spectra (.spc)       spectra_polar.png 2D spectra (frequency x direction) at the peak time
+                             spectra_1d.png    1D spectra E(f) at the peak time
+                             spectrogram.png   E(f, t) at every point (time-varying)
+  transect table (CURVE)     transect_<n>.png  Hs and depth along the line (peak time + run maximum)
+                             transect_<n>_time.png  Hs along the line against time (time-varying)
+  benchmark run              bench_analytic.png / bench_measured.png  model vs analytic solution / buoys
+
+Needs matplotlib (``pip install "swan-agent[plot]"``). Directions follow the run's
+convention (SET NAUTICAL: coming from, clockwise from north). "Peak time" is the map (or
+point) output time with the highest mean Hs.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+from swancheck import parsers as P
+
+# categorical order (validated for colour-vision deficiency); never cycled
+SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+REF_GREY = "#7a7a7a"
+LAND = "#e3ddd2"
+COAST = "#222222"
+NEST = "#ec4647"
+HS_CMAP = "viridis"
+DEPTH_LEVELS = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 4000]
+
+
+def _mpl():
+    try:
+        import matplotlib
+    except ImportError as e:  # pragma: no cover - exercised when matplotlib is missing
+        raise ImportError('plots need matplotlib: pip install "swan-agent[plot]"') from e
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({
+        "figure.dpi": 110, "savefig.dpi": 150, "savefig.bbox": "tight",
+        "font.size": 9, "axes.titlesize": 10, "axes.labelsize": 9,
+        "axes.spines.top": False, "axes.spines.right": False,
+        "axes.grid": False, "grid.color": "#dddddd", "grid.linewidth": 0.6,
+        "legend.frameon": False, "image.cmap": HS_CMAP,
+    })
+    return plt
+
+
+# ---------------------------------------------------------------------------
+# reading a run folder
+# ---------------------------------------------------------------------------
+def swan_datetime(v) -> datetime:
+    t = f"{float(v):.6f}"
+    return datetime(int(t[0:4]), int(t[4:6]), int(t[6:8]), int(t[9:11]), int(t[11:13]), int(t[13:15]))
+
+
+@dataclass
+class MapData:
+    name: str
+    x: np.ndarray                 # (nx,)
+    y: np.ndarray                 # (ny,)
+    times: list                   # datetimes; [] for stationary
+    var: dict                     # quantity -> (nt, ny, nx)
+
+    def __getitem__(self, k):
+        return self.var[k.upper()]
+
+    def has(self, k):
+        return k.upper() in self.var
+
+
+@dataclass
+class PointData:
+    name: str
+    names: list[str]
+    xy: np.ndarray                # (npt, 2)
+    times: list
+    var: dict                     # quantity -> (nt, npt)
+
+    def has(self, k):
+        return k.upper() in self.var
+
+
+@dataclass
+class CurveData:
+    name: str
+    dist: np.ndarray
+    times: list
+    var: dict                     # quantity -> (nt, n)
+
+    def has(self, k):
+        return k.upper() in self.var
+
+
+@dataclass
+class Bottom:
+    x: np.ndarray
+    y: np.ndarray
+    depth: np.ndarray             # (ny, nx), positive below datum, land negative
+
+
+@dataclass
+class Run:
+    folder: Path
+    name: str
+    swn: P.SwnInput
+    swn_text: str
+    nautical: bool
+    spherical: bool
+    maps: list[MapData] = field(default_factory=list)
+    points: list[PointData] = field(default_factory=list)
+    curves: list[CurveData] = field(default_factory=list)
+    spectra: list[tuple[str, P.Spectra, list[str]]] = field(default_factory=list)
+    bottom: Bottom | None = None
+    nest_boxes: list[tuple[str, tuple]] = field(default_factory=list)   # name, (x0, y0, angle, lx, ly)
+
+    @property
+    def nonstationary(self):
+        return any(len(m.times) > 1 for m in self.maps) or any(len(p.times) > 1 for p in self.points)
+
+
+def _nums(args):
+    out = []
+    for a in args:
+        try:
+            out.append(float(a))
+        except ValueError:
+            pass
+    return out
+
+
+def _split_times(tab: P.Table):
+    """Distinct output times and the time level of each row. A last time level with fewer
+    rows than the first (a run still writing, or cut short) is dropped from ``tab``."""
+    if not tab.has("TIME"):
+        return [], np.zeros(tab.data.shape[0], int)
+    tv = np.round(tab["TIME"], 4)
+    n0 = int(np.sum(tv == tv[0]))
+    if tab.data.shape[0] % n0:
+        tab.data = tab.data[:tab.data.shape[0] // n0 * n0]
+        tv = tv[:tab.data.shape[0]]
+    uniq = list(dict.fromkeys(tv.tolist()))
+    pos = {t: i for i, t in enumerate(uniq)}
+    return [swan_datetime(t) for t in uniq], np.array([pos[t] for t in tv])
+
+
+def _read_map(tab: P.Table, frame_args, name) -> MapData | None:
+    if not (tab.has("XP") and tab.has("YP") and tab.has("HS")):
+        return None
+    times, lev = _split_times(tab)
+    nt = max(len(times), 1)
+    n = tab.data.shape[0] // nt
+    v = _nums(frame_args or [])
+    if len(v) >= 7 and abs(v[2]) < 1e-9 and (int(v[5]) + 1) * (int(v[6]) + 1) == n:
+        mx, my = int(v[5]), int(v[6])
+        x = v[0] + np.arange(mx + 1) * v[3] / mx
+        y = v[1] + np.arange(my + 1) * v[4] / my
+    else:
+        first = tab.data[lev == 0] if times else tab.data
+        x = np.unique(np.round(first[:, tab.columns.index("XP")], 6))
+        y = np.unique(np.round(first[:, tab.columns.index("YP")], 6))
+        if x.size * y.size != n:
+            return None            # rotated or curvilinear: not drawn
+    var = {}
+    for c in tab.columns:
+        if c in ("TIME", "XP", "YP"):
+            continue
+        var[c] = tab[c].reshape(nt, y.size, x.size)
+    return MapData(name, x, y, times, var)
+
+
+def _read_bottom(folder: Path) -> Bottom | None:
+    sp = folder / "spec.yaml"
+    if not sp.exists():
+        return None
+    import yaml
+    spec = yaml.safe_load(sp.read_text()) or {}
+    for inp in spec.get("inputs") or []:
+        if str(inp.get("quantity", "")).lower() != "bottom":
+            continue
+        g, r = inp.get("grid") or {}, inp.get("read") or {}
+        f = folder / str(r.get("file", ""))
+        if not f.is_file() or not g.get("cells") or not g.get("spacing"):
+            return None
+        mx, my = (int(c) for c in g["cells"])
+        dx, dy = (float(s) for s in g["spacing"])
+        x0, y0 = (float(o) for o in g.get("origin", [0, 0]))
+        if abs(float(g.get("angle", 0) or 0)) > 1e-9:
+            return None
+        txt = f.read_text(errors="replace").splitlines()[int(r.get("nhedf", 0) or 0):]
+        vals = np.array([P.ffloat(t) for l in txt for t in l.split()], float)
+        if vals.size < (mx + 1) * (my + 1):
+            return None
+        d = vals[:(mx + 1) * (my + 1)].reshape(my + 1, mx + 1) * float(r.get("fac", 1) or 1)
+        if int(r.get("idla", 1) or 1) in (1, 2, 5):     # these start at the upper-left corner
+            d = d[::-1]
+        exc = g.get("exception")
+        if exc is not None:
+            d[np.isclose(d, float(exc) * float(r.get("fac", 1) or 1))] = -1.0
+        return Bottom(x0 + dx * np.arange(mx + 1), y0 + dy * np.arange(my + 1), d)
+    return None
+
+
+def load_run(folder) -> Run:
+    folder = Path(folder)
+    swns = sorted(folder.glob("*.swn"))
+    if not swns:
+        raise FileNotFoundError(f"no .swn command file in {folder}")
+    swn_path = swns[0]
+    text = swn_path.read_text(errors="replace")
+    swn = P.parse_swn(swn_path)
+    run = Run(folder, swn_path.stem, swn, text,
+              nautical=bool(re.search(r"^\s*SET\b.*\bNAUT", text, re.I | re.M)),
+              spherical=bool(re.search(r"^\s*COORD\w*\s+SPHE", text, re.I | re.M)))
+    from .summary import _point_coords, _point_names
+    for t in swn.tables:
+        if not t.fname or not (folder / t.fname).exists():
+            continue
+        try:
+            tab = P.parse_table(folder / t.fname, None if t.header else P.expand_quantities(t.quantities))
+        except Exception:  # noqa: BLE001
+            continue
+        if not tab.has("HS") or tab.data.shape[0] == 0:
+            continue
+        info = swn.points.get(t.sname, {})
+        typ = info.get("type", "")
+        if typ == "POIN":
+            times, lev = _split_times(tab)
+            nt = max(len(times), 1)
+            npt = tab.data.shape[0] // nt
+            xy = np.array(_point_coords(folder, info) or [[np.nan, np.nan]] * npt, float)[:npt]
+            if tab.has("XP"):
+                xy = np.c_[tab["XP"][:npt], tab["YP"][:npt]]
+            var = {c: tab[c].reshape(nt, npt) for c in tab.columns if c not in ("TIME",)}
+            run.points.append(PointData(t.sname, _point_names(folder, t.sname, npt), xy, times, var))
+        elif typ == "CURV" or tab.has("DIST"):
+            if not tab.has("DIST"):
+                continue
+            times, lev = _split_times(tab)
+            nt = max(len(times), 1)
+            n = tab.data.shape[0] // nt
+            var = {c: tab[c].reshape(nt, n) for c in tab.columns if c not in ("TIME",)}
+            run.curves.append(CurveData(t.sname, var["DIST"][0], times, var))
+        else:
+            m = _read_map(tab, info.get("args") if typ == "FRAM" else None, t.sname)
+            if m is not None:
+                run.maps.append(m)
+    for s in swn.specs:
+        f = folder / s.fname
+        if f.exists():
+            try:
+                spc = P.parse_spc(f)
+            except Exception:  # noqa: BLE001
+                continue
+            names = _point_names(folder, s.sname, len(spc.locations))
+            run.spectra.append((s.sname, spc, names))
+    for nm, info in swn.points.items():
+        if info.get("type") == "NGRI":
+            v = _nums(info.get("args", []))
+            if len(v) >= 5:
+                run.nest_boxes.append((nm, tuple(v[:5])))
+    run.bottom = _read_bottom(folder)
+    return run
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+def _going_to(direction, nautical):
+    """Unit vector of propagation from the table direction."""
+    th = np.radians(direction)
+    if nautical:                       # coming from, clockwise from north
+        return -np.sin(th), -np.cos(th)
+    return np.cos(th), np.sin(th)       # cartesian: going to, counter-clockwise from x
+
+
+def _tlabel(t) -> str:
+    return t.strftime("%Y-%m-%d %H:%M UTC") if isinstance(t, datetime) else ""
+
+
+def _peak_index(run: Run) -> int:
+    if run.maps and len(run.maps[0].times) > 1:
+        hs = run.maps[0]["HS"]
+        return int(np.nanargmax(np.nanmean(hs.reshape(hs.shape[0], -1), axis=1)))
+    if run.points and len(run.points[0].times) > 1:
+        return int(np.nanargmax(np.nanmean(run.points[0].var["HS"], axis=1)))
+    return 0
+
+
+def _time_index(times, t) -> int:
+    if not times or t is None:
+        return -1 if times else 0
+    d = [abs((x - t).total_seconds()) for x in times]
+    return int(np.argmin(d))
+
+
+def _setup_xy_axes(ax, run: Run, x, y):
+    if run.spherical:
+        ax.set_aspect(1.0 / math.cos(math.radians(float(np.mean(y)))))
+        ax.set_xlabel("Longitude (°E)")
+        ax.set_ylabel("Latitude (°)")
+    else:
+        ax.set_aspect("equal")
+        span = max(np.ptp(x), np.ptp(y))
+        if span > 5000:
+            from matplotlib.ticker import FuncFormatter
+            f = FuncFormatter(lambda v, _: f"{v / 1000:g}")
+            ax.xaxis.set_major_formatter(f)
+            ax.yaxis.set_major_formatter(f)
+            ax.set_xlabel("x (km)")
+            ax.set_ylabel("y (km)")
+        else:
+            ax.set_xlabel("x (m)")
+            ax.set_ylabel("y (m)")
+    from matplotlib.ticker import MaxNLocator
+    ax.xaxis.set_major_locator(MaxNLocator(5))
+    ax.yaxis.set_major_locator(MaxNLocator(6))
+    ax.set_xlim(x.min(), x.max())
+    ax.set_ylim(y.min(), y.max())
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(True)
+
+
+def _halo(lw=2.5):
+    import matplotlib.patheffects as pe
+    return [pe.withStroke(linewidth=lw, foreground="white")]
+
+
+def _depth_field(run: Run, m: MapData):
+    """(x, y, depth) for coastline/contours: the bottom input if readable, else the map's DEP."""
+    if run.bottom is not None:
+        b = run.bottom
+        return b.x, b.y, b.depth
+    if m.has("DEP"):
+        d = m["DEP"][0].copy()
+        d[np.isnan(d)] = -1.0
+        return m.x, m.y, d
+    return None
+
+
+def _draw_land_and_depth(ax, run: Run, m: MapData, contours=True):
+    df = _depth_field(run, m)
+    if df is None:
+        return
+    x, y, d = df
+    if (d <= 0).any():
+        ax.contourf(x, y, d, levels=[-1e9, 0], colors=[LAND], zorder=2)
+        ax.contour(x, y, d, levels=[0], colors=[COAST], linewidths=0.8, zorder=3)
+    if contours:
+        dmax = np.nanmax(d)
+        lv = [l for l in DEPTH_LEVELS if l < dmax][-6:]
+        if lv:
+            cs = ax.contour(x, y, d, levels=lv, colors="white", linewidths=0.5, alpha=0.7, zorder=2.5)
+            ax.clabel(cs, fmt="%g m", fontsize=6, inline=True)
+
+
+def _draw_arrows(ax, run: Run, m: MapData, hs2d, dir2d, n_across=22):
+    if dir2d is None:
+        return None
+    sx = max(1, int(round(m.x.size / n_across)))
+    sy = max(1, int(round(m.y.size / (n_across * m.y.size / max(m.x.size, 1)))) if m.x.size else 1)
+    s = max(sx, sy)
+    X, Y = np.meshgrid(m.x[::s], m.y[::s])
+    u, v = _going_to(dir2d[::s, ::s], run.nautical)
+    ok = np.isfinite(hs2d[::s, ::s]) & (hs2d[::s, ::s] > 0.05)
+    u = np.where(ok, u, np.nan)
+    v = np.where(ok, v, np.nan)
+    return ax.quiver(X, Y, u, v, angles="uv", pivot="middle", scale=n_across * 1.6, width=0.0035,
+                     headwidth=4, headlength=4.5, headaxislength=4, color="white",
+                     edgecolor="#222222", linewidth=0.35, zorder=4)
+
+
+def _draw_points(ax, run: Run, m: MapData):
+    for pdat in run.points:
+        for (x, y), nm in zip(pdat.xy, pdat.names):
+            if not (np.isfinite(x) and np.isfinite(y)):
+                continue
+            if not (m.x.min() <= x <= m.x.max() and m.y.min() <= y <= m.y.max()):
+                continue
+            ax.plot(x, y, "o", ms=5, mfc="white", mec="#111111", mew=1.0, zorder=6)
+            ax.annotate(nm, (x, y), xytext=(4, 4), textcoords="offset points", fontsize=7,
+                        color="#111111", path_effects=_halo(), zorder=7)
+
+
+def _draw_nests(ax, run: Run, label=True):
+    from matplotlib.patches import Rectangle
+    for nm, (x0, y0, ang, lx, ly) in run.nest_boxes:
+        ax.add_patch(Rectangle((x0, y0), lx, ly, angle=ang, fill=False, ec=NEST, lw=1.4, ls="--", zorder=5))
+        if label:
+            ax.annotate(f"nest {nm}", (x0 + lx, y0), xytext=(-2, 3), textcoords="offset points", ha="right",
+                        fontsize=7, color=NEST, path_effects=_halo(), zorder=7)
+
+
+def _hs_norm(*maps):
+    from matplotlib.colors import Normalize
+    vmax = max(float(np.nanmax(m["HS"])) for m in maps)
+    return Normalize(0, max(0.1, math.ceil(vmax * 4) / 4))
+
+
+# ---------------------------------------------------------------------------
+# figures
+# ---------------------------------------------------------------------------
+def plot_map(run: Run, m: MapData, k="peak", out=None, nests=(), norm=None):
+    """Hs map with direction arrows. k: time index, 'peak' or 'max' (cell-wise maximum over the run)."""
+    plt = _mpl()
+    hs_all = m["HS"]
+    dr_all = m["DIR"] if m.has("DIR") else None
+    if k == "max" and hs_all.shape[0] > 1:
+        filled = np.where(np.isfinite(hs_all), hs_all, -np.inf)
+        idx = np.argmax(filled, axis=0)
+        hs = np.take_along_axis(hs_all, idx[None], 0)[0]
+        dr = np.take_along_axis(dr_all, idx[None], 0)[0] if dr_all is not None else None
+        title = "Highest Hs over the run, and mean direction at that time"
+        if m.times:
+            title += f"\n{_tlabel(m.times[0])[:10]} to {_tlabel(m.times[-1])[:10]}"
+    else:
+        if k in ("peak", "max"):
+            k = _peak_index(run)
+        hs, dr = hs_all[k], (dr_all[k] if dr_all is not None else None)
+        title = "Significant wave height and mean wave direction"
+        if m.times:
+            title += f"\n{_tlabel(m.times[k])}"
+    norm = norm or _hs_norm(m, *[n[1] for n in nests])
+    fig, ax = plt.subplots(figsize=(7.2, 6.0))
+    pc = ax.pcolormesh(m.x, m.y, np.ma.masked_invalid(hs), shading="nearest", cmap=HS_CMAP, norm=norm, zorder=1)
+    for nrun, nm in nests:               # finer grids drawn over the coarse field
+        nk = _time_index(nm.times, m.times[k] if (m.times and isinstance(k, int)) else None) if k != "max" else None
+        nhs = np.nanmax(nm["HS"], axis=0) if k == "max" else nm["HS"][nk]
+        ax.pcolormesh(nm.x, nm.y, np.ma.masked_invalid(nhs), shading="nearest", cmap=HS_CMAP, norm=norm, zorder=1.5)
+    _draw_land_and_depth(ax, run, m)
+    for nrun, nm in nests:
+        if nrun.bottom is not None:
+            b = nrun.bottom
+            ax.contour(b.x, b.y, b.depth, levels=[0], colors=[COAST], linewidths=0.6, zorder=3)
+    _draw_arrows(ax, run, m, hs, dr)
+    _draw_nests(ax, run)
+    _draw_points(ax, run, m)
+    _setup_xy_axes(ax, run, m.x, m.y)
+    cb = fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02)
+    cb.set_label("Hs (m)")
+    dirnote = "arrows: direction waves travel" if dr is not None else ""
+    if nests:
+        dirnote += ("; " if dirnote else "") + "inside the dashed box: nested fine grid"
+    ax.set_title(title, loc="left")
+    if dirnote:
+        ax.text(0.0, -0.1, dirnote, transform=ax.transAxes, fontsize=7, color="#555555", va="top")
+    return _save(fig, out)
+
+
+def plot_animation(run: Run, m: MapData, out, fps=4):
+    """GIF of the Hs map at every map output time, on one colour scale."""
+    plt = _mpl()
+    from matplotlib.animation import FuncAnimation, PillowWriter
+    hs_all = m["HS"]
+    dr_all = m["DIR"] if m.has("DIR") else None
+    norm = _hs_norm(m)
+    fig, ax = plt.subplots(figsize=(6.4, 5.2), dpi=90)
+    pc = ax.pcolormesh(m.x, m.y, np.ma.masked_invalid(hs_all[0]), shading="nearest", cmap=HS_CMAP, norm=norm)
+    _draw_land_and_depth(ax, run, m, contours=False)
+    q = _draw_arrows(ax, run, m, hs_all[0], dr_all[0] if dr_all is not None else None, n_across=18)
+    _draw_nests(ax, run, label=False)
+    _draw_points(ax, run, m)
+    _setup_xy_axes(ax, run, m.x, m.y)
+    fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label("Hs (m)")
+    ttl = ax.set_title("", loc="left")
+    s = max(1, int(round(m.x.size / 18)))
+
+    def frame(i):
+        pc.set_array(np.ma.masked_invalid(hs_all[i]).ravel())
+        if q is not None:
+            u, v = _going_to(dr_all[i][::s, ::s], run.nautical)
+            ok = np.isfinite(hs_all[i][::s, ::s]) & (hs_all[i][::s, ::s] > 0.05)
+            q.set_UVC(np.where(ok, u, np.nan), np.where(ok, v, np.nan))
+        ttl.set_text(f"Hs and wave direction  {_tlabel(m.times[i]) if m.times else ''}")
+        return pc, ttl
+
+    anim = FuncAnimation(fig, frame, frames=hs_all.shape[0], blit=False)
+    out = Path(out)
+    anim.save(out, writer=PillowWriter(fps=fps))
+    plt.close(fig)
+    return out
+
+
+def plot_3d(run: Run, m: MapData, out, k="peak", max_cells=170, clip_depth=200.0):
+    """3D seabed relief seen from the open sea, painted with Hs at the peak time.
+    The seabed is drawn down to ``clip_depth`` m only (deeper water is flat): waves feel the
+    bottom only in the shallower part, which is where the relief matters for them."""
+    plt = _mpl()
+    from matplotlib.colors import LightSource
+    if k == "peak":
+        k = _peak_index(run)
+    hs = m["HS"][k]
+    df = _depth_field(run, m)
+    if df is None:
+        bx, by, d = m.x, m.y, np.where(np.isfinite(hs), 50.0, -1.0)
+    else:
+        bx, by, d = df
+    sx = max(1, int(math.ceil(bx.size / max_cells)))
+    sy = max(1, int(math.ceil(by.size / max_cells)))
+    bx, by, d = bx[::sx], by[::sy], d[::sy, ::sx]
+    BX, BY = np.meshgrid(bx, by)
+    d = np.where(np.isfinite(d), d, -1.0)
+    land = d <= 0
+    z = -np.clip(d, 0, clip_depth)
+    # Hs at each seabed node: nearest map cell
+    ix = np.clip(np.searchsorted(m.x, bx) - 1, 0, m.x.size - 1)
+    iy = np.clip(np.searchsorted(m.y, by) - 1, 0, m.y.size - 1)
+    ix = np.where((ix + 1 < m.x.size) & (np.abs(m.x[np.minimum(ix + 1, m.x.size - 1)] - bx) < np.abs(m.x[ix] - bx)), ix + 1, ix)
+    iy = np.where((iy + 1 < m.y.size) & (np.abs(m.y[np.minimum(iy + 1, m.y.size - 1)] - by) < np.abs(m.y[iy] - by)), iy + 1, iy)
+    H = hs[np.ix_(iy, ix)]
+    norm = _hs_norm(m)
+    rgb = plt.get_cmap(HS_CMAP)(norm(np.nan_to_num(H)))
+    shade = LightSource(azdeg=315, altdeg=35).hillshade(z, vert_exag=1.0, fraction=1.0)
+    rgb[..., :3] *= (0.55 + 0.45 * shade)[..., None]
+    rgb[land | ~np.isfinite(H)] = [0.89, 0.87, 0.82, 1.0]
+    yfac = 111_320.0 if run.spherical else 1.0
+    xfac = math.cos(math.radians(float(np.mean(m.y)))) * yfac if run.spherical else 1.0
+    xspan, yspan = np.ptp(bx) * xfac, np.ptp(by) * yfac
+    fin = np.isfinite(hs)
+    edges = {e: float(np.nanmean(v)) if np.isfinite(v).any() else -1.0
+             for e, v in (("S", hs[0]), ("N", hs[-1]), ("W", hs[:, 0]), ("E", hs[:, -1]))}
+    side = max(edges, key=edges.get) if fin.any() else "S"
+    azim = {"S": -100, "N": 80, "W": -170, "E": 10}[side]
+    fig = plt.figure(figsize=(8.5, 6.0))
+    ax = fig.add_subplot(projection="3d")
+    ax.plot_surface(BX, BY, z, facecolors=rgb, rstride=1, cstride=1, linewidth=0, antialiased=False, shade=False)
+    ax.set_box_aspect((xspan, yspan, max(xspan, yspan) * 0.22))
+    ax.view_init(elev=35, azim=azim)
+    ax.set_xlabel("Longitude (°E)" if run.spherical else "x (m)", labelpad=4)
+    ax.set_ylabel("Latitude (°)" if run.spherical else "y (m)", labelpad=4)
+    ax.set_zlabel("Seabed (m)")
+    ax.set_zlim(-clip_depth, 0)
+    ax.set_zticks(np.linspace(-clip_depth, 0, 5))
+    ax.tick_params(labelsize=7, pad=0)
+    sm = plt.cm.ScalarMappable(norm=norm, cmap=HS_CMAP)
+    fig.colorbar(sm, ax=ax, shrink=0.5, pad=0.08).set_label("Hs (m)")
+    ax.set_title(f"Seabed relief coloured by wave height"
+                 + (f", {_tlabel(m.times[k])}" if m.times else "")
+                 + f"\nseen from the {dict(S='south', N='north', W='west', E='east')[side]}; "
+                 f"depths beyond {clip_depth:g} m drawn flat; vertical scale exaggerated; grey = land",
+                 loc="left", fontsize=9)
+    return _save(fig, out)
+
+
+def plot_timeseries(run: Run, pdat: PointData, out):
+    """Hs, peak period and direction at every point; the deepest point (offshore) in grey as reference."""
+    plt = _mpl()
+    t = pdat.times
+    per = next((q for q in ("TPS", "RTP", "TM01") if pdat.has(q)), None)
+    drn = next((q for q in ("DIR", "PDIR") if pdat.has(q)), None)
+    rows = [("HS", "Hs (m)")] + ([(per, f"{per} (s)")] if per else []) + \
+           ([(drn, "Coming from (°)" if run.nautical else "Going to (°, cartesian)")] if drn else [])
+    fig, axs = plt.subplots(len(rows), 1, figsize=(8.5, 2.1 * len(rows) + 0.6), sharex=True)
+    axs = np.atleast_1d(axs)
+    ref = None
+    if pdat.has("DEP") and len(pdat.names) > 1:
+        dep = np.nanmean(pdat.var["DEP"], axis=0)
+        if np.isfinite(dep).any():
+            ref = int(np.nanargmax(dep))
+    ci = 0
+    colors = {}
+    for i in range(len(pdat.names)):
+        if i == ref:
+            colors[i] = REF_GREY
+        else:
+            colors[i] = SERIES[ci % len(SERIES)] if ci < len(SERIES) else None
+            ci += 1
+    for ax, (q, lab) in zip(axs, rows):
+        v = pdat.var[q]
+        for i, nm in enumerate(pdat.names):
+            if colors[i] is None or not np.isfinite(v[:, i]).any():
+                continue
+            kw = dict(color=colors[i], lw=1.0 if i == ref else 1.6, ls="--" if i == ref else "-",
+                      label=nm + (" (offshore ref.)" if i == ref else ""), zorder=2 if i == ref else 3)
+            if q == drn:
+                ax.plot(t, v[:, i], ".", ms=3, color=colors[i], zorder=kw["zorder"])
+            else:
+                ax.plot(t, v[:, i], **kw)
+        ax.set_ylabel(lab)
+        ax.grid(True, axis="y")
+        if q == drn:
+            ax.set_ylim(0, 360)
+            ax.set_yticks([0, 90, 180, 270, 360])
+            if run.nautical:
+                ax.set_yticklabels(["N 0", "E 90", "S 180", "W 270", "N 360"])
+        else:
+            ax.set_ylim(bottom=0)
+    if len(pdat.names) > len(SERIES) + (ref is not None):
+        axs[0].text(1, 1.02, f"first {len(SERIES)} points shown", transform=axs[0].transAxes, ha="right", fontsize=7)
+    axs[0].legend(ncol=min(4, len(pdat.names)), loc="lower left", bbox_to_anchor=(0, 1.02), fontsize=8)
+    fig.suptitle("Waves at the output points (times in UTC; dashed grey = deepest point, the offshore reference)",
+                 x=0.02, ha="left", fontsize=10)
+    fig.tight_layout()
+    import matplotlib.dates as mdates
+    loc = mdates.AutoDateLocator()
+    axs[-1].xaxis.set_major_locator(loc)
+    axs[-1].xaxis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+    fig.align_ylabels(axs)
+    return _save(fig, out)
+
+
+def _spec_time_index(spc: P.Spectra, when) -> int:
+    if when is None or not spc.times or spc.times[0] is None:
+        return len(spc.data) - 1 if spc.times and spc.times[0] is not None else 0
+    ts = [swan_datetime(x) for x in spc.times]
+    return _time_index(ts, when)
+
+
+def plot_spectra_polar(run: Run, spc: P.Spectra, names, out, when=None, max_points=6):
+    """Directional spectra E(f, theta) as polar plots: angle = direction, radius = frequency."""
+    plt = _mpl()
+    from matplotlib.colors import LogNorm
+    k = _spec_time_index(spc, when)
+    dirs = np.asarray(spc.dirs, float)
+    order = np.argsort(dirs)
+    th = np.radians(dirs[order])
+    f = spc.freqs
+    sel = [i for i in range(len(names)) if spc.data[k][i] is not None and np.nanmax(spc.data[k][i]) > 0][:max_points]
+    if not sel:
+        return None
+    emax = max(float(np.nanmax(spc.data[k][i])) for i in sel)
+    norm = LogNorm(vmin=emax * 1e-3, vmax=emax)
+    n = len(sel)
+    nc = min(3, n)
+    nr = int(math.ceil(n / nc))
+    fig, axs = plt.subplots(nr, nc, figsize=(3.7 * nc, 3.6 * nr + 0.8), subplot_kw={"projection": "polar"},
+                            gridspec_kw={"wspace": 0.45, "hspace": 0.35})
+    axs = np.atleast_1d(axs).ravel()
+    fmax = min(float(f.max()), 0.25)
+    nautical = spc.dir_key == "NDIR"
+    for ax, i in zip(axs, sel):
+        e = np.asarray(spc.data[k][i], float)[:, order]
+        e = np.where(e > norm.vmin, e, np.nan)
+        # close the circle
+        thc = np.r_[th, th[0] + 2 * np.pi]
+        ec = np.c_[e, e[:, :1]]
+        T, R = np.meshgrid(thc, f)
+        pc = ax.pcolormesh(T, R, ec, norm=norm, cmap="magma_r", shading="nearest")
+        if nautical:
+            ax.set_theta_zero_location("N")
+            ax.set_theta_direction(-1)
+            ax.set_xticks(np.radians([0, 90, 180, 270]))
+            ax.set_xticklabels(["N", "E", "S", "W"])
+        ax.set_ylim(0, fmax)
+        rt = [1 / p for p in (20, 10, 6, 4) if 1 / p < fmax]
+        ax.set_yticks(rt)
+        ax.set_yticklabels([f"{1 / r:.0f} s" for r in rt], fontsize=6, color="#444444")
+        ax.set_rlabel_position(135)
+        ax.grid(color="#bbbbbb", lw=0.5)
+        hs = 4 * math.sqrt(max(np.nansum(spc.energy_1d(k, i) * np.gradient(f)), 0))
+        ax.set_title(f"{names[i]}  (Hs {hs:.2f} m)", fontsize=8, pad=10)
+    for ax in axs[n:]:
+        ax.set_visible(False)
+    cb = fig.colorbar(pc, ax=axs[:n].tolist(), shrink=0.6, pad=0.06)
+    cb.set_label("Energy density (m²/Hz/°)")
+    when_t = spc.times[k] if spc.times and spc.times[k] else None
+    hdr = "Directional wave spectra" + (f", {_tlabel(swan_datetime(when_t))}" if when_t else "")
+    hdr += "\nangle: direction waves come from" if nautical else "\nangle: direction waves travel to (cartesian)"
+    hdr += "; rings: wave period (outer = shorter waves)"
+    fig.suptitle(hdr, x=0.02, ha="left", fontsize=9)
+    return _save(fig, out)
+
+
+def plot_spectra_1d(run: Run, spc: P.Spectra, names, out, when=None):
+    plt = _mpl()
+    k = _spec_time_index(spc, when)
+    fig, ax = plt.subplots(figsize=(7, 4))
+    for j, i in enumerate(range(len(names))[:len(SERIES)]):
+        e = spc.energy_1d(k, i)
+        if e is None:
+            continue
+        ax.plot(spc.freqs, e, color=SERIES[j], lw=1.6, label=names[i])
+    ax.set_xlabel("Frequency (Hz)")
+    ax.set_ylabel("Energy density (m²/Hz)")
+    ax.set_xlim(spc.freqs.min(), min(spc.freqs.max(), 0.5))
+    ax.set_ylim(bottom=0)
+    ax.grid(True, axis="y")
+    sec = ax.secondary_xaxis("top", functions=(lambda x: 1 / np.maximum(x, 1e-3), lambda p: 1 / np.maximum(p, 1e-3)))
+    sec.set_xticks([20, 10, 6, 4, 3, 2])
+    sec.set_xlabel("Period (s)")
+    ax.legend(fontsize=8)
+    when_t = spc.times[k] if spc.times and spc.times[k] else None
+    ax.set_title("Wave spectra" + (f", {_tlabel(swan_datetime(when_t))}" if when_t else ""), loc="left")
+    return _save(fig, out)
+
+
+def plot_spectrogram(run: Run, spc: P.Spectra, names, out, max_points=6):
+    """E(f, t) at each point: swell arrivals show as bands drifting to higher frequency."""
+    plt = _mpl()
+    from matplotlib.colors import LogNorm
+    if not spc.times or spc.times[0] is None or len(spc.times) < 3:
+        return None
+    t = [swan_datetime(x) for x in spc.times]
+    sel = list(range(min(len(names), max_points)))
+    E = np.full((len(sel), len(t), len(spc.freqs)), np.nan)
+    for a, i in enumerate(sel):
+        for k in range(len(t)):
+            e = spc.energy_1d(k, i)
+            if e is not None:
+                E[a, k] = e
+    emax = np.nanmax(E)
+    if not np.isfinite(emax) or emax <= 0:
+        return None
+    norm = LogNorm(emax * 1e-3, emax)
+    fig, axs = plt.subplots(len(sel), 1, figsize=(8.5, 1.35 * len(sel) + 1), sharex=True, sharey=True)
+    axs = np.atleast_1d(axs)
+    for ax, a, i in zip(axs, range(len(sel)), sel):
+        pc = ax.pcolormesh(t, spc.freqs, np.where(E[a] > norm.vmin, E[a], np.nan).T, norm=norm,
+                           cmap="magma_r", shading="nearest")
+        ax.set_ylim(spc.freqs.min(), min(0.3, spc.freqs.max()))
+        ax.text(0.01, 0.9, names[i], transform=ax.transAxes, fontsize=8, va="top", path_effects=_halo())
+        ax.set_ylabel("f (Hz)")
+    import matplotlib.dates as mdates
+    loc = mdates.AutoDateLocator()
+    axs[-1].xaxis.set_major_locator(loc)
+    axs[-1].xaxis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+    fig.colorbar(pc, ax=axs.tolist(), shrink=0.8, pad=0.02).set_label("E(f) (m²/Hz)")
+    axs[0].set_title("Wave energy by frequency over time (UTC)", loc="left")
+    return _save(fig, out)
+
+
+def plot_transect(run: Run, c: CurveData, out, when=None):
+    plt = _mpl()
+    nt = c.var["HS"].shape[0]
+    k = _time_index(c.times, when) if c.times else 0
+    has_dep = c.has("DEP")
+    fig, axs = plt.subplots(2 if has_dep else 1, 1, figsize=(7.5, 5.2 if has_dep else 3.2), sharex=True,
+                            gridspec_kw={"height_ratios": [1.4, 1]} if has_dep else None)
+    axs = np.atleast_1d(axs)
+    d = c.dist
+    km = np.nanmax(d) > 5000
+    xd = d / 1000 if km else d
+    ax = axs[0]
+    if nt > 1:
+        ax.plot(xd, c.var["HS"][k], color=SERIES[0], lw=1.8, label=f"at {_tlabel(c.times[k])}", zorder=2)
+        ax.plot(xd, np.nanmax(c.var["HS"], axis=0), color=SERIES[1], lw=1.4, ls=(0, (4, 3)),
+                label="highest over the run", zorder=3)
+        ax.legend(fontsize=8, loc="best")
+    else:
+        ax.plot(xd, c.var["HS"][0], color=SERIES[0], lw=1.8)
+    ax.set_ylabel("Hs (m)")
+    ax.set_ylim(bottom=0)
+    ax.grid(True, axis="y")
+    ax.set_title(f"Transect {c.name}: wave height and depth along the line", loc="left")
+    if has_dep:
+        dep = c.var["DEP"][k if nt > 1 else 0]
+        ax2 = axs[1]
+        ax2.fill_between(xd, np.nan_to_num(dep, nan=0), np.nanmax(dep) * 1.05 if np.isfinite(dep).any() else 1,
+                         color=LAND, lw=0)
+        ax2.plot(xd, dep, color=COAST, lw=1.0)
+        ax2.invert_yaxis()
+        ax2.set_ylabel("Depth (m)")
+        ax2.set_ylim(np.nanmax(dep) * 1.05 if np.isfinite(dep).any() else 1, 0)
+        ax2.grid(True, axis="y")
+    axs[-1].set_xlabel("Distance along transect (km)" if km else "Distance along transect (m)")
+    return _save(fig, out)
+
+
+def plot_transect_time(run: Run, c: CurveData, out):
+    plt = _mpl()
+    if len(c.times) < 3:
+        return None
+    d = c.dist
+    km = np.nanmax(d) > 5000
+    fig, ax = plt.subplots(figsize=(7.5, 4.2))
+    pc = ax.pcolormesh(d / 1000 if km else d, c.times, np.ma.masked_invalid(c.var["HS"]), shading="nearest",
+                       cmap=HS_CMAP, vmin=0)
+    ax.set_xlabel("Distance along transect (km)" if km else "Distance along transect (m)")
+    import matplotlib.dates as mdates
+    loc = mdates.AutoDateLocator()
+    ax.yaxis.set_major_locator(loc)
+    ax.yaxis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+    fig.colorbar(pc, ax=ax, pad=0.02).set_label("Hs (m)")
+    ax.set_title(f"Transect {c.name}: Hs along the line over time (UTC)", loc="left")
+    return _save(fig, out)
+
+
+# ---------------------------------------------------------------------------
+# benchmarks
+# ---------------------------------------------------------------------------
+def _bench_spec(run: Run):
+    from swancheck.cases import CASES
+    for cname, case in CASES.items():
+        for r in case.runs:
+            if r.swn.lower() == f"{run.name}.swn".lower():
+                return cname, r
+    return None, None
+
+
+def plot_benchmark(run: Run, outdir: Path, data_dirs: dict | None = None) -> list[Path]:
+    """Model vs analytical solution (transect) or vs buoys (scatter with 1:1 line, bias, RMSE)."""
+    plt = _mpl()
+    cname, rs = _bench_spec(run)
+    files = []
+    if rs is None:
+        return files
+    if rs.analytic:
+        a = rs.analytic
+        anap, tabp = run.folder / a.ana_file, run.folder / a.table_file
+        if anap.exists() and tabp.exists():
+            ana = P.parse_ana(anap)
+            tc = run.swn.table_for_file(a.table_file)
+            tab = P.parse_table(tabp, None if (tc is None or tc.header) else P.expand_quantities(tc.quantities))
+            if tab.has(a.coord) and tab.has("HS"):
+                x, hs = tab[a.coord], tab["HS"]
+                m = np.isfinite(hs)
+                has_dir = "DIR" in ana.columns and tab.has("DIR")
+                fig, axs = plt.subplots(2 if has_dir else 1, 1, figsize=(7.5, 5.4 if has_dir else 3.4), sharex=True)
+                axs = np.atleast_1d(axs)
+                axs[0].plot(ana["YP"], ana["HS"], color=COAST, lw=1.2, ls="--", label="analytical")
+                axs[0].plot(x[m], hs[m], color=SERIES[0], lw=1.8, label="SWAN")
+                mm = m & (x >= ana["YP"].min()) & (x <= ana["YP"].max())
+                if a.max_coord is not None:
+                    mm &= x <= a.max_coord
+                if tab.has("DEP"):
+                    mm &= tab["DEP"] >= a.min_depth
+                if mm.any():
+                    ref = np.interp(x[mm], ana["YP"], ana["HS"])
+                    rel = (hs[mm] - ref) / ref
+                    axs[0].text(0.02, 0.05, f"max |error| {np.max(np.abs(rel)):.1%}, bias {np.mean(rel):+.1%} "
+                                f"({int(mm.sum())} points)", transform=axs[0].transAxes, fontsize=8)
+                axs[0].set_ylabel("Hs (m)")
+                axs[0].set_ylim(0, float(np.nanmax(hs[m])) * 1.25)
+                axs[0].legend(fontsize=8)
+                axs[0].grid(True, axis="y")
+                if has_dir:
+                    axs[1].plot(ana["YP"], ana["DIR"], color=COAST, lw=1.2, ls="--", label="analytical")
+                    axs[1].plot(x[m], tab["DIR"][m], color=SERIES[0], lw=1.8, label="SWAN")
+                    dm = tab["DIR"][m]
+                    axs[1].set_ylim(float(np.nanmin(dm)) - 3, float(np.nanmax(dm)) + 3)
+                    axs[1].set_ylabel("Direction (°)")
+                    axs[1].grid(True, axis="y")
+                axs[-1].set_xlabel("Distance along transect (m)" if a.coord == "DIST" else f"{a.coord} (m)")
+                axs[0].set_title(f"Benchmark {cname} / {run.name}: SWAN vs analytical solution", loc="left")
+                files.append(_save(fig, outdir / "bench_analytic.png"))
+    oc = run.folder / "outcome.json"
+    if rs.measured and oc.exists():
+        import json
+        rows = next((c.get("metrics", {}).get("buoys") for c in json.loads(oc.read_text()).get("checks", [])
+                     if c["name"] == "measured:HS_TM01"), None)
+        if rows:
+            fig, axs = plt.subplots(1, 2, figsize=(8.5, 4.2))
+            for ax, (q, lab, u) in zip(axs, (("hs", "Hs (m)", "m"), ("tm01", "Tm01 (s)", "s"))):
+                o = np.array([r[f"{q}_obs"] for r in rows])
+                mdl = np.array([r[f"{q}_model"] for r in rows])
+                lim = (0, max(o.max(), mdl.max()) * 1.15)
+                ax.plot(lim, lim, color=REF_GREY, lw=1, ls="--", zorder=1)
+                ax.scatter(o, mdl, s=46, color=SERIES[0], edgecolor="white", lw=1.2, zorder=3)
+                for r, xo, ym in zip(rows, o, mdl):
+                    ax.annotate(f"buoy {r['buoy']}", (xo, ym), xytext=(5, -3), textcoords="offset points", fontsize=7)
+                bias = float(np.mean(mdl - o))
+                rmse = float(np.sqrt(np.mean((mdl - o) ** 2)))
+                si = rmse / float(np.mean(o))
+                ax.text(0.04, 0.96, f"bias {bias:+.2f} {u}\nRMSE {rmse:.2f} {u}\nscatter index {si:.2f}\nn = {len(o)}",
+                        transform=ax.transAxes, va="top", fontsize=8)
+                ax.set_xlim(lim)
+                ax.set_ylim(lim)
+                ax.set_aspect("equal")
+                ax.set_xlabel(f"Measured {lab}")
+                ax.set_ylabel(f"SWAN {lab}")
+                ax.grid(True)
+            fig.suptitle(f"Benchmark {cname} / {run.name}: SWAN vs buoys (dashed: 1:1)", x=0.02, ha="left", fontsize=10)
+            files.append(_save(fig, outdir / "bench_measured.png"))
+    return files
+
+
+# ---------------------------------------------------------------------------
+def _save(fig, out):
+    import matplotlib.pyplot as plt
+    if out is None:
+        return fig
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
+def plot_run(folder, outdir=None, *, animate=True, three_d=True, nested=True, log=None) -> list[Path]:
+    """Every figure that fits the run's outputs, written to ``outdir`` (default RUN/figures).
+    Nested runs (sub-folders with their own .swn) get their own figures folder, and the
+    coarse run gets a map with the nested fields drawn over it."""
+    folder = Path(folder)
+    outdir = Path(outdir) if outdir else folder / "figures"
+    run = load_run(folder)
+    files: list[Path] = []
+
+    def add(f):
+        if f is not None:
+            files.append(Path(f))
+
+    def safe(fn, *a, **kw):
+        try:
+            add(fn(*a, **kw))
+        except Exception as e:  # noqa: BLE001 - a bad figure must not sink the others
+            if log:
+                log(f"plot {getattr(fn, '__name__', fn)} failed: {type(e).__name__}: {e}")
+
+    kpk = _peak_index(run)
+    when = None
+    if run.maps and run.maps[0].times:
+        when = run.maps[0].times[kpk]
+    elif run.points and run.points[0].times:
+        when = run.points[0].times[kpk]
+    subruns = []
+    if nested:
+        for sub in sorted(p for p in folder.iterdir() if p.is_dir() and any(p.glob("*.swn"))):
+            try:
+                subruns.append(load_run(sub))
+            except Exception:  # noqa: BLE001
+                pass
+    for m in run.maps[:1]:
+        safe(plot_map, run, m, "peak", outdir / "hs_map_peak.png")
+        if len(m.times) > 1:
+            safe(plot_map, run, m, "max", outdir / "hs_map_max.png")
+            if animate:
+                safe(plot_animation, run, m, outdir / "hs_animation.gif")
+        nests = [(r, r.maps[0]) for r in subruns if r.maps]
+        if nests:
+            safe(plot_map, run, m, "peak", outdir / "hs_map_nested.png", nests=nests)
+        if three_d:
+            safe(plot_3d, run, m, outdir / "hs_3d.png")
+    for i, pdat in enumerate(run.points):
+        if len(pdat.times) > 1:
+            sfx = "" if i == 0 else f"_{pdat.name.lower()}"
+            safe(plot_timeseries, run, pdat, outdir / f"timeseries{sfx}.png")
+    for i, (sname, spc, names) in enumerate(run.spectra):
+        sfx = "" if i == 0 else f"_{sname.lower()}"
+        if spc.is_2d:
+            safe(plot_spectra_polar, run, spc, names, outdir / f"spectra_polar{sfx}.png", when=when)
+        safe(plot_spectra_1d, run, spc, names, outdir / f"spectra_1d{sfx}.png", when=when)
+        safe(plot_spectrogram, run, spc, names, outdir / f"spectrogram{sfx}.png")
+    for c in run.curves:
+        safe(plot_transect, run, c, outdir / f"transect_{c.name.lower()}.png", when=when)
+        if len(c.times) > 2:
+            safe(plot_transect_time, run, c, outdir / f"transect_{c.name.lower()}_time.png")
+    try:
+        files += plot_benchmark(run, outdir)
+    except Exception as e:  # noqa: BLE001
+        if log:
+            log(f"benchmark plot failed: {type(e).__name__}: {e}")
+    if nested:
+        for r in subruns:
+            files += plot_run(r.folder, animate=animate, three_d=three_d, nested=True, log=log)
+    return files
