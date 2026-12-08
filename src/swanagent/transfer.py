@@ -1,0 +1,105 @@
+"""Offshore-to-nearshore transfer for design waves (storm-event method).
+
+Running SWAN for every hour of 40+ years is too expensive, so the usual engineering route:
+
+1. take a long offshore record (ERA5) and list its independent storms;
+2. run SWAN (with the real ERA5 wind and boundary waves) for a sample of those storms that
+   covers the largest ones and the range of directions and periods;
+3. fit, for every nearshore point, the storm-peak Hs there against the offshore storm
+   peak (Hs, peak period, direction): ``log Hs_near = a + b log Hs_off + c log Tp +
+   d cos(dir) + e sin(dir)``;
+4. push every storm of the record through that fit and run the extreme-value analysis on
+   the nearshore storm peaks (annual maxima and peaks over threshold).
+
+The fit's scatter (leave-one-out) is reported, and added to the bootstrap of the design
+values so the intervals include the transfer uncertainty.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+
+def _design(hs, tp, dirn, terms=("hs", "tp", "dir")):
+    hs, tp, d = (np.asarray(v, float) for v in (hs, tp, dirn))
+    cols = [np.ones_like(hs)]
+    if "hs" in terms:
+        cols.append(np.log(hs))
+    if "tp" in terms:
+        cols.append(np.log(tp))
+    if "dir" in terms:
+        r = np.radians(d)
+        cols += [np.cos(r), np.sin(r)]
+    return np.column_stack(cols)
+
+
+@dataclass
+class Transfer:
+    point: str
+    coef: np.ndarray
+    terms: tuple
+    sigma: float          # leave-one-out residual standard deviation (log units)
+    r2: float
+    n: int
+    hs_range: tuple       # offshore Hs range of the training storms
+
+    def predict(self, hs, tp, dirn):
+        return np.exp(_design(hs, tp, dirn, self.terms) @ self.coef)
+
+    def to_dict(self):
+        return {"point": self.point, "coef": [float(c) for c in self.coef], "terms": list(self.terms),
+                "loo_sigma_log": self.sigma, "loo_rmse_pct": float(100 * (np.exp(self.sigma) - 1)),
+                "r2": self.r2, "n": self.n, "hs_range": list(self.hs_range)}
+
+
+def fit_transfer(point, hs_off, tp_off, dir_off, hs_near, terms=("hs", "tp", "dir")) -> Transfer:
+    """Least-squares fit in log space; falls back to fewer terms with few storms."""
+    hs_off, tp_off, dir_off, hs_near = (np.asarray(v, float) for v in (hs_off, tp_off, dir_off, hs_near))
+    ok = np.isfinite(hs_off) & np.isfinite(tp_off) & np.isfinite(dir_off) & np.isfinite(hs_near) & (hs_near > 0)
+    hs_off, tp_off, dir_off, hs_near = hs_off[ok], tp_off[ok], dir_off[ok], hs_near[ok]
+    n = len(hs_near)
+    terms = tuple(terms)
+    if n < 3 * (len(terms) + 2):           # keep at least ~3 storms per coefficient
+        terms = ("hs", "dir") if n >= 12 else ("hs",)
+    X = _design(hs_off, tp_off, dir_off, terms)
+    y = np.log(hs_near)
+    coef, *_ = np.linalg.lstsq(X, y, rcond=None)
+    # leave-one-out residuals via the hat matrix
+    H = X @ np.linalg.pinv(X.T @ X) @ X.T
+    res = y - X @ coef
+    loo = res / np.clip(1 - np.diag(H), 1e-6, None)
+    sigma = float(np.sqrt(np.mean(loo ** 2)))
+    r2 = float(1 - np.sum(res ** 2) / max(np.sum((y - y.mean()) ** 2), 1e-12))
+    return Transfer(point, coef, terms, sigma, r2, n, (float(hs_off.min()), float(hs_off.max())))
+
+
+def select_storms(hs, tp, dirn, n_top: int = 30, n_dir: int = 8, n_mid: int = 4,
+                  dir_bins=(150, 195, 215, 235, 255, 300)):
+    """Indices (into the storm list) of the storms to run in SWAN.
+
+    ``n_top`` largest storms by offshore Hs; then up to ``n_dir`` more, the largest storm
+    of each direction bin not yet represented twice; then ``n_mid`` moderate storms
+    (around the median storm) spread over direction, so the fit also sees smaller seas.
+    """
+    hs, tp, d = (np.asarray(v, float) for v in (hs, tp, dirn))
+    order = np.argsort(hs)[::-1]
+    chosen = list(order[:n_top])
+    edges = np.asarray(dir_bins, float)
+    for _ in range(2):
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            if len(chosen) >= n_top + n_dir:
+                break
+            inbin = [i for i in order if lo <= d[i] < hi]
+            have = [i for i in chosen if lo <= d[i] < hi]
+            if len(have) < 2:
+                extra = [i for i in inbin if i not in chosen]
+                if extra:
+                    chosen.append(extra[0])
+    rest = [i for i in order if i not in chosen]
+    if rest and n_mid:
+        mid = sorted(rest, key=lambda i: abs(hs[i] - np.median(hs)))[:max(4 * n_mid, n_mid)]
+        mid = sorted(mid, key=lambda i: d[i])
+        step = max(1, len(mid) // n_mid)
+        chosen += mid[::step][:n_mid]
+    return np.array(sorted(set(int(i) for i in chosen)))

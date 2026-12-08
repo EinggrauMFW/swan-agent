@@ -204,6 +204,15 @@ runners when you push a branch named `run/<anything>` with a `runs/` folder; see
 [docs/site-runs.md](docs/site-runs.md). `python -m swanagent.fetch era5|gmrt|tide`
 downloads the open data a request needs (ERA5 from ARCO on Google Cloud, GMRT, STOFS).
 
+#### Design waves (1-, 10-, 50-, 100-year Hs)
+
+`swanagent.extremes` fits annual maxima (GEV) and storm peaks over a threshold (GPD) with
+bootstrap intervals and draws a return-level plot (`pip install -e ".[extremes,plot]"`).
+`scripts/design_waves.py` takes a 40+ year ERA5 record (`python -m swanagent.fetch
+era5-record`), runs SWAN on GitHub only for a selection of its storms, fits an
+offshore-to-nearshore transfer per point and gives design values at every output point;
+see [docs/design-waves.md](docs/design-waves.md).
+
 ## Use it from Claude
 
 `skill/swan-wave-model/SKILL.md` is a Claude skill: copy the folder to `~/.claude/skills/`

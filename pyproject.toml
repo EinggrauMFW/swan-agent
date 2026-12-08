@@ -13,9 +13,10 @@ requires-python = ">=3.10"
 dependencies = ["numpy", "PyYAML"]
 
 [project.optional-dependencies]
-era5 = ["xarray", "pandas", "netCDF4", "zarr", "gcsfs"]
+era5 = ["xarray", "pandas", "netCDF4", "zarr", "gcsfs", "numcodecs"]
 plot = ["matplotlib>=3.7", "pillow"]
 tide = ["xarray", "netCDF4", "h5py", "fsspec", "s3fs", "scipy"]
+extremes = ["scipy"]
 test = ["pytest"]
 
 [project.scripts]

@@ -1,0 +1,29 @@
+# Template for the design-wave storm runs at Pelabuhan Ratu (scripts/design_waves.py).
+# Every selected ERA5 storm becomes one request: this file with its own name, time window
+# (36 h before the offshore peak to 12 h after) and ERA5 file. Same grids as
+# pelabuhanratu_nested.yaml (bay ~1.1 km, harbour nest ~165 m); no tide (mean sea level),
+# no map output, to keep each run near 5 minutes on a 4-core GitHub runner.
+name: storm
+title: "Pelabuhan Ratu design storm"
+coordinates: spherical
+domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution: 0.01}
+bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 2}}
+time: {start: 2024-03-10T12:00, end: 2024-03-12T12:00, step: 20 min, output: 1 hr}
+wind: {era5: ../data/era5_storm.nc}
+waves: {era5: ../data/era5_storm.nc, spacing: 0.25, sides: [S, E, W]}
+map: false
+points:
+  - {name: OFFSHORE, lon: 106.2504, lat: -7.5501}
+  - {name: BAYCENTRE, lon: 106.3295, lat: -7.1502}
+  - {name: UJUNGGENT, lon: 106.3878, lat: -7.3765}
+nests:
+  - name: harb
+    domain: {origin: [106.38, -7.13], length: [0.22, 0.19], resolution: 0.0015}
+    bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 1}}
+    map: false
+    points:
+      - {name: PRATU_PORT, lon: 106.535, lat: -6.9997}      # ~20 m, off the harbour entrance
+      - {name: PORT_SHORE, lon: 106.535, lat: -6.9860}      # ~8 m, off the beach east of the port
+      - {name: CIMAJA, lon: 106.48, lat: -6.9777}           # ~21 m
+      - {name: CIMAJA_SHORE, lon: 106.48, lat: -6.9655}     # ~8 m, Cimaja surf break
+      - {name: CISOLOK, lon: 106.4504, lat: -6.9613}        # ~13 m
