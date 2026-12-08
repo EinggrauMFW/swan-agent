@@ -1,0 +1,115 @@
+# swan-agent
+
+Run the [SWAN](https://swanmodel.sourceforge.io/) spectral wave model from a short YAML
+request and get back a checked run and a plain wave summary (Hs, period, direction) at the
+points you care about. Built to be driven by Claude through the included skill, but it is an
+ordinary Python package and CLI.
+
+```
+site request (YAML) --swanagent.request--> swangen spec --swangen--> .swn --swan_runner--> SWAN 41.51
+      --swancheck--> PASS / WARN / FAIL --swanagent.summary--> Hs, period, direction at your points
+```
+
+| Package | What it does |
+|---|---|
+| `swanagent` | The pipeline and CLI: request -> spec -> run -> check -> summary; data providers (depth, wind, boundary waves); benchmark harness |
+| `swangen` | Writes a SWAN command file (`.swn`) from a YAML spec, in SWAN's command order, and validates it against the user manual |
+| `swan_runner` | Runs `swan.exe` the way `swanrun` does and parses `.prt`, TABLE and SPEC output |
+| `swancheck` | Checks a run: normal end, errors, convergence, outputs present, and Hs/Tm01 vs reference, analytical or buoy data |
+
+## Install
+
+Needs Python 3.10+ and a SWAN executable.
+
+```bash
+git clone https://github.com/EinggrauMFW/swan-agent && cd swan-agent
+pip install -e ".[test]"          # add ,era5 for the ERA5 wind/boundary providers
+```
+
+### SWAN itself
+
+SWAN is not bundled. Download the 41.51 source (`swan4151.tar.gz`) from the
+[SWAN download page](https://swanmodel.sourceforge.io/download/download.htm), install
+`gfortran`, `make` and `perl` (`apt install gfortran make perl`, or `brew install gcc`), then:
+
+```bash
+scripts/build_swan.sh swan4151.tar.gz          # serial build; 'omp' or 'mpi' as 2nd argument
+```
+
+This installs `swan.exe` to `~/.local/share/swanagent/bin/` (or `$SWANAGENT_HOME/bin`), where
+swanagent finds it. A `swan.exe` on your `PATH` or `SWAN_EXE=/path/to/swan.exe` also works.
+Tested with SWAN 41.51AB built with gfortran 13 on Ubuntu 24.04.
+
+## Use
+
+```bash
+swanagent request examples/sloping_beach.yaml -o runs/beach   # plain request -> run -> report
+swanagent spec    examples/sloping_beach.yaml -o tmp/          # show the spec and assumptions only
+swanagent run  SPEC.yaml -o runs/x --inputs DIR                # full swangen spec
+swanagent swn  FILE.swn  -o runs/x --inputs DIR                # existing command file
+swanagent summary runs/beach                                   # re-print a report
+swangen spec.yaml -o out.swn                                   # just write the .swn
+swancheck check RUN_DIR --case refrac --ref REF_DIR            # just check a run
+```
+
+Every run folder ends with `outcome.json` (all stages, machine readable) and `report.txt`.
+Exit code 1 when anything failed; `--json` prints the outcome instead of the text.
+From Python: `from swanagent.pipeline import run_request, run_spec`.
+
+### Request format
+
+```yaml
+name: beach1                       # <= 16 chars, used for file names
+domain: {origin: [0, 0], length: [4000, 2000], resolution: 50, angle: 0}   # metres
+bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15} or {file: {...}}
+water_level: 0.3                   # optional, m above datum
+waves: {hs: 2.0, tp: 10, dir: 250, spread: 25, gamma: 3.3, sides: auto}   # or {file: spectra.bnd}
+wind: {speed: 12, dir: 260}        # optional
+physics: coastal                   # coastal | ocean | swell | propagation | a swangen physics dict
+points: [{name: P1, x: 2000, y: 1000}]
+transects: [{name: T1, start: [0, 1000], end: [4000, 1000], n: 80}]
+map: true                          # whole-grid table, for plots
+```
+
+Directions are nautical, *coming from*, clockwise from north. Depth is positive below
+datum, negative on land. Every choice the builder makes (grid, spectral grid, boundary
+sides, physics) is listed as an `assumption:` line in the report.
+
+The simple request format is cartesian and stationary. Spherical, non-stationary runs with
+ERA5 forcing and GMRT/GEBCO bathymetry are built as full swangen specs using the providers in
+`swanagent/providers.py` (`ElevationGrid`, `ERA5WindFile`, `ERA5BoundaryTPAR`).
+
+## Use it from Claude
+
+`skill/swan-wave-model/SKILL.md` is a Claude skill: copy the folder to `~/.claude/skills/`
+(Claude Code) or upload it as a skill in Claude. Claude then turns a plain-language ask
+("what are the waves at the harbour mouth for a 3 m swell from the south-west?") into a
+request, runs it and reports the result with its assumptions.
+
+## Tests and benchmarks
+
+```bash
+pytest -q
+```
+
+Without SWAN and test data, 22 tests run (generator, request builder, checker on synthetic
+data). Two more groups switch on by themselves:
+
+- with a SWAN executable: two small end-to-end SWAN runs;
+- with `SWAN_REPO` pointing at a folder holding the SWAN test-case tarballs (`refrac.tar.gz`,
+  `shoal.tar.gz`, `slancur.tar.gz`, `ring.tar.gz`, `haringvliet.tar.gz`, `f32harin.tar.gz`,
+  from the SWAN test bench, not included here): byte-for-byte `.swn` regeneration of the 11
+  test-bench command files and the checker on the reference outputs.
+
+`SWAN_REPO=... swanagent bench -o runs/bench` runs all 12 test-bench runs through the full
+pipeline (about 8 minutes). Last result: 10 PASS, 2 WARN, 0 FAIL; see
+[docs/benchmarks.md](docs/benchmarks.md). The two warnings are the Haringvliet field runs,
+which differ from their 41.41 reference outputs because SWAN 41.51 changed the GEN3 and TRIAD
+defaults; they are within 25% of the buoy measurements.
+
+## Licence
+
+This repository is licensed under the GNU GPL v3 or later (see `LICENSE`). SWAN is developed
+by Delft University of Technology and distributed under its own GPL terms; it is not
+included here and runs as a separate program. The swangen specs in `src/swangen/specs/`
+describe the SWAN test-bench cases; cite SWAN as its developers ask when you publish results.

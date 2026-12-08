@@ -1,0 +1,62 @@
+# SWAN field case F31 run 4 of 4 (Haringvliet, 24:00 UTC). Recreates f31har04.swn.
+project: {name: F31har04, nr: F31}
+set: {level: '2.10'}
+grid:
+  type: regular
+  origin: [6960.2, 0]
+  angle: 0
+  length: [14789.8, 22000]
+  cells: [98, 88]
+  spectrum: {circle: true, mdc: 36, flow: 0.0521, fhigh: 1, msc: 31}
+inputs:
+- quantity: bottom
+  grid:
+    origin: [0, 0]
+    angle: 0
+    cells: [87, 116]
+    spacing: [250, 250]
+    exception: -99
+  read: {fac: 1, file: f31hari.bot, idla: 3, nhedf: 0, format: free}
+wind: {speed: 15, dir: 8.8}
+boundary:
+  conditions:
+  - side: W
+    direction: ccw
+    constant: {file: f31har04.bnd, seq: 1}
+physics: {gen: 3, breaking: true, friction: true, triad: true}
+outputs:
+- points: {name: buoy, file: f31hari.loc}
+  requests:
+  - table:
+      header: null
+      quantities: [XP, YP, DEP, HS, TM01, RTP]
+  - table:
+      header: null
+      quantities: [XP, YP, DIR, DSPR, WLEN]
+  - table:
+      header: false
+      file: f31har04.tab
+      quantities: [XP, YP, DEP, HS, TM01, RTP]
+  - specout: {dim: 1d, file: f31har04.spc}
+  - table:
+      header: true
+      file: f31har04.tbl
+      quantities: [HS, RTP, TM01, TM02, FSPR]
+  layout: {align: true, align_location: false}
+test: {itest: 1, itrace: 0}
+compute: {}
+layout:
+  keywords: {BOUNDSPEC: BOU, BREAKING: BREA, FRICTION: FRIC}
+  readinp_gap: 1
+  banners: {heading: '*************************HEADING************************', input: '********************MODEL
+      INPUT*************************', output: '*************************************************************'}
+  notes:
+  - [' Field case: The Haringvliet test 4 of 4', ' test 1 Time of simulation: 21:00 UTC  on October 14, 1982', ' test
+      2 Time of simulation: 22:00 UTC  on October 14, 1982', ' test 3 Time of simulation: 23:00 UTC  on October
+      14, 1982', ' test 4 Time of simulation: 24:00 UTC  on October 14, 1982']
+  - [' Date of simulation: 24:00 UTC']
+  - [' WL   = + 2.10', ' Hs   = 3.53 m', ' Tm01 = 6.9 s', ' Tp   = 8.3 s']
+  - [' --|--------------------------------------------------------------|--', '   | This SWAN input file is part
+      of the bench mark tests for     |', '   | SWAN.                                                        |',
+    ' --|--------------------------------------------------------------|--']
+  trailing_blank: true

@@ -1,0 +1,59 @@
+# SWAN test bench case A33 (slanting current). Recreates a33curs.swn.
+project: {name: a33curs, nr: A33}
+
+grid:
+  type: regular
+  origin: [0, 0]
+  angle: 0
+  length: [16000, 4000]
+  cells: [25, 100]
+  spectrum: {sector: [60, 140], mdc: 80, flow: 0.05, fhigh: 0.25, msc: 40}
+
+inputs:
+  - quantity: bottom
+    grid: {origin: [0, 0], angle: 0, cells: [1, 1], spacing: [16000, 4000]}
+    read: {fac: 1, file: a33curs.bot, idla: 1, nhedf: 0, format: free}
+  - quantity: current
+    grid: {origin: [0, 0], angle: 0, cells: [1, 1], spacing: [16000, 4000]}
+    read: {fac: 1, file: a33curs.cur, idla: 1, nhedf: 1, format: free}
+
+boundary:
+  shape: {spectrum: gauss, sigfr: 0.01, period: peak, dspr: power}
+  conditions:
+    - {side: S, direction: ccw, constant: {hs: 1, per: 10, dir: 120, dd: 500}}
+
+physics:
+  switch_off: [breaking, quadrupl]
+
+outputs:
+  - curve: {name: LINE1, start: [8000, 0], segments: [[100, 8000, 4000]]}
+    requests:
+      - table: {header: true, quantities: [DIST, HS, TM01, DIR, DEP, RTP, DSPR]}
+      - table: {header: false, file: a33cur01.tab, quantities: [DIST, HS, TM01, DIR, DEP, RTP]}
+  - points: {name: loc, file: a33curs.loc}
+    requests:
+      - specout: {dim: 1d, file: a33cur01.spc}
+      - table: {header: true, file: a33cur01.tbl, quantities: [HS, RTP, TM01, TM02, FSPR]}
+    layout: {align: true, align_location: false}
+
+test: {itest: 1, itrace: 0}
+compute: {}
+
+layout:
+  keywords: {BOUND: BOU}
+  inputs_order: grids_first
+  readinp_gap: 1
+  readinp_quantity_width: 8
+  blank_lines_before_output: 1
+  banners:
+    heading: "*************HEADING****************************************"
+    input: "***********MODEL INPUT*********************************"
+    output: "************ OUTPUT REQUESTS *************************"
+  notes:
+    - [" Test current-induced shoaling and refraction in case of",
+       " slanting current"]
+    - [" --|--------------------------------------------------------------|--",
+       "   | This SWAN input file is part of the bench mark tests for     |",
+       "   | SWAN.                                                        |",
+       " --|--------------------------------------------------------------|--"]
+  trailing_blank: true

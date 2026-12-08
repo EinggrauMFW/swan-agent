@@ -1,0 +1,55 @@
+# SWAN test case: ring vortex (wave-current interaction, QC scattering). Recreates ring.swn
+# command for command (banners differ, so not byte exact).
+project: {name: ring002, nr: R02}
+
+grid:
+  type: regular
+  origin: [0, -4000]
+  angle: 0
+  length: [4000, 8000]
+  cells: [80, 160]
+  spectrum: {sector: [-40, 40], mdc: 40, flow: 0.005, fhigh: 0.085, msc: 45}
+
+inputs:
+  - quantity: bottom
+    grid: {origin: [0, -4000], angle: 0, cells: [1, 1], spacing: [4000, 8000]}
+    read: {fac: 10, file: ring.bot, idla: 1, nhedf: 0, format: free}
+  - quantity: current
+    grid: {origin: [0, -4000], angle: 0, cells: [160, 320], spacing: [25, 25]}
+    read: {fac: 1, file: ring.cur, idla: 3, nhedf: 0, format: free}
+
+boundary:
+  conditions:
+    - {side: W, direction: ccw, constant: {file: ring.spc}}
+
+physics:
+  switch_off: [quadrupl, wcapping, breaking, refrac]
+  scattering:
+    iqcm: 2
+    comment: ["QC scattering source term including", "wave-current interaction, current refraction and Doppler shift",
+              "note: because of uniform bed, the associated scattering", "is excluded from computation ..."]
+
+outputs:
+  - curve: {name: A, start: [1000, -2000], segments: [[80, 1000, 2000]]}
+    requests: [{table: {header: true, file: sectA.tab, quantities: [YP, HS, DSPR]}}]
+    layout: {align: true}
+  - curve: {name: B, start: [2000, -2000], segments: [[80, 2000, 2000]]}
+    requests: [{table: {header: true, file: sectB.tab, quantities: [YP, HS, DSPR]}}]
+    layout: {align: true}
+  - curve: {name: C, start: [3000, -2000], segments: [[80, 3000, 2000]]}
+    requests: [{table: {header: true, file: sectC.tab, quantities: [YP, HS, DSPR]}}]
+    layout: {align: true}
+  - curve: {name: D, start: [4000, -2000], segments: [[80, 4000, 2000]]}
+    requests: [{table: {header: true, file: sectD.tab, quantities: [YP, HS, DSPR]}}]
+    layout: {align: true}
+  - predefined: COMPGRID
+    requests: [{block: {header: false, file: interference.vtk, quantities: [DEP, VEL, HS]}}]
+
+test: {itest: 1, itrace: 0}
+compute: {}
+
+layout:
+  keywords: {BOUNDSPEC: BOU}
+  physics_order: [off:quadrupl, off:wcapping, off:breaking, scattering, off:refrac]
+  physics_breaks: [scattering, off:refrac]
+  outputs_order: locations_first

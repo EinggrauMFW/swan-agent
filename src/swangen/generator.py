@@ -1,0 +1,661 @@
+"""Generate a SWAN command file (.swn) from a structured spec.
+
+The spec is a plain dict (usually loaded from YAML). Semantic content lives in
+the top-level sections (project, grid, inputs, boundary, physics, numerics,
+outputs, test, compute). Everything that only changes how the file looks
+(comment banners, notes, keyword spellings, column alignment) lives under
+`layout`, so it can be dropped without changing what SWAN computes.
+
+Command order follows swanuse.pdf section 4.2:
+  (a) start-up  (b) comp. grid  (c) input fields  (d) boundary/initial
+  (e) physics   (f) numerics    (g)+(h) output     (i) TEST   (j) lock-up
+Blocks (f) and (i) may go anywhere before (j); we put them in the place the
+SWAN test bench uses.
+"""
+from __future__ import annotations
+
+from .keywords import COMMANDS, SUBWORDS, OFF_PROCESSES, is_abbrev, check_quantity
+
+
+class SpecError(ValueError):
+    pass
+
+
+# --------------------------------------------------------------------------
+# value formatting
+# --------------------------------------------------------------------------
+
+def R(x) -> str:
+    """Real number, Fortran style: 20000.0 -> '20000.', 0.05 -> '0.05'.
+    A number given as a string (e.g. "0.30") is checked and written as is."""
+    if isinstance(x, str):
+        try:
+            float(x)
+        except ValueError:
+            raise SpecError(f"expected a number, got {x!r}")
+        return x
+    x = float(x)
+    if x.is_integer() and abs(x) < 1e15:
+        return f"{int(x)}."
+    return repr(x)
+
+
+def I(x) -> str:
+    """Integer number."""
+    if isinstance(x, float) and not x.is_integer():
+        raise SpecError(f"expected an integer, got {x}")
+    return str(int(x))
+
+
+def Q(s, maxlen=None, what="string") -> str:
+    s = str(s)
+    if "'" in s:
+        raise SpecError(f"{what} may not contain a quote: {s!r}")
+    if maxlen is not None and len(s) > maxlen:
+        raise SpecError(f"{what} {s!r} is longer than {maxlen} characters")
+    return f"'{s}'"
+
+
+def FNAME(s) -> str:
+    return Q(s, 36, "file name")          # manual 4.3: max 36 characters
+
+
+def SNAME(s) -> str:
+    return Q(s, 8, "location name")       # manual 4.6.1: max 8 characters
+
+
+# --------------------------------------------------------------------------
+# the generator
+# --------------------------------------------------------------------------
+
+def comments(item) -> list:
+    """Comment lines ('$ ...') to write just before a command."""
+    c = (item or {}).get("comment") if isinstance(item, dict) else None
+    if not c:
+        return []
+    return ["$ " + ln if ln else "$" for ln in ([c] if isinstance(c, str) else c)]
+
+
+class Generator:
+    def __init__(self, spec: dict):
+        self.spec = spec
+        self.layout = spec.get("layout", {}) or {}
+        self.kw_over = self.layout.get("keywords", {}) or {}
+        self.warnings: list[str] = []
+        self.names: set[str] = set()
+        self.grid_type = None
+        top = {"project", "set", "mode", "coordinates", "grid", "inputs", "wind",
+               "boundary", "physics", "numerics", "outputs", "test", "compute", "layout"}
+        bad = [k for k in spec if k not in top]
+        if bad:
+            raise SpecError(f"unknown top-level keys {bad} (note: YAML reads a bare "
+                            f"off/on/no/yes as a boolean)")
+        phys = {"gen", "breaking", "friction", "triad", "scattering", "switch_off"}
+        bad = [k for k in (spec.get("physics") or {}) if k not in phys]
+        if bad:
+            raise SpecError(f"unknown physics keys {bad}; allowed {sorted(phys)}")
+        for cmd, word in self.kw_over.items():
+            table = COMMANDS if cmd in COMMANDS else SUBWORDS if cmd in SUBWORDS else None
+            if table is None:
+                raise SpecError(f"layout.keywords: unknown keyword {cmd}")
+            if not is_abbrev(word, table[cmd][0]):
+                raise SpecError(f"layout.keywords: {word!r} is not a valid "
+                                f"spelling of {table[cmd][0]}")
+
+    def kw(self, cmd: str) -> str:
+        return self.kw_over.get(cmd, COMMANDS[cmd][1])
+
+    def sub(self, word: str) -> str:
+        """Spelling of an option keyword (e.g. CONSTANT -> CON)."""
+        return self.kw_over.get(word, SUBWORDS[word][1])
+
+    # -- (a) start-up ------------------------------------------------------
+    def project(self):
+        p = self.spec.get("project")
+        if not p or "nr" not in p:
+            raise SpecError("project.nr is required (PROJECT command)")
+        parts = [self.kw("PROJECT"), Q(p.get("name", ""), 16, "project name"),
+                 Q(p["nr"], 4, "project nr")]
+        lines = [" ".join(parts)]
+        for t in p.get("titles", [])[:3]:
+            lines.append(f"        {Q(t, 72, 'title')}")
+        if len(p.get("titles", [])) > 3:
+            raise SpecError("at most 3 project titles")
+        return lines
+
+    def startup(self):
+        out = []
+        s = self.spec.get("set")
+        if s:
+            words = [self.kw("SET")]
+            for key in ("level", "nor", "depmin", "maxmes", "maxerr", "grav",
+                        "rho", "cdcap", "inrhog", "hsrerr"):
+                if key in s:
+                    fmt = I if key in ("maxmes", "maxerr", "inrhog") else R
+                    words += [key.upper(), fmt(s[key])]
+            conv = s.get("convention")
+            if conv:
+                if conv not in ("nautical", "cartesian"):
+                    raise SpecError("set.convention must be nautical|cartesian")
+                words.append("NAUTICAL" if conv == "nautical" else "CARTESIAN")
+            out.append(" ".join(words))
+        m = self.spec.get("mode")
+        if m:
+            words = [self.kw("MODE")]
+            words.append("NONSTATIONARY" if m.get("nonstationary") else "STATIONARY")
+            words.append("ONEDIMENSIONAL" if m.get("dim", 2) == 1 else "TWODIMENSIONAL")
+            out.append(" ".join(words))
+        c = self.spec.get("coordinates")
+        if c:
+            if c not in ("cartesian", "spherical"):
+                raise SpecError("coordinates must be cartesian|spherical")
+            out.append(f"{self.kw('COORD')} {c.upper()}")
+        return out
+
+    # -- (b) computational grid ---------------------------------------------
+    def grid(self):
+        g = self.spec.get("grid")
+        if not g:
+            raise SpecError("grid is required (CGRID command)")
+        typ = g.get("type", "regular")
+        words = [self.kw("CGRID")]
+        if typ == "regular":
+            ox, oy = g.get("origin", [0, 0])
+            lx, ly = g["length"]
+            mx, my = g["cells"]
+            words += [R(ox), R(oy), R(g.get("angle", 0)), R(lx), R(ly), I(mx), I(my)]
+            self.grid_type = "regular"
+        elif typ == "unstructured":
+            words.append("UNSTRUCTURED")
+            self.grid_type = "unstructured"
+        elif typ == "curvilinear":
+            mx, my = g["cells"]
+            words += ["CURVILINEAR", I(mx), I(my)]
+            self.grid_type = "curvilinear"
+        else:
+            raise SpecError(f"grid.type {typ!r} unknown")
+        sp = g["spectrum"]
+        if "sector" in sp:
+            d1, d2 = sp["sector"]
+            words += ["SECTOR", R(d1), R(d2)]
+        else:
+            words.append("CIRCLE")
+        words.append(I(sp["mdc"]))
+        if "flow" in sp:
+            words.append(R(sp["flow"]))
+        if "fhigh" in sp:
+            words.append(R(sp["fhigh"]))
+        if "msc" in sp:
+            words.append(I(sp["msc"]))
+        if "flow" not in sp and not ("fhigh" in sp and "msc" in sp):
+            raise SpecError("spectrum needs flow, or fhigh and msc")
+        lines = [" ".join(words)]
+        rd = g.get("read")
+        if typ == "unstructured":
+            if not rd:
+                raise SpecError("unstructured grid needs grid.read (READGRID UNSTRUC)")
+            fmt = rd.get("format", "adcirc")
+            if fmt.upper() not in ("ADCIRC", "TRIANGLE", "EASYMESH"):
+                raise SpecError("grid.read.format must be adcirc|triangle|easymesh")
+            w = [self.kw("READGRID"), "UNSTRUCTURED", fmt]
+            if fmt.upper() != "ADCIRC" or rd.get("file"):
+                w.append(FNAME(rd["file"]))
+            lines.append(" ".join(w))
+        elif typ == "curvilinear":
+            if not rd:
+                raise SpecError("curvilinear grid needs grid.read (READGRID COOR)")
+            lines.append(" ".join([self.kw("READGRID"), "COORDINATES",
+                                   R(rd.get("fac", 1)), FNAME(rd["file"]),
+                                   I(rd.get("idla", 1)), I(rd.get("nhedf", 0)),
+                                   rd.get("format", "free").upper()]))
+        elif rd:
+            raise SpecError("grid.read is only for unstructured/curvilinear grids")
+        return lines
+
+    # -- (c) input fields ---------------------------------------------------
+    INPUT_QUANTITIES = {"bottom": "BOTTOM", "wlevel": "WLEVEL", "current": "CURRENT",
+                        "friction": "FRICTION", "wind": "WIND", "vx": "VX", "vy": "VY",
+                        "wx": "WX", "wy": "WY", "nplants": "NPLANTS", "aice": "AICE",
+                        "hice": "HICE"}
+
+    def inputs(self):
+        groups = []
+        grids, reads, cmts = [], [], []
+        seen_bottom = False
+        gap = " " * int(self.layout.get("readinp_gap", 2))
+        for inp in self.spec.get("inputs", []):
+            q = inp["quantity"]
+            if q not in self.INPUT_QUANTITIES:
+                raise SpecError(f"inputs: unknown quantity {q!r}")
+            kwq = self.INPUT_QUANTITIES[q]
+            seen_bottom |= q == "bottom"
+            ig = inp["grid"]
+            w = [self.kw("INPGRID"), kwq]
+            if ig.get("type", "regular") == "regular":
+                ox, oy = ig.get("origin", [0, 0])
+                mx, my = ig["cells"]
+                dx, dy = ig["spacing"]
+                w += [R(ox), R(oy), R(ig.get("angle", 0)), I(mx), I(my), R(dx), R(dy)]
+            elif ig["type"] == "unstructured":
+                w.append("UNSTRUCTURED")
+            else:
+                raise SpecError(f"inputs: grid type {ig['type']!r} not supported")
+            if "exception" in ig:
+                w += [self.sub("EXCEPTION"), R(ig["exception"])]
+            ns = inp.get("nonstat")
+            if ns:
+                w += ["NONSTAT", ns["start"], R(ns["step"]), ns.get("unit", "HR").upper(),
+                      ns["end"]]
+            rd = inp["read"]
+            qw = int(self.layout.get("readinp_quantity_width", 0))
+            r = [self.kw("READINP"), kwq.ljust(qw), R(rd.get("fac", 1)), FNAME(rd["file"])]
+            tail = [I(rd.get("idla", 1)), I(rd.get("nhedf", 0))]
+            if "nhedt" in rd:
+                tail.append(I(rd["nhedt"]))
+            if "nhedvec" in rd:
+                tail.append(I(rd["nhedvec"]))
+            tail.append(rd.get("format", "free").upper())
+            # test-bench convention: two spaces between file name and idla
+            grids.append(" ".join(w))
+            reads.append(" ".join(r) + gap + " ".join(tail))
+            cmts.append(comments(inp))
+        if not seen_bottom:
+            raise SpecError("inputs: a bottom grid is required")
+        if self.layout.get("inputs_order", "pairs") == "pairs":
+            for c, g_, r_ in zip(cmts, grids, reads):
+                groups.append(c + [g_, r_])
+        else:      # all INPGRIDs, then all READINPs (still READINP after INPGRID)
+            groups.append(sum(cmts, []) + grids + reads)
+        wind = self.spec.get("wind")
+        if wind:
+            groups.append(comments(wind) +
+                          [f"{self.kw('WIND')} {R(wind['speed'])} {R(wind['dir'])}"])
+        return groups
+
+    # -- (d) boundary -------------------------------------------------------
+    def boundary(self):
+        b = self.spec.get("boundary")
+        if not b:
+            return []
+        lines = []
+        sh = b.get("shape")
+        if sh:
+            w = [self.kw("BOUND"), "SHAPE"]
+            s = sh.get("spectrum", "jonswap").lower()
+            if s == "jonswap":
+                w += ["JONSWAP", R(sh.get("gamma", 3.3))]
+            elif s == "pm":
+                w.append("PM")
+            elif s == "gauss":
+                w += ["GAUSS", R(sh["sigfr"])]
+            elif s == "bin":
+                w.append("BIN")
+            elif s == "tma":
+                w += ["TMA", R(sh.get("gamma", 3.3)), R(sh["d"])]
+            else:
+                raise SpecError(f"boundary.shape.spectrum {s!r} unknown")
+            w.append(sh.get("period", "peak").upper())
+            w += ["DSPR", sh.get("dspr", "power").upper()]
+            lines.append(" ".join(w))
+        for c in b.get("conditions", []):
+            lines += comments(c)
+            w = [self.kw("BOUNDSPEC")]
+            if "side" in c:
+                side = c["side"]
+                if isinstance(side, int):
+                    if self.grid_type != "unstructured":
+                        raise SpecError("numeric boundary side is for unstructured grids")
+                    w += ["SIDE", I(side)]
+                else:
+                    if str(side).upper() not in ("N", "NW", "W", "SW", "S", "SE", "E", "NE",
+                                                 "NORTH", "WEST", "SOUTH", "EAST"):
+                        raise SpecError(f"boundary side {side!r} unknown")
+                    w += ["SIDE", str(side).upper()]
+                w.append(c.get("direction", "ccw").upper())
+            elif "segment" in c:
+                seg = c["segment"]
+                w += ["SEGMENT", "XY"] + [f"{R(x)} {R(y)}" for x, y in seg]
+            else:
+                raise SpecError("boundary condition needs side or segment")
+            if "constant" in c:
+                p = c["constant"]
+                if "file" in p:
+                    w += [self.sub("CONSTANT"), "FILE", FNAME(p["file"])]
+                    if "seq" in p:
+                        w.append(I(p["seq"]))
+                else:
+                    w += [self.sub("CONSTANT"), "PAR", R(p["hs"]), R(p["per"]), R(p["dir"]), R(p["dd"])]
+            elif "variable" in c and c["variable"] and "file" in c["variable"][0]:
+                # VARIABLE FILE len 'fname' seq ... (TPAR or spectral files per point)
+                w += [self.sub("VARIABLE"), "FILE"]
+                for p in c["variable"]:
+                    w += [R(p["len"]), FNAME(p["file"]), I(p.get("seq", 1))]
+            elif "variable" in c:
+                w += [self.sub("VARIABLE"), "PAR"]
+                for p in c["variable"]:
+                    w += [R(p["len"]), R(p["hs"]), R(p["per"]), R(p["dir"]), R(p["dd"])]
+            else:
+                raise SpecError("boundary condition needs constant or variable")
+            lines.append(" ".join(w))
+        if b.get("conditions") and not sh:
+            self.warnings.append("no BOUND SHAPE given: SWAN uses JONSWAP 3.3, PEAK, "
+                                 "DSPR POWER")
+        return [lines] if lines else []
+
+    # -- (e) physics --------------------------------------------------------
+    def physics(self):
+        ph = self.spec.get("physics") or {}
+        lines = []
+        keyed = []          # (key, lines) so layout.physics_order can reorder them
+        gen = ph.get("gen")
+        if gen:
+            if not isinstance(gen, dict):
+                gen = {"generation": gen}
+            g = int(gen.get("generation", 3))
+            if g not in (1, 2, 3):
+                raise SpecError("physics.gen.generation must be 1, 2 or 3")
+            w = [f"GEN{g}"]
+            f = gen.get("formulation")
+            if f:
+                if g != 3 or f.upper() not in ("KOMEN", "JANSSEN", "WESTHUYSEN", "ST6"):
+                    raise SpecError(f"physics.gen.formulation {f!r} not supported")
+                w.append(f.upper())
+            if gen.get("drag"):
+                if gen["drag"].upper() not in ("WU", "FIT"):
+                    raise SpecError("physics.gen.drag must be wu or fit")
+                w += ["DRAG", gen["drag"].upper()]
+            lines.append(" ".join(w))
+        br = ph.get("breaking")
+        if br:
+            w = [self.kw("BREAKING")]
+            if isinstance(br, dict) and ("alpha" in br or "gamma" in br):
+                w += ["CONSTANT", R(br.get("alpha", 1.0)), R(br.get("gamma", 0.73))]
+            lines.append(" ".join(w))
+        fr = ph.get("friction")
+        if fr:
+            fr = fr if isinstance(fr, dict) else {}
+            t = fr.get("type", "").upper()
+            if t not in ("", "JONSWAP", "COLLINS", "MADSEN", "RIPPLES"):
+                raise SpecError(f"physics.friction.type {t!r} unknown")
+            w = [self.kw("FRICTION")] + ([t] if t else [])
+            if t == "JONSWAP" and "cfjon" in fr:
+                w += ["CONSTANT", R(fr["cfjon"])]
+            elif t == "COLLINS" and "cfw" in fr:
+                w.append(R(fr["cfw"]))
+            elif t == "MADSEN" and "kn" in fr:
+                w.append(R(fr["kn"]))
+            lines.append(" ".join(w))
+        if ph.get("triad"):
+            lines.append(self.kw("TRIAD"))
+        def _key(ln):
+            w = ln.split()[0].upper()
+            return ("gen" if w.startswith("GEN") else "breaking" if w.startswith("BRE")
+                    else "friction" if w.startswith("FRI") else "triad")
+        keyed = [(_key(ln), [ln]) for ln in lines]
+        sc = ph.get("scattering")
+        if sc:
+            sc = sc if isinstance(sc, dict) else {}
+            w = [self.kw("SCAT")]
+            if "iqcm" in sc:
+                w.append(I(sc["iqcm"]))
+            if "rfac" in sc:
+                w += ["GRID", R(sc["rfac"])]
+            if "alpha" in sc or "qmax" in sc:
+                w.append("TRUNC")
+                w += [R(sc[k]) for k in ("alpha", "qmax") if k in sc]
+            keyed.append(("scattering", comments(sc) + [" ".join(w)]))
+        for proc in ph.get("switch_off", []):
+            if proc not in OFF_PROCESSES:
+                raise SpecError(f"physics.switch_off: unknown process {proc!r}; "
+                                f"use one of {sorted(OFF_PROCESSES)}")
+            keyed.append((f"off:{proc}", [f"{self.kw('OFF')} {OFF_PROCESSES[proc][1]}"]))
+        order = self.layout.get("physics_order")
+        if order:
+            rank = {k: i for i, k in enumerate(order)}
+            keyed.sort(key=lambda kv: rank.get(kv[0], len(rank)))
+        # layout.physics_breaks: keys that start a new $-separated group
+        breaks = set(self.layout.get("physics_breaks", []))
+        groups, cur = [], []
+        for k, ls in keyed:
+            if k in breaks and cur:
+                groups.append(cur)
+                cur = []
+            cur += ls
+        if cur:
+            groups.append(cur)
+        lines = None
+        if ph.get("switch_off") and ph.get("gen") is None:
+            pass  # GEN3 is default; OFF after implicit GEN3 is what the test bench does
+        return groups
+
+    # -- (f) numerics -------------------------------------------------------
+    def numerics(self):
+        nm = self.spec.get("numerics")
+        if not nm:
+            return []
+        pre = []
+        if "prop" in nm:     # PROP BSBT | GSE | default higher-order (S&L / SORDUP)
+            pr = str(nm["prop"]).upper()
+            if pr not in ("BSBT",):
+                raise SpecError("numerics.prop: only BSBT is supported")
+            pre.append(f"PROP {pr}")
+        if set(nm) <= {"prop"}:
+            return [pre]
+        w = [self.kw("NUMERIC")]
+        if "accur" in nm:
+            self.warnings.append("NUMERIC ACCUR is the legacy stopping criterion; "
+                                 "41.51 defaults to STOPC")
+            w.append("ACCUR")
+            for k in ("drel", "dhoval", "dtoval"):
+                if k in (nm["accur"] or {}):
+                    w.append(R(nm["accur"][k]))
+            if "npnts" in (nm["accur"] or {}):
+                w.append(R(nm["accur"]["npnts"]))
+        if "stopc" in nm:
+            w.append("STOPC")
+            for k in ("dabs", "drel", "curvat", "npnts"):
+                if k in (nm["stopc"] or {}):
+                    w.append(R(nm["stopc"][k]))
+        if "stat" in nm:
+            w += ["STAT", I(nm["stat"]["mxitst"])]
+            if "alfa" in nm["stat"]:
+                w.append(R(nm["stat"]["alfa"]))
+        if "nonstat" in nm:
+            w += ["NONSTAT", I(nm["nonstat"]["mxitns"])]
+        return [pre + [" ".join(w)]]
+
+    # -- (g)+(h) output -----------------------------------------------------
+    def location(self, loc):
+        """Return slot lists for the location command."""
+        if "curve" in loc:
+            c = loc["curve"]
+            name = c["name"]
+            parts = [f"{R(c['start'][0])} {R(c['start'][1])}"]
+            for n, x, y in c["segments"]:
+                parts += [I(n), f"{R(x)} {R(y)}"]
+            # test-bench convention: two spaces between curve segments
+            return name, [self.kw("CURVE"), SNAME(name), None, None, "  ".join(parts)]
+        if "points" in loc:
+            p = loc["points"]
+            name = p["name"]
+            if "file" in p:
+                return name, [self.kw("POINTS"), SNAME(name), "FILE", FNAME(p["file"]), ""]
+            xy = " ".join(f"{R(x)} {R(y)}" for x, y in p["xy"])
+            return name, [self.kw("POINTS"), SNAME(name), None, None, xy]
+        if "frame" in loc:
+            f = loc["frame"]
+            name = f["name"]
+            ox, oy = f.get("origin", [0, 0])
+            lx, ly = f["length"]
+            mx, my = f["cells"]
+            body = " ".join([R(ox), R(oy), R(f.get("angle", 0)), R(lx), R(ly), I(mx), I(my)])
+            return name, [self.kw("FRAME"), SNAME(name), None, None, body]
+        if "predefined" in loc:            # 'BOTTGRID' / 'COMPGRID'
+            name = loc["predefined"]
+            if name not in ("BOTTGRID", "COMPGRID"):
+                raise SpecError("predefined location must be BOTTGRID or COMPGRID")
+            self.names.add(name)
+            return name, None
+        raise SpecError(f"output location needs curve/points/frame: {loc}")
+
+    @staticmethod
+    def _outtimes(r):
+        """OUTPUT tbeg delt unit for non-stationary runs."""
+        o = r.get("output")
+        if not o:
+            return []
+        return ["OUTPUT", str(o["start"]), R(o["step"]), o.get("unit", "HR").upper()]
+
+    def request(self, name, req):
+        if "table" in req:
+            t = req["table"]
+            hdr = t.get("header", True)
+            opt = {True: "HEAD", False: "NOHEAD", "indexed": "INDEXED", None: None}[hdr]
+            if hdr is False and "file" not in t:
+                raise SpecError("TABLE NOHEADER needs a file")
+            for q in t["quantities"]:
+                if not check_quantity(q):
+                    raise SpecError(f"unknown output quantity {q!r}")
+            return [self.kw("TABLE"), SNAME(name), opt,
+                    FNAME(t["file"]) if "file" in t else "", " ".join(t["quantities"] + self._outtimes(t))]
+        if "block" in req:
+            t = req["block"]
+            if self.grid_type == "unstructured" and name not in ("BOTTGRID", "COMPGRID") \
+                    and not t["file"].endswith(".mat"):
+                self.warnings.append("BLOCK output on an unstructured grid is normally .mat")
+            opt = "HEAD" if t.get("header", True) else "NOHEAD"
+            for q in t["quantities"]:
+                if not check_quantity(q):
+                    raise SpecError(f"unknown output quantity {q!r}")
+            rest = []
+            if "idla" in t:
+                rest += [self.sub("LAYOUT"), I(t["idla"])]
+            return [self.kw("BLOCK"), SNAME(name), opt, FNAME(t["file"]),
+                    " ".join(rest + t["quantities"] + self._outtimes(t))]
+        if "specout" in req:
+            s = req["specout"]
+            dim = {"1d": "SPEC1D", "2d": "SPEC2D"}[str(s.get("dim", "2d")).lower()]
+            rest = []
+            if s.get("relative"):
+                rest.append("REL")
+            rest += self._outtimes(s)
+            return [self.kw("SPECOUT"), SNAME(name), dim, FNAME(s["file"]), " ".join(rest)]
+        raise SpecError(f"unknown output request {req}")
+
+    def outputs(self):
+        groups = []
+        aligned = []
+        for loc in self.spec.get("outputs", []):
+            name, slots = self.location(loc)
+            self.names.add(name)
+            lay = loc.get("layout") or {}
+            al = bool(lay.get("align"))
+            rows = []     # (comment lines, slots, aligned?)
+            if slots:
+                rows.append((comments(loc), slots, al and lay.get("align_location", True)))
+            for i, r in enumerate(loc.get("requests", [])):
+                cm = comments(r) if slots or i else comments(loc) + comments(r)
+                rows.append((cm, self.request(name, r), al))
+            groups.append((bool(slots), rows))
+            aligned += [row for _, row, a in rows if a]
+        if self.layout.get("outputs_order") == "locations_first":
+            # all location commands, then all their requests (ring test style);
+            # predefined (COMPGRID/BOTTGRID) groups follow unchanged
+            located = [rows for has, rows in groups if has]
+            merged = [r[0] for r in located] + [x for r in located for x in r[1:]]
+            groups = ([merged] if merged else []) + [rows for has, rows in groups if not has]
+        else:
+            groups = [rows for _, rows in groups]
+        # column widths shared by all aligned groups
+        # command column is at least 6 wide (POINTS); names are not padded
+        width = [6 if aligned else 0, 0, 0, 0]
+        for row in aligned:
+            for i in (0, 2, 3):
+                if row[i] is not None:
+                    width[i] = max(width[i], len(row[i]))
+        out = []
+        for rows in groups:
+            lines = []
+            for cmt, row, al in rows:
+                lines += cmt
+                cells = []
+                if row[2] is None and row[3] == "":     # e.g. TABLE without HEAD/file
+                    row = row[:3] + [None] + row[4:]
+                for i, cell in enumerate(row):
+                    if cell is None:
+                        continue
+                    if al and i in (0, 2, 3) and not (i == 3 and cell == "" and row[4] == ""):
+                        cells.append(cell.ljust(width[i]))
+                    elif cell != "":
+                        cells.append(cell)
+                lines.append(" ".join(cells).rstrip())
+            out.append(lines)
+        return out
+
+    # -- (i) test, (j) lock-up ---------------------------------------------
+    def lockup(self):
+        lines = []
+        t = self.spec.get("test")
+        lines += comments(t)
+        if t:
+            lines.append(f"TEST {I(t.get('itest', 1))},{I(t.get('itrace', 0))}")
+        c = self.spec.get("compute", {}) or {}
+        if c.get("nonstationary") and c.get("stationary_start"):
+            # stationary spin-up at the start time, then the time loop
+            lines.append(f"{self.kw('COMPUTE')} STAT {c['start']}")
+        if c.get("nonstationary"):
+            lines.append(" ".join([self.kw("COMPUTE"), "NONSTAT", c["start"],
+                                   R(c["step"]), c.get("unit", "HR").upper(), c["end"]]))
+        else:
+            lines.append(self.kw("COMPUTE"))
+        if c.get("hotfile"):
+            lines.append(f"HOTFILE {FNAME(c['hotfile'])}")
+        lines.append(self.kw("STOP"))
+        return lines
+
+    # -- assembly -----------------------------------------------------------
+    def render(self) -> str:
+        L = self.layout
+        banners = L.get("banners", {}) or {}
+        heading = [self.project()]
+        for note in L.get("notes", []):
+            heading.append(["$" + line for line in note])
+        model = []
+        su = self.startup()
+        if su:
+            model.append(su)
+        model.append(self.grid())
+        model += self.inputs()
+        model += self.boundary()
+        model += self.physics()
+        model += self.numerics()
+        output = self.outputs() + [self.lockup()]
+        for _ in range(int(L.get("blank_lines_before_output", 0))):
+            model.append([])
+
+        sections = [
+            (banners.get("heading", "*************HEADING****************************************"), heading),
+            (banners.get("input", "***********MODEL INPUT**************************************"), model),
+            (banners.get("output", "************ OUTPUT REQUESTS *************************"), output),
+        ]
+        lines = []
+        for i, (banner, groups) in enumerate(sections):
+            if i:
+                lines.append("$")
+            lines += ["$" + banner, "$"]
+            for j, g in enumerate(groups):
+                if j:
+                    lines.append("$")
+                lines += g
+        if L.get("trailing_blank", False):
+            lines.append("$")
+        for ln in lines:
+            if len(ln) > 180:
+                raise SpecError(f"line longer than 180 characters: {ln[:60]}...")
+        return "\n".join(lines) + "\n"
+
+
+def generate(spec: dict) -> tuple[str, list[str]]:
+    g = Generator(spec)
+    text = g.render()
+    return text, g.warnings

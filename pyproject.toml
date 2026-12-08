@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "swan-agent"
+version = "0.1.0"
+description = "Run the SWAN spectral wave model from a plain YAML request: generate the command file, run SWAN, check the output, summarise the waves."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["numpy", "PyYAML"]
+
+[project.optional-dependencies]
+era5 = ["xarray", "pandas", "zarr", "gcsfs"]
+test = ["pytest"]
+
+[project.scripts]
+swanagent = "swanagent.cli:main"
+swangen = "swangen.__main__:main"
+swancheck = "swancheck.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+swangen = ["specs/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

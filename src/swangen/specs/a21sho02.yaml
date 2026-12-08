@@ -1,0 +1,60 @@
+# SWAN test bench case A21 run 2 (shoaling). Recreates a21sho02.swn.
+project: {name: A21sho02, nr: A21}
+grid:
+  type: unstructured
+  read: {format: TRIANGLE, file: a21shoa}
+  spectrum:
+    sector: [80, 100]
+    mdc: 80
+    flow: 0.05
+    fhigh: 0.25
+    msc: 40
+inputs:
+- quantity: bottom
+  grid:
+    origin: [0, 0]
+    angle: 0
+    cells: [1, 1]
+    spacing: [16000, 4000]
+  read: {fac: 1, file: a21shoa.bot, idla: 1, nhedf: 0, format: free}
+boundary:
+  shape: {spectrum: gauss, sigfr: 0.01, period: peak, dspr: power}
+  conditions:
+  - side: 1
+    direction: ccw
+    constant: {hs: 1, per: 10, dir: 90, dd: 500}
+physics:
+  switch_off: [refrac, quadrupl, breaking, wcapping]
+outputs:
+- curve:
+    name: LINE1
+    start: [8000, 0]
+    segments:
+    - [100, 8000, 4000]
+  requests:
+  - table:
+      header: true
+      quantities: [DIST, DEP, HS, RTP, TM01, TM02, DSPR, DIR, TRANSP]
+  - table:
+      header: true
+      file: a21sho02.tab
+      quantities: [DIST, DEP, HS, RTP, TM01, TM02, DSPR, DIR, TRANSP]
+  layout: {align: true}
+- points: {name: POINT, file: a21shoa.loc}
+  requests:
+  - specout: {dim: 1d, file: a21sho02.spc}
+  - table:
+      header: true
+      file: a21sho02.tbl
+      quantities: [HS, RTP, TM01, TM02, FSPR, TRANSP]
+  layout: {align: true}
+test: {itest: 1, itrace: 0}
+compute: {}
+layout:
+  banners: {heading: '*************HEADING****************************************', input: '***********MODEL
+      INPUT************************************', output: '************ OUTPUT REQUESTS *************************'}
+  notes:
+  - [' PURPOSE OF TEST: shoaling on sloping beach']
+  - [' --|--------------------------------------------------------------|--', '   | This SWAN input file
+      is part of the bench mark tests for     |', '   | SWAN. More information about this test can be
+      found in       |', '   | an accompanied document.                                     |', ' --|--------------------------------------------------------------|--']

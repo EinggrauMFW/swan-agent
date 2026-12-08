@@ -1,0 +1,8 @@
+name: beach1
+domain: {origin: [0, 0], length: [4000, 2000], resolution: 50}
+bathymetry: {slope: {start: 20, end: -2, axis: x}}
+waves: {hs: 2.0, tp: 10, dir: 250, spread: 25}
+wind: {speed: 12, dir: 260}
+points: [{name: P1, x: 2000, y: 1000}, {name: P2, x: 3000, y: 1000}, {name: P3, x: 3500, y: 1000}]
+transects: [{name: T1, start: [0, 1000], end: [4000, 1000], n: 80}]
+map: true

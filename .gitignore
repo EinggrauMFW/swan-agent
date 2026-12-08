@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+# SWAN binaries, sources and test data are not part of this repo
+swan-install/
+*.exe
+swan*.tar.gz
+SWAN-Repo/
+runs/
+swan-bench/

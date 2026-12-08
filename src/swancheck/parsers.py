@@ -1,0 +1,545 @@
+"""Parsers for SWAN input/output files.
+
+Formats follow the SWAN user manual (v41.51), chapter 4 (TABLE, SPECOUT)
+and appendix D (spectral files). Only numpy is required.
+"""
+from __future__ import annotations
+
+import math
+import re
+import shlex
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+
+def ffloat(tok: str) -> float:
+    """Fortran-friendly float: handles D exponents and '****' overflow fields."""
+    t = tok.strip().replace("D", "E").replace("d", "e")
+    if not t or set(t) <= {"*"}:
+        return math.nan
+    try:
+        return float(t)
+    except ValueError:
+        return math.nan
+
+
+# --------------------------------------------------------------------------
+# .swn command file
+# --------------------------------------------------------------------------
+@dataclass
+class TableCmd:
+    sname: str
+    header: bool          # HEADER / NOHEADER / INDEXED
+    fname: str | None     # None -> written to the PRINT file
+    quantities: list[str]
+
+
+@dataclass
+class SpecCmd:
+    sname: str
+    kind: str             # SPEC1D or SPEC2D
+    fname: str
+
+
+@dataclass
+class SwnInput:
+    path: Path
+    project: str | None = None
+    run_id: str | None = None
+    tables: list[TableCmd] = field(default_factory=list)
+    specs: list[SpecCmd] = field(default_factory=list)
+    points: dict[str, dict] = field(default_factory=dict)   # sname -> {"type","args"}
+    n_compute: int = 0
+    nonstationary: bool = False
+
+    def table_for_file(self, fname: str) -> TableCmd | None:
+        for t in self.tables:
+            if t.fname and Path(t.fname).name.lower() == Path(fname).name.lower():
+                return t
+        return None
+
+
+_TABLE_OPTS = {"HEAD", "HEADER", "NOHEAD", "NOHEADER", "IND", "INDEXED"}
+_TABLE_TAIL = {"OUT", "OUTPUT"}
+
+
+def _logical_lines(text: str) -> list[str]:
+    """Strip $-comments and join '&'/'_' continuation lines."""
+    out, buf = [], ""
+    for raw in text.splitlines():
+        line = raw.split("$", 1)[0].rstrip()   # $ starts a comment
+        if not line.strip():
+            continue
+        if line.endswith("&") or line.endswith(" _"):
+            buf += line[:-1] + " "
+            continue
+        out.append((buf + line).strip())
+        buf = ""
+    if buf.strip():
+        out.append(buf.strip())
+    return out
+
+
+def _cmd(word: str, name: str, minlen: int = 4) -> bool:
+    """SWAN keywords may be abbreviated (usually to 4 chars)."""
+    w = word.upper()
+    return len(w) >= min(minlen, len(name)) and name.startswith(w)
+
+
+def parse_swn(path: str | Path) -> SwnInput:
+    path = Path(path)
+    swn = SwnInput(path=path)
+    for line in _logical_lines(path.read_text(errors="replace")):
+        try:
+            raw = shlex.split(line.replace(",", " "), posix=False)
+        except ValueError:
+            raw = line.replace(",", " ").split()
+        quoted = [t[:1] in "'\"" and len(t) > 1 for t in raw]
+        toks = [t.strip("'\"") for t in raw]
+        if not toks:
+            continue
+        kw, args, qargs = toks[0].upper(), toks[1:], quoted[1:]
+        if _cmd(kw, "PROJECT"):
+            swn.project = args[0] if args else None
+            swn.run_id = args[1] if len(args) > 1 else None
+        elif _cmd(kw, "MODE") and any(a.upper().startswith("NONST") for a in args):
+            swn.nonstationary = True
+        elif _cmd(kw, "COMPUTE"):
+            swn.n_compute += 1
+            if any(a.upper().startswith("NONST") for a in args):
+                swn.nonstationary = True
+        elif kw in ("POINTS", "POIN", "CURVE", "CURV", "RAY", "ISOLINE", "ISOL", "NGRID", "NGRI", "FRAME", "FRAM"):
+            if args:
+                swn.points[args[0]] = {"type": kw[:4], "args": args[1:]}
+        elif _cmd(kw, "TABLE"):
+            if not args:
+                continue
+            sname, rest, qrest = args[0], args[1:], qargs[1:]
+            header, fname, quants = True, None, []
+            i = 0
+            if i < len(rest) and rest[i].upper() in _TABLE_OPTS:
+                header = rest[i].upper().startswith(("HEAD", "IND"))
+                i += 1
+            # the output file name is the quoted token after HEAD/NOHEAD
+            if i < len(rest) and (qrest[i] or "." in rest[i]):
+                fname = rest[i]
+                i += 1
+            for tok in rest[i:]:
+                if tok.upper() in _TABLE_TAIL:
+                    break
+                quants.append(tok.upper())
+            swn.tables.append(TableCmd(sname, header, fname, quants))
+        elif _cmd(kw, "SPECOUT") or kw == "SPEC":
+            if len(args) >= 2:
+                sname = args[0]
+                kind = "SPEC2D"
+                fname = None
+                for a, q in zip(args[1:], qargs[1:]):
+                    if a.upper() in ("SPEC1D", "SPEC2D"):
+                        kind = a.upper()
+                    elif q and fname is None:
+                        fname = a
+                if fname:
+                    swn.specs.append(SpecCmd(sname, kind, fname))
+    return swn
+
+
+# --------------------------------------------------------------------------
+# PRINT file (.prt)
+# --------------------------------------------------------------------------
+_RE_ACC = re.compile(r"accuracy OK in\s+([\d.]+)\s*%\s+of wet grid points\s*\(\s*([\d.]+)\s*%\s*required\)", re.I)
+_RE_ITER = re.compile(r"^\s*iteration\s+(\d+)", re.I)
+_RE_ERR = re.compile(r"\*\*\s*(severe error|terminating error|error)\b\s*:?\s*(.*)", re.I)
+_RE_WARN = re.compile(r"\*\*\s*warning\s*:?\s*(.*)", re.I)
+_RE_VER = re.compile(r"VERSION NUMBER\s+([\d.A-Za-z]+)", re.I)
+_RE_TIME = re.compile(r"Time of computation\s*->\s*(\S+)", re.I)
+
+
+@dataclass
+class ComputeBlock:
+    """One stationary computation (or one non-stationary time step)."""
+    iterations: int = 0
+    accuracy: list[float] = field(default_factory=list)   # % per iteration
+    required: float | None = None
+    time: str | None = None
+
+    @property
+    def final_accuracy(self) -> float | None:
+        return self.accuracy[-1] if self.accuracy else None
+
+
+@dataclass
+class PrtFile:
+    path: Path
+    version: str | None = None
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    blocks: list[ComputeBlock] = field(default_factory=list)
+    stopped: bool = False          # reached STOP
+    nan_found: bool = False
+
+
+def parse_prt(path: str | Path) -> PrtFile:
+    path = Path(path)
+    prt = PrtFile(path=path)
+    cur: ComputeBlock | None = None
+    last_iter = 0
+    for line in path.read_text(errors="replace").splitlines():
+        if prt.version is None and (m := _RE_VER.search(line)):
+            prt.version = m.group(1)
+        if m := _RE_ERR.search(line):
+            prt.errors.append(line.strip())
+            continue
+        if m := _RE_WARN.search(line):
+            prt.warnings.append(line.strip())
+            continue
+        if m := _RE_TIME.search(line):
+            cur = ComputeBlock(time=m.group(1))
+            prt.blocks.append(cur)
+            last_iter = 0
+        if m := _RE_ITER.match(line):
+            it = int(m.group(1))
+            if cur is None or it < last_iter:      # iteration counter restarted -> new COMPUTE
+                cur = ComputeBlock()
+                prt.blocks.append(cur)
+            last_iter = it
+            cur.iterations = max(cur.iterations, it)
+        if m := _RE_ACC.search(line):
+            if cur is None:
+                cur = ComputeBlock()
+                prt.blocks.append(cur)
+            cur.accuracy.append(float(m.group(1)))
+            cur.required = float(m.group(2))
+        if re.match(r"^\s*STOP\s*$", line):
+            prt.stopped = True
+        if re.search(r"\bNaN\b", line, re.I):
+            prt.nan_found = True
+    # drop empty blocks created by a time stamp without iterations
+    prt.blocks = [b for b in prt.blocks if b.iterations or b.accuracy]
+    return prt
+
+
+# --------------------------------------------------------------------------
+# TABLE output (.tab / .tbl / tables in the .prt)
+# --------------------------------------------------------------------------
+# SWAN header labels -> canonical quantity keywords (TABLE command names)
+HEADER_ALIASES = {
+    "HSIG": "HS", "HS": "HS", "HSWELL": "HSWELL", "RTPEAK": "RTP", "TPS": "TPS",
+    "TM01": "TM01", "TM02": "TM02", "TMM10": "TMM10", "TM_10": "TMM10",
+    "DIR": "DIR", "PDIR": "PDIR", "TDIR": "TDIR", "DSPR": "DSPR", "FSPR": "FSPR",
+    "DIST": "DIST", "DEPTH": "DEP", "DEP": "DEP", "XP": "XP", "YP": "YP",
+    "BOTLEV": "BOTLEV", "WATLEV": "WATLEV", "WLEN": "WLEN", "QB": "QB",
+    "UBOT": "UBOT", "URMS": "URMS", "STEEPNESS": "STEEPNESS", "DISSIP": "DISSIP",
+    "TIME": "TIME", "TSEC": "TSEC", "SETUP": "SETUP", "PER": "PER", "RPER": "RPER",
+    # long HEAD labels written by SWAN 41.51
+    "TPSMOO": "TPS", "PKDIR": "PDIR", "TM-10": "TMM10", "BOTLEV": "BOTLEV", "WATLEV": "WATLEV",
+    "PERIOD": "PER", "RPERIOD": "RPER", "SETUP": "SETUP", "QB": "QB",
+}
+# quantities that expand to two columns
+VECTOR_QUANTS = {
+    "TRANSP": ("TRANSP_X", "TRANSP_Y"), "FORCE": ("FORCE_X", "FORCE_Y"),
+    "VEL": ("VEL_X", "VEL_Y"), "WIND": ("WIND_X", "WIND_Y"),
+}
+_HEADER_VECTOR = {"X-TRANSP": "TRANSP_X", "Y-TRANSP": "TRANSP_Y", "X-WFORCE": "FORCE_X",
+                  "Y-WFORCE": "FORCE_Y", "X-VEL": "VEL_X", "Y-VEL": "VEL_Y",
+                  "X-WINDV": "WIND_X", "Y-WINDV": "WIND_Y"}
+# SWAN exception values written for dry/undefined points (manual, QUANTITY defaults)
+EXCEPTION_VALUES = {-9.0, -99.0, -999.0, -9999.0}
+
+
+@dataclass
+class Table:
+    columns: list[str]
+    data: np.ndarray           # shape (nrows, ncols), exceptions -> NaN
+    run: str | None = None
+    name: str | None = None
+    version: str | None = None
+    source: Path | None = None
+
+    def __getitem__(self, key: str) -> np.ndarray:
+        key = key.upper()
+        if key not in self.columns:
+            raise KeyError(f"{key} not in table columns {self.columns}")
+        return self.data[:, self.columns.index(key)]
+
+    def has(self, key: str) -> bool:
+        return key.upper() in self.columns
+
+
+def expand_quantities(quants: list[str]) -> list[str]:
+    cols = []
+    for q in quants:
+        q = q.upper()
+        cols.extend(VECTOR_QUANTS.get(q, (q,)))
+    return cols
+
+
+def _canon_header(label: str) -> str:
+    u = label.upper()
+    if u in _HEADER_VECTOR:
+        return _HEADER_VECTOR[u]
+    return HEADER_ALIASES.get(u, u)
+
+
+def _rows_to_array(rows: list[list[str]], ncol: int) -> np.ndarray:
+    arr = np.array([[ffloat(t) for t in r[:ncol]] for r in rows if len(r) >= ncol], dtype=float)
+    if arr.size == 0:
+        return np.empty((0, ncol))
+    for ev in EXCEPTION_VALUES:
+        arr[np.isclose(arr, ev)] = np.nan
+    return arr
+
+
+def parse_table_lines(lines: list[str], columns: list[str] | None = None, source: Path | None = None) -> Table:
+    """Parse a SWAN table given as lines. Header (% lines) wins over `columns`."""
+    run = name = version = None
+    header_cols: list[str] | None = None
+    comment = [l for l in lines if l.startswith("%")]
+    for l in comment:
+        if m := re.search(r"Run:\s*(\S+)\s+Table:\s*(\S+)\s+SWAN version:\s*(\S+)", l):
+            run, name, version = m.groups()
+    # the column-name line is the first % line after the Run line that has words but no '['
+    seen_run = False
+    for l in comment:
+        if "Run:" in l:
+            seen_run = True
+            continue
+        body = l.lstrip("%").strip()
+        if seen_run and body and "[" not in body:
+            header_cols = [_canon_header(t) for t in body.split()]
+            break
+    cols = header_cols or (expand_quantities(columns) if columns else None)
+    rows = [l.split() for l in lines if l.strip() and not l.startswith("%")]
+    if cols is None:
+        ncol = max((len(r) for r in rows), default=0)
+        cols = [f"C{i}" for i in range(ncol)]
+    data = _rows_to_array(rows, len(cols))
+    return Table(columns=cols, data=data, run=run, name=name, version=version, source=source)
+
+
+def parse_table(path: str | Path, columns: list[str] | None = None) -> Table:
+    """Parse a .tab/.tbl file. For NOHEAD files pass the quantity list from the .swn."""
+    path = Path(path)
+    return parse_table_lines(path.read_text(errors="replace").splitlines(), columns, source=path)
+
+
+def tables_in_prt(path: str | Path) -> list[Table]:
+    """Tables written to the PRINT file (TABLE without a file name, always with header)."""
+    lines = Path(path).read_text(errors="replace").splitlines()
+    out, i = [], 0
+    while i < len(lines):
+        if lines[i].startswith("% Run:"):
+            j = i
+            while j > 0 and lines[j - 1].startswith("%"):
+                j -= 1
+            k = i
+            while k < len(lines) and lines[k].startswith("%"):
+                k += 1
+            while k < len(lines) and lines[k].strip() and not lines[k].startswith("%") and re.match(r"^\s*[-\d.]", lines[k]):
+                k += 1
+            out.append(parse_table_lines(lines[j:k], source=Path(path)))
+            i = k
+        else:
+            i += 1
+    return out
+
+
+# --------------------------------------------------------------------------
+# Spectral output (.spc), SWAN standard spectral file (manual appendix D)
+# --------------------------------------------------------------------------
+@dataclass
+class Spectra:
+    locations: np.ndarray                  # (nloc, 2)
+    freqs: np.ndarray                      # (nf,) Hz
+    freq_type: str                         # AFREQ or RFREQ
+    dirs: np.ndarray | None                # (nd,) degrees for 2D spectra
+    quantities: list[str]
+    exceptions: list[float]
+    times: list[str | None]
+    # 1D: data[t][loc] -> (nf, nq) array or None (NODATA)
+    # 2D: data[t][loc] -> (nf, nd) variance density array or None
+    data: list[list[np.ndarray | None]]
+    version: str | None = None
+    lonlat: bool = False
+
+    @property
+    def is_2d(self) -> bool:
+        return self.dirs is not None
+
+    def energy_1d(self, t: int, loc: int) -> np.ndarray | None:
+        """Variance density E(f) [m2/Hz] for one location."""
+        d = self.data[t][loc]
+        if d is None:
+            return None
+        if self.is_2d:
+            # 2D files store m2/Hz/degr: integrate over direction bins in degrees
+            return (d * _dir_widths(self.dirs)[None, :]).sum(axis=1)
+        iq = next((i for i, q in enumerate(self.quantities) if q.upper().startswith(("VADENS", "ENDENS"))), 0)
+        e = d[:, iq].astype(float).copy()
+        e[np.isclose(e, self.exceptions[iq])] = np.nan
+        return e
+
+
+def _dir_widths(dirs: np.ndarray) -> np.ndarray:
+    d = np.asarray(dirs, float)
+    if len(d) < 2:
+        return np.ones_like(d)
+    step = np.abs(np.diff(d))
+    step = np.minimum(step, 360 - step)
+    w = np.empty_like(d)
+    w[1:-1] = 0.5 * (step[:-1] + step[1:])
+    w[0], w[-1] = step[0], step[-1]
+    # full circle: uniform spacing
+    if abs(abs(step).sum() + step[0] - 360) < 1e-3:
+        w[:] = step.mean()
+    return w
+
+
+def parse_spc(path: str | Path) -> Spectra:
+    path = Path(path)
+    lines = [l for l in path.read_text(errors="replace").splitlines()]
+    version = None
+    it = iter(lines)
+
+    def nxt() -> str:
+        nonlocal version
+        while True:
+            l = next(it)
+            if l.startswith("$"):
+                if m := re.search(r"SWAN version\s+([\d.A-Za-z]+)", l):
+                    version = m.group(1)
+                continue
+            return l
+
+    def first_tok() -> str:
+        return nxt().split()[0]
+
+    l = nxt()
+    if not l.upper().startswith("SWAN"):
+        raise ValueError(f"{path}: not a SWAN spectral file")
+    has_time = False
+    lonlat = False
+    locs = freqs = dirs = None
+    freq_type = "AFREQ"
+    quants: list[str] = []
+    excs: list[float] = []
+    data: list[list] = []
+    times: list[str | None] = []
+    while True:
+        try:
+            l = nxt()
+        except StopIteration:
+            break
+        key = l.split()[0].upper() if l.split() else ""
+        if key == "TIME":
+            has_time = True
+            nxt()    # time-coding option
+        elif key in ("LOCATIONS", "LONLAT"):
+            lonlat = key == "LONLAT"
+            n = int(first_tok())
+            locs = np.array([[ffloat(x) for x in nxt().split()[:2]] for _ in range(n)])
+        elif key in ("AFREQ", "RFREQ"):
+            freq_type = key
+            n = int(first_tok())
+            freqs = np.array([ffloat(first_tok()) for _ in range(n)])
+        elif key in ("NDIR", "CDIR"):
+            n = int(first_tok())
+            dirs = np.array([ffloat(first_tok()) for _ in range(n)])
+        elif key == "QUANT":
+            n = int(first_tok())
+            for _ in range(n):
+                quants.append(first_tok())
+                nxt()                                  # unit
+                excs.append(ffloat(first_tok()))
+            break
+    assert locs is not None and freqs is not None, f"{path}: incomplete header"
+    nloc, nf = len(locs), len(freqs)
+    nd = len(dirs) if dirs is not None else 0
+
+    def read_block() -> list:
+        blk = []
+        for _ in range(nloc):
+            l = nxt()
+            k = l.split()[0].upper()
+            if k in ("NODATA",):
+                blk.append(None)
+            elif k == "ZERO":
+                blk.append(np.zeros((nf, nd if nd else len(quants))))
+            elif k == "FACTOR":
+                fac = ffloat(first_tok())
+                rows = []
+                while len(rows) < nf:
+                    rows.append([ffloat(x) for x in nxt().split()])
+                arr = np.array([r[:nd] for r in rows], float) * fac
+                blk.append(arr)
+            elif k == "LOCATION":
+                arr = np.array([[ffloat(x) for x in nxt().split()[:len(quants)]] for _ in range(nf)])
+                blk.append(arr)
+            else:
+                raise ValueError(f"{path}: unexpected line in spectra: {l!r}")
+        return blk
+
+    try:
+        while True:
+            t = None
+            if has_time:
+                t = nxt().split()[0]
+            blk = read_block()
+            times.append(t)
+            data.append(blk)
+            if not has_time:
+                break
+    except StopIteration:
+        pass
+    return Spectra(locations=locs, freqs=freqs, freq_type=freq_type, dirs=dirs, quantities=quants,
+                   exceptions=excs, times=times, data=data, version=version, lonlat=lonlat)
+
+
+# --------------------------------------------------------------------------
+# Benchmark files: analytical solutions (.ana) and measurements
+# --------------------------------------------------------------------------
+@dataclass
+class Analytic:
+    columns: list[str]
+    data: np.ndarray
+
+    def __getitem__(self, key: str) -> np.ndarray:
+        return self.data[:, self.columns.index(key.upper())]
+
+
+def parse_ana(path: str | Path) -> Analytic:
+    """Text preamble, a column-name line (YP Hs Dir ...), then numeric rows."""
+    cols, rows = None, []
+    for l in Path(path).read_text(errors="replace").splitlines():
+        toks = l.split()
+        if not toks:
+            continue
+        vals = [ffloat(t) for t in toks]
+        if all(not math.isnan(v) for v in vals):
+            if cols and len(vals) >= len(cols):
+                rows.append(vals[:len(cols)])
+        elif toks[0].upper() in ("YP", "XP", "DIST"):
+            cols = [t.upper() for t in toks]
+    if cols is None:
+        raise ValueError(f"{path}: no column header found")
+    return Analytic(columns=cols, data=np.array(rows, float))
+
+
+def read_measured_spectrum(path: str | Path) -> tuple[np.ndarray, np.ndarray]:
+    """Two-column (f [Hz], E [m2/Hz]) buoy spectrum as in haringvliet/data."""
+    d = np.loadtxt(path)
+    return d[:, 0], d[:, 1]
+
+
+def read_measured_params(path: str | Path) -> dict[int, dict[str, float]]:
+    """haringvliet/data/hvl2300?.dat: first line '23:00 hs tm01', then 'buoy hs tm01'."""
+    lines = Path(path).read_text().splitlines()
+    names = [n.upper() for n in lines[0].split()[1:]]
+    out = {}
+    for l in lines[1:]:
+        t = l.split()
+        if len(t) >= 1 + len(names):
+            out[int(t[0])] = {("HS" if n == "HS" else n): ffloat(v) for n, v in zip(names, t[1:])}
+    return out

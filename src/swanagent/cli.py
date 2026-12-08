@@ -1,0 +1,90 @@
+"""swanagent command line.
+
+  swanagent request REQUEST.yaml -o RUNDIR     plain site request -> spec -> SWAN -> check -> summary
+  swanagent run SPEC.yaml -o RUNDIR [--inputs DIR]   swangen spec -> SWAN -> check -> summary
+  swanagent swn FILE.swn -o RUNDIR [--inputs DIR]    existing command file -> SWAN -> check -> summary
+  swanagent bench [-o ROOT] [--case refrac ...]      all benchmark runs, pass/fail table
+  swanagent summary RUNDIR                           re-print the report of a finished run
+  swanagent spec REQUEST.yaml [-o DIR]               only build the spec + inputs (no run)
+
+Add --case NAME --ref DIR to `run`/`swn` to switch on benchmark checks.
+Exit code 1 when the run fails (generator error, SWAN error, or a failed check).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import yaml
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="swanagent", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def runopts(p):
+        p.add_argument("-o", "--out", required=True, help="run folder (emptied first)")
+        p.add_argument("--threads", type=int, default=None, help="OMP threads (serial build ignores it)")
+        p.add_argument("--timeout", type=float, default=3600)
+        p.add_argument("--json", action="store_true", help="print outcome.json instead of the text report")
+        p.add_argument("-v", "--verbose", action="store_true")
+
+    p = sub.add_parser("request"); p.add_argument("request"); runopts(p)
+    for name in ("run", "swn"):
+        p = sub.add_parser(name); p.add_argument("file"); runopts(p)
+        p.add_argument("--inputs", help="folder with bottom/wind/boundary/location files")
+        p.add_argument("--case", help="benchmark name for analytic/measured/reference checks")
+        p.add_argument("--ref", help="reference run folder for --case")
+    p = sub.add_parser("bench")
+    p.add_argument("-o", "--out", default="swan-bench")
+    p.add_argument("--case", action="append")
+    p.add_argument("--threads", type=int)
+    p = sub.add_parser("summary"); p.add_argument("rundir"); p.add_argument("-v", "--verbose", action="store_true")
+    p = sub.add_parser("spec"); p.add_argument("request"); p.add_argument("-o", "--out", default=".")
+
+    a = ap.parse_args(argv)
+    from . import pipeline as PL
+
+    if a.cmd == "bench":
+        from .bench import run_benchmarks
+        rows = run_benchmarks(a.out, a.case, omp_threads=a.threads)
+        print("\n" + (Path(a.out) / "bench.md").read_text())
+        return 1 if any(r["status"] == "FAIL" for r in rows) else 0
+    if a.cmd == "summary":
+        d = json.loads((Path(a.rundir) / "outcome.json").read_text())
+        print((Path(a.rundir) / "report.txt").read_text() if not a.verbose else json.dumps(d, indent=1))
+        return 0
+    if a.cmd == "spec":
+        from . import request as RQ
+        req = PL.load_spec(a.request)
+        spec, notes = RQ.build(req, a.out)
+        Path(a.out, "spec.yaml").write_text(yaml.safe_dump(spec, sort_keys=False))
+        print(yaml.safe_dump(spec, sort_keys=False))
+        for n in notes:
+            print(f"# assumption: {n}")
+        return 0
+
+    kw = dict(timeout=a.timeout, omp_threads=a.threads)
+    if a.cmd == "request":
+        out = PL.run_request(a.request, a.out, **kw)
+    else:
+        data_dirs = None
+        if a.case:
+            from .bench import reference_root
+            from swancheck.cli import case_dir
+            from swancheck.cases import CASES
+            rr = reference_root()
+            data_dirs = {c: case_dir(rr, c) for c in CASES}
+            a.ref = a.ref or case_dir(rr, a.case)
+        src = dict(spec=a.file) if a.cmd == "run" else dict(swn=a.file)
+        out = PL.run_spec(workdir=a.out, input_dir=a.inputs, case=a.case, ref_dir=a.ref,
+                          data_dirs=data_dirs, **src, **kw)
+    print(json.dumps(out.to_dict(), indent=1, default=PL._json_default) if a.json else out.report_text(a.verbose))
+    return 1 if out.status == "FAIL" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
