@@ -1,7 +1,8 @@
 # Long SWAN runs on GitHub's runners: push a branch named run/<anything> that holds a
 # runs/ folder, and this workflow
 #   1. builds SWAN 41.51 (OpenMP) from the official tarball, cached between runs;
-#   2. runs runs/fetch.sh if present (download data with `python -m swanagent.fetch`);
+#   2. runs runs/fetch.sh if present (download data with `python -m swanagent.fetch`; the
+#      CDSAPI_KEY secret, if set, is passed to it for ERA5 2D spectra);
 #   3. runs every request listed in runs/requests.txt as its own parallel job
 #      (`swanagent request <file> -o runs/out/<stem>`);
 #   4. runs runs/report.sh if present, then commits runs/results/ and the small run files
@@ -60,8 +61,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q -e ".[era5,tide,plot]"
+      - run: pip install -q -e ".[era5,tide,plot,spectra]"
       - name: Fetch data
+        # CDSAPI_KEY: optional repository secret (Settings > Secrets and variables > Actions)
+        # holding a Copernicus CDS key, for `swanagent.fetch era5-spectra`. Never echo it.
+        env:
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
         run: if [ -f runs/fetch.sh ]; then bash -euo pipefail runs/fetch.sh; fi
       - uses: actions/upload-artifact@v4
         with:
@@ -104,7 +109,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q -e ".[era5,tide,plot]"
+      - run: pip install -q -e ".[era5,tide,plot,spectra]"
       - name: Run SWAN
         id: name
         run: |

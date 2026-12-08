@@ -253,9 +253,21 @@ def _waves(wv: dict, g: PV.Grid, tm: dict | None, coords: str):
         bp = PV.ERA5BoundaryTPAR(str(wv["era5"]), g, float(wv.get("spacing", 0.25)),
                                  tm["start"].isoformat(), tm["end"].isoformat())
         return bp, wv.get("dir") if "dir" in wv else (bp.mean_dir() if wv.get("sides", "auto") == "auto" else None)
+    if "era5_spectra" in wv:
+        if not tm:
+            raise RequestError("waves.era5_spectra needs a time block (time-varying run)")
+        if coords != "spherical":
+            raise RequestError("waves.era5_spectra needs coordinates: spherical")
+        from .era5spec import ERA5SpectraBoundary
+        bp = ERA5SpectraBoundary(str(wv["era5_spectra"]), g, float(wv.get("spacing", 0.25)),
+                                 tm["start"].isoformat(), tm["end"].isoformat())
+        try:
+            return bp, wv.get("dir") if "dir" in wv else (bp.mean_dir() if wv.get("sides", "auto") == "auto" else None)
+        except (ValueError, FileNotFoundError) as e:
+            raise RequestError(f"waves.era5_spectra: {e}") from None
     if "hs" in wv:
         return PV.ParametricWaves(wv["hs"], wv["tp"], wv["dir"], wv.get("spread", 25.0), wv.get("gamma", 3.3)), wv["dir"]
-    raise RequestError(f"waves: use hs/tp/dir, file, series or era5, not {sorted(wv)}")
+    raise RequestError(f"waves: use hs/tp/dir, file, series, era5 or era5_spectra, not {sorted(wv)}")
 
 
 def _tp_max(wv: dict | None) -> float:
@@ -551,7 +563,7 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
             fix(b.get("file"), "path")
             fix(b, "gebco")
     for k in ("wind", "waves", "water_level"):
-        for key in ("era5", "series", "file", "grid"):
+        for key in ("era5", "era5_spectra", "series", "file", "grid"):
             fix(req.get(k), key)
     return req
 
