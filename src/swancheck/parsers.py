@@ -363,6 +363,7 @@ class Spectra:
     data: list[list[np.ndarray | None]]
     version: str | None = None
     lonlat: bool = False
+    dir_key: str | None = None             # NDIR (nautical, coming from) or CDIR (cartesian, going to)
 
     @property
     def is_2d(self) -> bool:
@@ -423,6 +424,7 @@ def parse_spc(path: str | Path) -> Spectra:
     lonlat = False
     locs = freqs = dirs = None
     freq_type = "AFREQ"
+    dir_key = None
     quants: list[str] = []
     excs: list[float] = []
     data: list[list] = []
@@ -445,6 +447,7 @@ def parse_spc(path: str | Path) -> Spectra:
             n = int(first_tok())
             freqs = np.array([ffloat(first_tok()) for _ in range(n)])
         elif key in ("NDIR", "CDIR"):
+            dir_key = key
             n = int(first_tok())
             dirs = np.array([ffloat(first_tok()) for _ in range(n)])
         elif key == "QUANT":
@@ -494,7 +497,8 @@ def parse_spc(path: str | Path) -> Spectra:
     except StopIteration:
         pass
     return Spectra(locations=locs, freqs=freqs, freq_type=freq_type, dirs=dirs, quantities=quants,
-                   exceptions=excs, times=times, data=data, version=version, lonlat=lonlat)
+                   exceptions=excs, times=times, data=data, version=version, lonlat=lonlat,
+                   dir_key=dir_key)
 
 
 # --------------------------------------------------------------------------

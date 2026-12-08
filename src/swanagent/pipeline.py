@@ -49,6 +49,7 @@ class RunOutcome:
     notes: list[str] = field(default_factory=list)
     coordinates: str = "cartesian"
     nests: list["RunOutcome"] = field(default_factory=list)     # nested runs fed by this one
+    figures: list[str] = field(default_factory=list)            # PNG/GIF files in <workdir>/figures
 
     def to_dict(self) -> dict:
         d = dict(self.__dict__)
@@ -74,6 +75,9 @@ class RunOutcome:
         if self.summary:
             L.append("  -- waves --")
             L += ["  " + l for l in S.to_text(self.summary, self.convention, self.coordinates).splitlines()]
+        if self.figures:
+            L.append(f"  figures: {len(self.figures)} in {Path(self.figures[0]).parent} "
+                     f"({', '.join(Path(f).name for f in self.figures)})")
         for n in self.notes:
             L.append(f"  note: {n}")
         for n in self.nests:
@@ -221,6 +225,33 @@ def _finish(out: RunOutcome) -> None:
     out.workdir.mkdir(parents=True, exist_ok=True)
     (out.workdir / "outcome.json").write_text(json.dumps(out.to_dict(), indent=1, default=_json_default))
     (out.workdir / "report.txt").write_text(out.report_text() + "\n")
+
+
+def make_figures(out: RunOutcome, animate: bool = True, three_d: bool = True) -> RunOutcome:
+    """Draw the run's figures into <workdir>/figures (and each nested run's own folder),
+    record them in the outcome and rewrite outcome.json / report.txt. A missing matplotlib
+    or a figure that fails only adds a note; the run's status does not change."""
+    try:
+        import matplotlib  # noqa: F401
+    except ImportError:
+        out.notes.append('no figures: matplotlib is not installed (pip install "swan-agent[plot]")')
+        _finish(out)
+        return out
+    if not out.run or not out.run.get("completed"):
+        return out
+    from .plots import plot_run
+    msgs: list[str] = []
+    files = plot_run(out.workdir, animate=animate, three_d=three_d, nested=True, log=msgs.append)
+
+    def assign(o: RunOutcome):
+        o.figures = [str(f) for f in files if Path(f).parent.parent == o.workdir]
+        for n in o.nests:
+            assign(n)
+            _finish(n)
+    assign(out)
+    out.notes += msgs
+    _finish(out)
+    return out
 
 
 def _json_default(o):
