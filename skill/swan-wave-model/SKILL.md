@@ -70,7 +70,13 @@ If the second line fails there is no SWAN executable. Tell the user, then either
    - benchmarks: `bench_analytic.png` / `bench_measured.png`.
    Look at each image before sending it. Redraw with `swanagent plot RUNDIR`;
    `--no-plot` skips figures, `--no-animation` / `--no-3d` the slow ones.
-6. Report to the user: Hs, period (TPS = smoothed peak, Tm01 = mean) and direction at each
+6. Accuracy at a real site (lon/lat, time-varying, with a map): `swanagent validate RUNDIR
+   --era5 auto` scores Hs against satellite altimetry and the ERA5 forcing; read
+   `RUNDIR/validation/altimetry.md` and show `altimetry_scatter.png`. Say how many passes
+   it rests on: a week often has only 1-3 passes over a small domain, so for a firm number
+   run a month or more. Altimetry within 15 km of the coast is not scored, so it says
+   nothing about the harbour itself.
+7. Report to the user: Hs, period (TPS = smoothed peak, Tm01 = mean) and direction at each
    point, max Hs along transects/map and where, plus the assumption lines. For time-varying
    runs give the highest Hs of the run at each point and when it happened (UTC), and the
    last time step. With nests, report each run (coarse first) and use the nested values for

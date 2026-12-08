@@ -1,0 +1,151 @@
+"""Altimetry validation: tile naming, sampling, colocation rules, statistics and an end-to-end
+run on a small synthetic lon/lat run with a hand-made altimetry CSV (no network)."""
+from datetime import datetime, timedelta
+
+import numpy as np
+import pytest
+
+from swanagent import validate as V
+
+T0 = datetime(2024, 3, 8)
+TIMES = ["20240308.000000", "20240308.120000", "20240309.000000", "20240309.120000"]
+
+
+def test_tile_url_naming():
+    u = V.tile_url("JASON-3", -8, 106)
+    assert u.endswith("/JASON-3/020S_100E/IMOS_SRS-Surface-Waves_MW_JASON-3_FV02_008S-106E-DM00.nc")
+    assert "/000N_000E/" in V.tile_url("SARAL", 0, 0) and "_000N-000E-" in V.tile_url("SARAL", 0, 0)
+    # western longitudes are stored 0..360 east; 20 degree folders by the tile's south-west corner
+    u = V.tile_url("SARAL", 25, -75)
+    assert "/020N_280E/" in u and "_025N-285E-" in u
+    assert "/040S_" in V.tile_url("SARAL", -21, 10)
+    assert list(V._tiles((105.8, -7.7, 106.9, -6.8))) == [(-8, 105), (-8, 106), (-7, 105), (-7, 106)]
+
+
+def test_active_missions():
+    m = V.active_missions("2024-03-01", "2024-03-31")
+    assert "SENTINEL-6A" in m and "SWOT" in m and "ENVISAT" not in m and "TOPEX" not in m
+    assert "TOPEX" in V.active_missions("1999-01-01", "1999-02-01")
+
+
+def _grid():
+    x = np.array([106.0, 106.1, 106.2])
+    y = np.array([-7.6, -7.5, -7.4])
+    times = [T0, T0 + timedelta(hours=12)]
+    hs = np.zeros((2, 3, 3))
+    hs[0] = 1.0 + (x[None, :] - 106.0) * 10          # 1.0 .. 3.0 west to east
+    hs[1] = hs[0] + 1.0
+    hs[:, 2, 2] = np.nan                               # dry corner
+    return V.Grid("g", x, y, times, hs)
+
+
+def test_grid_sample_bilinear_in_space_linear_in_time():
+    g = _grid()
+    assert g.sample(106.05, -7.55, T0) == pytest.approx(1.5)
+    assert g.sample(106.05, -7.55, T0 + timedelta(hours=6)) == pytest.approx(2.0)
+    assert np.isnan(g.sample(106.15, -7.45, T0))       # next to the dry corner
+    assert np.isnan(g.sample(105.9, -7.5, T0))         # outside
+    assert np.isnan(g.sample(106.05, -7.55, T0 + timedelta(hours=13)))
+    assert np.isnan(g.sample(106.05, -7.55, T0 + timedelta(hours=2), spinup_h=3))
+
+
+def test_stats():
+    s = V.stats([1.1, 2.2, 2.9], [1.0, 2.0, 3.0])
+    assert s["n"] == 3
+    assert s["bias"] == pytest.approx(0.0667, abs=1e-3)
+    assert s["rmse"] == pytest.approx(np.sqrt((0.01 + 0.04 + 0.01) / 3))
+    assert s["si"] == pytest.approx(s["rmse"] / 2.0)
+    assert s["r"] > 0.99
+    assert V.stats([], [])["n"] == 0
+
+
+def _obs(t, lon, lat, hs, qc=1, coast=50.0, mission="JASON-3"):
+    return dict(time=t, mission=mission, lon=lon, lat=lat, hs=hs, hs_raw=hs, qc=qc, hs_std=0.1, n_obs=20,
+                dist_coast_km=coast, depth=1000.0)
+
+
+def test_colocate_rules_and_passes():
+    g = _grid()
+    t = T0 + timedelta(hours=6)
+    rows = [_obs(t, 106.05, -7.55, 2.0),
+            _obs(t + timedelta(seconds=1), 106.05, -7.50, 2.1),
+            _obs(t + timedelta(seconds=2), 106.05, -7.45, 2.2, coast=5.0),
+            _obs(t + timedelta(seconds=3), 106.05, -7.45, 2.2, qc=4),
+            _obs(t + timedelta(seconds=4), 105.5, -7.5, 2.0),
+            _obs(T0 + timedelta(hours=1), 106.05, -7.55, 1.0, mission="SARAL"),
+            _obs(t, 106.05, -7.55, -1.0, mission="CFOSAT")]
+    col = V.colocate(rows, [g], min_coast_km=15, qc_ok=(1,), spinup_h=3)
+    why = [r["why"] for r in col]
+    assert why == ["used", "used", "within 15 km of coast", "quality flag 4", "outside wet model grid",
+                   "spin-up", "no valid altimeter Hs"]
+    assert col[0]["model_hs"] == pytest.approx(2.0)
+    assert col[0]["pass"] == col[1]["pass"] != col[5]["pass"]
+    res = V.summarise(col, 15)
+    assert res["swan"]["n"] == 2 and res["n_passes"] == 1
+    assert res["swan_near_coast"]["n"] == 1
+    assert res["excluded"]["spin-up"] == 1
+
+
+def test_finest_grid_wins():
+    coarse = _grid()
+    fine = V.Grid("fine", np.array([106.0, 106.05, 106.1]), np.array([-7.6, -7.55, -7.5]), coarse.times,
+                  np.full((2, 3, 3), 9.0))
+    col = V.colocate([_obs(T0 + timedelta(hours=6), 106.07, -7.53, 2.0)], sorted([coarse, fine], key=lambda g: g.res),
+                     spinup_h=0)
+    assert col[0]["grid"] == "fine" and col[0]["model_hs"] == pytest.approx(9.0)
+
+
+def _table(cols, rows):
+    head = ["%", "%", "% Run:A1    Table:MAP               SWAN version:41.51AB", "%",
+            "%       " + "  ".join(cols), "%       " + "  ".join("[ ]" for _ in cols), "%"]
+    return "\n".join(head + ["  ".join(v if isinstance(v, str) else f"{float(v):.6f}" for v in r) for r in rows]) + "\n"
+
+
+@pytest.fixture
+def lonlat_run(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "site.swn").write_text(
+        "PROJECT 'site' 'A1'\nSET NAUTICAL\nMODE NONSTATIONARY TWODIMENSIONAL\nCOORD SPHERICAL\n"
+        "CGRID REGULAR 106. -7.6 0. 0.4 0.3 4 3 CIRCLE 36 0.03 1.0 37\n"
+        "FRAME 'MAP' 106. -7.6 0. 0.4 0.3 4 3\n"
+        "TABLE 'MAP' HEADER 'site_map.tab' TIME XP YP DEP HS DIR OUTPUT 20240308.000000 12. HR\n"
+        "COMPUTE NONSTAT 20240308.000000 20. MIN 20240309.120000\nSTOP\n")
+    rows = []
+    for k, t in enumerate(TIMES):
+        for j in range(4):
+            for i in range(5):
+                x, y = 106.0 + 0.1 * i, -7.6 + 0.1 * j
+                land = j == 3 and i >= 3
+                rows.append([t, x, y, -99.0 if land else 500.0, -9.0 if land else 2.0 + 0.2 * k, 200.0])
+    (run / "site_map.tab").write_text(_table(["Time", "Xp", "Yp", "Depth", "Hsig", "Dir"], rows))
+    obs = []
+    for p, t in enumerate([T0 + timedelta(hours=15), T0 + timedelta(hours=27)]):
+        for n in range(8):
+            obs.append(_obs(t + timedelta(seconds=n), 106.12 + 0.01 * n, -7.58 + 0.035 * n,
+                            2.1 + 0.2 * p + 0.02 * n, coast=40 - 4 * n, mission=["JASON-3", "SARAL"][p]))
+    csvp = tmp_path / "alt.csv"
+    V.write_obs_csv(obs, csvp)
+    return run, csvp
+
+
+def test_validate_run_end_to_end(lonlat_run, tmp_path):
+    run, csvp = lonlat_run
+    assert len(V.read_obs_csv(csvp)) == 16
+    res = V.validate_run(run, obs=csvp, plots=False)
+    out = run / "validation"
+    assert (out / "stats.json").exists() and (out / "colocated.csv").exists()
+    md = (out / "altimetry.md").read_text()
+    assert "| SWAN |" in md and "2 passes" in md
+    assert res["n_passes"] == 2
+    # model at 15 h = 2.0 + 0.2 * 1.25 = 2.25; obs 2.1 .. 2.2 for the first pass
+    assert res["passes"][0]["bias"] == pytest.approx(2.25 - np.mean([2.1 + 0.02 * n for n in range(7)
+                                                                     if 40 - 4 * n >= 15]), abs=1e-3)
+
+
+def test_validate_run_figures(lonlat_run):
+    pytest.importorskip("matplotlib")
+    run, csvp = lonlat_run
+    res = V.validate_run(run, obs=csvp)
+    names = sorted(p.rsplit("/", 1)[-1] for p in res["figures"])
+    assert names == ["altimetry_passes.png", "altimetry_scatter.png", "altimetry_tracks.png"]
