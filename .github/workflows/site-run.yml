@@ -19,7 +19,11 @@ permissions:
 
 env:
   SWAN_VERSION: "4151"
-  SWAN_URL: https://sourceforge.net/projects/swanmodel/files/swan/41.51/swan4151.tar.gz/download
+  # tried in order; the official download page is https://swanmodel.sourceforge.io/download/download.htm
+  SWAN_URLS: >-
+    https://swanmodel.sourceforge.io/download/zip/swan4151.tar.gz
+    https://downloads.sourceforge.net/project/swanmodel/swan/41.51/swan4151.tar.gz
+    https://sourceforge.net/projects/swanmodel/files/swan/41.51/swan4151.tar.gz/download
 
 jobs:
   prepare:
@@ -47,7 +51,11 @@ jobs:
         if: steps.swan.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q gfortran
-          curl -fsSL -o /tmp/swan.tar.gz "$SWAN_URL"
+          for u in $SWAN_URLS; do
+            curl -fsSL -o /tmp/swan.tar.gz "$u" && gzip -t /tmp/swan.tar.gz && { echo "got $u"; break; }
+            rm -f /tmp/swan.tar.gz
+          done
+          test -f /tmp/swan.tar.gz || { echo "could not download the SWAN source" >&2; exit 1; }
           sha256sum /tmp/swan.tar.gz
           scripts/build_swan.sh /tmp/swan.tar.gz omp
       - uses: actions/setup-python@v5
@@ -131,6 +139,7 @@ jobs:
       - name: Collect runs
         run: |
           mkdir -p runs/out
+          shopt -s nullglob
           for d in /tmp/runs/run-*; do cp -a "$d" "runs/out/${d#/tmp/runs/run-}"; done
           ls runs/out
       - uses: actions/setup-python@v5
