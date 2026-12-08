@@ -329,6 +329,9 @@ def _setup_xy_axes(ax, run: Run, x, y):
         else:
             ax.set_xlabel("x (m)")
             ax.set_ylabel("y (m)")
+    from matplotlib.ticker import MaxNLocator
+    ax.xaxis.set_major_locator(MaxNLocator(5))
+    ax.yaxis.set_major_locator(MaxNLocator(6))
     ax.set_xlim(x.min(), x.max())
     ax.set_ylim(y.min(), y.max())
     for s in ("top", "right"):
@@ -746,8 +749,9 @@ def plot_transect(run: Run, c: CurveData, out, when=None):
     xd = d / 1000 if km else d
     ax = axs[0]
     if nt > 1:
-        ax.plot(xd, np.nanmax(c.var["HS"], axis=0), color=SERIES[1], lw=1.4, ls="--", label="highest over the run")
-        ax.plot(xd, c.var["HS"][k], color=SERIES[0], lw=1.8, label=f"at {_tlabel(c.times[k])}")
+        ax.plot(xd, c.var["HS"][k], color=SERIES[0], lw=1.8, label=f"at {_tlabel(c.times[k])}", zorder=2)
+        ax.plot(xd, np.nanmax(c.var["HS"], axis=0), color=SERIES[1], lw=1.4, ls=(0, (4, 3)),
+                label="highest over the run", zorder=3)
         ax.legend(fontsize=8, loc="best")
     else:
         ax.plot(xd, c.var["HS"][0], color=SERIES[0], lw=1.8)
