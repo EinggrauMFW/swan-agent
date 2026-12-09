@@ -22,26 +22,45 @@ the command, its inputs and outputs, and where it runs.
 
 ## Install
 
-Needs Python 3.10+ and a SWAN executable.
+Everything runs on your own computer (Windows, Linux or macOS): SWAN, data downloads,
+figures and long jobs. Needs Python 3.10+ and a SWAN executable.
 
 ```bash
 git clone https://github.com/EinggrauMFW/swan-agent && cd swan-agent
-pip install -e ".[test,plot]"     # plot: figures; add ,era5 for the ERA5 wind/boundary providers
+python -m pip install -e ".[plot,era5,tide,validate,extremes,test]"   # add spectra for ERA5 2D spectra
+python -m swanagent doctor        # finds SWAN, runs a 2-second test case, says what is missing
 ```
+
+`python -m swanagent` works everywhere; the plain `swanagent` command needs pip's script
+folder on `PATH`, which the Microsoft Store Python on Windows does not set up.
 
 ### SWAN itself
 
-SWAN is not bundled. Download the 41.51 source (`swan4151.tar.gz`) from the
-[SWAN download page](https://swanmodel.sourceforge.io/download/download.htm), install
-`gfortran`, `make` and `perl` (`apt install gfortran make perl`, or `brew install gcc`), then:
+SWAN is not bundled; get it from the [SWAN download page](https://swanmodel.sourceforge.io/download/download.htm).
 
-```bash
-scripts/build_swan.sh swan4151.tar.gz          # serial build; 'omp' or 'mpi' as 2nd argument
-```
+- **Windows:** run the installer `SWAN-41.51-Windows.exe`. It installs an OpenMP `swan.exe`
+  to `%LOCALAPPDATA%\Programs\swan` (where swanagent looks) but not the gfortran runtime DLLs
+  it needs, so it stops at once with status 0xC0000135. `python -m swanagent doctor --fix-dlls`
+  downloads the MSYS2 ucrt64 runtime packages (libgfortran, libgomp, libwinpthread and their
+  dependencies, a few MB from [repo.msys2.org](https://repo.msys2.org/mingw/ucrt64/)) and
+  copies their DLLs next to `swan.exe`. A `swan.exe` under Program Files needs an
+  administrator shell for that.
+- **Linux / macOS:** build from the source `swan4151.tar.gz` with `gfortran`, `make` and
+  `perl` (`apt install gfortran make perl`, or `brew install gcc`):
 
-This installs `swan.exe` to `~/.local/share/swanagent/bin/` (or `$SWANAGENT_HOME/bin`), where
-swanagent finds it. A `swan.exe` on your `PATH` or `SWAN_EXE=/path/to/swan.exe` also works.
-Tested with SWAN 41.51AB built with gfortran 13 on Ubuntu 24.04.
+  ```bash
+  scripts/build_swan.sh swan4151.tar.gz omp      # OpenMP; no 2nd argument = serial, 'mpi' = MPI
+  ```
+
+  This installs `swan.exe` to `~/.local/share/swanagent/bin/` (or `$SWANAGENT_HOME/bin`).
+  The runtime libraries come with gfortran.
+- Anywhere: a `swan.exe` on your `PATH`, or `SWAN_EXE=/path/to/swan.exe`.
+
+Tested with SWAN 41.51AB built with gfortran 13 on Ubuntu 24.04, and with the official
+Windows installer plus the MSYS2 gcc 16 runtime on Windows 11.
+
+OpenMP uses every core by default; `--threads N` on `request`, `run`, `swn`, `batch` and
+`doctor` sets the number.
 
 ## Use
 
@@ -50,6 +69,8 @@ swanagent request examples/sloping_beach.yaml -o runs/beach   # plain request ->
 swanagent spec    examples/sloping_beach.yaml -o tmp/          # show the spec and assumptions only
 swanagent run  SPEC.yaml -o runs/x --inputs DIR                # full swangen spec
 swanagent swn  FILE.swn  -o runs/x --inputs DIR                # existing command file
+swanagent batch runs/requests.txt -o runs/out                  # many requests; rerun to resume
+swanagent doctor [--fix-dlls]                                  # check the SWAN install
 swanagent summary runs/beach                                   # re-print a report
 swanagent plot runs/beach                                      # (re)draw the figures of a run
 swangen spec.yaml -o out.swn                                   # just write the .swn
@@ -278,21 +299,47 @@ whether SWAN improves on its own boundary data. Altimeter points within 15 km of
 (`--min-coast-km`) are drawn but not scored, since land spoils the radar echo. Several run
 folders (e.g. consecutive months) are scored together. Details: [docs/validation.md](docs/validation.md).
 
-#### Long runs on GitHub
+#### Data downloads
 
-`.github/workflows/site-run.yml` builds SWAN (OpenMP) and runs requests on GitHub's
-runners when you push a branch named `run/<anything>` with a `runs/` folder; see
-[docs/site-runs.md](docs/site-runs.md). `python -m swanagent.fetch era5|gmrt|tide|altimetry`
-downloads the open data a request needs (ERA5 from ARCO on Google Cloud, GMRT, STOFS, IMOS altimetry);
-`fetch era5-spectra` gets ERA5 2D wave spectra from the Copernicus CDS and needs a CDS key
-(`~/.cdsapirc`, or the `CDSAPI_KEY` repository secret on GitHub).
+`python -m swanagent.fetch era5|era5-record|gmrt|tide|altimetry|osm-land` downloads the open
+data a request needs (ERA5 from ARCO on Google Cloud, GMRT, NOAA STOFS and IMOS altimetry
+on AWS, the OpenStreetMap coastline), no keys. `fetch era5-spectra` gets ERA5 2D wave
+spectra from the Copernicus CDS and needs your own free CDS key in `~/.cdsapirc`
+(`%USERPROFILE%\.cdsapirc` on Windows) or the `CDSAPI_KEY` environment variable; see
+<https://cds.climate.copernicus.eu/how-to-api>. CDS requests queue for an hour or more, and
+a rerun picks up the same queued jobs.
+
+#### Long and many runs
+
+`swanagent batch LIST.txt -o runs/out` runs every request listed (one path per line, `#`
+comments) into `runs/out/<file stem>`, one line per finished run in `runs/out/batch.log`.
+Requests that finished (`batch_done.json` in their folder) are skipped, so the same command
+resumes after a stop or a reboot. `--jobs N` runs N at a time with the cores split between
+them. To keep it going after you close the terminal:
+
+```powershell
+# Windows
+Start-Process python -ArgumentList '-m','swanagent','batch','runs/requests.txt','-o','runs/out' -WindowStyle Hidden -RedirectStandardOutput runs/batch.out -RedirectStandardError runs/batch.err
+taskkill /T /F /PID (Get-Content runs/out/batch.pid)      # stop it, SWAN included
+```
+
+```bash
+# Linux / macOS
+nohup python3 -m swanagent batch runs/requests.txt -o runs/out > runs/batch.out 2>&1 &
+```
+
+The computer must not go to sleep meanwhile.
+
+Optional: `.github/workflows/site-run.yml` runs the same kind of `runs/` folder on GitHub's
+runners when you push it on a `run/<anything>` branch, for when your machine cannot stay on;
+see [docs/site-runs.md](docs/site-runs.md).
 
 #### Design waves (1-, 10-, 50-, 100-year Hs)
 
 `swanagent.extremes` fits annual maxima (GEV) and storm peaks over a threshold (GPD) with
 bootstrap intervals and draws a return-level plot (`pip install -e ".[extremes,plot]"`).
 `scripts/design_waves.py` takes a 40+ year ERA5 record (`python -m swanagent.fetch
-era5-record`), runs SWAN on GitHub only for a selection of its storms, fits an
+era5-record`), runs SWAN only for a selection of its storms (`swanagent batch`), fits an
 offshore-to-nearshore transfer per point and gives design values at every output point;
 see [docs/design-waves.md](docs/design-waves.md).
 

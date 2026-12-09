@@ -8,23 +8,26 @@ You don't have to type the commands. With the `swan-wave-model` skill loaded, as
 plain words is enough: Claude writes the request file, runs it, checks it and shows you the
 numbers and figures. The commands are here so you can see what happens and repeat a run.
 
-State of the repository: December 2026, after PR 13. One piece is still in progress (tide
+State of the repository: December 2026, after PR 15 and the local-first change. One piece is still in progress (tide
 and surge in the design storms, see the end).
 
 ## Where runs happen
 
-| place | good for | how long is OK |
-|---|---|---|
-| **Claude's cloud workspace** | small and medium runs, previews, figures, checks, downloads from AWS S3 and Google Cloud | up to about 10 minutes; longer jobs stop when the turn ends |
-| **Your PC** (`D:\forthewave\swan-agent`, SWAN with its runtime DLLs) | anything you want to see right away; the four fishing-port cases took about 2.5 min each on 12 threads | as long as the PC stays on |
-| **GitHub Actions** (push a `run/<name>` branch) | long runs: week-long nested runs, many storms at once | up to about 5.5 h per job; up to 20 jobs in parallel |
+Everything runs on **your own computer** (Windows, Linux or macOS): SWAN with OpenMP on all
+cores, the data downloads, the figures and long jobs. Whoever uses the agent runs it on their
+own machine; nothing needs a cloud account.
 
-Rule of thumb in this project: runs over about 10 minutes go to GitHub (your choice on
-8 Dec 2026). Results come back as a commit on the same branch in `runs/results/`.
+- Short runs (up to a few minutes) run straight away and Claude shows the result.
+- Long runs and many runs go through `swanagent batch` in the background: Claude starts it,
+  you can close the chat, and the same command resumes after a stop or a reboot (section 11).
+  The computer has to stay awake.
+- **Optional:** GitHub Actions can run the same `runs/` folder on GitHub's machines (push a
+  `run/<name>` branch, section 11) when your computer cannot stay on. Only when you ask.
 
-Rough run times: a test beach a few seconds; the 12-hour synthetic storm with a nest about
-2 min; the breakwater harbour (stationary, 3 grids) about 5 min; a week at Pelabuhan Ratu
-with a nested harbour grid about 1 h serial, 14 to 21 min on GitHub.
+Rough run times on a 12-thread desktop: a test beach a few seconds; the 12-hour synthetic
+storm with a nest about a minute; the breakwater harbour (stationary, 3 grids) 2 to 5 min;
+a design storm on the 7 m port grid about 2.5 min; a week at Pelabuhan Ratu with a nested
+harbour grid 15 to 60 min.
 
 ## Every run gives you
 
@@ -61,8 +64,7 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
   `resolution_m` (metres), a depth grid (`bathymetry: {esri: file.asc}` from GMRT or a
   GEBCO export), points as lon/lat.
 - **Gives:** the same as a quick run, drawn on a lon/lat map with the coastline.
-- **Runs:** cloud or PC for a single moment. GMRT downloads work from your PC and from
-  GitHub; the cloud workspace cannot reach gmrt.org.
+- **Runs:** your computer; the GMRT download takes seconds.
 
 ## 3. Storm or period of time (time-varying run)
 
@@ -77,7 +79,7 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
 - **Gives:** time series at each point (Hs, peak period, direction), the highest Hs of the
   run at each point and when it happened, a map of the highest Hs anywhere, an Hs
   animation (GIF), a spectrogram showing swell arrivals and wind-sea growth.
-- **Runs:** a short storm (12 h) in the cloud or on your PC; a week or more on GitHub.
+- **Runs:** your computer; a week or more goes in the background (section 11).
 
 ## 4. Fine grid inside a coarse one (nesting)
 
@@ -89,7 +91,7 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
 - **Gives:** one section per grid in the report, a `nest_boundary` check (WARN when the nest
   edge differs more than 10% from the coarse run), `hs_map_nested.png` with the fine grid
   drawn over the coarse one.
-- **Runs:** wherever the time allows (see the table above).
+- **Runs:** your computer; long nested runs in the background (section 11).
 
 ## 5. Tide and water level
 
@@ -108,8 +110,7 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
   per point at high and low water, time series and maps of the change.
 - **What we found:** tide changes Hs by under 1% in 6 to 23 m of water, about 10% in 2 to
   5 m, 30 to 50% in 0 to 2 m.
-- **Runs:** GitHub for a week (about 21 min per nested run); a stationary high-tide case
-  anywhere.
+- **Runs:** your computer; a week with tide in the background.
 
 ## 6. ERA5 2D spectra at the boundary (swell and wind sea kept apart)
 
@@ -119,13 +120,14 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
   `python -m swanagent.fetch era5-spectra --bbox ... --start ... --end ... -o data/spec.grib`, then
   a request with `waves: {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}`, then
   `python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --param-run RUN_A --spectra-run RUN_B -o out/`
-- **Needs:** a free Copernicus CDS key, kept in `~/.cdsapirc` or the `CDSAPI_KEY`
-  repository secret on GitHub (never paste it in chat); `pip install ".[spectra]"`.
+- **Needs:** your own free Copernicus CDS key, kept in `~/.cdsapirc`
+  (`%USERPROFILE%\.cdsapirc` on Windows) or the `CDSAPI_KEY` environment variable; never paste
+  it in chat. Set it up at https://cds.climate.copernicus.eu/how-to-api. `pip install ".[spectra]"`.
   Spectra come from tape: the CDS queue can take hours. The fetch is resumable, so a
   rerun picks up the same queued requests.
 - **Gives:** a boundary check (Hs from spectra vs ERA5's own Hs, hours with two wave
   systems), point-by-point comparison of the two runs, spectrum figures.
-- **Runs:** GitHub (fetch and runs); the queue wait makes it a long job.
+- **Runs:** your computer, the fetch in the background because of the CDS queue.
 
 ## 7. Breakwaters, diffraction and wave setup
 
@@ -145,8 +147,7 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
   ratio map.
 - **What we found (PPN Palabuhanratu, 11 Mar 2024 peak):** about 1.9 m outside, 0.17 m in
   the west basin with a +3 m crest (0.34 m at +2 m, 0.10 m at +4 m).
-- **Runs:** your PC (about 2.5 min each) or GitHub; the PLTU harbour example about 5 min
-  serial in the cloud.
+- **Runs:** your computer, about 2.5 min per port case on 12 threads.
 
 ### Harbour-scale depths
 
@@ -180,7 +181,7 @@ Check of the method on synthetic cases: `python scripts/validate_coastal.py -o r
   | `obstacles_zoom.png`, `setup_map.png` | breakwaters, setup |
   | `bench_analytic.png`, `bench_measured.png` | benchmarks |
 
-- **Runs:** anywhere; seconds to a minute.
+- **Runs:** your computer; seconds to a minute.
 
 ## 9. Check a run against satellites
 
@@ -198,7 +199,7 @@ Check of the method on synthetic cases: `python scripts/validate_coastal.py -o r
   0.24 m, scatter index 0.14, r 0.91; ERA5 slightly worse. A single week often has only
   1 to 3 passes: use a month or more for a firm number. Says nothing about the inside of
   the harbour.
-- **Runs:** cloud or PC; the months of runs it scores come from GitHub.
+- **Runs:** your computer; the months of runs it scores go through `swanagent batch`.
 
 ## 10. Design waves (1-, 10-, 50-, 100-year Hs)
 
@@ -208,10 +209,11 @@ Check of the method on synthetic cases: `python scripts/validate_coastal.py -o r
      (47 years of hourly ERA5 Hs, about 45 min with 6 processes; resumes if stopped)
   2. `python scripts/design_waves.py offshore rec/ --lon 106.25 --lat -7.5 --template examples/pelabuhanratu_design.yaml -o runs/`
      (offshore statistics, storm catalogue, one SWAN request per selected storm)
-  3. push `runs/` on a `run/<name>` branch: one job per storm on GitHub (38 storms, about
-     300 to 400 runner-minutes; free on a public repository)
-  4. `python scripts/design_waves.py nearshore runs/ -o runs/results` (GitHub's
-     `report.sh` does this)
+  3. run the lines of `runs/fetch.sh` (ERA5 per storm), then
+     `python -m swanagent batch runs/requests.txt -o runs/out` in the background
+     (38 storms on the port grid, about 5 h on 12 threads; rerun to resume)
+  4. `python scripts/design_waves.py nearshore runs/ -o runs/results` (the line in
+     `runs/report.sh`)
 - **Needs:** a site template request with the output points; nothing else to download by
   hand, no key.
 - **Gives:** offshore and per-point return-level plots, `design_hs.md/csv` with GEV and GPD
@@ -220,14 +222,28 @@ Check of the method on synthetic cases: `python scripts/validate_coastal.py -o r
   fishing-port entrance 2.0 to 2.1 m (90% range 1.84 to 2.31 m).
 - **Assumptions:** ERA5 is the truth offshore, mean sea level (no tide or surge yet), no
   climate trend; values beyond 2 to 3 times the record are extrapolation.
-- **Runs:** fetch in the cloud or on your PC, storms on GitHub (about 5 h on your PC).
+- **Runs:** your computer; the storms are the long part, in the background.
 
 Just the statistics on your own record (Python):
 `from swanagent.extremes import analyse; analyse(time, hs, periods=(1, 10, 50, 100))`.
 
-## 11. Long runs on GitHub
+## 11. Long runs and many runs
 
-- **Ask:** "Run the tide and no-tide weeks on GitHub."
+- **Ask:** "Run the 38 design storms tonight" or "run the tide and no-tide weeks".
+- **Command:** a list file with one request per line, then
+  `python -m swanagent batch runs/requests.txt -o runs/out`, started in the background:
+  - Windows: `Start-Process python -ArgumentList '-m','swanagent','batch','runs/requests.txt','-o','runs/out' -WindowStyle Hidden -RedirectStandardOutput runs/batch.out -RedirectStandardError runs/batch.err`
+  - Linux/macOS: `nohup python3 -m swanagent batch runs/requests.txt -o runs/out > runs/batch.out 2>&1 &`
+- **Needs:** the computer awake until it ends.
+- **Gives:** one folder per request in `runs/out/`, one line per finished run in
+  `runs/out/batch.log`. Finished requests are skipped, so the same command resumes after a
+  stop, crash or reboot. `--jobs 2` runs two at a time; stop it with
+  `taskkill /T /F /PID <runs/out/batch.pid>` (Windows) or `pkill -P <pid>; kill <pid>`.
+- **Runs:** your computer.
+
+### Optional: on GitHub Actions
+
+- **Ask:** "My PC can't stay on, run the storms on GitHub."
 - **What Claude does:** makes a branch `run/<name>` with a `runs/` folder:
 
   | file | job |
@@ -239,7 +255,8 @@ Just the statistics on your own record (Python):
 
   then pushes it. GitHub builds SWAN with OpenMP (cached), fetches the data, runs everything
   and commits the results back to the branch. Full run folders stay downloadable for 7 days.
-- **Needs:** nothing from you, except the `CDSAPI_KEY` secret for ERA5 spectra.
+- **Needs:** a copy of the repository on your GitHub account, and the `CDSAPI_KEY`
+  repository secret for ERA5 spectra.
 - **Runs:** GitHub, up to about 5.5 h per job. Run branches are for results, never merged.
 
 ## 12. Benchmarks and checks
@@ -252,7 +269,7 @@ Just the statistics on your own record (Python):
   repository).
 - **Gives:** a pass/fail table; plots of SWAN vs analytic solutions and vs buoys. Last
   result 10 PASS, 2 WARN (the Haringvliet field cases, within 25% of the buoys), 0 FAIL.
-- **Runs:** cloud or PC.
+- **Runs:** your computer.
 
 ## 13. Expert routes: your own spec or .swn
 
@@ -264,15 +281,20 @@ Just the statistics on your own record (Python):
   `swanagent summary RUNDIR` (re-print a report).
 - **Gives:** the same check, report and figures as any run.
 
-## 14. Setting up SWAN on a new machine
+## 14. Setting up on a new computer
 
 - **Ask:** "Set up the SWAN agent on this computer."
-- **Commands:** `pip install -e ".[test,plot]"` (add `era5`, `tide`, `spectra`,
-  `extremes`, `validate` as needed), then
-  `scripts/build_swan.sh swan4151.tar.gz omp` (needs gfortran, make, perl; installs to
-  `~/.local/share/swanagent/bin`). Or point `SWAN_EXE` at an existing `swan.exe`.
-- **On Windows:** `swan.exe` needs its gfortran runtime DLLs next to it (libgfortran,
-  libgomp, libwinpthread from MSYS2).
+- **Commands:**
+  1. `git clone https://github.com/EinggrauMFW/swan-agent`, then
+     `python -m pip install -e ".[plot,era5,tide,validate,extremes]"` (add `spectra` for CDS).
+  2. SWAN: on **Windows** the official installer `SWAN-41.51-Windows.exe` from the
+     [SWAN download page](https://swanmodel.sourceforge.io/download/download.htm), then
+     `python -m swanagent doctor --fix-dlls` (adds the gfortran/OpenMP runtime DLLs it lacks,
+     from MSYS2). On **Linux/macOS** `scripts/build_swan.sh swan4151.tar.gz omp` (needs
+     gfortran, make, perl). Or point `SWAN_EXE` at any `swan.exe`.
+  3. `python -m swanagent doctor`: finds SWAN, runs a 2-second test case, shows the threads.
+- **Tip:** use `python -m swanagent`; the bare `swanagent` command only works when pip's
+  script folder is on PATH.
 
 ---
 

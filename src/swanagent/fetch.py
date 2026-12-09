@@ -32,6 +32,7 @@ the files.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 ARCO_ERA5 = "gs://gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3"
@@ -50,6 +51,12 @@ def era5(bbox, start, end, out, pad: float = 0.6, log=print):
                             latitude=slice(lat1 + pad, lat0 - pad),        # stored north -> south
                             longitude=slice(lo(lon0 - pad), lo(lon1 + pad)))
     sub = sub.load()
+    if sys.platform == "win32":
+        # zarr 3's atexit cleanup closes fsspec's still-running proactor loop, which never
+        # returns on Windows: the file is written but the process hangs at exit. Skip it.
+        import atexit
+        import zarr.core.sync
+        atexit.unregister(zarr.core.sync.cleanup_resources)
     sub = sub.assign_coords(longitude=((sub.longitude + 180) % 360) - 180)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     sub.to_netcdf(out)

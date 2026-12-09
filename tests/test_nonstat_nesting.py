@@ -168,11 +168,12 @@ def test_stationary_nest(tmp_path):
 
 
 def test_resolve_paths(tmp_path):
+    absolute = os.path.join(tmp_path.anchor, "abs", "z.asc")      # /abs/z.asc, or C:\abs\z.asc
     r = RQ.resolve_paths({"bathymetry": {"esri": "d/z.asc"}, "wind": {"era5": "e.nc"},
-                          "nests": [{"bathymetry": {"esri": {"path": "/abs/z.asc"}}}]}, tmp_path)
+                          "nests": [{"bathymetry": {"esri": {"path": absolute}}}]}, tmp_path)
     assert r["bathymetry"]["esri"]["path"] == str(tmp_path / "d/z.asc")
     assert r["wind"]["era5"] == str(tmp_path / "e.nc")
-    assert r["nests"][0]["bathymetry"]["esri"]["path"] == "/abs/z.asc"
+    assert r["nests"][0]["bathymetry"]["esri"]["path"] == absolute
 
 
 # ------------------------------------------------------------------ summary of a time series
