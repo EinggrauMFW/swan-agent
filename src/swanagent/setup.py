@@ -4,6 +4,7 @@
   swanagent setup --yes        install what is missing without asking (for assistants/scripts)
   swanagent setup --check      only check and report, change nothing
   swanagent setup --swan-from FILE|conda   use a local SWAN file (offline) or conda-forge
+  swanagent setup --cds-key    type your CDS token (hidden) once; writes ~/.cdsapirc and tests it
   swanagent setup --bench full also run the 12 SWAN test-bench runs (needs SWAN_REPO, ~8 min)
 
 Steps, each reported as OK / MISSING / FAIL / INFO:
@@ -335,13 +336,19 @@ def check_cds(online: bool = True, client_factory=None) -> tuple[str, str]:
     except ImportError:
         return OK, f"key found in {where} (not tested: install the spectra extra to test it)"
     try:
-        client = client_factory(url=url, key=key, progress=False)
-        client.check_authentication()
+        # few quick tries: the client's default is 500 tries 2 minutes apart
+        client = client_factory(url=url, key=key, progress=False, timeout=30,
+                                maximum_tries=2, retry_after=5)
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            client.check_authentication()
     except Exception as e:                                                 # noqa: BLE001
-        text = str(e).replace(key, "***")
-        if "401" in text or "403" in text or "nauthor" in text:
+        code = getattr(getattr(e, "response", None), "status_code", None)
+        if code in (401, 403):
             return FAIL, f"the CDS refused the key in {where}: {howto}"
-        return INFO, f"key found in {where}, but the CDS did not answer ({text[:120]})"
+        text = str(e).replace(key, "***")
+        return INFO, f"key found in {where}, but the CDS could not be reached to test it ({text[:120]})"
     try:
         ids = {(lic.get("id") or "") for lic in client.get_accepted_licences(scope="dataset")}
     except Exception:                                                      # noqa: BLE001
@@ -351,6 +358,50 @@ def check_cds(online: bool = True, client_factory=None) -> tuple[str, str]:
                       "in, open https://cds.climate.copernicus.eu/datasets/reanalysis-era5-complete "
                       "?tab=download and accept the terms at the bottom")
     return OK, f"key in {where} accepted by the CDS, ERA5 licence accepted"
+
+
+def write_cds_key(log=print, prompt=None, confirm=None) -> int:
+    """Ask for the CDS token with hidden typing and write ~/.cdsapirc (owner-only on Linux/macOS).
+
+    The token is read from the terminal only (never a command-line argument, which would
+    land in the shell history) and is never printed. Then the key is tested."""
+    import getpass
+    if prompt is None:
+        if not sys.stdin or not sys.stdin.isatty():
+            log("FAIL    CDS key: --cds-key needs a terminal to type the token in. Run "
+                "`python -m swanagent setup --cds-key` in your own terminal (not through an assistant).")
+            return 1
+        prompt = getpass.getpass
+        confirm = confirm or (lambda q: input(q).strip().lower() in ("y", "yes"))
+    rc = cdsapirc()
+    if os.environ.get("CDSAPI_KEY"):
+        log("        note: CDSAPI_KEY is set in this environment and wins over the file; "
+            "remove it to use the file")
+    log(f"Copy your Personal Access Token from your profile page at "
+        f"https://cds.climate.copernicus.eu (see {CDS_HOWTO}).")
+    token = (prompt("CDS Personal Access Token (typing is hidden): ") or "").strip()
+    if not token:
+        log("FAIL    CDS key: nothing typed, nothing written")
+        return 1
+    if re.fullmatch(r"\d+:[0-9a-fA-F-]{20,}", token):
+        log("FAIL    CDS key: that is the old CDS format (UID:KEY); copy the new Personal Access "
+            "Token from your profile page instead. Nothing written.")
+        return 1
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,}", token):
+        log("FAIL    CDS key: that does not look like a CDS token (letters, digits and dashes, "
+            "like 0123abcd-...). Nothing written.")
+        return 1
+    if rc.exists() and confirm and not confirm(f"{rc} exists. Replace it? [y/N] "):
+        log("        kept the existing file; nothing written")
+        return 1
+    rc.write_text(f"url: {CDS_URL}\nkey: {token}\n")
+    if os.name != "nt":
+        rc.chmod(0o600)
+    log(f"OK      wrote {rc}" + ("" if os.name == "nt" else " (readable by you only)"))
+    del token
+    st, msg = check_cds()
+    log(f"{st:<8}CDS key: {msg}")
+    return 0 if st == OK else 1
 
 
 # ---------------------------------------------------------------------------------------

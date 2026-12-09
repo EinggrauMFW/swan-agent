@@ -189,6 +189,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
     extras, then setup). Steps: Python extras, CDS key (found / accepted / ERA5 licence;
     the key is never printed), SWAN install if missing, Windows DLLs, doctor test, shoaling
     benchmark. Asks before installing; without a terminal it needs `--yes`.
+    `setup --cds-key` reads the user's CDS token with hidden typing (terminal only, never an
+    argument), writes `~/.cdsapirc` (mode 600) and tests it; the ecmwf-datastores client is
+    built with 2 tries (its default retries 500 times, 2 min apart, on network errors).
   - `.github/workflows/setup.yml` runs the setup on clean Windows, Linux and macOS runners
     when the setup code changes.
   - Skill `swan-wave-model` section 1 now uses `setup`; `swan-design-waves` requirements and

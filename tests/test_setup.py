@@ -91,12 +91,14 @@ class FakeClient:
     licences = [{"id": SU.ERA5_LICENCE}]
     fail = None
 
-    def __init__(self, url, key, progress):
+    def __init__(self, url, key, progress, **kw):
         self.key = key
 
     def check_authentication(self):
         if self.fail:
-            raise RuntimeError(f"{self.fail} Client Error for key {self.key}")
+            e = RuntimeError(f"{self.fail} Client Error for key {self.key}")
+            e.response = type("R", (), {"status_code": self.fail})() if self.fail != "down" else None
+            raise e
         return {}
 
     def get_accepted_licences(self, scope=None):
@@ -124,9 +126,12 @@ def test_cds_key_states_never_show_the_key(monkeypatch, tmp_path):
     st, msg = SU.check_cds(client_factory=FakeClient)
     assert st == SU.FAIL and "accept the terms" in msg
     FakeClient.licences = [{"id": SU.ERA5_LICENCE}]
-    FakeClient.fail = "401"
+    FakeClient.fail = 401
     st, msg = SU.check_cds(client_factory=FakeClient)
     assert st == SU.FAIL and "refused" in msg and KEY not in msg
+    FakeClient.fail = "down"                                   # proxy/network error: not the key's fault
+    st, msg = SU.check_cds(client_factory=FakeClient)
+    assert st == SU.INFO and "could not be reached" in msg and KEY not in msg
     FakeClient.fail = None
     _cds(monkeypatch, tmp_path, "url: https://cds.climate.copernicus.eu/api\nkey: 12345:" + KEY + "\n")
     assert "old CDS format" in SU.check_cds(client_factory=FakeClient)[1]
@@ -168,3 +173,28 @@ def test_macos_missing_gfortran_runtime_uses_homebrew(monkeypatch, tmp_path):
     SU.setup(yes=True, log=lines.append)
     assert calls == [["brew", "install", "gcc"]]
     assert any(ln.startswith("OK      runtime libraries") for ln in lines)
+
+
+def test_cds_key_written_from_hidden_prompt(monkeypatch, tmp_path):
+    _cds(monkeypatch, tmp_path)
+    monkeypatch.setattr(SU, "check_cds", lambda: (SU.OK, "key accepted"))
+    lines = []
+    assert SU.write_cds_key(log=lines.append, prompt=lambda q: f"  {KEY}\n") == 0
+    rc = tmp_path / ".cdsapirc"
+    assert rc.read_text() == f"url: {SU.CDS_URL}\nkey: {KEY}\n"
+    if sys.platform != "win32":
+        assert rc.stat().st_mode & 0o077 == 0                  # owner only
+    assert not any(KEY in ln for ln in lines)                  # the token is never echoed
+    # existing file kept unless confirmed; old UID:KEY and junk refused; nothing written
+    assert SU.write_cds_key(log=lines.append, prompt=lambda q: KEY, confirm=lambda q: False) == 1
+    rc.unlink()
+    assert SU.write_cds_key(log=lines.append, prompt=lambda q: "12345:" + KEY) == 1
+    assert SU.write_cds_key(log=lines.append, prompt=lambda q: "my password!") == 1
+    assert SU.write_cds_key(log=lines.append, prompt=lambda q: "") == 1
+    assert not rc.exists()
+
+
+def test_cds_key_needs_a_terminal(monkeypatch):
+    monkeypatch.setattr(sys, "stdin", None)
+    lines = []
+    assert SU.write_cds_key(log=lines.append) == 1 and "own terminal" in lines[0]

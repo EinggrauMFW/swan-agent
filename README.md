@@ -44,6 +44,17 @@ It pip-installs the package with its extras, then runs `python -m swanagent setu
    the CDS accepts it and that the ERA5 licence is accepted. The key is never printed or
    copied. Only ERA5 2D spectra and GTSM surge need it.
 
+To add your key: make a free account at the [CDS](https://cds.climate.copernicus.eu),
+copy the Personal Access Token from your profile page, accept the ERA5 licence once (the
+Download tab of the ERA5 dataset page), then in your own terminal
+
+```bash
+python -m swanagent setup --cds-key      # asks for the token with hidden typing, writes ~/.cdsapirc, tests it
+```
+
+or write `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc` on Windows) yourself with the two lines
+`url: https://cds.climate.copernicus.eu/api` and `key: <your token>`, or set `CDSAPI_KEY`.
+
 It ends with an OK / MISSING / FAIL line per step and what to do about each. Run it again any
 time; it changes nothing that already works. Other forms:
 

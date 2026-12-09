@@ -12,6 +12,7 @@
   swanagent batch runs/requests.txt [-o runs/out]    many requests locally; rerun to resume
   swanagent setup [--yes] [--check]                  first-time setup: install SWAN (+ Windows DLLs),
                                                      run a benchmark, check the CDS key
+  swanagent setup --cds-key                          type your CDS token (hidden), saved to ~/.cdsapirc
 
 Runs draw their figures into RUNDIR/figures when matplotlib is installed
 (pip install "swan-agent[plot]"): Hs maps with direction arrows, point time series,
@@ -90,6 +91,8 @@ def main(argv=None) -> int:
     p.add_argument("--bench", choices=("small", "full"), default="small",
                    help="full: also the 12 SWAN test-bench runs (needs SWAN_REPO, ~8 min)")
     p.add_argument("--keep", metavar="DIR", help="keep the benchmark run folders in DIR")
+    p.add_argument("--cds-key", action="store_true",
+                   help="type your CDS Personal Access Token (hidden), write ~/.cdsapirc, test it")
     p.add_argument("--no-cds-check", action="store_true", help="do not contact the CDS to test the key")
     p.add_argument("--threads", type=int)
     p = sub.add_parser("batch", help="run many requests locally, skipping finished ones (resume)")
@@ -110,7 +113,9 @@ def main(argv=None) -> int:
         from .doctor import doctor
         return doctor(fix=a.fix_dlls, threads=a.threads)
     if a.cmd == "setup":
-        from .setup import setup
+        from .setup import setup, write_cds_key
+        if a.cds_key:
+            return write_cds_key()
         return setup(yes=a.yes, check_only=a.check, swan_from=a.swan_from, bench=a.bench,
                      threads=a.threads, cds_online=not a.no_cds_check, workdir=a.keep)
     if a.cmd == "batch":

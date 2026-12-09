@@ -75,9 +75,12 @@ SWAN, data downloads, figures, and long jobs. Always use `python -m swanagent ..
 3. Setup ends with `Ready` when SWAN runs and the shoaling benchmark passes (Hs within
    2% of linear theory). Report each line to the user in plain words.
 4. `CDS key` line: `INFO` (no key) is fine unless the user wants ERA5 2D spectra or
-   GTSM surge; then they get a free key at https://cds.climate.copernicus.eu/how-to-api
-   and put it in `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc` on Windows) or `CDSAPI_KEY`
-   themselves. `FAIL` says why (refused, old `UID:KEY` format, ERA5 licence not
+   GTSM surge; then they get a free key (Personal Access Token on their profile page at
+   https://cds.climate.copernicus.eu, licence accepted on the ERA5 dataset's Download tab)
+   and run `python -m swanagent setup --cds-key` **in their own terminal** (hidden typing,
+   writes `~/.cdsapirc`, tests it). It refuses to run without a terminal, so do not run it
+   for them. Writing `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc` on Windows) by hand or setting
+   `CDSAPI_KEY` also works. `FAIL` says why (refused, old `UID:KEY` format, ERA5 licence not
    accepted). Never ask for, read out, print, or store the key.
 5. Later sessions: `python -m swanagent doctor` is a quicker check of SWAN alone.
 

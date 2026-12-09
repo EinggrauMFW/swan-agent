@@ -340,6 +340,10 @@ Just the statistics on your own record (Python):
 - **Needs:** Python 3.10+, git, internet (SourceForge and repo.msys2.org). Offline or behind
   a firewall: download SWAN yourself and run `python -m swanagent setup --swan-from FILE`.
   A CDS key is optional (sections 6 and 10).
+- **CDS key (optional):** free account at cds.climate.copernicus.eu, copy the Personal
+  Access Token from your profile page, accept the ERA5 licence once, then type it into
+  `python -m swanagent setup --cds-key` in your own terminal (hidden typing; it writes
+  `~/.cdsapirc` and tests it). Never paste the key into a chat.
 - **Gives:** one OK / MISSING / FAIL line per step with what to do next; "Ready" when SWAN
   runs and the benchmark passes. A minute or two, most of it the pip install.
 - **Runs:** your computer. `--check` only reports; `--bench full` adds the SWAN test bench
