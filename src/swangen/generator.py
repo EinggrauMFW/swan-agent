@@ -76,6 +76,23 @@ def comments(item) -> list:
     return ["$ " + ln if ln else "$" for ln in ([c] if isinstance(c, str) else c)]
 
 
+def _wrap_cmd(line: str, width: int = 180) -> list[str]:
+    """Wrap a SWAN command line with ' &' continuations only when it exceeds ``width``."""
+    if len(line) <= width:
+        return [line]
+    import re
+    tokens = re.findall(r"'[^']*'|\S+", line)
+    out, cur = [], tokens[0]
+    for tok in tokens[1:]:
+        if len(cur) + 1 + len(tok) + 2 <= width:
+            cur += " " + tok
+        else:
+            out.append(cur + " &")
+            cur = "     " + tok
+    out.append(cur)
+    return out
+
+
 class Generator:
     def __init__(self, spec: dict):
         self.spec = spec
@@ -172,6 +189,12 @@ class Generator:
         elif typ == "curvilinear":
             mx, my = g["cells"]
             words += ["CURVILINEAR", I(mx), I(my)]
+            if "exception" in g:
+                exc = g["exception"]
+                if isinstance(exc, (list, tuple)):
+                    words += [self.sub("EXCEPTION")] + [R(v) for v in exc]
+                else:
+                    words += [self.sub("EXCEPTION"), R(exc)]
             self.grid_type = "curvilinear"
         else:
             raise SpecError(f"grid.type {typ!r} unknown")
@@ -205,10 +228,12 @@ class Generator:
         elif typ == "curvilinear":
             if not rd:
                 raise SpecError("curvilinear grid needs grid.read (READGRID COOR)")
+            tail = [I(rd.get("idla", 1)), I(rd.get("nhedf", 0))]
+            if "nhedvec" in rd:
+                tail.append(I(rd["nhedvec"]))
+            tail.append(rd.get("format", "free").upper())
             lines.append(" ".join([self.kw("READGRID"), "COORDINATES",
-                                   R(rd.get("fac", 1)), FNAME(rd["file"]),
-                                   I(rd.get("idla", 1)), I(rd.get("nhedf", 0)),
-                                   rd.get("format", "free").upper()]))
+                                   R(rd.get("fac", 1)), FNAME(rd["file"])] + tail))
         elif rd:
             raise SpecError("grid.read is only for unstructured/curvilinear grids")
         return lines
@@ -237,6 +262,10 @@ class Generator:
                 mx, my = ig["cells"]
                 dx, dy = ig["spacing"]
                 w += [R(ox), R(oy), R(ig.get("angle", 0)), I(mx), I(my), R(dx), R(dy)]
+            elif ig["type"] == "curvilinear":
+                stx, sty = ig.get("stagger", [0, 0])
+                mx, my = ig["cells"]
+                w += ["CURVILINEAR", R(stx), R(sty), I(mx), I(my)]
             elif ig["type"] == "unstructured":
                 w.append("UNSTRUCTURED")
             else:
@@ -416,7 +445,7 @@ class Generator:
                         w += [R(p["len"]), R(p["hs"]), R(p["per"]), R(p["dir"]), R(p["dd"])]
                 else:
                     raise SpecError("boundary condition needs constant or variable")
-                lines.append(" ".join(w))
+                lines.extend(_wrap_cmd(" ".join(w)))
             if b.get("conditions") and not sh:
                 self.warnings.append("no BOUND SHAPE given: SWAN uses JONSWAP 3.3, PEAK, "
                                      "DSPR POWER")

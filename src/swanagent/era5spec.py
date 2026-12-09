@@ -232,7 +232,8 @@ class ERA5SpectraBoundary:
         """Energy-weighted mean wave direction (nautical, from) at the cell nearest the domain centre."""
         ds = self._ds()
         g = self.grid
-        i, j = self._nearest(g.x0 + g.lx / 2, g.y0 + g.ly / 2)
+        cx, cy = g.center() if hasattr(g, "center") else (g.x0 + g.lx / 2, g.y0 + g.ly / 2)
+        i, j = self._nearest(cx, cy)
         p = integrate(ds.efth.values[:, i, j], ds.freq.values, ds.dir.values)
         w = p["hs"] ** 2
         r = np.radians(p["dir"])
@@ -247,22 +248,15 @@ class ERA5SpectraBoundary:
             raise ValueError(f"ERA5 spectra {t0} .. {t1} do not cover the run {self.start} .. {self.end}")
 
     def conditions(self, sides, folder, stem):
+        from .providers import side_boundary_samples
         g = self.grid
-        if getattr(g, "angle", 0):
-            raise ValueError("ERA5 boundary spectra need an unrotated grid (angle 0)")
         self.check_cover()
         ds = self._ds()
-        corners = {
-            "S": ((g.x0, g.y0), (1, 0), g.lx), "E": ((g.x0 + g.lx, g.y0), (0, 1), g.ly),
-            "N": ((g.x0 + g.lx, g.y0 + g.ly), (-1, 0), g.lx), "W": ((g.x0, g.y0 + g.ly), (0, -1), g.ly)}
         conds, self.points = [], []
         for s in sides:
-            (x0, y0), (ex, ey), L = corners[s]
-            n = max(1, int(round(L / self.spacing)))
+            samples, use_seg = side_boundary_samples(g, s, self.spacing)
             items = []
-            for k in range(n + 1):
-                ln = L * k / n
-                x, y = x0 + ex * ln, y0 + ey * ln
+            for k, (ln, x, y) in enumerate(samples):
                 i, j = self._nearest(x, y)
                 lon, lat = float(ds.longitude.values[j]), float(ds.latitude.values[i])
                 # one file per point: SWAN refuses to open the same boundary file twice
@@ -272,7 +266,10 @@ class ERA5SpectraBoundary:
                 items.append({"len": round(ln, 6), "file": fname, "seq": 1})
                 self.points.append({"side": s, "len": ln, "x": x, "y": y,
                                     "era5": {"latitude": lat, "longitude": lon}})
-            conds.append({"side": s, "direction": "ccw", "variable": items})
+            if use_seg:
+                conds.append({"segment": [[round(x, 6), round(y, 6)] for _, x, y in samples], "variable": items})
+            else:
+                conds.append({"side": s, "direction": "ccw", "variable": items})
         # SHAPE is ignored for spectral files; given only to keep swangen from warning
         return {"shape": {"spectrum": "jonswap", "gamma": 3.3, "period": "peak", "dspr": "degrees"},
                 "conditions": conds}

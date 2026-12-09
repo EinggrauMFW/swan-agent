@@ -56,6 +56,9 @@ class SwnInput:
     obstacles: list[dict] = field(default_factory=list)   # {"line": [(x, y)...], "trans", "refl", "args"}
     setup: bool = False
     diffraction: bool = False
+    cgrid: dict | None = None
+    readgrid: dict | None = None
+    blocks: list[TableCmd] = field(default_factory=list)
 
     def table_for_file(self, fname: str) -> TableCmd | None:
         for t in self.tables:
@@ -120,6 +123,112 @@ def parse_swn(path: str | Path) -> SwnInput:
         if _cmd(kw, "PROJECT"):
             swn.project = args[0] if args else None
             swn.run_id = args[1] if len(args) > 1 else None
+        elif _cmd(kw, "CGRID"):
+            up = [a.upper() for a in args]
+
+            def _num(tok: str) -> float | None:
+                try:
+                    return float(tok)
+                except ValueError:
+                    return None
+
+            alpc = 0.0
+            grid_info: dict = {}
+            spec_idx = next(
+                (j for j, a in enumerate(up) if _cmd(a, "CIRCLE", 4) or _cmd(a, "SECTOR", 4)),
+                len(args),
+            )
+            pre = args[:spec_idx]
+            pre_up = up[:spec_idx]
+            if pre_up and pre_up[0].startswith("UNST"):
+                grid_info = {"type": "unstructured"}
+            elif pre_up and pre_up[0].startswith("CURV"):
+                cnums = [v for v in (_num(a) for a in pre[1:]) if v is not None]
+                grid_info = {"type": "curvilinear"}
+                if len(cnums) >= 2:
+                    grid_info["cells"] = [int(round(cnums[0])), int(round(cnums[1]))]
+                if "EXCEPTION" in pre_up or "EXCE" in pre_up:
+                    ei = next(i for i, a in enumerate(pre_up) if a.startswith("EXCE"))
+                    enums = [v for v in (_num(a) for a in pre[ei + 1:]) if v is not None]
+                    if enums:
+                        grid_info["exception"] = enums[0] if len(enums) == 1 else enums[:2]
+            else:
+                rstart = 1 if (pre_up and pre_up[0].startswith("REG")) else 0
+                rnums = [v for v in (_num(a) for a in pre[rstart:]) if v is not None]
+                if len(rnums) >= 3:
+                    alpc = float(rnums[2])
+                if len(rnums) >= 7:
+                    grid_info = {
+                        "type": "regular",
+                        "origin": [float(rnums[0]), float(rnums[1])],
+                        "angle": alpc,
+                        "length": [float(rnums[3]), float(rnums[4])],
+                        "cells": [int(round(rnums[5])), int(round(rnums[6]))],
+                    }
+
+            for j, a in enumerate(up):
+                is_circ = _cmd(a, "CIRCLE", 4)
+                is_sect = _cmd(a, "SECTOR", 4)
+                if not (is_circ or is_sect):
+                    continue
+                nums = []
+                for x in args[j + 1:]:
+                    v = _num(x)
+                    if v is None:
+                        break
+                    nums.append(v)
+                sp: dict = {}
+                if is_circ and nums:
+                    sp["mdc"] = int(round(nums[0]))
+                    tail = nums[1:]
+                elif is_sect and len(nums) >= 3:
+                    sp["sector"] = [nums[0], nums[1]]
+                    sp["mdc"] = int(round(nums[2]))
+                    tail = nums[3:]
+                else:
+                    tail = []
+                if sp:
+                    if len(tail) >= 1:
+                        sp["flow"] = tail[0]
+                    if len(tail) >= 2:
+                        sp["fhigh"] = tail[1]
+                    if len(tail) >= 3:
+                        sp["msc"] = int(round(tail[2]))
+                    swn.cgrid = {**grid_info, "angle": alpc, "spectrum": sp}
+                elif grid_info:
+                    swn.cgrid = {**grid_info, "angle": alpc}
+                break
+        elif _cmd(kw, "READGRID", 5) or (kw == "READ" and args and args[0].upper()[:4] in ("COOR", "UNST")):
+            up = [a.upper() for a in args]
+            if up and up[0].startswith("UNST"):
+                fmt = up[1].lower() if len(up) > 1 else "adcirc"
+                fname = args[2] if len(args) > 2 else None
+                swn.readgrid = {"type": "unstructured", "format": fmt, "file": fname}
+            elif up and up[0].startswith("COOR"):
+                fidx = next((i for i, q in enumerate(qargs[1:], 1) if q), None)
+                if fidx is None:
+                    fidx = next((i for i, a in enumerate(args[1:], 1)
+                                 if "." in a and not re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eEdD][+-]?\d+)?", a)), None)
+                fname = args[fidx] if fidx is not None else None
+                fac = 1.0
+                if fidx and fidx > 1:
+                    try:
+                        fac = float(args[1])
+                    except ValueError:
+                        pass
+                after = args[fidx + 1:] if fidx is not None else []
+                inums = []
+                for tok in after:
+                    try:
+                        inums.append(int(float(tok)))
+                    except ValueError:
+                        break
+                swn.readgrid = {
+                    "type": "curvilinear", "fac": fac, "file": fname,
+                    "idla": inums[0] if len(inums) >= 1 else 1,
+                    "nhedf": inums[1] if len(inums) >= 2 else 0,
+                    "nhedvec": inums[2] if len(inums) >= 3 else 0,
+                }
         elif _cmd(kw, "MODE") and any(a.upper().startswith("NONST") for a in args):
             swn.nonstationary = True
         elif _cmd(kw, "OBSTACLE"):
@@ -177,6 +286,28 @@ def parse_swn(path: str | Path) -> SwnInput:
                     break
                 quants.append(tok.upper())
             swn.tables.append(TableCmd(sname, header, fname, quants))
+        elif _cmd(kw, "BLOCK"):
+            if not args:
+                continue
+            sname, rest, qrest = args[0], args[1:], qargs[1:]
+            header, fname, quants = True, None, []
+            i = 0
+            if i < len(rest) and rest[i].upper() in _TABLE_OPTS:
+                header = rest[i].upper().startswith(("HEAD", "IND"))
+                i += 1
+            if i < len(rest) and (qrest[i] or "." in rest[i]):
+                fname = rest[i]
+                i += 1
+            while i < len(rest):
+                tok_u = rest[i].upper()
+                if tok_u in _TABLE_TAIL:
+                    break
+                if tok_u in ("LAY", "LAYOUT"):
+                    i += 2
+                    continue
+                quants.append(tok_u)
+                i += 1
+            swn.blocks.append(TableCmd(sname, header, fname, quants))
         elif _cmd(kw, "SPECOUT") or kw == "SPEC":
             if len(args) >= 2:
                 sname = args[0]

@@ -270,7 +270,7 @@ def _json_default(o):
 
 def _map_file(spec: dict) -> str | None:
     for o in spec.get("outputs", []):
-        if "frame" in o:
+        if "frame" in o or o.get("predefined") in ("COMPGRID", "BOTTGRID"):
             for r in o.get("requests", []):
                 if "table" in r:
                     return r["table"]["file"]
@@ -279,53 +279,10 @@ def _map_file(spec: dict) -> str | None:
 
 def nest_consistency(parent_tab: Path, child_tab: Path, tol: float = 0.10) -> dict:
     """Compare Hs on the nested grid's outer ring with the coarse grid's Hs there
-    (bilinear interpolation of the coarse map), at every output time both maps share.
-    The nested run takes its boundary from the coarse run, so the two should agree closely;
-    a large gap means a wrong NGRID/CGRID match or a boundary file that does not cover the run."""
-    import numpy as np
-    from swancheck import parsers as P
-    pt, ct = P.parse_table(parent_tab), P.parse_table(child_tab)
-    ptime = np.round(pt["TIME"], 4) if pt.has("TIME") else np.zeros(pt.data.shape[0])
-    ctime = np.round(ct["TIME"], 4) if ct.has("TIME") else np.zeros(ct.data.shape[0])
-    common = sorted(set(ptime.tolist()) & set(ctime.tolist()))
-    if not common:
-        return {"status": "WARN", "detail": "coarse and nested maps share no output time", "metrics": {}}
-    rel, n_pts = [], 0
-    for t in common:
-        p, c = pt.data[ptime == t], ct.data[ctime == t]
-        px, py, ph = p[:, pt.columns.index("XP")], p[:, pt.columns.index("YP")], p[:, pt.columns.index("HS")]
-        xs, ys = np.unique(np.round(px, 7)), np.unique(np.round(py, 7))
-        if xs.size * ys.size != ph.size:
-            return {"status": "WARN", "detail": "coarse map is not a regular unrotated grid; not compared",
-                    "metrics": {}}
-        order = np.lexsort((np.round(px, 7), np.round(py, 7)))
-        H = ph[order].reshape(ys.size, xs.size)
-        cx, cy, ch = c[:, ct.columns.index("XP")], c[:, ct.columns.index("YP")], c[:, ct.columns.index("HS")]
-        eps = 1e-6 * max(np.ptp(cx), np.ptp(cy), 1e-9)
-        ring = (np.abs(cx - cx.min()) < eps) | (np.abs(cx - cx.max()) < eps) | \
-               (np.abs(cy - cy.min()) < eps) | (np.abs(cy - cy.max()) < eps)
-        for x, y, h in zip(cx[ring], cy[ring], ch[ring]):
-            i = int(np.clip(np.searchsorted(xs, x) - 1, 0, xs.size - 2))
-            j = int(np.clip(np.searchsorted(ys, y) - 1, 0, ys.size - 2))
-            fx = (x - xs[i]) / (xs[i + 1] - xs[i])
-            fy = (y - ys[j]) / (ys[j + 1] - ys[j])
-            q = H[j:j + 2, i:i + 2]
-            if not np.all(np.isfinite(q)) or not np.isfinite(h):
-                continue
-            hp = (q[0, 0] * (1 - fx) * (1 - fy) + q[0, 1] * fx * (1 - fy) + q[1, 0] * (1 - fx) * fy
-                  + q[1, 1] * fx * fy)
-            if hp > 0.1:
-                rel.append(abs(h - hp) / hp)
-                n_pts += 1
-    if not rel:
-        return {"status": "WARN", "detail": "no wet nest-boundary points with Hs > 0.1 m to compare", "metrics": {}}
-    rel = np.array(rel)
-    m = {"median_rel_diff": float(np.median(rel)), "p90_rel_diff": float(np.percentile(rel, 90)),
-         "n": n_pts, "times": len(common)}
-    st = "PASS" if m["median_rel_diff"] <= tol else "WARN"
-    return {"status": st, "metrics": m,
-            "detail": f"Hs on the nest boundary vs coarse run: median diff {100 * m['median_rel_diff']:.1f}%, "
-                      f"90th percentile {100 * m['p90_rel_diff']:.1f}% ({n_pts} point-times, {len(common)} times)"}
+    (interpolated across unrotated regular, rotated regular, or curvilinear grids)
+    at every output time both maps share."""
+    from swancheck import checks as C
+    return C.nest_consistency(parent_tab, child_tab, tol=tol)
 
 
 def run_request(request, workdir=".", **kw) -> RunOutcome:

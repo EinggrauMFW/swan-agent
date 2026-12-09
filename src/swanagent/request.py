@@ -75,7 +75,132 @@ class RequestError(ValueError):
     pass
 
 
-def _grid(dom: dict, spherical: bool = False) -> PV.Grid:
+def _build_curvilinear_grid(dom: dict, spherical: bool = False) -> PV.CurvilinearGrid:
+    """Build a CurvilinearGrid from ``domain``: external file, inline X/Y, 4 corners, or stretched box."""
+    bad = set(dom) - {"type", "cells", "resolution", "resolution_m", "origin", "length", "angle",
+                      "corners", "x", "y", "stretch", "file", "read", "fac", "idla", "nhedf", "nhedvec", "exception"}
+    if bad:
+        raise RequestError(f"curvilinear domain: unknown keys {sorted(bad)}")
+    exc = dom.get("exception")
+    rd = dom.get("read")
+    fpath = dom.get("file") or (rd.get("file") if isinstance(rd, dict) else None)
+    if fpath is not None:
+        if "cells" not in dom:
+            raise RequestError("curvilinear domain with file/read needs cells: [mx, my]")
+        mx, my = [int(v) for v in dom["cells"]]
+        ropts = rd if isinstance(rd, dict) else dom
+        try:
+            g = PV.read_curvilinear_coords(
+                fpath, (mx, my),
+                fac=float(ropts.get("fac", dom.get("fac", 1.0))),
+                idla=int(ropts.get("idla", dom.get("idla", 1))),
+                nhedf=int(ropts.get("nhedf", dom.get("nhedf", 0))),
+                nhedvec=int(ropts.get("nhedvec", dom.get("nhedvec", 0))),
+                exception=exc,
+            )
+        except (ValueError, FileNotFoundError) as e:
+            raise RequestError(f"domain: {e}") from None
+    elif "x" in dom and "y" in dom:
+        X = np.asarray(dom["x"], float)
+        Y = np.asarray(dom["y"], float)
+        if X.ndim != 2 or X.shape != Y.shape or X.shape[0] < 2 or X.shape[1] < 2:
+            raise RequestError("curvilinear domain.x and domain.y must be 2D arrays of matching shape (>=2x2)")
+        if "cells" in dom:
+            mx, my = [int(v) for v in dom["cells"]]
+            if (my + 1, mx + 1) != X.shape:
+                raise RequestError(f"curvilinear domain.cells={[mx, my]} expects shape {(my + 1, mx + 1)}, got {X.shape}")
+        g = PV.CurvilinearGrid(X=X, Y=Y, exception=exc)
+    elif "corners" in dom:
+        pts = dom["corners"]
+        if len(pts) != 4:
+            raise RequestError("curvilinear domain.corners needs 4 [x, y] vertices [SW, SE, NE, NW]")
+        p00, p10, p11, p01 = [np.asarray(p, float) for p in pts]
+        ls = float(np.hypot(*(p10 - p00)))
+        ln = float(np.hypot(*(p11 - p01)))
+        lw = float(np.hypot(*(p01 - p00)))
+        le = float(np.hypot(*(p11 - p10)))
+        lx_nom, ly_nom = max(ls, ln), max(lw, le)
+        if "cells" in dom:
+            mx, my = [int(v) for v in dom["cells"]]
+        elif "resolution" in dom or "resolution_m" in dom:
+            lat = float(np.mean([p[1] for p in (p00, p10, p11, p01)]))
+            rx, ry = _res_steps(dom, spherical, lat)
+            mx, my = max(1, round(lx_nom / rx)), max(1, round(ly_nom / ry))
+        else:
+            raise RequestError("curvilinear domain needs cells, resolution, or resolution_m")
+        s = dom.get("stretch", [1.0, 1.0])
+        sx, sy = (float(s), float(s)) if not isinstance(s, (list, tuple)) else (float(s[0]), float(s[1]))
+        xi = _stretch_1d(mx, sx)[None, :]
+        eta = _stretch_1d(my, sy)[:, None]
+        W00 = (1.0 - xi) * (1.0 - eta)
+        W10 = xi * (1.0 - eta)
+        W11 = xi * eta
+        W01 = (1.0 - xi) * eta
+        X = W00 * p00[0] + W10 * p10[0] + W11 * p11[0] + W01 * p01[0]
+        Y = W00 * p00[1] + W10 * p10[1] + W11 * p11[1] + W01 * p01[1]
+        g = PV.CurvilinearGrid(X=X, Y=Y, exception=exc)
+    elif "length" in dom:
+        x0, y0 = dom.get("origin", [0, 0])
+        lx, ly = dom["length"]
+        ang = float(dom.get("angle", 0.0))
+        if "cells" in dom:
+            mx, my = [int(v) for v in dom["cells"]]
+        elif "resolution" in dom or "resolution_m" in dom:
+            rx, ry = _res_steps(dom, spherical, y0 + ly / 2)
+            mx, my = max(1, round(lx / rx)), max(1, round(ly / ry))
+        else:
+            raise RequestError("curvilinear domain needs cells, resolution, or resolution_m")
+        s = dom.get("stretch", [1.0, 1.0])
+        sx, sy = (float(s), float(s)) if not isinstance(s, (list, tuple)) else (float(s[0]), float(s[1]))
+        U = _stretch_1d(mx, sx)[None, :] * float(lx)
+        V = _stretch_1d(my, sy)[:, None] * float(ly)
+        a = math.radians(ang)
+        ca, sa = math.cos(a), math.sin(a)
+        X = float(x0) + U * ca - V * sa
+        Y = float(y0) + U * sa + V * ca
+        g = PV.CurvilinearGrid(X=X, Y=Y, exception=exc)
+    else:
+        raise RequestError("curvilinear domain needs file/read, x+y, corners, or length")
+
+    # Verify CCW positive cell orientation across valid finite cells (SWAN READGRID COOR rule)
+    dxi_x, dxi_y = np.diff(g.X[:, :-1], axis=0), np.diff(g.Y[:, :-1], axis=0)
+    dxj_x, dxj_y = np.diff(g.X[:-1, :], axis=1), np.diff(g.Y[:-1, :], axis=1)
+    det = dxj_x * dxi_y - dxj_y * dxi_x
+    fin = np.isfinite(det)
+    if not np.any(fin) or float(np.nanmin(det)) <= 0:
+        raise RequestError("curvilinear grid has degenerate or inverted (non-CCW) cells")
+    return g
+
+
+def _stretch_1d(n: int, ratio: float) -> np.ndarray:
+    """Normalized [0..1] positions with cell-size ratio ``r`` per step (r=1 uniform)."""
+    if n < 1 or ratio <= 0:
+        raise RequestError(f"invalid curvilinear cells={n} or stretch={ratio}")
+    if abs(ratio - 1.0) < 1e-6 or n == 1:
+        return np.linspace(0.0, 1.0, n + 1)
+    w = ratio ** np.arange(n, dtype=float)
+    pos = np.concatenate([[0.0], np.cumsum(w)])
+    return pos / pos[-1]
+
+
+def _res_steps(dom: dict, spherical: bool, lat: float) -> tuple[float, float]:
+    if "resolution_m" in dom:
+        r = dom["resolution_m"]
+        rx, ry = (r, r) if not isinstance(r, (list, tuple)) else r
+        if spherical:
+            rx, ry = rx / (M_PER_DEG * math.cos(math.radians(lat))), ry / M_PER_DEG
+    else:
+        r = dom["resolution"]
+        rx, ry = (r, r) if not isinstance(r, (list, tuple)) else r
+    return float(rx), float(ry)
+
+
+def _grid(dom: dict, spherical: bool = False):
+    typ = str(dom.get("type", "regular")).lower()
+    if typ == "curvilinear":
+        return _build_curvilinear_grid(dom, spherical)
+    if typ != "regular":
+        raise RequestError(f"domain.type {dom.get('type')!r} unknown; use regular or curvilinear")
     if "length" not in dom:
         raise RequestError("domain needs length [x, y] (metres; degrees lon/lat when spherical)")
     x0, y0 = dom.get("origin", [0, 0])
@@ -85,27 +210,28 @@ def _grid(dom: dict, spherical: bool = False) -> PV.Grid:
     if "cells" in dom:
         mx, my = dom["cells"]
     elif "resolution" in dom or "resolution_m" in dom:
-        if "resolution_m" in dom:
-            r = dom["resolution_m"]
-            rx, ry = (r, r) if not isinstance(r, (list, tuple)) else r
-            if spherical:      # metres -> degrees at the domain's mid latitude
-                lat = y0 + ly / 2
-                rx, ry = rx / (M_PER_DEG * math.cos(math.radians(lat))), ry / M_PER_DEG
-        else:
-            r = dom["resolution"]
-            rx, ry = (r, r) if not isinstance(r, (list, tuple)) else r
+        rx, ry = _res_steps(dom, spherical, y0 + ly / 2)
         mx, my = max(1, round(lx / rx)), max(1, round(ly / ry))
     else:
         raise RequestError("domain needs resolution, resolution_m or cells")
     return PV.Grid(float(x0), float(y0), float(lx), float(ly), int(mx), int(my), float(dom.get("angle", 0)))
 
 
-def _metres(g: PV.Grid, spherical: bool) -> tuple[float, float]:
-    """Cell size in metres."""
+def _metres(g, spherical: bool) -> tuple[float, float]:
+    """Nominal cell size in metres."""
     if not spherical:
         return g.dx, g.dy
-    lat = g.y0 + g.ly / 2
+    lat = g.center()[1]
     return g.dx * M_PER_DEG * math.cos(math.radians(lat)), g.dy * M_PER_DEG
+
+
+def _min_metres(g, spherical: bool) -> tuple[float, float]:
+    """Smallest cell size in metres (for CFL estimate on stretched grids)."""
+    dx, dy = g.min_cell_size() if hasattr(g, "min_cell_size") else (g.dx, g.dy)
+    if not spherical:
+        return dx, dy
+    lat = g.center()[1]
+    return dx * M_PER_DEG * math.cos(math.radians(lat)), dy * M_PER_DEG
 
 
 def _bathy(b: dict, g: PV.Grid) -> PV.Bathymetry:
@@ -116,8 +242,9 @@ def _bathy(b: dict, g: PV.Grid) -> PV.Bathymetry:
     if "slope" in b:
         s = b["slope"]
         axis = s.get("axis", "x")
-        return PV.LinearSlope(s["start"], s["end"], axis, g.x0 if axis == "x" else g.y0,
-                              g.lx if axis == "x" else g.ly)
+        bx0, by0, bx1, by1 = g.bbox()
+        return PV.LinearSlope(s["start"], s["end"], axis, bx0 if axis == "x" else by0,
+                              (bx1 - bx0) if axis == "x" else (by1 - by0))
     if "file" in b:
         f = b["file"]
         return PV.BottomFile(f["path"], tuple(f["origin"]), tuple(f["cells"]), tuple(f["spacing"]),
@@ -145,10 +272,9 @@ def _edited_elevation(eg: PV.ElevationGrid, b: dict, g: PV.Grid) -> PV.Elevation
     step = float(b.get("resample", min(src, g.dx, g.dy)))
     if not 0 < step <= src * 1.0001:
         raise RequestError(f"bathymetry.resample {step:g}: give a spacing in degrees no coarser than the file's ({src:g})")
-    if g.angle:
-        raise RequestError("bathymetry.resample and edits need an unrotated grid")
     m = 2 * step
-    box = (g.x0 - m, g.y0 - m, g.x0 + g.lx + m, g.y0 + g.ly + m)
+    bx0, by0, bx1, by1 = g.bbox()
+    box = (bx0 - m, by0 - m, bx1 + m, by1 + m)
     try:
         lo, la, el = BE.resample(lon, lat, z, box, step)
         el, notes = BE.apply(lo, la, el, b.get("edits") or [])
@@ -159,7 +285,10 @@ def _edited_elevation(eg: PV.ElevationGrid, b: dict, g: PV.Grid) -> PV.Elevation
     return PV.ElevationGrid(lo, la, el, 1, eg.source, notes)
 
 
-def _side_mid(side: str, g: PV.Grid, n: int = 21):
+def _side_mid(side: str, g, n: int = 21):
+    if getattr(g, "is_curvilinear", False):
+        pts = g.side_polyline(side, n_seg=max(1, n - 1))
+        return np.array([p[0] for p in pts], float), np.array([p[1] for p in pts], float)
     t = np.linspace(0, 1, n)
     if side == "W":
         x, y = np.full(n, 0.0), t * g.ly
@@ -173,11 +302,22 @@ def _side_mid(side: str, g: PV.Grid, n: int = 21):
     return g.x0 + x * math.cos(a) - y * math.sin(a), g.y0 + x * math.sin(a) + y * math.cos(a)
 
 
-def pick_sides(wave_dir: float, g: PV.Grid, bathy: PV.Bathymetry, max_angle=75.0, min_depth=0.5):
+def _side_azimuth(side: str, g) -> float:
+    """Outward normal azimuth (nautical deg, clockwise from north) for a grid side."""
+    if getattr(g, "is_curvilinear", False):
+        pts = g.side_polyline(side)
+        x0, y0 = pts[0]
+        x1, y1 = pts[-1]
+        dx, dy = x1 - x0, y1 - y0
+        return math.degrees(math.atan2(dy, -dx)) % 360.0
+    return (SIDES[side] - g.angle) % 360.0
+
+
+def pick_sides(wave_dir: float, g, bathy: PV.Bathymetry, max_angle=75.0, min_depth=0.5):
     """Sides facing the incoming waves (nautical dir) that are mostly wet."""
     chosen, why = [], []
-    for s, az in SIDES.items():
-        az = (az - g.angle) % 360          # grid rotated ccw -> normals rotate clockwise in nautical
+    for s in SIDES:
+        az = _side_azimuth(s, g)
         diff = abs((wave_dir - az + 180) % 360 - 180)
         if diff > max_angle:
             continue
@@ -323,19 +463,55 @@ def _spectrum(waves: dict | None, over: dict | None):
     return sp
 
 
-def _point_in(g: PV.Grid, x, y) -> bool:
-    a = math.radians(g.angle)
-    dx, dy = float(x) - g.x0, float(y) - g.y0
-    u, v = dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
-    eps = 1e-6 * max(g.lx, g.ly)
-    return -eps <= u <= g.lx + eps and -eps <= v <= g.ly + eps
+def _point_in(g, x, y) -> bool:
+    if not getattr(g, "is_curvilinear", False):
+        u, v = g.to_local(float(x), float(y))
+        eps = 1e-6 * max(g.lx, g.ly, 1.0)
+        return -eps <= u <= g.lx + eps and -eps <= v <= g.ly + eps
+    bx0, by0, bx1, by1 = g.bbox()
+    eps = 1e-6 * max(bx1 - bx0, by1 - by0, 1.0)
+    fx, fy = float(x), float(y)
+    if not (bx0 - eps <= fx <= bx1 + eps and by0 - eps <= fy <= by1 + eps):
+        return False
+    X, Y = g.coords_2d()
+    ny, nx = X.shape
+    a_j, a_i = np.meshgrid(np.arange(ny - 1), np.arange(nx - 1), indexing="ij")
+    j0, i0 = a_j.ravel(), a_i.ravel()
+    t1 = np.column_stack([j0 * nx + i0, j0 * nx + i0 + 1, (j0 + 1) * nx + i0 + 1])
+    t2 = np.column_stack([j0 * nx + i0, (j0 + 1) * nx + i0 + 1, (j0 + 1) * nx + i0])
+    tris = np.vstack([t1, t2])
+    xf, yf = X.ravel(), Y.ravel()
+    fin = np.isfinite(xf) & np.isfinite(yf)
+    tris = tris[np.all(fin[tris], axis=1)]
+    if tris.size == 0:
+        return False
+    tx, ty = xf[tris], yf[tris]
+    den = (ty[:, 1] - ty[:, 2]) * (tx[:, 0] - tx[:, 2]) + (tx[:, 2] - tx[:, 1]) * (ty[:, 0] - ty[:, 2])
+    ok = np.abs(den) > 1e-18
+    tx, ty, den = tx[ok], ty[ok], den[ok]
+    if den.size == 0:
+        return False
+    w0 = ((ty[:, 1] - ty[:, 2]) * (fx - tx[:, 2]) + (tx[:, 2] - tx[:, 1]) * (fy - ty[:, 2])) / den
+    w1 = ((ty[:, 2] - ty[:, 0]) * (fx - tx[:, 2]) + (tx[:, 0] - tx[:, 2]) * (fy - ty[:, 2])) / den
+    w2 = 1.0 - w0 - w1
+    return bool(np.any((w0 >= -1e-4) & (w1 >= -1e-4) & (w2 >= -1e-4)))
 
 
-def _inside(child: PV.Grid, parent: PV.Grid) -> bool:
-    eps = 1e-9 + 1e-6 * max(parent.lx, parent.ly)
-    return (child.x0 >= parent.x0 - eps and child.y0 >= parent.y0 - eps
-            and child.x0 + child.lx <= parent.x0 + parent.lx + eps
-            and child.y0 + child.ly <= parent.y0 + parent.ly + eps)
+def _inside(child, parent) -> bool:
+    pts = child.boundary_points() if getattr(child, "is_curvilinear", False) else child.corners()
+    return bool(pts) and all(_point_in(parent, x, y) for x, y in pts)
+
+
+def _too_coarse(child, parent, tol: float = 1.01) -> bool:
+    if not getattr(child, "is_curvilinear", False) and not getattr(parent, "is_curvilinear", False):
+        if abs(child.angle - parent.angle) < 1e-6:
+            return child.dx > parent.dx * tol or child.dy > parent.dy * tol
+        d = math.radians(child.angle - parent.angle)
+        px = math.hypot(math.cos(d) * parent.dx, math.sin(d) * parent.dy)
+        py = math.hypot(math.sin(d) * parent.dx, math.cos(d) * parent.dy)
+        return child.dx > px * tol or child.dy > py * tol
+    p_ref = max(parent.dx, parent.dy) * tol
+    return child.dx > p_ref or child.dy > p_ref
 
 
 WL_KEYS = {"level", "offset", "series", "grid", "var", "stofs", "file", "spacing"}
@@ -385,16 +561,17 @@ def _resolve_stofs(request: dict, g: PV.Grid, tm: dict | None, folder: Path, not
         raise RequestError("water_level.stofs needs a time block (time-varying run)")
     cache = Path(wl.get("file") or folder / f"stofs_{kind}.nc")
     ok = False
+    bx0, by0, bx1, by1 = g.bbox()
     if cache.exists():
         import xarray as xr
         with xr.open_dataset(cache) as ds:
             tv = ds.time.values
             ok = (tv[0] <= np.datetime64(tm["start"]) and tv[-1] >= np.datetime64(tm["end"])
-                  and float(ds.lon.min()) <= g.x0 and float(ds.lon.max()) >= g.x0 + g.lx
-                  and float(ds.lat.min()) <= g.y0 and float(ds.lat.max()) >= g.y0 + g.ly)
+                  and float(ds.lon.min()) <= bx0 and float(ds.lon.max()) >= bx1
+                  and float(ds.lat.min()) <= by0 and float(ds.lat.max()) >= by1)
     if not ok:
         try:
-            tide.fetch_stofs((g.x0, g.y0, g.x0 + g.lx, g.y0 + g.ly), tm["start"], tm["end"], kind, cache,
+            tide.fetch_stofs((bx0, by0, bx1, by1), tm["start"], tm["end"], kind, cache,
                              wl.get("spacing"), log=lambda m: None)
         except Exception as e:      # network, missing days
             raise RequestError(f"water_level.stofs: could not get STOFS-2D-Global {kind}: {e}") from None
@@ -484,6 +661,8 @@ def _off_grid_lines(line, g: PV.Grid) -> tuple[list, int]:
     SWAN 41.51 tests every link between neighbouring grid points for a crossing; an obstacle
     lying along a grid line crosses two links per cell and gets its transmission applied
     twice (0.2 becomes 0.04, found with the synthetic tests)."""
+    if getattr(g, "is_curvilinear", False):
+        return line, 0
     a = math.radians(g.angle)
     ca, sa = math.cos(a), math.sin(a)
     out, moved = [], 0
@@ -632,14 +811,16 @@ def _coastal(req: dict, base: dict, g: PV.Grid, bathy, wv, tm, coords: str, dxm:
     return add
 
 
-def _typical_depth(bathy, g: PV.Grid) -> float:
+def _typical_depth(bathy, g) -> float:
     """Median wet depth over a 21 x 21 sample of the grid (10 m if the bathymetry can't tell)."""
     try:
-        u, v = np.meshgrid(np.linspace(0, 1, 21), np.linspace(0, 1, 21))
-        a = math.radians(g.angle)
-        x = g.x0 + u * g.lx * math.cos(a) - v * g.ly * math.sin(a)
-        y = g.y0 + u * g.lx * math.sin(a) + v * g.ly * math.cos(a)
-        d = np.asarray(bathy.depth_at(x.ravel(), y.ravel()), float)
+        X, Y = g.coords_2d()
+        si = max(1, X.shape[1] // 21)
+        sj = max(1, X.shape[0] // 21)
+        xs = X[::sj, ::si].ravel()
+        ys = Y[::sj, ::si].ravel()
+        fin = np.isfinite(xs) & np.isfinite(ys)
+        d = np.asarray(bathy.depth_at(xs[fin], ys[fin]), float)
         d = d[np.isfinite(d) & (d > 0.5)]
         return float(np.median(d)) if d.size else 10.0
     except Exception:      # noqa: BLE001
@@ -685,8 +866,9 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
                 raise RequestError(f"point {p} needs x,y (or lon,lat)")
             xy.append([x, y])
             if not _point_in(g, x, y):
+                bx0, by0, bx1, by1 = g.bbox()
                 raise RequestError(f"point {p.get('name')} ({x}, {y}) lies outside its grid "
-                                   f"({g.x0}..{g.x0 + g.lx}, {g.y0}..{g.y0 + g.ly})")
+                                   f"({bx0}..{bx1}, {by0}..{by1})")
         q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else []) + cq
         outs.append({"points": {"name": "PTS", "xy": xy},
                      "requests": [{"table": {"header": True, "file": f"{stem}_pts.tab", "quantities": q,
@@ -700,11 +882,15 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
                                              "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq,
                                              **_out_times(tm, "output")}}]})
     if req.get("map", True):
-        outs.append({"frame": {"name": "MAP", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
-                               "cells": [g.mx, g.my]},
-                     "requests": [{"table": {"header": True, "file": f"{stem}_map.tab",
-                                             "quantities": tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq,
-                                             **_out_times(tm, "map_output")}}]})
+        mq = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq
+        mreq = [{"table": {"header": True, "file": f"{stem}_map.tab", "quantities": mq,
+                           **_out_times(tm, "map_output")}}]
+        if getattr(g, "is_curvilinear", False):
+            outs.append({"predefined": "COMPGRID", "requests": mreq})
+        else:
+            outs.append({"frame": {"name": "MAP", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
+                                   "cells": [g.mx, g.my]},
+                         "requests": mreq})
     if not outs:
         raise RequestError("ask for at least one of points, transects or map")
     return outs
@@ -731,11 +917,20 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     spec["mode"] = {"nonstationary": bool(tm), "dim": 2}
     spec["coordinates"] = coords
     wv = base.get("waves")
-    spec["grid"] = {"type": "regular", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
-                    "cells": [g.mx, g.my], "spectrum": _spectrum(wv, req.get("spectrum", base.get("spectrum")))}
+    sp = _spectrum(wv, req.get("spectrum", base.get("spectrum")))
+    if getattr(g, "is_curvilinear", False):
+        spec["grid"] = {"type": "curvilinear", "cells": [g.mx, g.my],
+                        "read": g.write_coords(folder, stem), "spectrum": sp}
+        if g.exception is not None:
+            spec["grid"]["exception"] = g.exception
+        gkind = "curvilinear grid"
+    else:
+        spec["grid"] = {"type": "regular", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
+                        "cells": [g.mx, g.my], "spectrum": sp}
+        gkind = f"grid (angle {g.angle:g} deg)" if g.angle else "grid"
     dxm, dym = _metres(g, coords == "spherical")
     unit = "deg" if coords == "spherical" else "m"
-    notes.append(f"grid {g.mx}x{g.my} cells of {g.dx:g} x {g.dy:g} {unit}"
+    notes.append(f"{gkind} {g.mx}x{g.my} cells of {g.dx:g} x {g.dy:g} {unit}"
                  + (f" (about {dxm:.0f} x {dym:.0f} m)" if coords == "spherical" else "")
                  + f"; spectrum {spec['grid']['spectrum']}")
     spec["inputs"] = [bathy.write(g, folder, stem)]
@@ -785,9 +980,20 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         else:
             sides = [s.upper() for s in wv["sides"]]
         try:
-            spec["boundary"] = bp.conditions(sides, folder, stem)
+            b_spec = bp.conditions(sides, folder, stem)
         except ValueError as e:
             raise RequestError(f"waves: {e}") from None
+        if getattr(g, "is_curvilinear", False) and isinstance(b_spec, dict) and b_spec.get("conditions"):
+            conv = []
+            for c in b_spec["conditions"]:
+                if "side" in c:
+                    c2 = {k: v for k, v in c.items() if k not in ("side", "direction")}
+                    c2["segment"] = [[round(x, 6), round(y, 6)] for x, y in g.side_polyline(c["side"])]
+                    conv.append(c2)
+                else:
+                    conv.append(c)
+            b_spec["conditions"] = conv
+        spec["boundary"] = b_spec
     elif not w:
         raise RequestError("need boundary waves, wind or both")
 
@@ -816,11 +1022,12 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     if tm and "prop" not in num:
         # SWAN 41.51 stops on the default higher-order scheme (S&L) at Courant numbers above ~10
         cg = G * _tp_max(wv) / (4 * math.pi)
-        cfl = cg * tm["step"] / min(dxm, dym)
+        min_cell = min(_min_metres(g, coords == "spherical"))
+        cfl = cg * tm["step"] / min_cell
         if cfl > 10:
             num["prop"] = "bsbt"
             notes.append(f"Courant number ~{cfl:.0f} (deep-water group speed {cg:.1f} m/s, step "
-                         f"{tm['step'] / 60:g} min, cell {min(dxm, dym):.0f} m): first-order PROP BSBT, "
+                         f"{tm['step'] / 60:g} min, cell {min_cell:.0f} m): first-order PROP BSBT, "
                          f"which SWAN needs above ~10; use a shorter time.step for the S&L scheme")
     if num:
         spec["numerics"] = num
@@ -867,6 +1074,10 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
             yield from parts(n)
 
     for part in parts(req):
+        dom = part.get("domain")
+        if isinstance(dom, dict):
+            fix(dom, "file")
+            fix(dom.get("read"), "file")
         b = part.get("bathymetry")
         if isinstance(b, dict):
             if isinstance(b.get("esri"), str):
@@ -913,7 +1124,21 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
     runs = [PlannedRun(name, spec, notes, main_dir)]
     seen = {stem}
 
-    def add_nests(nests, pspec, pg, pbathy, pname, pstem):
+    def _perimeter_samples(ng, pg) -> list[tuple[float, float]]:
+        if getattr(ng, "is_curvilinear", False):
+            return ng.boundary_points()
+        c = ng.corners()
+        step = max(min(pg.dx, pg.dy), min(ng.dx, ng.dy), 1e-9)
+        pts: list[tuple[float, float]] = []
+        for p0, p1 in ((c[0], c[1]), (c[1], c[2]), (c[2], c[3]), (c[3], c[0])):
+            L = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            k = max(1, int(math.ceil(L / step)))
+            for j in range(k):
+                t = j / k
+                pts.append((p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1])))
+        return pts
+
+    def add_nests(nests, pspec, pg, pbathy, pname, pstem, pdir: Path):
         for i, n in enumerate(nests):
             bad = set(n) - NEST_KEYS
             if bad:
@@ -928,29 +1153,43 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
             ng = _grid(n["domain"], sph)
             if not _inside(ng, pg):
                 raise RequestError(f"nest {nname}: domain must lie inside the {pname} domain")
-            if ng.angle or pg.angle:
-                raise RequestError("nesting is supported for unrotated grids only (angle 0)")
-            if ng.dx > pg.dx * 1.01 or ng.dy > pg.dy * 1.01:
+            if _too_coarse(ng, pg):
                 raise RequestError(f"nest {nname}: cells must be no larger than {pname}'s")
             nb = _bathy(n["bathymetry"], ng) if n.get("bathymetry") else pbathy
             sname = f"NEST{len(runs)}"
             nfile = f"{pstem}_{nstem}.nst"[:36]
-            pspec["outputs"].append({"ngrid": {"name": sname, "origin": [ng.x0, ng.y0], "angle": 0,
-                                               "length": [ng.lx, ng.ly]},
-                                     "requests": [{"nestout": {"file": nfile, **_out_times(tm, "nest_output")}}]})
+            rect = ng.rectangular_bounds() if getattr(ng, "is_curvilinear", False) else (
+                ng.x0, ng.y0, ng.angle, ng.lx, ng.ly)
+            use_ngrid = (not getattr(pg, "is_curvilinear", False)) and (rect is not None)
+            if use_ngrid:
+                nx0, ny0, nang, nlx, nly = rect
+                pspec["outputs"].append({"ngrid": {"name": sname, "origin": [nx0, ny0], "angle": nang,
+                                                   "length": [nlx, nly]},
+                                         "requests": [{"nestout": {"file": nfile, **_out_times(tm, "nest_output")}}]})
+            else:
+                pts_file = f"{pstem}_{nstem}.loc"[:36]
+                ppts = _perimeter_samples(ng, pg)
+                (pdir / pts_file).write_text("".join(f"{x:.6f} {y:.6f}\n" for x, y in ppts))
+                pspec["outputs"].append({"points": {"name": sname, "file": pts_file},
+                                         "requests": [{"specout": {"dim": "2d", "file": nfile,
+                                                                   **_out_times(tm, "nest_output")}}]})
+            how_out = "NGRID + NESTOUT" if use_ngrid else "POINTS + SPECOUT"
             runs[[r.name for r in runs].index(pname)].notes.append(
-                f"nest '{nname}': boundary spectra written to {nfile}" + (f" every {tm['nest_output'] / 3600:g} h" if tm else ""))
+                f"nest '{nname}': boundary spectra written to {nfile} ({how_out})"
+                + (f" every {tm['nest_output'] / 3600:g} h" if tm else ""))
             nd = folder / nstem
             nd.mkdir(parents=True, exist_ok=True)
             nnotes: list[str] = [f"nested in '{pname}' (cells {pg.dx / ng.dx:.1f}x finer)"]
+            if not use_ngrid:
+                nnotes.append(f"curved/curvilinear nest boundary written via POINTS + SPECOUT ({nfile})")
             if tm:
                 nnotes.append(f"time-varying run, same times as '{name}'")
             nspec = _one_grid(n, request, ng, nb, nd, nstem, nname, tm, nnotes, nest_file=nfile)
             runs.append(PlannedRun(nname, nspec, nnotes, nd, parent=pname, nest_file=nfile))
             if n.get("nests"):
-                add_nests(n["nests"], nspec, ng, nb, nname, nstem)
+                add_nests(n["nests"], nspec, ng, nb, nname, nstem, nd)
 
-    add_nests(nests, spec, g, bathy, name, stem)
+    add_nests(nests, spec, g, bathy, name, stem, main_dir)
     return runs
 
 

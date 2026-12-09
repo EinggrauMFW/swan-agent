@@ -153,7 +153,8 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 - **Vegetation, mud, ice**: not in the request format or swangen.
 - **WAVEWATCH III boundary spectra**: `WW3Spectra` provider is a stub. **GEBCO** provider is
   also a stub (use an ESRI ASCII export instead).
-- **Rotated or curvilinear nests**, and plots of unstructured-mesh maps.
+- **Unstructured-mesh creation in request YAML**: `swanagent plot` renders unstructured
+  maps directly, while creating unstructured meshes remains a `swangen` / `swanagent swn` workflow.
 - **Wave setup on lon/lat grids** (SWAN does not allow it).
 - **Frequency-dependent obstacle transmission** (`TRANS1D/2D`).
 - **Port-grid design storm runs** at the fishing port, and real breakwater crest levels.
@@ -204,4 +205,11 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Added `currents:` support (constant `{u, v}` or `{speed, dir}` going-towards, uniform time series/CSV, and 2D/3D netCDF grid) to `src/swanagent/providers.py` and `src/swanagent/request.py` (emits `INPGRID CURRENT`/`READINP CURRENT`, appends `VEL` to tables, propagates to nests), with 8 tests including a live SWAN 41.51 run in `tests/test_request_currents.py`.
   - Updated `references/request-schema.md`, `README.md`, and `docs/cheatsheet.md`.
   - **Note for Claude**: `skill/swan-wave-model/SKILL.md` still lists `currents` under `## Limits`; update it there if you want Claude's skill to reflect the new `currents:` key and `boundary.initial` (`HOTSTART`) support.
+- **2026-12-09 (Antigravity — rotated/curvilinear nests & unstructured map plotting)**:
+  - Verified against live SWAN 41.51AB: rotated regular nests work natively via `NGRID`/`NESTOUT`; warped curvilinear nests fail silently on `NGRID` (`Hs = 0` on warped boundary edges) and require perimeter `POINTS` + `SPECOUT` -> `BOUN NEST ... CLOSED`; top-level curvilinear grids reject `BOUN SIDE` and must use `BOUN SEGMENT XY`.
+  - Extended `src/swangen/generator.py` (`CGRID CURVILINEAR [EXCEPTION]`, `READGRID COORDINATES [nhedvec]`, `INPGRID ... CURVILINEAR`, `_wrap_cmd` on long `BOUNDSPEC SEGMENT XY`) and `src/swanagent/providers.py` (`Grid` geometry helpers, `CurvilinearGrid`, `read_curvilinear_coords` with `idla` 1..6, `side_boundary_samples`; fixed `_GriddedBathy.field()` to use `coords_2d()`, `_cover_box` using `bbox()`, `ERA5BoundaryTPAR`, `ERA5SpectraBoundary`).
+  - Removed the `angle == 0` nesting restriction in `src/swanagent/request.py` for Cartesian grids and added `type: curvilinear` domains/nests (`file`/`read`, inline `x`/`y`, 4 `corners`, `stretch`), rotated/curvilinear `_point_in`, `_inside`, `_too_coarse`, `resolve_paths`, `COMPGRID` map tables, and auto `NGRID`+`NESTOUT` vs `POINTS`+`SPECOUT` routing in `build_runs`.
+  - Added `SwnInput.cgrid` / `readgrid` / `blocks` parsing in `src/swancheck/parsers.py`; implemented pure-NumPy `nest_consistency` (rotated regular bilinear + curvilinear quad-split barycentric interpolation + `parent_dir` check in `check_run`) in `src/swancheck/checks.py` and delegated `swanagent.pipeline.nest_consistency` to it.
+  - Updated `src/swanagent/plots.py` to load and plot rotated `FRAME`, curvilinear `COMPGRID`, and unstructured triangular meshes (`fort.14`, Triangle `.node`/`.ele`, Easymesh `.n`/`.e`, `.mat`, or nodal tables via Delaunay fallback) with `tripcolor`/`tricontourf`, spatially binned direction arrows (`_arrow_samples`), rotated/polyline nest overlays, animation (`hs_animation.gif`), obstacles zoom, and 3D seabed plots (`plot_trisurf`).
+  - Added synthetic + live SWAN tests in `tests/test_nonstat_nesting.py` and `tests/test_plots.py`, and updated `README.md`, `docs/cheatsheet.md`, `docs/notes.md`, `.agents/skills/swan-wave-model/references/request-schema.md`, and `SKILL.md`.
 
