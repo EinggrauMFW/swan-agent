@@ -516,7 +516,12 @@ def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=pr
             r = remotes.get(k)
             if r is None:
                 continue
-            st = r.status
+            try:
+                st = r.status
+            except Exception as e:                               # noqa: BLE001
+                if "404" not in str(e) and "not found" not in str(e).lower():
+                    raise
+                st = "deleted"                                   # deleted on the CDS requests page
             if st == "successful":
                 tmp = part.with_suffix(".tmp")
                 r.download(str(tmp))
