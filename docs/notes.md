@@ -75,6 +75,10 @@ Model behaviour (all found in tests; the builder works around each one):
   at the lowest water level (SWAN's bilinear bottom is shallower than the nearest source node
   near the shore; a per-node cap still zeroed the Demak nest). Demak test hour: mud 0.3 m
   takes 70-75% of Hs at the 2 m points, so the layer and viscosity matter a lot.
+  **Open:** even with the neighbour cap the 6-day Demak nest went NaN over every mud cell at
+  hour 11 (26 Jan 11 UTC, rising tide); k and dissipation from Ng's dispersion stay positive
+  at those depths, so the cause is still unknown. Treat MUD in nonstationary runs as
+  experimental; the `nan_output` check now FAILs such a run.
 
 Request / YAML gotchas:
 
@@ -202,6 +206,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
 - **2026-12-09 (Claude, mud cap from neighbours)**: mud cap uses the shallowest depth within
   one cell; `no_waves` judges maps at the last output time; `nest_boundary` median diff >= 90%
   is a FAIL. `swanagent summary` only reprints the stored report (checks are not rerun).
+  New `nan_output` FAIL check: any `nan` in the output tables (a run that blew up mid-way
+  still has waves outside the bad cells, so `no_waves` misses it). `swanagent swn`
+  `--timeout` default is now 6 h like `batch` (1 h killed the Demak nest rerun).
 
 - **2026-12-09 (Claude, Demak on a Windows PC)**: request YAML read as `utf-8-sig` (a BOM
   from PowerShell 5.1 / Notepad broke the first key); STOFS chunks fetched concurrently;

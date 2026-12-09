@@ -41,7 +41,7 @@ def main(argv=None) -> int:
     def runopts(p):
         p.add_argument("-o", "--out", required=True, help="run folder (emptied first)")
         p.add_argument("--threads", type=int, default=None, help="OMP threads (serial build ignores it)")
-        p.add_argument("--timeout", type=float, default=3600)
+        p.add_argument("--timeout", type=float, default=21600, help="seconds (default 6 h, as batch)")
         p.add_argument("--json", action="store_true", help="print outcome.json instead of the text report")
         p.add_argument("-v", "--verbose", action="store_true")
         plotopts(p)

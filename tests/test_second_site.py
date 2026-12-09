@@ -142,3 +142,11 @@ def test_mud_cap_uses_shallowest_neighbour():
     X, _ = g.coords_2d()
     h_left = 0.1 + 4.9 * np.clip(X - 100.0, 0, None) / 1000.0   # depth one cell shoreward
     assert np.all(arr <= 0.5 * h_left + 1e-9)
+
+
+def test_nan_in_tables(tmp_path):
+    (tmp_path / "a.tab").write_text("% header nan\n20250126.000000 1.0 0.5\n20250126.110000 0.0 NaN\n")
+    (tmp_path / "b.tab").write_text("% ok\n20250126.000000 1.0 0.5\n")
+    assert PL._nan_in_tables(tmp_path, [{"file": "b.tab"}]) is None
+    n, first = PL._nan_in_tables(tmp_path, [{"file": "a.tab"}, {"file": "b.tab"}])
+    assert n == 1 and first == "a.tab 20250126.110000"

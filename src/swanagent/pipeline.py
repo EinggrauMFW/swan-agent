@@ -212,6 +212,16 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
         out.notes.append(f"summary failed: {type(e).__name__}: {e}")
     if not out.summary:
         out.notes.append("no table output with HS: add a TABLE request on points or a curve to get a wave summary")
+    nan_hit = _nan_in_tables(workdir, out.summary) if out.summary else None
+    if nan_hit:
+        # Seen at Demak: the mud model went NaN mid-run, SWAN carried on and wrote Hs = 0 with NaN
+        # in the other columns on every cell it reached. A healthy run writes no NaN at all.
+        n, first = nan_hit
+        out.checks.append({"name": "nan_output", "status": "FAIL", "metrics": {"nan_values": n},
+                           "detail": f"{n} NaN values in the output tables, first at {first}: the computation "
+                                     "blew up (Hs = 0 from there on); see the troubleshooting notes on mud and "
+                                     "input files"})
+        out.check_status = "FAIL"
     elif out.run and _all_hs_zero(out.summary):
         # Seen at Demak: one 'nan' in an ERA5 TPAR file and SWAN ends normally with Hs = 0 everywhere.
         out.checks.append({"name": "no_waves", "status": "FAIL", "metrics": {},
@@ -222,6 +232,30 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
     out.stage = "done"
     _finish(out)
     return out
+
+
+def _nan_in_tables(workdir, summary):
+    """(count, first time or row) of NaN values in the summary's table files, or None."""
+    import dataclasses
+    import re
+    pat = re.compile(r"(?<![A-Za-z])nan(?![A-Za-z])", re.I)
+    total, first = 0, None
+    for t in summary or []:
+        if dataclasses.is_dataclass(t):
+            t = dataclasses.asdict(t)
+        f = Path(workdir) / str(t.get("file", ""))
+        if not f.is_file():
+            continue
+        with open(f, errors="replace") as fh:
+            for line in fh:
+                if line.startswith("%"):
+                    continue
+                k = len(pat.findall(line))
+                if k:
+                    total += k
+                    if first is None:
+                        first = f"{f.name} {line.split()[0]}"
+    return (total, first) if total else None
 
 
 def _all_hs_zero(summary) -> bool:
