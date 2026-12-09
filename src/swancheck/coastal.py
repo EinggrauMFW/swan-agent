@@ -172,6 +172,43 @@ def transmitted_hs(hs_in: float, trans: float) -> float:
     return hs_in * trans
 
 
+def transmitted_hs_1d(freqs, e_1d, kt) -> float:
+    """Transmitted Hs from a 1D variance density spectrum E(f) [m^2/Hz] and Kt(f)."""
+    f = np.asarray(freqs, float)
+    e = np.nan_to_num(np.asarray(e_1d, float))
+    k = np.asarray(kt, float)
+    if f.ndim != 1 or e.shape != f.shape or k.shape != f.shape:
+        raise ValueError("freqs, e_1d and kt must be 1D arrays with matching length")
+    order = np.argsort(f)
+    m0 = float(np.trapezoid((k[order] ** 2) * e[order], f[order]))
+    return 4.0 * math.sqrt(max(0.0, m0))
+
+
+def transmitted_hs_2d(freqs, dirs, e_2d, kt_2d) -> float:
+    """Transmitted Hs from a 2D variance density spectrum E(dir, f) [m^2/Hz/deg] and Kt(dir, f)."""
+    f = np.asarray(freqs, float)
+    d = np.asarray(dirs, float)
+    e = np.nan_to_num(np.asarray(e_2d, float))
+    k = np.asarray(kt_2d, float)
+    if f.ndim != 1 or d.ndim != 1 or e.shape != (len(d), len(f)) or k.shape != (len(d), len(f)):
+        raise ValueError("e_2d and kt_2d must have shape (len(dirs), len(freqs))")
+    weighted = (k ** 2) * e
+    if len(d) >= 2:
+        d_mod = np.sort(np.mod(d, 360.0))
+        gaps = np.r_[np.diff(d_mod), 360.0 - d_mod[-1] + d_mod[0]]
+        if np.allclose(gaps, 360.0 / len(d), atol=1e-2):
+            e_1d = np.sum(weighted, axis=0) * (360.0 / len(d))
+        else:
+            d_unw = np.rad2deg(np.unwrap(np.deg2rad(d)))
+            d_ord = np.argsort(d_unw)
+            e_1d = np.trapezoid(weighted[d_ord], d_unw[d_ord], axis=0)
+    else:
+        e_1d = weighted[0]
+    f_ord = np.argsort(f)
+    m0 = float(np.trapezoid(e_1d[f_ord], f[f_ord]))
+    return 4.0 * math.sqrt(max(0.0, m0))
+
+
 def reflected_hs(hs_in: float, refl: float) -> float:
     """Hs in front of a long reflecting obstacle: incident and reflected energy add."""
     return hs_in * math.sqrt(1 + refl ** 2)

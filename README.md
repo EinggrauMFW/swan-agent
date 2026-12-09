@@ -205,7 +205,9 @@ obstacles:                               # lines that block, pass or reflect wav
     transmission: 0.0                    # share of Hs let through (default 0 = blocks all);
                                          # or: transmission: goda, crest: 2.5 (crest m above datum)
                                          # or: transmission: dangremond, crest: 2.5, slope: 30, width: 5
-    reflection: 0.3                      # share of Hs reflected (default 0); diffuse: true for RDIFF
+                                         # or TRANS1D: {freqs|periods: [...], values: [...]} / {file: kt.csv} / [k0..kmsc]
+                                         # or TRANS2D: {dirs: [...], freqs|periods: [...], values: [[...]]} / {file: kt2d.csv}
+    reflection: 0.3                      # share of Hs reflected (default 0; Kr^2 + max(Kt)^2 <= 1); diffuse: true for RDIFF
     estimated: true                      # position not surveyed: marked in the report and dashed on maps
     note: "OpenStreetMap way 705330571"
 diffraction: true                        # DIFFRAC, with smoothing; or a dict {idiffr, smpar, smnum, cgmod}
@@ -227,7 +229,8 @@ serial in our test) but not with MPI.
 
 The checker reports Hs on both sides of every obstacle (`obstacle:<name>`, WARN when the line
 has no visible effect, which happens when it misses the wet grid lines) and the setup range
-(`setup:<table>`). Maps draw the obstacles; `obstacles_zoom.png` is a close-up around them
+(`setup:<table>`). Maps draw the obstacles; `obstacles_zoom.png` is a close-up around them,
+`obstacles_transmission.png` plots `TRANS1D`/`TRANS2D` $K_t(f, \theta)$ curves/heatmaps when used,
 and `setup_map.png` maps the setup. Nests can hold their own `nests` (bay, harbour, port).
 `scripts/compare_obstacles.py` compares runs with and without the obstacles.
 
@@ -410,7 +413,7 @@ defaults; they are within 25% of the buoy measurements.
 
 ## Not covered yet
 
-Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D); WAVEWATCH III spectra at the boundary;
+Vegetation, mud and ice; wave setup on lon/lat grids; WAVEWATCH III spectra at the boundary;
 rotated or curvilinear nests; plots of unstructured-mesh maps. A swangen spec (`swanagent run`) can still reach SWAN
 features the request format leaves out (including `INITIAL` / `HOTSTART`, 1D mode, curvilinear/unstructured grids, and alternate `GEN`/`FRICTION` formulations).
 

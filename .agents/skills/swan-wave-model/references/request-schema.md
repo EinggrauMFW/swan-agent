@@ -84,13 +84,22 @@ currents: {grid: data/currents.nc, u_var: u, v_var: v}         # 2D static or 3D
 obstacles:
   - name: south_arm
     line: [[106.5332, -7.0217], [106.5401, -7.0264]]   # x,y or lon,lat corners
-    transmission: 0.0                                  # 0..1, or goda (+ crest), or dangremond (+ crest, slope, width)
-    reflection: 0.3                                    # 0..1; diffuse: true for RDIFF
+    transmission: 0.0                                  # 0..1, goda/dangremond (+ crest[, slope, width]),
+                                                       # or spectral TRANS1D / TRANS2D (see forms below)
+    reflection: 0.3                                    # 0..1; diffuse: true for RDIFF; Kr^2 + max(Kt)^2 <= 1
     estimated: true                                    # mark map-traced/guessed geometry or crest
     note: "OpenStreetMap / estimated crest +3 m"
 diffraction: true                                      # DIFFRAC + smoothing (use on L/10..L/5 harbour grid)
 setup: true                                            # wave setup (Cartesian grids ONLY, not spherical)
 ```
+
+- **Frequency-dependent (`TRANS1D`) and 2D (`TRANS2D`) transmission forms** (all coefficients in `0..1`, paths relative to the request file are resolved cleanly):
+  - 1D table: `transmission: {freqs: [0.05, 0.25], values: [0.9, 0.1]}` (or `periods:` in s, `kt:`/`coefs:`, or `table: [[freq, kt], ...]`) — sorted and linearly interpolated onto SWAN's `(flow..fhigh, msc + 1)` bins (clamped at ends).
+  - Direct 1D bin list: `transmission: [k0, ..., k_msc]` or `{trans1d: [k0, ..., k_msc]}` (exact `msc + 1` length).
+  - 2D table: `transmission: {dirs: [240, 270, 300], freqs: [0.05, 0.25], values: [[...], ...]}` (or `periods:`) — interpolated onto SWAN's internal spectral `(dir, freq)` grid (`mdc` circular bins or `mdc + 1` sector bins; nautical coming-from by default).
+  - Direct 2D matrix/flat list: `transmission: {trans2d: [[...]]}` (`n_dir x n_freq` or flat `n_dir * n_freq`).
+  - CSV file: `transmission: {file: "breakwater_kt.csv"}` (header `freq`/`period` + `kt`/`trans`/`value`/`coef` for 1D, or long-format `dir, freq|period, kt` rectangular table for 2D).
+- `reflection > 0` requires a full `CIRCLE` directional grid and `reflection^2 + max(Kt)^2 <= 1`; combine carefully with `freeboard` (SWAN ignores freeboard factors on non-constant transmission).
 
 ## Harbour-Scale Bathymetry Edits
 

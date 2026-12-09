@@ -155,7 +155,6 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
   also a stub (use an ESRI ASCII export instead).
 - **Rotated or curvilinear nests**, and plots of unstructured-mesh maps.
 - **Wave setup on lon/lat grids** (SWAN does not allow it).
-- **Frequency-dependent obstacle transmission** (`TRANS1D/2D`).
 - **Port-grid design storm runs** at the fishing port, and real breakwater crest levels.
 - **Measured validation nearshore**: no buoy at Pelabuhan Ratu; only altimetry offshore.
 - swangen can read vegetation and ice input grids but writes no vegetation, mud or ice physics commands.
@@ -204,4 +203,10 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Added `currents:` support (constant `{u, v}` or `{speed, dir}` going-towards, uniform time series/CSV, and 2D/3D netCDF grid) to `src/swanagent/providers.py` and `src/swanagent/request.py` (emits `INPGRID CURRENT`/`READINP CURRENT`, appends `VEL` to tables, propagates to nests), with 8 tests including a live SWAN 41.51 run in `tests/test_request_currents.py`.
   - Updated `references/request-schema.md`, `README.md`, and `docs/cheatsheet.md`.
   - **Note for Claude**: `skill/swan-wave-model/SKILL.md` still lists `currents` under `## Limits`; update it there if you want Claude's skill to reflect the new `currents:` key and `boundary.initial` (`HOTSTART`) support.
+- **2026-12-09 (Antigravity — OBSTACLE TRANS1D / TRANS2D)**:
+  - Verified SWAN 41.51AB `OBSTACLE TRANS1D` and `TRANS2D` grammar (`TRANS1D|TRANS2D` before `REFL` before `FREEBOARD` before `LINE`, `REFL` requires `CIRCLE`, `Kr^2 + max(Kt)^2 <= 1`, `FREEBOARD` emits a warning with non-constant transmission, `SECTOR` uses `mdc + 1` direction rows while `CIRCLE` uses `mdc`, `TRANS2D` row `j` follows SWAN's internal `cdir` order converted via `180 + nor - cdir` for `NAUTICAL`, omitted `msc` uses `NINT(log(fhigh/flow)/log(1.1))`).
+  - Added `spectral_grid_bins`, `resolve_obstacle_transmission`, validation, and `<= 160`-char `&` line wrapping in `src/swangen/generator.py`.
+  - Wired `TRANS1D`/`TRANS2D` (direct lists/matrices, `{freqs|periods, values|coefs|kt|table}`, `{dirs, freqs|periods, values}`, and 1D/2D CSV files with `resolve_paths` and off-nest grid skip before spectral bin validation) into `obstacles:` in `src/swanagent/request.py`, preserving constant/Goda/d'Angremond modes and quarter-cell nudging.
+  - Updated `src/swancheck/parsers.py` (`cgrid`, `nautical`, `nor`, `trans_mode`, `trans_values`), `src/swancheck/checks.py` (obstacle range reporting and `max(Kt)` `no_effect` threshold), `src/swancheck/coastal.py` (`transmitted_hs_1d`, `transmitted_hs_2d`), and `src/swanagent/plots.py` (`plot_obstacle_transmission` writing `obstacles_transmission.png` in `plot_run`).
+  - Added 11 unit and live SWAN 41.51 verification tests in `tests/test_obstacles_trans.py`, and updated `README.md`, `docs/cheatsheet.md`, `docs/coastal.md`, `docs/notes.md`, and `.agents/skills/swan-wave-model/` (`SKILL.md`, `references/request-schema.md`, `references/manual-swan.md`).
 

@@ -145,14 +145,16 @@ inherit the current field.
   the same without obstacles, then
   `python scripts/compare_obstacles.py runs/noobst/<grid> runs/port/<grid> -o out/`
 - **Needs:**
-  - `obstacles:` lines (x,y or lon,lat corners) with `transmission` (0 to 1, or `goda` /
-    `dangremond` with `crest` height), `reflection`, and `estimated: true` + a `note` when
-    the position or crest is a guess;
+  - `obstacles:` lines (x,y or lon,lat corners) with `transmission` (0 to 1, `goda` /
+    `dangremond` with `crest` height, frequency-dependent `TRANS1D` via
+    `{freqs|periods, values}` / `{table}` / CSV `file` or coefficient list, or 2D
+    `TRANS2D` via `{dirs, freqs|periods, values}` / CSV / matrix), `reflection`, and
+    `estimated: true` + a `note` when the position or crest is a guess;
   - `diffraction: true` on the grid that resolves the harbour (cells L/10 to L/5);
   - `setup: true` for wave setup on a beach (metre grids only, not lon/lat).
 - **Gives:** Hs on both sides of every breakwater in the report (`obstacle:<name>`),
-  `obstacles_zoom.png`, `setup_map.png`; from the compare script a with/without table and
-  ratio map.
+  `obstacles_zoom.png`, `obstacles_transmission.png` (for `TRANS1D`/`TRANS2D`), `setup_map.png`;
+  from the compare script a with/without table and ratio map.
 - **What we found (PPN Palabuhanratu, 11 Mar 2024 peak):** about 1.9 m outside, 0.17 m in
   the west basin with a +3 m crest (0.34 m at +2 m, 0.10 m at +4 m).
 - **Runs:** your computer, about 2.5 min per port case on 12 threads.
@@ -186,7 +188,7 @@ Check of the method on synthetic cases: `python scripts/validate_coastal.py -o r
   | `timeseries.png`, `spectrogram.png` | points + time |
   | `spectra_polar.png`, `spectra_1d.png` | points |
   | `transect_<name>.png` (`_time.png`) | transects |
-  | `obstacles_zoom.png`, `setup_map.png` | breakwaters, setup |
+  | `obstacles_zoom.png`, `obstacles_transmission.png`, `setup_map.png` | breakwaters (`TRANS1D`/`2D`), setup |
   | `bench_analytic.png`, `bench_measured.png` | benchmarks |
 
 - **Runs:** your computer; seconds to a minute.
@@ -308,8 +310,7 @@ Just the statistics on your own record (Python):
 
 ## Not covered yet
 
-Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent
-breakwater transmission; WAVEWATCH III boundary spectra; rotated or curvilinear nests; maps
+Vegetation, mud and ice; wave setup on lon/lat grids; WAVEWATCH III boundary spectra; rotated or curvilinear nests; maps
 of unstructured meshes. Ask Claude or Antigravity for the closest setup (or use a `swangen`
 spec / raw `.swn` via `swanagent run` or `swanagent swn`).
 
