@@ -41,6 +41,7 @@ COMMANDS = {
     "WIND": ("WIND", "WIND"),
     "BOUND": ("BOUnd", "BOUN"),
     "BOUNDSPEC": ("BOUndspec", "BOUN"),
+    "INITIAL": ("INITial", "INIT"),
     "GEN": ("GEN", "GEN"),
     "BREAKING": ("BREaking", "BREA"),
     "FRICTION": ("FRICtion", "FRIC"),

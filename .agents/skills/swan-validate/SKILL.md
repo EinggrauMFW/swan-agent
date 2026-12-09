@@ -2,33 +2,39 @@
 name: swan-validate
 description: >-
   Validate SWAN wave model runs against IMOS satellite altimetry (and ERA5
-  forcing), synthetic coastal benchmarks (breakwater transmission/reflection,
-  diffraction, wave setup), or the official SWAN test-bench cases. Use when the
-  user asks how accurate a run is, wants satellite validation, or wants to run
+  forcing), compare A/B sensitivity runs (tide, breakwaters, 2D spectra), run
+  synthetic coastal physics benchmarks (transmission, reflection, diffraction,
+  wave setup), or run the official SWAN test-bench suite. Use when the user
+  asks how accurate a run is, wants satellite validation, A/B comparisons, or
   SWAN verification benchmarks.
 ---
 
-# SWAN Model Validation & Benchmarks
+# SWAN Model Validation, Comparisons & Benchmarks
 
-Use this skill to score the accuracy of a completed SWAN run or verify the
-SWAN installation against analytical and field benchmarks. Always use
+Use this skill to score the accuracy of a completed SWAN run, compare two runs
+(e.g. with/without tide, breakwaters, or 2D spectra), or verify the SWAN
+installation against analytical and field benchmarks. Always use
 `python -m swanagent ...` (`python3` on Linux/macOS).
+
+If running from outside the `swan-agent` repository, locate `scripts/` first:
+- Bash: `SWAN_ROOT=$(python3 -c "import swanagent, pathlib; print(pathlib.Path(swanagent.__file__).resolve().parents[2])")`
+- PowerShell: `$SWAN_ROOT = python -c "import swanagent, pathlib; print(pathlib.Path(swanagent.__file__).resolve().parents[2])"`
 
 ## 1. Satellite Altimetry Validation (Real Sites)
 
 Applies to lon/lat (`coordinates: spherical`), time-varying runs with `map: true`.
-Read [docs/validation.md](../../../docs/validation.md) for full details.
+Inside the repo, see `docs/validation.md` for full details.
 Requires `pip install -e ".[validate,plot,era5]"`.
 
 ```bash
 python -m swanagent validate RUNDIR --era5 auto
 ```
-- Multiple consecutive runs (e.g. a 3-month hindcast) can be scored together:
+- Score multiple consecutive runs (e.g. a 3-month hindcast) together:
   ```bash
   python -m swanagent validate runs/jan runs/feb runs/mar -o runs/q1_check --title "Q1" --era5 auto
   ```
 - For offline/repeated scoring, save altimetry first with
-  `python -m swanagent.fetch altimetry --bbox ... --start ... --end ... -o alt.csv`
+  `python -m swanagent.fetch altimetry --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o alt.csv`
   and pass `--obs alt.csv`.
 
 ### What to Inspect and Report
@@ -38,40 +44,65 @@ python -m swanagent validate RUNDIR --era5 auto
 3. Report:
    - Bias, RMSE, scatter index (SI), Pearson r, and symmetric slope for SWAN
      and (with `--era5 auto`) for ERA5 at the same co-located points.
-   - **Number of satellite passes and points**: state clearly that points along
-     one pass are correlated; a 1-week run on a ~1 deg domain often has only
-     1-3 passes (indicative only), whereas a month or more gives a firm skill
-     score.
+   - **Interpretation**: offshore SI around `0.12-0.20` and `r > 0.85` is
+     typical for a well-forced regional hindcast. If SWAN and ERA5 share a
+     similar bias (e.g. both underpredicting large swell), the error comes from
+     offshore forcing rather than local bathymetry/physics.
+   - **Sample size**: state the number of satellite passes and points clearly.
+     Points along one pass are correlated; a 1-week run on a ~1 deg domain
+     often has only 1-3 passes (indicative only), whereas a month or more gives
+     a firm skill score.
    - **Coastal caveat**: points within 15 km of the coast (`--min-coast-km`)
      and within the first 12 h (`--spinup`) are excluded from scoring, so
      altimetry validates offshore/bay skill, not inside a harbour.
-   - Acknowledge IMOS when presenting altimetry results ("Data was sourced from
-     Australia's Integrated Marine Observing System (IMOS)").
+   - Acknowledge IMOS when presenting altimetry results: *"Data was sourced
+     from Australia's Integrated Marine Observing System (IMOS)."*
 
-## 2. Synthetic Coastal Physics Verification
+## 2. Sensitivity & A/B Run Comparisons
+
+Use the repo comparison scripts to quantify the effect of a single model change
+between two completed runs (inspect generated tables and plots with `read_file`):
+
+- **With vs. without tide / water level**:
+  ```bash
+  python scripts/compare_tide.py runs/notide runs/tide -o runs/tide_compare
+  ```
+- **With vs. without breakwaters / obstacles**:
+  ```bash
+  python scripts/compare_obstacles.py runs/noobst/<grid> runs/port/<grid> -o runs/obst_compare
+  ```
+- **Parametric ERA5 vs. ERA5 2D boundary spectra**:
+  ```bash
+  python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --param-run RUN_A --spectra-run RUN_B -o runs/spectra_compare
+  ```
+
+## 3. Synthetic Coastal Physics Verification
 
 Verify breakwater transmission, reflection, diffraction, and wave setup against
-textbook analytical solutions (~5 min):
+textbook analytical solutions (~5 min; reference: `docs/coastal.md`):
 ```bash
 python scripts/validate_coastal.py -o runs/coastal
 ```
 Read the summary output and inspect the generated figures in `runs/coastal/`
-with `read_file`. Reference: [docs/coastal.md](../../../docs/coastal.md).
+with `read_file`.
 
-## 3. Official SWAN Test-Bench Suite
+## 4. Official SWAN Test-Bench Suite
 
 Requires `SWAN_REPO` pointing to a local directory containing the SWAN
 test-case tarballs (`refrac.tar.gz`, `shoal.tar.gz`, `slancur.tar.gz`,
 `ring.tar.gz`, `haringvliet.tar.gz`, `f32harin.tar.gz`, not committed to the
-repo). Runs 12 cases (~8 min):
-```bash
-SWAN_REPO=/path/to/tarballs python -m swanagent bench -o runs/bench
-```
-(PowerShell: `$env:SWAN_REPO="C:\path\to\tarballs"; python -m swanagent bench -o runs/bench`)
+repo). Runs 12 cases (~8 min; reference: `docs/benchmarks.md`):
+- **Linux / macOS**:
+  ```bash
+  SWAN_REPO=/path/to/tarballs python3 -m swanagent bench -o runs/bench
+  ```
+- **Windows (PowerShell)**:
+  ```powershell
+  $env:SWAN_REPO="C:\path\to\tarballs"; python -m swanagent bench -o runs/bench
+  ```
 
 - Inspect `runs/bench/report.txt` and `bench_analytic.png` /
   `bench_measured.png` with `read_file`.
 - Expected baseline on SWAN 41.51: 10 PASS, 2 WARN, 0 FAIL (the two Haringvliet
   field cases warn against legacy 41.41 reference outputs due to 41.51 default
-  `GEN3`/`TRIAD` changes, while remaining within 25% of buoy measurements). See
-  [docs/benchmarks.md](../../../docs/benchmarks.md).
+  `GEN3`/`TRIAD` changes, while remaining within 25% of buoy measurements).

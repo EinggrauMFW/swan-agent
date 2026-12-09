@@ -450,6 +450,244 @@ class GriddedLevelFile(WaterLevel):
             "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "format": "free"}}]}
 
 
+# ---------------------------------------------------------------- currents
+CURRENT_U_NAMES = ("u", "uo", "u_curr", "ucur", "vx", "water_u", "eastward_sea_water_velocity")
+CURRENT_V_NAMES = ("v", "vo", "v_curr", "vcur", "vy", "water_v", "northward_sea_water_velocity")
+
+
+def uv_from_speed_dir(speed, dir_deg):
+    """Oceanographic current (speed in m/s, direction clockwise from north, going towards)
+    -> Cartesian eastward (u) and northward (v) velocity components in m/s."""
+    a = np.radians(dir_deg)
+    return np.asarray(speed, float) * np.sin(a), np.asarray(speed, float) * np.cos(a)
+
+
+class Current:
+    """Ambient current field (Cartesian eastward u, northward v in m/s).
+    ``spec`` returns {'inputs_extra': [...]} (INPGRID/READINP CURRENT)."""
+    def spec(self, folder: Path, stem: str) -> dict:
+        raise NotImplementedError
+
+    def speed_range(self) -> tuple[float, float]:
+        raise NotImplementedError
+
+
+@dataclass
+class ConstantCurrent(Current):
+    """Uniform, steady current (u eastward, v northward, m/s): a 1x1-cell stationary
+    INPGRID CURRENT covering the computational grid."""
+    u: float
+    v: float
+    grid: Grid
+
+    def speed_range(self) -> tuple[float, float]:
+        s = math.hypot(self.u, self.v)
+        return s, s
+
+    def spec(self, folder, stem):
+        fname = f"{stem}.cur"
+        with open(Path(folder) / fname, "w") as f:
+            for comp in (self.u, self.v):
+                f.write(f"{comp:.4f} {comp:.4f}\n{comp:.4f} {comp:.4f}\n")
+        ox, oy, sx, sy = _cover_box(self.grid)
+        return {"inputs_extra": [{
+            "quantity": "current",
+            "grid": {"origin": [round(ox, 6), round(oy, 6)], "angle": 0, "cells": [1, 1],
+                     "spacing": [round(sx, 6), round(sy, 6)]},
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedvec": 0, "format": "free"}}]}
+
+
+@dataclass
+class UniformCurrentSeries(Current):
+    """Current that changes in time but not in space: a 1x1-cell INPGRID CURRENT over the
+    grid with NONSTAT times, linearly interpolated to the smallest step of the series.
+
+    Accepts inline rows or a CSV file with either ``(time, u, v)`` (m/s, east/north) or
+    ``(time, speed, dir)`` (m/s and degrees clockwise from north, going towards)."""
+    series: list | str | Path
+    grid: Grid
+    start: str | None = None
+    end: str | None = None
+    convention_note: str = field(default="", init=False)
+
+    def _detect_cols(self) -> tuple[str, str]:
+        if isinstance(self.series, (str, Path)):
+            import csv
+            with open(self.series, newline="") as f:
+                hdr = {k.strip().lower() for k in (csv.DictReader(f).fieldnames or [])}
+        else:
+            if not self.series:
+                raise ValueError("a time series needs at least two entries")
+            hdr = {str(k).strip().lower() for k in self.series[0]}
+        has_uv = "u" in hdr and "v" in hdr
+        has_sd = "speed" in hdr and "dir" in hdr
+        if has_uv and has_sd:
+            raise ValueError("current series has both (u, v) and (speed, dir); provide only one pair")
+        if has_uv:
+            return ("u", "v")
+        if has_sd:
+            return ("speed", "dir")
+        raise ValueError("current series needs columns (time, u, v) or (time, speed, dir)")
+
+    def _rows(self):
+        cols = self._detect_cols()
+        rows = _read_series(self.series, cols)
+        steps = np.diff([r["time"].timestamp() for r in rows])
+        if np.any(steps <= 0):
+            raise ValueError("current series has repeated times")
+        step = float(np.min(steps))
+        rs = _resample(rows, step, cols)
+        if self.start is not None and parse_time(self.start) < rs["time"][0] or \
+                self.end is not None and parse_time(self.end) > rs["time"][-1]:
+            raise ValueError(f"current series {rs['time'][0]} .. {rs['time'][-1]} does not cover "
+                             f"the run {self.start} .. {self.end}")
+        if cols == ("speed", "dir"):
+            if np.any(rs["speed"] < 0):
+                raise ValueError("current speed must be non-negative")
+            u, v = uv_from_speed_dir(rs["speed"], rs["dir"])
+            self.convention_note = " (speed/dir going-towards, oceanographic convention)"
+        else:
+            u, v = rs["u"], rs["v"]
+            self.convention_note = " (u/v east/north, m/s)"
+        return rs["time"], u, v, step
+
+    def speed_range(self) -> tuple[float, float]:
+        _, u, v, _ = self._rows()
+        spd = np.hypot(u, v)
+        return float(np.min(spd)), float(np.max(spd))
+
+    def spec(self, folder, stem):
+        times, u, v, step = self._rows()
+        fname = f"{stem}.cur"
+        with open(Path(folder) / fname, "w") as f:
+            for k, t in enumerate(times):
+                f.write(f"{swan_time(t)}\n")
+                for comp in (u[k], v[k]):
+                    f.write(f"{comp:.4f} {comp:.4f}\n{comp:.4f} {comp:.4f}\n")
+        ox, oy, sx, sy = _cover_box(self.grid)
+        val, unit = swan_step(step)
+        return {"inputs_extra": [{
+            "quantity": "current",
+            "grid": {"origin": [round(ox, 6), round(oy, 6)], "angle": 0, "cells": [1, 1],
+                     "spacing": [round(sx, 6), round(sy, 6)]},
+            "nonstat": {"start": swan_time(times[0]), "step": float(val), "unit": unit,
+                        "end": swan_time(times[-1])},
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "nhedvec": 0, "format": "free"}}]}
+
+
+@dataclass
+class GriddedCurrentFile(Current):
+    """Current velocity (u eastward, v northward, m/s) on a regular 2D (y, x) or 3D (time, y, x)
+    netCDF grid. Cropped to the run grid plus one cell and written as INPGRID CURRENT REG
+    (stationary for 2D, NONSTAT for 3D)."""
+    path: str
+    grid: Grid
+    start: str | None = None
+    end: str | None = None
+    u_var: str | None = None
+    v_var: str | None = None
+    convention_note: str = field(default=" (east/north u/v, m/s)", init=False)
+
+    def _data(self):
+        import xarray as xr
+        with xr.open_dataset(self.path) as ds:
+            uname = self.u_var or next((v for v in CURRENT_U_NAMES if v in ds.data_vars), None)
+            vname = self.v_var or next((v for v in CURRENT_V_NAMES if v in ds.data_vars), None)
+            if uname is None or uname not in ds.data_vars:
+                raise ValueError(f"{self.path}: no u-current variable (looked for "
+                                 f"{self.u_var or CURRENT_U_NAMES}); set currents.u_var")
+            if vname is None or vname not in ds.data_vars:
+                raise ValueError(f"{self.path}: no v-current variable (looked for "
+                                 f"{self.v_var or CURRENT_V_NAMES}); set currents.v_var")
+            uda, vda = ds[uname], ds[vname]
+            xn = next((d for d in ("lon", "longitude", "x") if d in uda.dims), None)
+            yn = next((d for d in ("lat", "latitude", "y") if d in uda.dims), None)
+            if xn is None or yn is None or xn not in vda.dims or yn not in vda.dims:
+                raise ValueError(f"{self.path}:{uname},{vname} need dims lon/lat (or x/y), "
+                                 f"have {uda.dims} and {vda.dims}")
+            has_time = "time" in uda.dims or "time" in vda.dims
+            if has_time and ("time" not in uda.dims or "time" not in vda.dims):
+                raise ValueError(f"{self.path}: {uname} and {vname} must both have or omit time dim")
+            if has_time:
+                uda = uda.transpose("time", yn, xn).sortby(yn).sortby(xn)
+                vda = vda.transpose("time", yn, xn).sortby(yn).sortby(xn)
+                if uda.sizes["time"] == 1 and self.start is None and self.end is None:
+                    uda = uda.isel(time=0)
+                    vda = vda.isel(time=0)
+                    has_time = False
+                elif self.start is None and self.end is None:
+                    raise ValueError(f"{self.path}: time-varying current grid needs a time block (time-varying run)")
+                else:
+                    t0 = np.datetime64(parse_time(self.start)) if self.start else None
+                    t1 = np.datetime64(parse_time(self.end)) if self.end else None
+                    tv = uda.time.values
+                    if (t0 is not None and tv[0] > t0) or (t1 is not None and tv[-1] < t1):
+                        raise ValueError(f"{self.path} covers {tv[0]} .. {tv[-1]}, not the run "
+                                         f"{self.start} .. {self.end}")
+                    i0 = 0 if t0 is None else max(0, int(np.searchsorted(tv, t0, "right")) - 1)
+                    i1 = len(tv) if t1 is None else min(len(tv), int(np.searchsorted(tv, t1, "left")) + 1)
+                    uda = uda.isel(time=slice(i0, i1))
+                    vda = vda.isel(time=slice(i0, i1))
+            else:
+                uda = uda.transpose(yn, xn).sortby(yn).sortby(xn)
+                vda = vda.transpose(yn, xn).sortby(yn).sortby(xn)
+            ox, oy, sx, sy = _cover_box(self.grid, 0.0)
+            xs, ys = uda[xn].values, uda[yn].values
+            if len(xs) < 2 or len(ys) < 2:
+                raise ValueError(f"{self.path}: current grid needs at least 2x2 points")
+            dx, dy = float(xs[1] - xs[0]), float(ys[1] - ys[0])
+            if xs[0] > ox or xs[-1] < ox + sx or ys[0] > oy or ys[-1] < oy + sy:
+                raise ValueError(f"{self.path} ({xs[0]:g}..{xs[-1]:g}, {ys[0]:g}..{ys[-1]:g}) does not "
+                                 f"cover the grid ({ox:g}..{ox + sx:g}, {oy:g}..{oy + sy:g})")
+            ix = np.nonzero((xs >= ox - dx) & (xs <= ox + sx + dx))[0]
+            iy = np.nonzero((ys >= oy - dy) & (ys <= oy + sy + dy))[0]
+            uda = uda.isel({xn: slice(ix[0], ix[-1] + 1), yn: slice(iy[0], iy[-1] + 1)}).load()
+            vda = vda.isel({xn: slice(ix[0], ix[-1] + 1), yn: slice(iy[0], iy[-1] + 1)}).load()
+        return uda, vda, xn, yn, has_time
+
+    def speed_range(self) -> tuple[float, float]:
+        uda, vda, _, _, _ = self._data()
+        u = np.nan_to_num(uda.values.astype(float), nan=0.0)
+        v = np.nan_to_num(vda.values.astype(float), nan=0.0)
+        spd = np.hypot(u, v)
+        return float(np.min(spd)), float(np.max(spd))
+
+    def spec(self, folder, stem):
+        uda, vda, xn, yn, has_time = self._data()
+        u = np.nan_to_num(uda.values.astype(float), nan=0.0)
+        v = np.nan_to_num(vda.values.astype(float), nan=0.0)
+        xs, ys = uda[xn].values, uda[yn].values
+        fname = f"{stem}.cur"
+        grid_spec = {"origin": [round(float(xs[0]), 6), round(float(ys[0]), 6)], "angle": 0,
+                     "cells": [len(xs) - 1, len(ys) - 1],
+                     "spacing": [float(xs[1] - xs[0]), float(ys[1] - ys[0])]}
+        if has_time:
+            tv = uda.time.values
+            steps = np.diff(tv) / np.timedelta64(1, "s")
+            if len(tv) < 2 or np.any(steps != steps[0]):
+                raise ValueError(f"{self.path}: times must be regular (at least two steps)")
+            with open(Path(folder) / fname, "w") as f:
+                for k in range(len(tv)):
+                    f.write(f"{swan_time(tv[k])}\n")
+                    for comp in (u[k], v[k]):
+                        for row in comp:                          # south -> north (idla 3)
+                            f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
+            val, unit = swan_step(float(steps[0]))
+            return {"inputs_extra": [{
+                "quantity": "current",
+                "grid": grid_spec,
+                "nonstat": {"start": swan_time(tv[0]), "step": float(val), "unit": unit, "end": swan_time(tv[-1])},
+                "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "nhedvec": 0, "format": "free"}}]}
+        with open(Path(folder) / fname, "w") as f:
+            for comp in (u, v):
+                for row in comp:                                  # south -> north (idla 3)
+                    f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
+        return {"inputs_extra": [{
+            "quantity": "current",
+            "grid": grid_spec,
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedvec": 0, "format": "free"}}]}
+
+
 # ---------------------------------------------------------------- boundary waves
 class Boundary:
     def conditions(self, sides: list[str], folder: Path, stem: str) -> dict:

@@ -59,7 +59,7 @@ PRESETS = {
     "swell": {"gen": {"generation": 3}, "breaking": True, "friction": True, "triad": True},
     "propagation": {"switch_off": ["windgrowth", "quadrupl", "wcapping"]},   # linear propagation only
 }
-REQUEST_KEYS = {"name", "title", "coordinates", "domain", "bathymetry", "water_level", "waves",
+REQUEST_KEYS = {"name", "title", "coordinates", "domain", "bathymetry", "water_level", "currents", "waves",
                 "wind", "physics", "points", "transects", "map", "spectrum", "spectra", "numerics", "time", "nests",
                 "obstacles", "setup", "diffraction"}
 NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum", "spectra",
@@ -406,6 +406,66 @@ def _resolve_stofs(request: dict, g: PV.Grid, tm: dict | None, folder: Path, not
     return new
 
 
+CURRENT_KEYS = {"u", "v", "speed", "dir", "series", "grid", "u_var", "v_var"}
+
+
+def _currents(cur, g: PV.Grid, tm: dict | None) -> tuple[PV.Current, str]:
+    """(Current provider, human description) from the request's ``currents`` block:
+    {u, v}, {speed, dir} (going towards), {series} or {grid[, u_var, v_var]}."""
+    if not isinstance(cur, dict):
+        raise RequestError("currents: give a dict with u+v, speed+dir, series or grid")
+    bad = set(cur) - CURRENT_KEYS
+    if bad:
+        raise RequestError(f"currents: unknown keys {sorted(bad)}; allowed {sorted(CURRENT_KEYS)}")
+    has_uv = "u" in cur or "v" in cur
+    has_sd = "speed" in cur or "dir" in cur
+    has_ser = "series" in cur
+    has_grd = "grid" in cur
+    modes = sum((has_uv, has_sd, has_ser, has_grd))
+    if modes == 0:
+        raise RequestError("currents: give u+v, speed+dir, series or grid")
+    if modes > 1:
+        raise RequestError("currents: give only one of u+v, speed+dir, series or grid")
+    if ("u_var" in cur or "v_var" in cur) and not has_grd:
+        raise RequestError("currents: u_var and v_var are only for currents.grid")
+    if has_uv:
+        if "u" not in cur or "v" not in cur:
+            raise RequestError("currents: give both u and v (m/s, east/north)")
+        if isinstance(cur["u"], bool) or isinstance(cur["v"], bool):
+            raise RequestError("currents: u and v must be numbers (m/s)")
+        try:
+            u, v = float(cur["u"]), float(cur["v"])
+        except (TypeError, ValueError):
+            raise RequestError("currents: u and v must be numbers (m/s)") from None
+        return (PV.ConstantCurrent(u, v, g),
+                f"constant uniform current u={u:g}, v={v:g} m/s (east/north, speed {math.hypot(u, v):.2f} m/s)")
+    if has_sd:
+        if "speed" not in cur or "dir" not in cur:
+            raise RequestError("currents: give both speed (m/s) and dir (deg, going towards)")
+        if isinstance(cur["speed"], bool) or isinstance(cur["dir"], bool):
+            raise RequestError("currents: speed and dir must be numbers")
+        try:
+            spd, deg = float(cur["speed"]), float(cur["dir"])
+        except (TypeError, ValueError):
+            raise RequestError("currents: speed and dir must be numbers") from None
+        if spd < 0:
+            raise RequestError("currents: speed must be non-negative")
+        u, v = PV.uv_from_speed_dir(spd, deg)
+        u, v = float(u), float(v)
+        return (PV.ConstantCurrent(u, v, g),
+                f"constant uniform current {spd:g} m/s going towards {deg:g} deg "
+                f"(oceanographic convention; u={u:+.3f}, v={v:+.3f} m/s)")
+    if has_ser:
+        if not tm:
+            raise RequestError("currents.series needs a time block (time-varying run); "
+                               "for a stationary run give u+v or speed+dir")
+        t0, t1 = tm["start"].isoformat(), tm["end"].isoformat()
+        return PV.UniformCurrentSeries(cur["series"], g, t0, t1), "time-varying uniform current (UniformCurrentSeries)"
+    t0, t1 = (tm["start"].isoformat(), tm["end"].isoformat()) if tm else (None, None)
+    return (PV.GriddedCurrentFile(str(cur["grid"]), g, t0, t1, cur.get("u_var"), cur.get("v_var")),
+            f"gridded current from {Path(cur['grid']).name}")
+
+
 
 # ---------------------------------------------------------------- coastal features
 def _crosses(line, g: PV.Grid) -> tuple[bool, bool]:
@@ -604,10 +664,11 @@ def _spec_dim(req: dict) -> str:
 
 
 def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, has_wind: bool,
-             has_wlev: bool = False, has_setup: bool = False) -> list:
+             has_wlev: bool = False, has_setup: bool = False, has_cur: bool = False) -> list:
     outs = []
     tq = ["TIME"] if tm else []
     wq = (["WATLEV"] if has_wlev else []) + (["SETUP"] if has_setup else [])
+    cq = ["VEL"] if has_cur else []
     pts = req.get("points") or []
     if pts:
         names = [p.get("name", f"P{i + 1}") for i, p in enumerate(pts)]
@@ -626,7 +687,7 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
             if not _point_in(g, x, y):
                 raise RequestError(f"point {p.get('name')} ({x}, {y}) lies outside its grid "
                                    f"({g.x0}..{g.x0 + g.lx}, {g.y0}..{g.y0 + g.ly})")
-        q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else [])
+        q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else []) + cq
         outs.append({"points": {"name": "PTS", "xy": xy},
                      "requests": [{"table": {"header": True, "file": f"{stem}_pts.tab", "quantities": q,
                                              **_out_times(tm, "output")}},
@@ -636,13 +697,13 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
         nm = str(t.get("name", f"T{i + 1}"))[:8]
         outs.append({"curve": {"name": nm, "start": list(t["start"]), "segments": [[int(t.get("n", 50)), *t["end"]]]},
                      "requests": [{"table": {"header": True, "file": f"{stem}_{nm.lower()}.tab",
-                                             "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"],
+                                             "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq,
                                              **_out_times(tm, "output")}}]})
     if req.get("map", True):
         outs.append({"frame": {"name": "MAP", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
                                "cells": [g.mx, g.my]},
                      "requests": [{"table": {"header": True, "file": f"{stem}_map.tab",
-                                             "quantities": tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"],
+                                             "quantities": tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq,
                                              **_out_times(tm, "map_output")}}]})
     if not outs:
         raise RequestError("ask for at least one of points, transects or map")
@@ -690,6 +751,21 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         notes.append(f"time-varying water level ({wlp.__class__.__name__}, {lo:+.2f} to {hi:+.2f} m"
                      + (f", from {Path(wl['grid']).name}" if isinstance(wl, dict) and "grid" in wl else "")
                      + "); WATLEV added to the outputs")
+
+    cur = base.get("currents")
+    has_cur = False
+    if cur not in (None, {}):
+        curp, cur_desc = _currents(cur, g, tm)
+        try:
+            frag = curp.spec(folder, stem)
+            lo, hi = curp.speed_range()
+        except (ValueError, FileNotFoundError) as e:
+            raise RequestError(f"currents: {e}") from None
+        spec["inputs"] += frag["inputs_extra"]
+        has_cur = True
+        conv = getattr(curp, "convention_note", "")
+        rng = f", speed {lo:.2f} to {hi:.2f} m/s" if not isinstance(curp, PV.ConstantCurrent) else ""
+        notes.append(f"currents: {cur_desc}{rng}{conv}; VEL added to the outputs")
 
     w = base.get("wind")
     if w:
@@ -749,7 +825,7 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     if num:
         spec["numerics"] = num
 
-    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None, bool(ph.get("setup")))
+    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None, bool(ph.get("setup")), has_cur)
     if tm:
         v, u = PV.swan_step(tm["step"])
         spec["compute"] = {"nonstationary": True, "start": PV.swan_time(tm["start"]), "step": v, "unit": u,
@@ -801,7 +877,7 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
             for e in b.get("edits") or []:
                 fix(e, "land")
                 fix(e, "polygon")
-    for k in ("wind", "waves", "water_level"):
+    for k in ("wind", "waves", "water_level", "currents"):
         for key in ("era5", "era5_spectra", "series", "file", "grid"):
             fix(req.get(k), key)
     return req

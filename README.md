@@ -180,6 +180,22 @@ files) and pass its output as a `series` or `grid`. Get a STOFS grid by hand wit
 
 Example: `examples/pelabuhanratu_tide.yaml`.
 
+#### Ambient currents
+
+Currents can be supplied as a constant vector, a time series, or a 2D/3D netCDF grid; SWAN
+receives `INPGRID CURRENT` + `READINP CURRENT`, tables add `VEL`, and nested grids inherit the
+same current field:
+
+```yaml
+currents: {u: 0.5, v: 0.0}                              # constant east/north m/s
+currents: {speed: 0.8, dir: 90}                         # constant m/s, going-towards (deg CW from N)
+currents: {series: currents.csv}                        # CSV with time,u,v or time,speed,dir
+currents: {grid: data/currents.nc, u_var: u, v_var: v}  # 2D static or 3D time-varying netCDF
+```
+
+For `currents`, `dir` uses the oceanographic **going-towards** convention (unlike waves and
+wind, which are coming-from).
+
 #### Breakwaters, diffraction and wave setup
 
 ```yaml
@@ -387,10 +403,9 @@ defaults; they are within 25% of the buoy measurements.
 
 ## Not covered yet
 
-Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D); currents
-(tidal or otherwise); WAVEWATCH III spectra at the boundary;
+Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D); WAVEWATCH III spectra at the boundary;
 rotated or curvilinear nests; plots of unstructured-mesh maps. A swangen spec (`swanagent run`) can still reach SWAN
-features the request format leaves out.
+features the request format leaves out (including `INITIAL` / `HOTSTART`, 1D mode, curvilinear/unstructured grids, and alternate `GEN`/`FRICTION` formulations).
 
 ## Licence
 

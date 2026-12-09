@@ -1,0 +1,40 @@
+# SWAN 41.51 Troubleshooting & Operational Notes
+
+## Locating Repo Helper Scripts from Any Workspace
+If you are running from outside the `swan-agent` repository (e.g., skills copied to `~/.gemini/config/skills/`), locate the repo root via the installed package:
+```bash
+# Bash
+SWAN_ROOT=$(python3 -c "import swanagent, pathlib; print(pathlib.Path(swanagent.__file__).resolve().parents[2])")
+```
+```powershell
+# PowerShell
+$SWAN_ROOT = python -c "import swanagent, pathlib; print(pathlib.Path(swanagent.__file__).resolve().parents[2])"
+```
+Then invoke helper scripts as `python "$SWAN_ROOT/scripts/compare_tide.py" ...` (etc.).
+
+## Diagnosing `report.txt` / `outcome.json`
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `FAIL` at `request` / `generate` | Invalid or missing YAML key (or bare `name: OFF` parsed as `false`) | Fix the named key in the request YAML; quote strings like `"OFF"` or rename. |
+| `FAIL` with `prt_errors` | SWAN rejected the `.swn` setup | Quote the SWAN error from `.prt`, adjust grid/forcing/physics. |
+| Windows exit code `3221225781` (`0xC0000135`) or `3221225785` | Missing or incompatible gfortran/OpenMP DLLs next to `swan.exe` | Run `python -m swanagent doctor`; ask user before `python -m swanagent doctor --fix-dlls`. |
+| `accuracy` below `99.5%` | Stationary run or stationary spin-up did not converge | Refine grid or add `numerics: {stat: {mxitst: 50}}`. On design storms, check whether a failed spin-up caused its nest to be skipped. |
+| `nest_boundary` `WARN` | Nested edge Hs differs >10% from coarse grid | Ensure nest lies fully inside wet, resolved coarse cells and `time` windows match. |
+| `prt_warnings` `WARN` ("boundary file exhausted") | Forcing CSV/ERA5/nest file ends before `time.end` | Extend forcing data or shorten `time.end`. |
+| `obstacle:<name>` `WARN` | Breakwater had no visible effect on Hs | Line likely missed wet grid lines or sat in dry cells; inspect `obstacles_zoom.png` and bathymetry. |
+| Point returns `NaN` / dry | Output point lands on a dry cell at current resolution | Check depth on `hs_map_peak.png` / GMRT coastline; nudge point seaward or refine + apply `bathymetry.edits` (`osm-land`). |
+
+## SWAN 41.51 Quirks (Handled Automatically by `swanagent`)
+- **Zero wind + quadruplets**: SWAN stops if `QUAD` is active with zero wind; the builder turns `QUAD` off automatically.
+- **Courant > ~10 in non-stationary runs**: SWAN's default higher-order propagation stops; the builder switches to `PROP BSBT` and logs an `assumption:` line. Use a shorter `time.step` to keep the higher-order scheme.
+- **Obstacles on grid lines**: SWAN applies transmission twice along a grid line (`0.2 -> 0.04`); the builder nudges corners a quarter-cell off grid lines.
+- **Diffraction instability**: `diffraction: true` automatically adds smoothing (`DIFFRAC 1 0.2 n 1`) and stationary under-relaxation (`NUM STOPC STAT 50 0.01`). Keep cells `L/10` to `L/5` near breakwater tips.
+- **`SETUP` restrictions**: Works with serial and OpenMP on Cartesian grids only (refused on spherical grids and incompatible with MPI).
+- **Defaults changed in 41.51**: Plain `GEN3` is Westhuysen and `TRIAD` is DCTA (41.41 used Komen + LTA), which explains expected `WARN` diffs against legacy 41.41 reference outputs in Haringvliet benchmarks.
+
+## Copernicus CDS (`era5-spectra`) Operational Limits
+- Requires `pip install -e ".[spectra]"` and the user's own CDS key in `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc`) or `CDSAPI_KEY`. Never ask for the key in chat and never print `~/.cdsapirc`.
+- CDS `era5-complete` allows **only one queued request per account** and queues for hours (tape archive).
+- Always run `python -m swanagent.fetch era5-spectra ...` in the background; it chunks requests, keeps one job queued, and re-attaches on rerun.
+- Compare parametric vs 2D spectral runs with `python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --param-run RUN_A --spectra-run RUN_B -o out/`.

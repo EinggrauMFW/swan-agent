@@ -31,3 +31,9 @@ Topic docs: `docs/benchmarks.md`, `docs/coastal.md`, `docs/validation.md`,
   (`runs/` is gitignored) or keys (CDS keys live in `~/.cdsapirc` or `CDSAPI_KEY`).
 - Directions are nautical, coming-from. Durations without a unit are minutes.
 - When you add a workflow, update `docs/cheatsheet.md`, the README and `docs/notes.md`.
+- **Cross-agent handoff (Claude + Antigravity):** whenever you improve skills,
+  scripts, or workflows, record a brief dated note in `docs/notes.md` under
+  *Skill & agent handoff log* (what changed, files touched, and any sync needed
+  between `.agents/skills/` and `skill/swan-wave-model/SKILL.md`) so the other
+  agent picks it up on its next session. `CLAUDE.md` imports this file for
+  Claude Code.

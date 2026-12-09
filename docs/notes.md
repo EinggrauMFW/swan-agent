@@ -6,7 +6,8 @@ the Pelabuhan Ratu results with their caveats, and what is still open. Read this
 changing the request builder, the checker or the data providers.
 
 Other docs: [README](../README.md) (install, request format), [cheatsheet](cheatsheet.md)
-(every workflow), [benchmarks](benchmarks.md), [coastal](coastal.md),
+(every workflow), [high-resolution-checklist](high-resolution-checklist.md) (fine-scale
+coastal & harbour QA checklist), [benchmarks](benchmarks.md), [coastal](coastal.md),
 [validation](validation.md), [design-waves](design-waves.md), [site-runs](site-runs.md),
 and the Claude skill in [skill/swan-wave-model/SKILL.md](../skill/swan-wave-model/SKILL.md).
 
@@ -148,7 +149,6 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 - **Tide and surge in design storms**: GTSM water levels for the 38 storms and the transfer
   fit, then compare port design Hs with and without (branch `feature/design-water-levels`,
   not merged).
-- **Currents** (tidal or other): no input path in the request format.
 - **Vegetation, mud, ice**: not in the request format or swangen.
 - **WAVEWATCH III boundary spectra**: `WW3Spectra` provider is a stub. **GEBCO** provider is
   also a stub (use an ESRI ASCII export instead).
@@ -161,3 +161,46 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 - Optional: compare ERA5 2D spectra against parametric (TPAR) boundaries at the nests.
 
 When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
+
+## 6. Skill & agent handoff log (Claude <-> Antigravity)
+
+Short dated log so Claude and Antigravity stay in sync across sessions.
+`CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-09 (Antigravity)**:
+  - Added root `CLAUDE.md` (`@AGENTS.md` + handoff instructions) and added the
+    cross-agent handoff rule to `AGENTS.md`.
+  - Made `.agents/skills/` self-contained and portable (safe to copy to
+    `~/.gemini/config/skills/`): removed `../../../` repo-relative links,
+    added `$SWAN_ROOT` helper lookup for `scripts/`, and bundled
+    `.agents/skills/swan-wave-model/references/request-schema.md`,
+    `references/troubleshooting.md`, `examples/sloping_beach.yaml`, and
+    `examples/spherical_nested_storm.yaml`.
+  - Upgraded `.agents/skills/swan-wave-model/SKILL.md`: added harbour-scale
+    `bathymetry.resample` + `edits` (`osm-land`), CDS `era5-spectra` one-queued-job
+    caveat, `swanagent swn` / `summary` entry points, pre-flight dry-point &
+    `L/10` checks, `--no-animation --no-3d` iteration tip, PowerShell syntax,
+    and optional GitHub Actions offload.
+  - Upgraded `.agents/skills/swan-design-waves/SKILL.md`: added standalone
+    `swanagent.extremes.analyse` fast path, pre-batch confirmation gate +
+    1-storm smoke test, Windows PowerShell handling for `runs/fetch.sh` /
+    `runs/report.sh`, spin-up convergence check, and optional GitHub Actions
+    offload.
+  - Upgraded `.agents/skills/swan-validate/SKILL.md`: added Section 2 for A/B
+    sensitivity comparisons (`compare_tide.py`, `compare_obstacles.py`,
+    `compare_spectra.py`) and offshore skill-score interpretation guidance.
+  - Added `tests/test_skills.py` to validate YAML frontmatter, relative links
+    (enforcing self-containment for `.agents/skills/`), referenced `scripts/`,
+    and bundled example YAMLs.
+  - **Note for Claude**: `skill/swan-wave-model/SKILL.md` (Claude's monolithic
+    skill) was left untouched except being covered by `tests/test_skills.py`;
+    feel free to mirror the 1-storm smoke test, harbour `edits`, or Windows
+    `fetch.sh` guidance there if you want them in Claude's skill too.
+- **2026-12-09 (Antigravity — SWAN 41.51 manual gap pass)**:
+  - Audited `.agents/skills/` and `swangen`/`swanagent` against `swanuse.pdf` and `swanimp.pdf` (SWAN 41.51).
+  - Added `.agents/skills/swan-wave-model/references/manual-swan.md` (Ch. 2–3 modeling rules of thumb, full `swangen` spec capabilities, raw `.swn` playbook, and `swanimp.pdf` MPI/`swaninit`/`swanhcat`/CMake notes) and linked it from `.agents/skills/swan-wave-model/SKILL.md`.
+  - Added `INITIAL` (`DEFAULT`, `ZERO`, `PAR`, `HOTSTART [SINGLE|MULTIPLE] 'fname' [FREE|UNFORMATTED]`) to `src/swangen/keywords.py` and `src/swangen/generator.py` (`boundary.initial`, combinable with `boundary.nest` or `boundary.conditions`), with 38 unit tests in `tests/test_swangen_initial.py`.
+  - Added `currents:` support (constant `{u, v}` or `{speed, dir}` going-towards, uniform time series/CSV, and 2D/3D netCDF grid) to `src/swanagent/providers.py` and `src/swanagent/request.py` (emits `INPGRID CURRENT`/`READINP CURRENT`, appends `VEL` to tables, propagates to nests), with 8 tests including a live SWAN 41.51 run in `tests/test_request_currents.py`.
+  - Updated `references/request-schema.md`, `README.md`, and `docs/cheatsheet.md`.
+  - **Note for Claude**: `skill/swan-wave-model/SKILL.md` still lists `currents` under `## Limits`; update it there if you want Claude's skill to reflect the new `currents:` key and `boundary.initial` (`HOTSTART`) support.
+

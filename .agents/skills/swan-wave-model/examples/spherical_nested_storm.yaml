@@ -1,0 +1,25 @@
+name: site_storm
+coordinates: spherical
+domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution_m: 1000}
+bathymetry: {esri: {path: data/gmrt.asc, stride: 2}}
+time:
+  start: 2024-03-08T00:00
+  end: 2024-03-10T00:00
+  step: 20 min
+  output: 1 hr
+  map_output: 6 hr
+wind: {era5: data/era5.nc}
+waves: {era5: data/era5.nc, spacing: 0.25, sides: [S, E, W]}
+water_level: {stofs: htp, file: data/stofs_htp.nc}
+physics: coastal
+points:
+  - {name: OFFSHORE, lon: 106.25, lat: -7.50}
+  - {name: PORT_ENT, lon: 106.5400, lat: -6.9885}
+map: true
+nests:
+  - name: harbour
+    domain: {origin: [106.48, -7.05], length: [0.09, 0.08], resolution_m: 150}
+    diffraction: true
+    points:
+      - {name: PORT_ENT, lon: 106.5400, lat: -6.9885}
+    map: true

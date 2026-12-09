@@ -112,6 +112,13 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
   5 m, 30 to 50% in 0 to 2 m.
 - **Runs:** your computer; a week with tide in the background.
 
+### Ambient currents
+
+Add `currents:` to any request for wave-current interaction: constant `{u, v}` (east/north m/s)
+or `{speed, dir}` (going-towards, deg CW from N), a `series` (inline or CSV with `time,u,v` or
+`time,speed,dir`), or a 2D/3D netCDF `grid` (`u_var`, `v_var`). Tables get `VEL` and nests
+inherit the current field.
+
 ## 6. ERA5 2D spectra at the boundary (swell and wind sea kept apart)
 
 - **Ask:** "Use the full ERA5 spectra at the boundary instead of Hs/Tp/direction, and show
@@ -300,10 +307,10 @@ Just the statistics on your own record (Python):
 
 ## Not covered yet
 
-Currents, vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent
+Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent
 breakwater transmission; WAVEWATCH III boundary spectra; rotated or curvilinear nests; maps
-of unstructured meshes. Ask Claude for the closest setup (for example a constant high-tide
-level instead of a tide series).
+of unstructured meshes. Ask Claude or Antigravity for the closest setup (or use a `swangen`
+spec / raw `.swn` via `swanagent run` or `swanagent swn`).
 
 ## In progress
 
