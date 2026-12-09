@@ -86,7 +86,7 @@ From Python: `from swanagent.pipeline import run_request, run_spec`.
 ```yaml
 name: beach1                       # <= 16 chars, used for file names
 domain: {origin: [0, 0], length: [4000, 2000], resolution: 50, angle: 0}   # metres
-bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15}, {file: {...}}, {esri: grid.asc}
+bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15}, {file: {...}}, {esri: grid.asc}, {gebco: gebco.nc}
 water_level: 0.3                   # optional, m above datum; or tide, see below
 waves: {hs: 2.0, tp: 10, dir: 250, spread: 25, gamma: 3.3, sides: auto}   # or {file: spectra.bnd}
 wind: {speed: 12, dir: 260}        # optional
@@ -108,6 +108,7 @@ Relative file paths are read from the request file's folder.
 coordinates: spherical
 domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution: 0.01}   # degrees; or resolution_m: 1000
 bathymetry: {esri: {path: data/gmrt.asc, stride: 2}}   # ESRI ASCII elevation (GMRT, GEBCO export), positive up
+  # or {gebco: {path: data/gebco.nc, stride: 1, tid: data/gebco_tid.nc}}   # GEBCO NetCDF (cropped, optional TID summary)
 points: [{name: PORT, lon: 106.535, lat: -6.9997}]     # lon/lat or x/y
 ```
 
@@ -139,6 +140,10 @@ waves: {series: [{time: 2024-03-08T00:00, hs: 1.0, tp: 8, dir: 260, spread: 25},
   # or {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}
   #                                       ERA5 2D spectra (30 freq x 24 dir) at the same points, one SWAN
   #                                       spectral file each: keeps swell + wind sea apart (pip install .[spectra])
+  # or {ww3: data/ww3.nc, spacing: 0.25, sides: [S, E, W]}
+  #                                       WAVEWATCH III 2D spectra (NetCDF or ASCII transfer file): converts
+  #                                       frequency/direction conventions (going-to -> nautical coming-from)
+  #                                       and m2/Hz/rad -> m2/Hz/deg into one .sp2 per point (also works stationary)
   # sides: auto = sides facing the (Hs-weighted mean) wave direction, or a list
 ```
 
@@ -410,7 +415,7 @@ defaults; they are within 25% of the buoy measurements.
 
 ## Not covered yet
 
-Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D); WAVEWATCH III spectra at the boundary;
+Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D);
 rotated or curvilinear nests; plots of unstructured-mesh maps. A swangen spec (`swanagent run`) can still reach SWAN
 features the request format leaves out (including `INITIAL` / `HOTSTART`, 1D mode, curvilinear/unstructured grids, and alternate `GEN`/`FRICTION` formulations).
 

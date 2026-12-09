@@ -95,7 +95,8 @@ Building and running:
 |---|---|---|
 | Wind, Hs/Tp/dir (hourly) | ARCO-ERA5 zarr on Google Cloud (`gs://gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3`), anonymous | One chunk = one global hour (1.7 MB): ~90-130 hours/s per process. 47 years for a 7x7 box took ~45 min with 6 processes. Data ran to 2026-08 at the time. |
 | ERA5 2D spectra | Copernicus CDS (`era5-complete`, param 251.140), needs a free key | Log10 of m2/Hz/rad, missing = 0, land all missing; 30 freqs from 0.03453 Hz x1.1, 24 dirs 7.5+15k going-to. **CDS limits (Dec 2026): one queued era5-complete request per account** (a second is rejected), ~17,280 fields per request (one day hourly) is accepted, 6 days hourly is "cost limits exceeded". Requests queue for hours. The fetcher chunks, keeps one job queued, and re-attaches to an existing job with the same request. |
-| Bathymetry | GMRT GridServer (`format=esriascii`) | "max" resolution 0.00055 deg (~61 m). GMRT's coast near Pelabuhan Ratu is 100-200 m east of OSM. GEBCO exports also work (ESRI ASCII). |
+| Bathymetry | GMRT GridServer (`format=esriascii`) or GEBCO NetCDF | GMRT "max" resolution 0.00055 deg (~61 m); GMRT's coast near Pelabuhan Ratu is 100-200 m east of OSM. GEBCO NetCDF (`bathymetry: {gebco: ...}`) lazily crops to the domain bbox, converts elevation to positive-down depth, handles descending/wrapped coordinates, and summarizes TID source codes when `tid`/`tid_var` is given. GEBCO ESRI ASCII exports also work. |
+| WAVEWATCH III 2D spectra | User-supplied WW3 NetCDF (`ww3_ounp` / gridded) or ASCII (`'WAVEWATCH III SPECTRA'`) | `waves: {ww3: ...}` converts frequencies (rad/s -> Hz, ascending), directions (`going-to` / `cartesian` -> nautical `coming-from`), and variance density (`m2/Hz/rad` / packed `log10` -> `m2/Hz/deg`) into per-point SWAN `.sp2` files (`BOUNDSPEC SIDE ... VARIABLE FILE`). |
 | Tide / water level | NOAA STOFS-2D-Global on public S3 `noaa-gestofs-pds` (anonymous) | Daily t00z `fields.{htp,cwl,swl}.nc`, ADCIRC mesh 12.8M nodes; a 1 deg box reads ~1 chunk per hour, ~20 s per day. Data from 2023 only; use another tide model for earlier dates. |
 | Satellite Hs | IMOS Wave-Wind-Altimetry DM00 (Ribal & Young) on S3 `imos-data` (ap-southeast-2, anonymous) | One netCDF per mission per 1x1 deg tile, ~0.3 MB. Path `<MISSION>/<20deg block e.g. 020S_100E>/IMOS_SRS-Surface-Waves_MW_<MISSION>_FV02_008S-106E-DM00.nc` (tile = SW corner, lon 0-360 E). Vars `SWH_KU_CAL`, `SWH_KU_quality_control`, `DIST2COAST`. Delayed mode, data to ~mid-2026. |
 | Breakwaters, piers | Overture Maps on S3 `overturemaps-us-west-2`, `base/infrastructure`, class breakwater/pier (= OSM) | pyarrow anonymous with a bbox filter, ~2 s. |
@@ -151,8 +152,6 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
   fit, then compare port design Hs with and without (branch `feature/design-water-levels`,
   not merged).
 - **Vegetation, mud, ice**: not in the request format or swangen.
-- **WAVEWATCH III boundary spectra**: `WW3Spectra` provider is a stub. **GEBCO** provider is
-  also a stub (use an ESRI ASCII export instead).
 - **Rotated or curvilinear nests**, and plots of unstructured-mesh maps.
 - **Wave setup on lon/lat grids** (SWAN does not allow it).
 - **Frequency-dependent obstacle transmission** (`TRANS1D/2D`).
@@ -204,4 +203,8 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Added `currents:` support (constant `{u, v}` or `{speed, dir}` going-towards, uniform time series/CSV, and 2D/3D netCDF grid) to `src/swanagent/providers.py` and `src/swanagent/request.py` (emits `INPGRID CURRENT`/`READINP CURRENT`, appends `VEL` to tables, propagates to nests), with 8 tests including a live SWAN 41.51 run in `tests/test_request_currents.py`.
   - Updated `references/request-schema.md`, `README.md`, and `docs/cheatsheet.md`.
   - **Note for Claude**: `skill/swan-wave-model/SKILL.md` still lists `currents` under `## Limits`; update it there if you want Claude's skill to reflect the new `currents:` key and `boundary.initial` (`HOTSTART`) support.
+- **2026-12-09 (Antigravity — GEBCO & WW3Spectra providers)**:
+  - Implemented `GEBCO` NetCDF bathymetry provider in `src/swanagent/providers.py` (subclassing `ElevationGrid`, lazy domain bbox cropping, descending/0..360 coordinate handling, `depth = -elevation`, optional TID source-type summary when `tid`/`tid_var` is given) and wired `bathymetry.gebco` (including `stride`, `var`, `tid`, `tid_var`, `resample`, `edits`, and `resolve_paths`) into `src/swanagent/request.py`.
+  - Implemented `WW3Spectra` boundary provider in `src/swanagent/providers.py` (reading `ww3_ounp` / gridded WW3 NetCDF including packed `log10` and `'WAVEWATCH III SPECTRA'` ASCII transfer files, normalizing frequency/direction/density conventions to ascending Hz, nautical coming-from deg, and `m2/Hz/deg`, writing per-point `.sp2` files for stationary or non-stationary runs) and wired `waves.ww3` (`ww3_spectra` alias) into `src/swanagent/request.py`.
+  - Added synthetic NetCDF/ASCII + live SWAN tests in `tests/test_gebco_ww3.py`, updated `tests/test_swanagent.py`, and updated `README.md`, `docs/cheatsheet.md`, `docs/notes.md`, `.agents/skills/swan-wave-model/references/request-schema.md`, and `.agents/skills/swan-wave-model/SKILL.md`.
 

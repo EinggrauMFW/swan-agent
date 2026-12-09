@@ -15,7 +15,7 @@ Every choice the builder makes is printed as an `assumption:` line in `report.tx
 ```yaml
 name: beach1
 domain: {origin: [0, 0], length: [4000, 2000], resolution: 50, angle: 0}
-bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15}, {file: {...}}, {esri: grid.asc}
+bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15}, {file: {...}}, {esri: grid.asc}, {gebco: gebco.nc}
 water_level: 0.3                                      # optional, m above datum
 waves: {hs: 2.0, tp: 10, dir: 250, spread: 25, gamma: 3.3, sides: auto}
 wind: {speed: 12, dir: 260}                           # optional
@@ -32,10 +32,13 @@ spectra: 2d                                           # 2d (default) or 1d
 coordinates: spherical
 domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution_m: 1000}   # or resolution: 0.01 (deg)
 bathymetry: {esri: {path: data/gmrt.asc, stride: 2}}
+# or GEBCO NetCDF (cropped to domain, positive-down depth, optional TID summary):
+bathymetry: {gebco: {path: data/gebco.nc, stride: 1, tid: data/gebco_tid.nc, tid_var: tid}}
 points: [{name: PORT, lon: 106.5400, lat: -6.9885}]                       # lon/lat or x/y
 ```
 - Spherical grids are unrotated (`angle` is not supported).
 - `resolution_m` converts metres to degrees at the domain's mid-latitude.
+- Both `esri` and `gebco` support `resample` and `edits`. `tid` (separate NetCDF file) and/or `tid_var` (variable name in the GEBCO or TID file) logs a source-type summary to `report.txt`.
 
 ## Time-Varying (Non-Stationary) Runs
 
@@ -53,10 +56,12 @@ wind:
   era5: data/era5.nc           # or {speed: 12, dir: 260}, {series: wind.csv}, {series: [{time, speed, dir}, ...]}
 waves:
   era5: data/era5.nc           # or {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}
+                               # or {ww3: data/ww3.nc, spacing: 0.25, sides: [S, E, W]}
   spacing: 0.25                # deg along open boundary sides
   sides: [S, E, W]             # or sides: auto
 ```
 - Series CSVs use columns `time,speed,dir` (wind) and `time,hs,tp,dir[,spread]` (waves), and must cover `[time.start, time.end]`.
+- `waves.ww3` (or `ww3_spectra`, string path or `{path, var, convention, spacing}`) reads WW3 2D spectral NetCDF (`ww3_ounp` or gridded) and `'WAVEWATCH III SPECTRA'` ASCII files, converting frequencies/directions (`convention: auto | going_to | coming_from | cartesian`, default `auto` -> `going_to` per WW3 standard) and `m2/Hz/rad` (or packed `log10`) to per-point SWAN `.sp2` files (also works in stationary runs for single-time files).
 
 ## Water Level & Tide
 

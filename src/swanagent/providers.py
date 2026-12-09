@@ -1,9 +1,9 @@
 """Data sources for a site run: bathymetry, wind and offshore boundary waves.
 
 Each provider writes what SWAN needs into the run's input folder and returns the
-spec fragment that reads it. Step 1 ships synthetic and file-based providers;
-real-site providers (GEBCO, ERA5, WAVEWATCH III) are declared here with the same
-interface and fail with a clear message until step 2 fills them in.
+spec fragment that reads it. Ships synthetic, file-based, and real-site providers
+(GMRT/ESRI ASCII, GEBCO NetCDF, ERA5 wind/waves/spectra, WAVEWATCH III 2D spectra,
+STOFS/gridded water levels, and gridded/series currents).
 
 Conventions
   depth          positive below the still-water datum, negative on land (SWAN BOTTOM)
@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import math
 from pathlib import Path
+import re
 
 import numpy as np
 
@@ -128,17 +129,7 @@ class BottomFile(Bathymetry):
         return a[i, j]
 
 
-class GEBCO(Bathymetry):
-    """Placeholder for step 2: cut a GEBCO grid (netCDF) to the domain, convert
-    elevation to depth (depth = -elevation), and write it like _GriddedBathy."""
-    def __init__(self, path: str | None = None):
-        self.path = path
-
-    def write(self, grid, folder, stem):
-        raise NotImplementedError("GEBCO bathymetry is planned for step 2 (needs a site and the GEBCO netCDF)")
-
-    def depth_at(self, x, y):
-        raise NotImplementedError("GEBCO bathymetry is planned for step 2")
+# GEBCO is implemented below after ElevationGrid.
 
 
 # ---------------------------------------------------------------- wind
@@ -169,6 +160,8 @@ def parse_time(t) -> datetime:
     a datetime/date (YAML reads bare ISO timestamps as datetime) or numpy datetime64."""
     if isinstance(t, datetime):
         return t.replace(tzinfo=None)
+    if hasattr(t, "year") and hasattr(t, "month") and hasattr(t, "day") and hasattr(t, "hour"):
+        return datetime(int(t.year), int(t.month), int(t.day), int(t.hour), int(t.minute), int(t.second))
     if isinstance(t, date):
         return datetime(t.year, t.month, t.day)
     if isinstance(t, np.datetime64):
@@ -771,11 +764,543 @@ class TPARSeries(Boundary):
                                for s, n in zip(sides, names)]}
 
 
+def write_sp2(path, times, x: float, y: float, freqs, dirs, efth,
+              spherical: bool = True, source: str = "WAVEWATCH III 2D wave spectra"):
+    """Write one location's 2D spectra to a SWAN standard spectral file (.sp2).
+
+    ``efth`` has shape (ntime, nfreq, ndir) when ``times`` is given, or (nfreq, ndir)
+    for a stationary file, in m2/Hz/deg with ``dirs`` nautical coming-from degrees."""
+    efth = np.asarray(efth, float)
+    freqs = np.asarray(freqs, float)
+    dirs = np.asarray(dirs, float)
+    timed = times is not None
+    if timed:
+        if efth.ndim != 3:
+            raise ValueError(f"time-varying sp2 expects (time, freq, dir), got {efth.shape}")
+    else:
+        if efth.ndim == 3 and efth.shape[0] == 1:
+            efth = efth[0]
+        if efth.ndim != 2:
+            raise ValueError(f"stationary sp2 expects (freq, dir), got {efth.shape}")
+    loc_kw = "LONLAT" if spherical else "LOCATIONS"
+    loc_desc = "locations in spherical coordinates" if spherical else "locations in Cartesian coordinates"
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        f.write("SWAN   1                                Swan standard spectral file, version\n")
+        f.write(f"$   {source}, converted by swanagent.providers\n")
+        if timed:
+            f.write("TIME                                    time-dependent data\n")
+            f.write("     1                                  time coding option\n")
+        f.write(f"{loc_kw:<40}{loc_desc}\n")
+        f.write("     1                                  number of locations\n")
+        f.write(f"{x:12.5f} {y:12.5f}\n" if spherical else f"{x:14.3f} {y:14.3f}\n")
+        f.write("AFREQ                                   absolute frequencies in Hz\n")
+        f.write(f"{len(freqs):6d}                                  number of frequencies\n")
+        for v in freqs:
+            f.write(f"{v:12.6f}\n")
+        f.write("NDIR                                    spectral nautical directions in degr\n")
+        f.write(f"{len(dirs):6d}                                  number of directions\n")
+        for v in dirs:
+            f.write(f"{v:10.4f}\n")
+        f.write("QUANT\n     1                                  number of quantities in table\n")
+        f.write("VaDens                                  variance densities in m2/Hz/degr\n")
+        f.write("m2/Hz/degr                              unit\n")
+        f.write("   -0.9900E+02                          exception value\n")
+
+        def write_block(e):
+            e = np.where(np.isfinite(e) & (e > 0.0), e, 0.0)
+            mx = float(np.max(e))
+            if not mx > 0.0:
+                f.write("ZERO\n")
+                return
+            fac = mx / 99999.0
+            f.write(f"FACTOR\n{fac:14.6E}\n")
+            ints = np.rint(e / fac).astype(int)
+            for row in ints:
+                f.write(" ".join(f"{v:5d}" for v in row) + "\n")
+
+        if timed:
+            for k, t in enumerate(times):
+                f.write(f"{swan_time(t)}                         date and time\n")
+                write_block(efth[k])
+        else:
+            write_block(efth)
+    return path
+
+
+WW3_SPEC_NAMES = ("efth", "Efth", "spec", "spectrum", "wave_spectrum", "variance_density")
+_WW3_NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?")
+
+
+def _dir_widths(dirs: np.ndarray) -> np.ndarray:
+    d = np.asarray(dirs, float) % 360.0
+    if len(d) < 2:
+        return np.array([360.0])
+    order = np.argsort(d)
+    ds = d[order]
+    gaps = np.diff(np.append(ds, ds[0] + 360.0))
+    if np.allclose(gaps, gaps[0], rtol=1e-2):
+        return np.full_like(d, 360.0 / len(d), dtype=float)
+    w_sorted = 0.5 * (gaps + np.roll(gaps, 1))
+    w = np.empty_like(d, dtype=float)
+    w[order] = w_sorted
+    return w
+
+
+def _integrate_ww3(efth, freqs, dirs) -> dict:
+    """Integrate (..., freq, dir) variance density [m2/Hz/deg] -> hs, tp, dir (nautical coming-from)."""
+    efth = np.asarray(efth, float)
+    f = np.asarray(freqs, float)
+    d = np.asarray(dirs, float)
+    df = np.gradient(f) if len(f) >= 2 else np.array([1.0])
+    dd = _dir_widths(d)
+    ef = (efth * dd).sum(axis=-1)
+    m0 = (ef * df).sum(axis=-1)
+    hs = 4.0 * np.sqrt(np.maximum(m0, 0.0))
+    tp = 1.0 / f[np.argmax(ef, axis=-1)]
+    rad = np.radians(d)
+    ed = (efth * df[:, None]).sum(axis=-2)
+    s = (ed * dd * np.sin(rad)).sum(axis=-1)
+    c = (ed * dd * np.cos(rad)).sum(axis=-1)
+    mdir = np.degrees(np.arctan2(s, c)) % 360.0
+    return {"hs": hs, "tp": tp, "dir": mdir}
+
+
+def _normalize_ww3_spectra(freqs, dirs, efth, freq_units: str = "", dir_attrs: dict | None = None,
+                           efth_units: str = "", convention: str = "auto",
+                           default_convention: str = "going_to"):
+    """Standardize WW3 2D spectra to ascending Hz, ascending nautical coming-from deg, m2/Hz/deg."""
+    freqs = np.asarray(freqs, float)
+    dirs = np.asarray(dirs, float)
+    raw = np.asarray(efth, float)
+    freq_was_rad = "rad" in (freq_units or "").lower()
+    if freq_was_rad:
+        freqs = freqs / (2.0 * math.pi)
+    if freqs.size < 1 or np.any(freqs <= 0):
+        raise ValueError("WW3 frequency axis must be positive")
+    if not np.all(np.diff(freqs) > 0):
+        f_order = np.argsort(freqs)
+        freqs = freqs[f_order]
+        raw = np.take(raw, f_order, axis=-2)
+    if len(freqs) > 1 and np.any(np.diff(freqs) <= 0):
+        raise ValueError("WW3 frequency axis has duplicate values")
+
+    dir_attrs = dir_attrs or {}
+    dir_units = str(dir_attrs.get("units", "")).lower()
+    if "rad" in dir_units:
+        dirs = np.degrees(dirs)
+    elif "deg" not in dir_units:
+        if len(dirs) >= 4 and np.max(np.abs(dirs)) <= 2.0 * math.pi + 1e-3 and np.ptp(dirs) > 0.1:
+            dirs = np.degrees(dirs)
+
+    conv = (convention or "auto").strip().lower()
+    if conv == "auto":
+        meta = " ".join(str(dir_attrs.get(k, "")) for k in
+                        ("standard_name", "long_name", "convention", "description")).lower()
+        if ("from_direction" in meta or "coming_from" in meta or "coming from" in meta
+                or "from direction" in meta) and "to_direction" not in meta:
+            conv = "coming_from"
+        elif any(tok in meta for tok in ("trigonometric", "cartesian", "counter-clockwise", "ccw", "math")):
+            conv = "cartesian"
+        else:
+            conv = default_convention
+
+    if conv in ("going_to", "going-to", "to", "nautical_to"):
+        from_dirs = (dirs + 180.0) % 360.0
+        conv_note = "going-to -> nautical coming-from"
+    elif conv in ("coming_from", "coming-from", "from", "nautical", "nautical_from"):
+        from_dirs = dirs % 360.0
+        conv_note = "nautical coming-from"
+    elif conv in ("cartesian", "trigonometric", "math"):
+        from_dirs = (270.0 - dirs) % 360.0
+        conv_note = "trigonometric going-to -> nautical coming-from"
+    else:
+        raise ValueError(f"unknown WW3 direction convention {convention!r}; use auto, going_to, coming_from or cartesian")
+
+    d_order = np.argsort(from_dirs)
+    from_dirs = from_dirs[d_order]
+    raw = raw[..., d_order]
+
+    finite_mask = np.isfinite(raw)
+    u = (efth_units or "").lower()
+    if "log10" in u:
+        if "1e-12" in u or "1e-012" in u:
+            val = np.where(finite_mask, np.maximum(10.0 ** raw - 1e-12, 0.0), 0.0)
+        else:
+            val = np.where(finite_mask, np.maximum(10.0 ** raw, 0.0), 0.0)
+    else:
+        val = np.where(finite_mask, np.maximum(raw, 0.0), 0.0)
+
+    if "deg" in u:
+        unit_note = "m2/Hz/deg"
+    else:
+        val = val * (math.pi / 180.0)
+        unit_note = "m2/Hz/rad -> m2/Hz/deg"
+    if freq_was_rad and any(tok in u for tok in ("s2", "s^2", "rad/s", "rad s-1")):
+        val = val * (2.0 * math.pi)
+    return freqs, from_dirs, val, finite_mask, conv_note, unit_note
+
+
+@dataclass
 class WW3Spectra(Boundary):
-    """Placeholder for step 2: WAVEWATCH III / ERA5 2D spectra at boundary points -> SWAN spectral file,
-    BOUNDSPEC SEGMENT ... VARIABLE FILE per point."""
+    """WAVEWATCH III 2D wave spectra (NetCDF or ASCII transfer file) along the open sides ->
+    one SWAN spectral file (.sp2) per boundary point (BOUNDSPEC SIDE .. VARIABLE FILE).
+
+    Reads native WW3 NetCDF (station ``ww3_ounp`` or gridded 5D) and WW3 ASCII point spectra
+    (``'WAVEWATCH III SPECTRA'`` from ``ww3_outp``), converts frequencies to ascending Hz,
+    directions to nautical coming-from degrees, and density to m2/Hz/deg."""
+    path: str
+    grid: Grid
+    spacing: float | None = None
+    start: str | None = None
+    end: str | None = None
+    var: str | None = None
+    convention: str = "auto"
+    points: list = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    @staticmethod
+    def _is_ascii(path: Path) -> bool:
+        suf = path.suffix.lower()
+        if suf in (".nc", ".nc4", ".cdf"):
+            return False
+        with open(path, "rb") as f:
+            head = f.read(256)
+        if head.startswith((b"CDF", b"\x89HDF")):
+            return False
+        txt = head.decode("ascii", errors="ignore").upper()
+        if "WAVEWATCH" in txt:
+            return True
+        if suf in (".spc", ".spec", ".txt", ".dat", ".ww3"):
+            return True
+        return False
+
+    @staticmethod
+    def _parse_nums(text: str) -> list[float]:
+        return [float(tok.replace("D", "E").replace("d", "e")) for tok in _WW3_NUM_RE.findall(text)]
+
+    def _read_ascii(self, path: Path):
+        lines = iter(path.read_text(errors="replace").splitlines())
+        hdr = None
+        for line in lines:
+            st = line.strip()
+            if st and "WAVEWATCH" in st.upper():
+                hdr = st
+                break
+        if hdr is None:
+            raise ValueError(f"{path}: missing 'WAVEWATCH III SPECTRA' header")
+        # strip leading quoted file type ('WAVEWATCH III SPECTRA') and optional trailing grid name
+        tail = re.sub(r"^\s*(['\"]).*?\1", "", hdr)
+        tail = re.sub(r"(['\"]).*?\1\s*$", "", tail)
+        counts = [int(float(x)) for x in self._parse_nums(tail)]
+        if len(counts) < 3:
+            raise ValueError(f"{path}: expected nfreq ndir npts in WW3 header {hdr!r}")
+        nf, nd, npts = counts[0], counts[1], counts[2]
+
+        def read_floats(n: int) -> list[float]:
+            vals: list[float] = []
+            while len(vals) < n:
+                try:
+                    ln = next(lines)
+                except StopIteration:
+                    raise ValueError(f"{path}: unexpected end of file (needed {n} values, got {len(vals)})") from None
+                vals.extend(self._parse_nums(ln))
+            if len(vals) > n:
+                raise ValueError(f"{path}: expected {n} values on block, got {len(vals)}")
+            return vals
+
+        freqs = np.array(read_floats(nf), float)
+        dirs = np.array(read_floats(nd), float)
+
+        times: list[datetime] = []
+        blocks: list[np.ndarray] = []
+        lons = np.zeros(npts, float)
+        lats = np.zeros(npts, float)
+        dpts = np.full(npts, np.nan, float)
+
+        for line in lines:
+            st = line.strip()
+            if not st:
+                continue
+            toks = st.split()
+            if len(toks) == 1 and "." in toks[0]:
+                t = parse_time(toks[0])
+            elif len(toks) >= 2 and toks[0].isdigit() and toks[1].isdigit():
+                t = datetime.strptime(f"{toks[0]}{toks[1].zfill(6)}", "%Y%m%d%H%M%S")
+            else:
+                raise ValueError(f"{path}: expected WW3 timestamp line, got {st!r}")
+            times.append(t)
+            step_pts = np.empty((npts, nf, nd), float)
+            for p in range(npts):
+                meta = ""
+                while not meta:
+                    try:
+                        meta = next(lines).strip()
+                    except StopIteration:
+                        raise ValueError(f"{path}: unexpected EOF reading station metadata") from None
+                # Remove quoted station name before parsing numbers
+                rest = re.sub(r"^\s*(['\"]).*?\1", "", meta)
+                nums = self._parse_nums(rest)
+                if len(nums) < 2:
+                    raise ValueError(f"{path}: expected lat/lon in station line {meta!r}")
+                # ww3_outp writes PTLOC(2,J)=lat first, PTLOC(1,J)=lon second
+                lats[p], lons[p] = nums[0], nums[1]
+                if len(nums) >= 3:
+                    dpts[p] = nums[2]
+                vals = np.array(read_floats(nf * nd), float)
+                # Fortran write order: ((E(ik, ith), ik=1, nk), ith=1, nth)
+                step_pts[p] = vals.reshape(nd, nf).T
+            blocks.append(step_pts)
+
+        if not times:
+            raise ValueError(f"{path}: no time records found in WW3 ASCII file")
+        raw = np.stack(blocks, axis=0)
+        return np.array(times, dtype=object), lons, lats, freqs, dirs, raw, "", {}, "m2 s rad-1", True, dpts
+
+    def _read_netcdf(self, path: Path):
+        try:
+            import xarray as xr
+        except ImportError as e:
+            raise ImportError('reading WW3 NetCDF spectra needs xarray and netCDF4: pip install "swan-agent[era5]"') from e
+
+        with xr.open_dataset(path) as ds:
+            vname = self.var or next((v for v in WW3_SPEC_NAMES if v in ds.data_vars), None)
+            if vname is None or vname not in ds.data_vars:
+                raise ValueError(f"{path}: no 2D wave spectrum variable (looked for {self.var or WW3_SPEC_NAMES}) "
+                                 f"in {list(ds.data_vars)}")
+            da = ds[vname]
+            fn = next((d for d in ("frequency", "freq", "f") if d in da.dims), None)
+            dn = next((d for d in ("direction", "dir", "theta") if d in da.dims), None)
+            if fn is None or dn is None:
+                raise ValueError(f"{path}:{vname} needs frequency and direction dims, has {da.dims}")
+            tn = next((d for d in ("time", "valid_time") if d in da.dims), None)
+            rem = [d for d in da.dims if d not in (tn, fn, dn)]
+
+            if tn is not None:
+                da = da.sortby(tn)
+                times_all = [parse_time(v) for v in da[tn].values]
+                if len(times_all) == 1 and self.start is None and self.end is None:
+                    da = da.isel({tn: 0})
+                    times = None
+                    tn_active = None
+                elif self.start is None and self.end is None:
+                    raise ValueError(f"{path}: time-varying WW3 spectra need a time block (time-varying run)")
+                else:
+                    if len(times_all) < 2:
+                        raise ValueError(f"{path}: time-varying run needs at least 2 time steps in WW3 file")
+                    t0 = parse_time(self.start) if self.start else times_all[0]
+                    t1 = parse_time(self.end) if self.end else times_all[-1]
+                    if times_all[0] > t0 or times_all[-1] < t1:
+                        raise ValueError(f"WW3 spectra {times_all[0]} .. {times_all[-1]} do not cover the run "
+                                         f"{self.start} .. {self.end}")
+                    tv = np.array([t.timestamp() for t in times_all])
+                    i0 = max(0, int(np.searchsorted(tv, t0.timestamp(), "right")) - 1)
+                    i1 = min(len(tv), int(np.searchsorted(tv, t1.timestamp(), "left")) + 1)
+                    da = da.isel({tn: slice(i0, i1)})
+                    times = np.array(times_all[i0:i1], dtype=object)
+                    tn_active = tn
+            else:
+                if self.start is not None or self.end is not None:
+                    raise ValueError(f"{path}: WW3 spectra file has no time axis for a time-varying run")
+                times = None
+                tn_active = None
+
+            def _coord(names):
+                for nm in names:
+                    if nm in ds.coords:
+                        return nm, ds.coords[nm]
+                    if nm in ds.data_vars:
+                        return nm, ds.data_vars[nm]
+                return None, None
+
+            def _is_deg(c_name, c_da):
+                u = str((c_da.attrs if c_da is not None else {}).get("units", "")).lower()
+                if "deg" in u or c_name in ("lon", "longitude", "lat", "latitude"):
+                    return True
+                return False
+
+            if len(rem) == 1:
+                sn = rem[0]
+                order = (tn_active, sn, fn, dn) if tn_active else (sn, fn, dn)
+                da = da.transpose(*order).load()
+                raw = da.values
+                xname, xda = _coord(("longitude", "lon", "x"))
+                yname, yda = _coord(("latitude", "lat", "y"))
+                if xda is None or yda is None:
+                    raise ValueError(f"{path}: station WW3 file needs longitude/latitude (or x/y) coordinates")
+                if tn and tn in xda.dims:
+                    xda = xda.ffill(tn).bfill(tn).isel({tn: 0})
+                if tn and tn in yda.dims:
+                    yda = yda.ffill(tn).bfill(tn).isel({tn: 0})
+                lons = np.asarray(xda.values, float).reshape(-1)
+                lats = np.asarray(yda.values, float).reshape(-1)
+                is_sph = _is_deg(xname, xda) or _is_deg(yname, yda)
+                if not is_sph:
+                    if "km" in str(xda.attrs.get("units", "")).lower():
+                        lons = lons * 1000.0
+                    if "km" in str(yda.attrs.get("units", "")).lower():
+                        lats = lats * 1000.0
+            elif len(rem) == 2:
+                xn = next((d for d in ("lon", "longitude", "x") if d in rem), None)
+                yn = next((d for d in ("lat", "latitude", "y") if d in rem), None)
+                if xn is None or yn is None:
+                    raise ValueError(f"{path}:{vname} spatial dims must be lon/lat or x/y, got {rem}")
+                order = (tn_active, yn, xn, fn, dn) if tn_active else (yn, xn, fn, dn)
+                da = da.transpose(*order).load()
+                xs = np.asarray(da[xn].values, float)
+                ys = np.asarray(da[yn].values, float)
+                LON, LAT = np.meshgrid(xs, ys)
+                lons = LON.ravel()
+                lats = LAT.ravel()
+                raw = da.values.reshape((*((da.sizes[tn_active],) if tn_active else ()), len(lons), da.sizes[fn], da.sizes[dn]))
+                is_sph = _is_deg(xn, da[xn]) or _is_deg(yn, da[yn])
+            elif len(rem) == 0:
+                order = (tn_active, fn, dn) if tn_active else (fn, dn)
+                da = da.transpose(*order).load()
+                raw = da.values[:, None, :, :] if tn_active else da.values[None, :, :]
+                xname, xda = _coord(("longitude", "lon", "x"))
+                yname, yda = _coord(("latitude", "lat", "y"))
+                if xda is not None and yda is not None:
+                    if tn and tn in xda.dims:
+                        xda = xda.isel({tn: 0})
+                    if tn and tn in yda.dims:
+                        yda = yda.isel({tn: 0})
+                    lons = np.array([float(np.asarray(xda.values).ravel()[0])])
+                    lats = np.array([float(np.asarray(yda.values).ravel()[0])])
+                    is_sph = _is_deg(xname, xda) or _is_deg(yname, yda)
+                else:
+                    lons = np.array([self.grid.x0 + self.grid.lx / 2.0])
+                    lats = np.array([self.grid.y0 + self.grid.ly / 2.0])
+                    is_sph = True
+            else:
+                raise ValueError(f"{path}:{vname} has unsupported dims {da.dims}")
+
+            freqs = np.asarray(da[fn].values, float)
+            dirs = np.asarray(da[dn].values, float)
+            freq_units = str(da[fn].attrs.get("units", ""))
+            dir_attrs = dict(da[dn].attrs)
+            efth_units = str(da.attrs.get("units", ""))
+        return times, lons, lats, freqs, dirs, raw, freq_units, dir_attrs, efth_units, is_sph, None
+
+    def load(self):
+        if getattr(self, "_loaded", False):
+            return self
+        path = Path(self.path)
+        if not path.exists():
+            raise FileNotFoundError(f"WW3 spectra file not found: {path}")
+        if self._is_ascii(path):
+            times, lons, lats, freqs, dirs, raw, freq_units, dir_attrs, efth_units, is_sph, dpts = self._read_ascii(path)
+            if self.start is None and self.end is None:
+                if len(times) == 1:
+                    times = None
+                    raw = raw[0]
+                else:
+                    raise ValueError(f"{path}: time-varying WW3 spectra need a time block (time-varying run)")
+            else:
+                if len(times) < 2:
+                    raise ValueError(f"{path}: time-varying run needs at least 2 time steps in WW3 file")
+                t0 = parse_time(self.start) if self.start else times[0]
+                t1 = parse_time(self.end) if self.end else times[-1]
+                if times[0] > t0 or times[-1] < t1:
+                    raise ValueError(f"WW3 spectra {times[0]} .. {times[-1]} do not cover the run "
+                                     f"{self.start} .. {self.end}")
+                tv = np.array([t.timestamp() for t in times])
+                i0 = max(0, int(np.searchsorted(tv, t0.timestamp(), "right")) - 1)
+                i1 = min(len(tv), int(np.searchsorted(tv, t1.timestamp(), "left")) + 1)
+                times = times[i0:i1]
+                raw = raw[i0:i1]
+        else:
+            times, lons, lats, freqs, dirs, raw, freq_units, dir_attrs, efth_units, is_sph, dpts = self._read_netcdf(path)
+
+        freqs, from_dirs, efth, finite_mask, conv_note, unit_note = _normalize_ww3_spectra(
+            freqs, dirs, raw, freq_units=freq_units, dir_attrs=dir_attrs,
+            efth_units=efth_units, convention=self.convention, default_convention="going_to"
+        )
+        timed = times is not None
+        axes = (0, 2, 3) if timed else (1, 2)
+        nonzero = (efth > 0).any(axis=axes)
+        finite_pts = finite_mask.any(axis=axes) & np.isfinite(lons) & np.isfinite(lats)
+        if dpts is not None and np.isfinite(dpts).any():
+            finite_pts = finite_pts & np.where(np.isfinite(dpts), dpts > 0, True)
+        wet = (nonzero & finite_pts) if (nonzero & finite_pts).any() else finite_pts
+        if not wet.any():
+            raise ValueError(f"{path}: no wet WW3 spectra points found")
+
+        if is_sph:
+            g = self.grid
+            if g.x0 >= 180.0 or g.x0 + g.lx > 180.0:
+                lons = lons % 360.0
+            else:
+                lons = ((lons + 180.0) % 360.0) - 180.0
+
+        self._times = times
+        self._lon = lons
+        self._lat = lats
+        self._freqs = freqs
+        self._dirs = from_dirs
+        self._efth = efth
+        self._wet = wet
+        self.is_spherical = is_sph
+        t_desc = f"{len(times)} times" if timed else "stationary"
+        self.notes = [
+            f"boundary waves: WW3 2D spectra from {path.name} ({int(wet.sum())} wet point(s), "
+            f"{t_desc}, {len(freqs)}x{len(from_dirs)} bins; {conv_note}; {unit_note})"
+        ]
+        self._loaded = True
+        return self
+
+    def _nearest(self, x: float, y: float) -> int:
+        self.load()
+        if self.is_spherical:
+            dlon = ((self._lon - x + 180.0) % 360.0) - 180.0
+        else:
+            dlon = self._lon - x
+        dlat = self._lat - y
+        d2 = np.where(self._wet, dlon ** 2 + dlat ** 2, np.inf)
+        return int(np.argmin(d2))
+
+    def mean_dir(self) -> float:
+        """Hs^2-weighted mean wave direction (nautical, coming-from) at the WW3 point nearest domain centre."""
+        self.load()
+        g = self.grid
+        idx = self._nearest(g.x0 + g.lx / 2.0, g.y0 + g.ly / 2.0)
+        if self._times is not None:
+            p = _integrate_ww3(self._efth[:, idx], self._freqs, self._dirs)
+            return circular_mean(p["dir"], p["hs"] ** 2)
+        p = _integrate_ww3(self._efth[idx], self._freqs, self._dirs)
+        return float(p["dir"])
+
     def conditions(self, sides, folder, stem):
-        raise NotImplementedError("WAVEWATCH III / ERA5 boundary spectra are planned for step 2")
+        self.load()
+        g = self.grid
+        if getattr(g, "angle", 0):
+            raise ValueError("WW3 boundary spectra need an unrotated grid (angle 0)")
+        spacing = self.spacing if self.spacing is not None else (0.25 if self.is_spherical else max(g.lx, g.ly))
+        if spacing <= 0:
+            raise ValueError("waves.spacing must be positive")
+        corners = {
+            "S": ((g.x0, g.y0), (1, 0), g.lx), "E": ((g.x0 + g.lx, g.y0), (0, 1), g.ly),
+            "N": ((g.x0 + g.lx, g.y0 + g.ly), (-1, 0), g.lx), "W": ((g.x0, g.y0 + g.ly), (0, -1), g.ly)}
+        conds, self.points = [], []
+        for s in sides:
+            (x0, y0), (ex, ey), L = corners[s]
+            n = max(1, int(round(L / spacing)))
+            items = []
+            for k in range(n + 1):
+                ln = L * k / n
+                x, y = x0 + ex * ln, y0 + ey * ln
+                idx = self._nearest(x, y)
+                px, py = float(self._lon[idx]), float(self._lat[idx])
+                fname = f"{stem}_{s}{k:02d}.sp2"
+                e_pt = self._efth[:, idx] if self._times is not None else self._efth[idx]
+                write_sp2(Path(folder) / fname, self._times, px, py, self._freqs, self._dirs, e_pt,
+                          spherical=self.is_spherical, source="WAVEWATCH III 2D wave spectra")
+                items.append({"len": round(ln, 6), "file": fname, "seq": 1})
+                self.points.append({"side": s, "len": ln, "x": x, "y": y,
+                                    "ww3": {"lon": px, "lat": py}})
+            conds.append({"side": s, "direction": "ccw", "variable": items})
+        return {"shape": {"spectrum": "jonswap", "gamma": 3.3, "period": "peak", "dspr": "degrees"},
+                "conditions": conds}
 
 
 # ======================================================================
@@ -839,6 +1364,255 @@ class ElevationGrid(Bathymetry):
     def depth_at(self, x, y):
         i = np.clip(np.searchsorted(self.lat, np.asarray(y)), 0, len(self.lat) - 1)
         j = np.clip(np.searchsorted(self.lon, np.asarray(x)), 0, len(self.lon) - 1)
+        return -self.elev[i, j]
+
+
+GEBCO_ELEV_NAMES = ("elevation", "z", "elev", "topo", "Band1", "bathymetry")
+GEBCO_TID_NAMES = ("tid", "TID", "source_type", "type_identifier")
+GEBCO_TID_LABELS = {
+    0: "land",
+    10: "singlebeam",
+    11: "multibeam",
+    12: "seismic",
+    13: "isolated sounding",
+    14: "ENC sounding",
+    15: "lidar",
+    16: "optical",
+    17: "direct (mixed)",
+    40: "predicted (satellite gravity)",
+    41: "interpolated",
+    42: "chart contours",
+    43: "ENC contours",
+    44: "multi-source constrained",
+    45: "flight gravity",
+    46: "iceberg draft",
+    47: "Argo float",
+    48: "animal logger",
+    70: "pre-generated grid",
+    71: "unknown",
+    72: "steering points",
+}
+GEBCO_DIRECT_TIDS = {10, 11, 12, 13, 14, 15, 16, 17}
+GEBCO_INDIRECT_TIDS = {40, 41, 42, 43, 44, 45, 46, 47, 48, 70, 72}
+
+
+def _nearest_index(axis: np.ndarray, vals) -> np.ndarray:
+    v = np.asarray(vals, float)
+    idx = np.searchsorted(axis, v)
+    i0 = np.clip(idx - 1, 0, len(axis) - 1)
+    i1 = np.clip(idx, 0, len(axis) - 1)
+    return np.where(np.abs(axis[i0] - v) <= np.abs(axis[i1] - v), i0, i1)
+
+
+def _crop_lonlat_da(da, path: str | Path, bbox: tuple[float, float, float, float] | None,
+                    pad_cells: int = 3, stride: int = 1):
+    """Crop a 2D lon/lat DataArray to bbox (if given) without loading the global grid,
+    handling descending coordinates and 0..360 vs -180..180 longitude wrapping."""
+    xn = next((d for d in ("lon", "longitude", "x") if d in da.dims), None)
+    yn = next((d for d in ("lat", "latitude", "y") if d in da.dims), None)
+    if xn is None or yn is None:
+        raise ValueError(f"{path}:{da.name} needs dims lon/lat (or longitude/latitude or x/y), has {da.dims}")
+    for d in list(da.dims):
+        if d not in (xn, yn) and da.sizes[d] == 1:
+            da = da.isel({d: 0}, drop=True)
+    if da.ndim != 2:
+        raise ValueError(f"{path}:{da.name} must be 2D, has dims {da.dims}")
+    da = da.transpose(yn, xn)
+    xs = np.asarray(da[xn].values, float)
+    ys = np.asarray(da[yn].values, float)
+    if len(xs) < 2 or len(ys) < 2:
+        raise ValueError(f"{path}: grid needs at least 2x2 points")
+
+    if bbox is not None:
+        lon0, lat0, lon1, lat1 = bbox
+        if lon0 < 0 and xs.min() >= 0 and xs.max() > 180:
+            xs_use = ((xs + 180.0) % 360.0) - 180.0
+        elif lon1 > 180 and xs.max() <= 180:
+            xs_use = xs % 360.0
+        else:
+            xs_use = xs
+        dx = abs(float(np.median(np.diff(np.sort(xs_use)))))
+        dy = abs(float(np.median(np.diff(np.sort(ys)))))
+        xmin, xmax = float(np.min(xs_use)), float(np.max(xs_use))
+        ymin, ymax = float(np.min(ys)), float(np.max(ys))
+        if xmin > lon0 + 0.51 * dx or xmax < lon1 - 0.51 * dx or ymin > lat0 + 0.51 * dy or ymax < lat1 - 0.51 * dy:
+            raise ValueError(f"{path} ({xmin:g}..{xmax:g}, {ymin:g}..{ymax:g}) does not cover the domain "
+                             f"({lon0:g}..{lon1:g}, {lat0:g}..{lat1:g})")
+        pad_x = max(pad_cells * stride * dx, 0.0)
+        pad_y = max(pad_cells * stride * dy, 0.0)
+        ix = np.nonzero((xs_use >= lon0 - pad_x) & (xs_use <= lon1 + pad_x))[0]
+        iy = np.nonzero((ys >= lat0 - pad_y) & (ys <= lat1 + pad_y))[0]
+        if len(ix) < 2 or len(iy) < 2:
+            raise ValueError(f"{path}: cropped subset around domain is smaller than 2x2 cells")
+        x_sel = slice(int(ix[0]), int(ix[-1]) + 1) if np.all(np.diff(ix) == 1) else ix
+        y_sel = slice(int(iy[0]), int(iy[-1]) + 1) if np.all(np.diff(iy) == 1) else iy
+        da = da.isel({xn: x_sel, yn: y_sel}).assign_coords({xn: xs_use[ix]}).load()
+    else:
+        da = da.load()
+    da = da.sortby(yn).sortby(xn)
+    return np.asarray(da[xn].values, float), np.asarray(da[yn].values, float), np.asarray(da.values, float)
+
+
+class GEBCO(ElevationGrid):
+    """GEBCO NetCDF elevation grid -> SWAN positive-down bottom file.
+
+    Lazily crops to the domain bounding box, handles descending/wrapped coordinates,
+    converts elevation (positive up) to SWAN depth (positive down, ``depth = -elevation``),
+    and optionally summarizes GEBCO Type Identifier (TID) source codes when a TID file or
+    variable is provided."""
+
+    def __init__(self, path: str | Path | None = None, grid: Grid | None = None, stride: int = 1,
+                 var: str | None = None, tid: str | Path | bool | None = None, tid_var: str | None = None,
+                 bbox: tuple[float, float, float, float] | None = None):
+        if path is None:
+            raise ValueError("GEBCO bathymetry requires a path to a GEBCO netCDF file")
+        if int(stride) < 1:
+            raise ValueError(f"GEBCO stride must be >= 1, got {stride}")
+        self.path = str(path)
+        self.grid = grid
+        self.stride = int(stride)
+        self.var = var
+        self.tid = tid
+        self.tid_var = tid_var
+        self.bbox = bbox
+        self.source = str(path)
+        self.notes: list[str] = []
+        self.tid_summary: dict | None = None
+        self._loaded = False
+        self.lon = np.array([], float)
+        self.lat = np.array([], float)
+        self.elev = np.empty((0, 0), float)
+
+    def _target_bbox(self, grid: Grid | None) -> tuple[float, float, float, float] | None:
+        if self.bbox is not None:
+            return tuple(float(v) for v in self.bbox)
+        g = grid or self.grid
+        if g is not None:
+            ox, oy, sx, sy = _cover_box(g, pad=0.0)
+            return ox, oy, ox + sx, oy + sy
+        return None
+
+    def load(self, grid: Grid | None = None):
+        if self._loaded:
+            return self
+        try:
+            import xarray as xr
+        except ImportError as e:
+            raise ImportError('GEBCO NetCDF bathymetry needs xarray and netCDF4: pip install "swan-agent[era5]"') from e
+
+        path = Path(self.path)
+        if not path.exists():
+            raise FileNotFoundError(f"GEBCO file not found: {path}")
+
+        bbox = self._target_bbox(grid)
+        g = grid or self.grid
+        pad_cells = 3
+        with xr.open_dataset(path) as ds:
+            vname = self.var or next((v for v in GEBCO_ELEV_NAMES if v in ds.data_vars), None)
+            if vname is None or vname not in ds.data_vars:
+                raise ValueError(f"{path}: no elevation variable (looked for {self.var or GEBCO_ELEV_NAMES}) "
+                                 f"in {list(ds.data_vars)}")
+            da = ds[vname]
+            if g is not None:
+                xn = next((d for d in ("lon", "longitude", "x") if d in da.dims), None)
+                yn = next((d for d in ("lat", "latitude", "y") if d in da.dims), None)
+                if xn and yn and len(da[xn]) >= 2 and len(da[yn]) >= 2:
+                    dx_s = abs(float(np.median(np.diff(np.sort(da[xn].values.astype(float))))))
+                    dy_s = abs(float(np.median(np.diff(np.sort(da[yn].values.astype(float))))))
+                    if dx_s > 0 and dy_s > 0:
+                        pad_cells = max(3, int(math.ceil(2.0 * max(g.dx / dx_s, g.dy / dy_s))) + 1)
+            lon, lat, elev = _crop_lonlat_da(da, path, bbox, pad_cells=pad_cells, stride=self.stride)
+
+            tid_arr = None
+            tid_src = None
+            if self.tid or self.tid_var:
+                if isinstance(self.tid, (str, Path)):
+                    tpath = Path(self.tid)
+                    if not tpath.exists():
+                        raise FileNotFoundError(f"GEBCO TID file not found: {tpath}")
+                    with xr.open_dataset(tpath) as tds:
+                        tvar = self.tid_var or next((v for v in GEBCO_TID_NAMES if v in tds.data_vars), None)
+                        if tvar is None and len(tds.data_vars) == 1:
+                            tvar = next(iter(tds.data_vars))
+                        if tvar is None or tvar not in tds.data_vars:
+                            raise ValueError(f"{tpath}: no TID variable (looked for {self.tid_var or GEBCO_TID_NAMES}) "
+                                             f"in {list(tds.data_vars)}")
+                        _, _, tid_arr = _crop_lonlat_da(tds[tvar], tpath, bbox, pad_cells=pad_cells, stride=self.stride)
+                    tid_src = tpath.name
+                else:
+                    tvar = self.tid_var or next((v for v in GEBCO_TID_NAMES if v in ds.data_vars), None)
+                    if tvar is None or tvar not in ds.data_vars:
+                        raise ValueError(f"{path}: no TID variable (looked for {self.tid_var or GEBCO_TID_NAMES}) "
+                                         f"in {list(ds.data_vars)}")
+                    _, _, tid_arr = _crop_lonlat_da(ds[tvar], path, bbox, pad_cells=pad_cells, stride=self.stride)
+                    tid_src = path.name
+
+        if len(lon[::self.stride]) < 2 or len(lat[::self.stride]) < 2:
+            raise ValueError(f"{path}: stride {self.stride} leaves fewer than 2x2 points")
+
+        self.lon = lon
+        self.lat = lat
+        self.elev = elev
+        dx_m = abs(float(np.mean(np.diff(lon[::self.stride])))) * 111_320.0 * math.cos(math.radians(float(np.mean(lat))))
+        self.notes = [
+            f"GEBCO bathymetry from {path.name} ({len(lon[::self.stride])}x{len(lat[::self.stride])} cells, "
+            f"~{dx_m:.0f} m, elevation -> positive-down depth)"
+        ]
+        self.tid_summary = None
+        if tid_arr is not None:
+            t_sub = tid_arr[::self.stride, ::self.stride]
+            valid = t_sub[np.isfinite(t_sub)]
+            if valid.size:
+                codes, cnts = np.unique(np.rint(valid).astype(int), return_counts=True)
+                total = int(cnts.sum())
+                counts = {int(k): int(c) for k, c in zip(codes, cnts)}
+                land = counts.get(0, 0)
+                sea = total - land
+                direct = sum(c for k, c in counts.items() if k in GEBCO_DIRECT_TIDS)
+                indirect = sum(c for k, c in counts.items() if k in GEBCO_INDIRECT_TIDS)
+                unknown = sum(c for k, c in counts.items() if k not in GEBCO_DIRECT_TIDS
+                              and k not in GEBCO_INDIRECT_TIDS and k != 0)
+                by_code = {
+                    int(k): {
+                        "label": GEBCO_TID_LABELS.get(int(k), f"TID {int(k)}"),
+                        "count": int(c),
+                        "pct": 100.0 * c / total,
+                    }
+                    for k, c in sorted(counts.items(), key=lambda kv: -kv[1])
+                }
+                direct_sea_pct = (100.0 * direct / sea) if sea else 0.0
+                indirect_sea_pct = (100.0 * indirect / sea) if sea else 0.0
+                self.tid_summary = {
+                    "total": total,
+                    "sea_cells": sea,
+                    "land_cells": land,
+                    "direct_cells": direct,
+                    "indirect_cells": indirect,
+                    "unknown_cells": unknown,
+                    "direct_sea_pct": direct_sea_pct,
+                    "indirect_sea_pct": indirect_sea_pct,
+                    "counts": counts,
+                    "by_code": by_code,
+                }
+                top = ", ".join(f"{k} ({info['label']}) {info['pct']:.1f}%" for k, info in list(by_code.items())[:4])
+                if sea:
+                    msg = (f"GEBCO TID ({tid_src}, {total} cells, {sea} sea): "
+                           f"{direct_sea_pct:.1f}% of sea cells from direct soundings, "
+                           f"{indirect_sea_pct:.1f}% indirect/interpolated ({top})")
+                else:
+                    msg = f"GEBCO TID ({tid_src}, {total} cells, all land): {top}"
+                self.notes.append(msg)
+        self._loaded = True
+        return self
+
+    def write(self, grid, folder, stem):
+        self.load(grid)
+        return super().write(grid, folder, stem)
+
+    def depth_at(self, x, y):
+        self.load(self.grid)
+        i = _nearest_index(self.lat, y)
+        j = _nearest_index(self.lon, x)
         return -self.elev[i, j]
 
 

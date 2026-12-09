@@ -132,7 +132,33 @@ def _bathy(b: dict, g: PV.Grid) -> PV.Bathymetry:
             return _edited_elevation(eg, b, g)
         return eg
     if "gebco" in b:
-        return PV.GEBCO(b["gebco"])
+        gb = b["gebco"]
+        gb = gb if isinstance(gb, dict) else {"path": gb}
+        bad_top = set(b) - {"gebco", "resample", "edits", "tid", "tid_var"}
+        if bad_top:
+            raise RequestError(f"bathymetry: unknown keys {sorted(bad_top)} next to gebco; "
+                               "allowed resample, edits, tid, tid_var")
+        bad_gb = set(gb) - {"path", "stride", "var", "tid", "tid_var"}
+        if bad_gb:
+            raise RequestError(f"bathymetry.gebco: unknown keys {sorted(bad_gb)}; "
+                               "allowed path, stride, var, tid, tid_var")
+        if not gb.get("path"):
+            raise RequestError("bathymetry.gebco needs path")
+        try:
+            eg = PV.GEBCO(
+                str(gb["path"]),
+                grid=g,
+                stride=int(gb.get("stride", 1)),
+                var=gb.get("var"),
+                tid=gb.get("tid", b.get("tid")),
+                tid_var=gb.get("tid_var", b.get("tid_var")),
+            )
+            eg.load()
+        except (ValueError, FileNotFoundError, KeyError, OSError) as e:
+            raise RequestError(f"bathymetry.gebco: {e}") from None
+        if "resample" in b or b.get("edits"):
+            return _edited_elevation(eg, b, g)
+        return eg
     raise RequestError(f"bathymetry: use depth, slope, file, esri or gebco, not {sorted(b)}")
 
 
@@ -154,9 +180,10 @@ def _edited_elevation(eg: PV.ElevationGrid, b: dict, g: PV.Grid) -> PV.Elevation
         el, notes = BE.apply(lo, la, el, b.get("edits") or [])
     except (ValueError, KeyError, OSError) as e:
         raise RequestError(f"bathymetry: {e}") from None
+    base_notes = list(getattr(eg, "notes", None) or [])
     notes.insert(0, f"bathymetry from {Path(eg.source).name} ({src * M_PER_DEG:.0f} m cells) "
                     f"interpolated to {step:g} deg (about {step * M_PER_DEG:.0f} m)")
-    return PV.ElevationGrid(lo, la, el, 1, eg.source, notes)
+    return PV.ElevationGrid(lo, la, el, 1, eg.source, base_notes + notes)
 
 
 def _side_mid(side: str, g: PV.Grid, n: int = 21):
@@ -298,9 +325,45 @@ def _waves(wv: dict, g: PV.Grid, tm: dict | None, coords: str):
             return bp, wv.get("dir") if "dir" in wv else (bp.mean_dir() if wv.get("sides", "auto") == "auto" else None)
         except (ValueError, FileNotFoundError) as e:
             raise RequestError(f"waves.era5_spectra: {e}") from None
+    if "ww3" in wv or "ww3_spectra" in wv:
+        if sum(k in wv for k in ("file", "series", "era5", "era5_spectra", "hs")) or ("ww3" in wv and "ww3_spectra" in wv):
+            raise RequestError("waves: give only one of hs/tp/dir, file, series, era5, era5_spectra or ww3")
+        bad = set(wv) - {"ww3", "ww3_spectra", "spacing", "sides", "dir", "var", "convention"}
+        if bad:
+            raise RequestError(f"waves.ww3: unknown keys {sorted(bad)}; allowed spacing, sides, dir, var, convention")
+        spec_in = wv.get("ww3", wv.get("ww3_spectra"))
+        if isinstance(spec_in, dict):
+            bad_w = set(spec_in) - {"path", "var", "convention", "spacing"}
+            if bad_w:
+                raise RequestError(f"waves.ww3: unknown keys {sorted(bad_w)}; allowed path, var, convention, spacing")
+            if not spec_in.get("path"):
+                raise RequestError("waves.ww3 needs path")
+            path = str(spec_in["path"])
+            var = spec_in.get("var", wv.get("var"))
+            conv = str(spec_in.get("convention", wv.get("convention", "auto")))
+            spacing = spec_in.get("spacing", wv.get("spacing"))
+        else:
+            path = str(spec_in)
+            var = wv.get("var")
+            conv = str(wv.get("convention", "auto"))
+            spacing = wv.get("spacing")
+        t0, t1 = (tm["start"].isoformat(), tm["end"].isoformat()) if tm else (None, None)
+        bp = PV.WW3Spectra(path, g, float(spacing) if spacing is not None else None, t0, t1, var, conv)
+        try:
+            bp.load()
+            if bp.is_spherical and coords != "spherical":
+                raise RequestError("waves.ww3 has lon/lat coordinates; set coordinates: spherical")
+            if not bp.is_spherical and coords == "spherical":
+                raise RequestError("waves.ww3 has Cartesian (x, y) coordinates; set coordinates: cartesian")
+            wdir = wv.get("dir") if "dir" in wv else (bp.mean_dir() if wv.get("sides", "auto") == "auto" else None)
+            return bp, wdir
+        except RequestError:
+            raise
+        except (ValueError, FileNotFoundError, KeyError, OSError) as e:
+            raise RequestError(f"waves.ww3: {e}") from None
     if "hs" in wv:
         return PV.ParametricWaves(wv["hs"], wv["tp"], wv["dir"], wv.get("spread", 25.0), wv.get("gamma", 3.3)), wv["dir"]
-    raise RequestError(f"waves: use hs/tp/dir, file, series, era5 or era5_spectra, not {sorted(wv)}")
+    raise RequestError(f"waves: use hs/tp/dir, file, series, era5, era5_spectra or ww3, not {sorted(wv)}")
 
 
 def _tp_max(wv: dict | None) -> float:
@@ -725,7 +788,7 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         if lvl:
             st["level"] = lvl
             notes.append(f"water level raised {lvl:g} m everywhere (SET LEVEL)")
-    if coords == "spherical" and bathy.__class__.__name__ == "ElevationGrid":
+    if coords == "spherical" and isinstance(bathy, PV.ElevationGrid):
         st["depmin"] = 0.05
     spec["set"] = st
     spec["mode"] = {"nonstationary": bool(tm), "dim": 2}
@@ -786,8 +849,9 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
             sides = [s.upper() for s in wv["sides"]]
         try:
             spec["boundary"] = bp.conditions(sides, folder, stem)
-        except ValueError as e:
+        except (ValueError, FileNotFoundError) as e:
             raise RequestError(f"waves: {e}") from None
+        notes += getattr(bp, "notes", None) or []
     elif not w:
         raise RequestError("need boundary waves, wind or both")
 
@@ -873,13 +937,28 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
                 b["esri"] = {"path": b["esri"]}
             fix(b.get("esri"), "path")
             fix(b.get("file"), "path")
-            fix(b, "gebco")
+            if isinstance(b.get("gebco"), str):
+                b["gebco"] = {"path": b["gebco"]}
+            fix(b.get("gebco"), "path")
+            fix(b.get("gebco"), "tid")
+            fix(b, "tid")
             for e in b.get("edits") or []:
                 fix(e, "land")
                 fix(e, "polygon")
+        for ob in part.get("obstacles") or []:
+            if isinstance(ob, dict):
+                tr = ob.get("transmission")
+                if isinstance(tr, dict):
+                    fix(tr, "file")
+                    for tk in ("trans1d", "trans2d"):
+                        fix(tr.get(tk), "file")
     for k in ("wind", "waves", "water_level", "currents"):
-        for key in ("era5", "era5_spectra", "series", "file", "grid"):
+        for key in ("era5", "era5_spectra", "ww3", "ww3_spectra", "series", "file", "grid"):
             fix(req.get(k), key)
+    wv = req.get("waves")
+    if isinstance(wv, dict):
+        for wk in ("ww3", "ww3_spectra"):
+            fix(wv.get(wk), "path")
     return req
 
 
