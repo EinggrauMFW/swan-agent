@@ -1,0 +1,108 @@
+---
+title: "<Site>, <region>: waves, design storms and water levels"
+subtitle: "Site report from swan-agent (model results, <checked / not yet checked> against local measurements)"
+date: "<day month year>"
+---
+
+<!--
+Template for a swan-agent site report. Worked example: docs/examples/pelabuhanratu/report.md
+in the swan-agent repository. Delete every section whose workflow was not run (and say in
+Limitations that it was not run); never fill a cell with a guess.
+Every number gets a source tag [Sn] that points to a row of the table in section 7.
+Length: about two pages of text, then the figures.
+-->
+
+**Status.** <Draft model study / reviewed by NAME on DATE>. <Which local measurements were
+used, or "No wave buoy or tide gauge record at the site was used">. Every value below carries
+a source tag such as [S1]; the list in section 7 gives the file each tag points to.
+
+## 1. Key numbers
+
+| Quantity | Value | Source |
+|---|---|---|
+| Offshore Hs, 100-yr (ERA5 cell <lat lon>, <years>) | <GEV> m GEV (90%: <lo-hi>) / <GPD> m GPD | [S] `offshore/offshore.txt` |
+| <Main point> Hs, 10-yr | <GEV> / <GPD> m | [S] `design_hs.md` |
+| <Main point> Hs, 100-yr | <GEV> (<lo-hi>) / <GPD> (<lo-hi>) m | [S] `design_hs.md` |
+| Largest <main point> Hs among the SWAN storm runs | <m> (storm of <date>) | [S] `design.json` `storm_peaks_swan` |
+| Effect of tide and surge on 100-yr Hs | <%> | [S] `water_levels/design_hs.md` |
+| Extreme still water level, 100-yr | <+m> above <datum> | [S] `water_levels.md` |
+| Tide levels (same datum) | HAT, MHWS, MSL, LAT | [S] `water_levels.md` |
+| Model skill, altimetry (<n> points, <period>) | bias, RMSE, SI, r | [S] `validation/altimetry.md` |
+
+*Table 1. Key numbers. Hs is significant wave height; return periods are mean times between exceedances.*
+
+## 2. Site and question
+
+<Two to four sentences: where the site is, which storms reach it (directions, periods, from
+the storm catalogue), the depth and shelter on the way in, and the questions the report
+answers. Name the asset (port, beach, structure) and its coordinates.>
+
+## 3. Model set-up
+
+SWAN <version>, run through swan-agent on <spherical/cartesian> grids covering <box> [S].
+Depths from <GMRT/GEBCO/survey>. Wind and boundary waves from <ERA5 parametric / ERA5 2D
+spectra / WW3> on the <sides> sides [S].
+
+- **<Event> hindcast.** Grid(s) and resolution, time step, period and spin-up, physics,
+  water level [S].
+- **Design storms.** Grids, number of storms run out of the catalogue, window length,
+  transfer terms, extreme-value fits and interval method [S].
+- **Water levels.** Tide source, surge and mean sea level source, datum [S].
+
+## 4. Results
+
+**<Event>.** Peak offshore Hs, time (UTC) and ERA5 value; Hs at each point and as a share of
+offshore [S]. Point to Figure 1.
+
+**Check against satellites.** Number of points and passes, distance from coast; bias, RMSE,
+SI for SWAN and for ERA5; where they disagree most [S].
+
+**Design wave heights.** Transfer scatter at the main point; tail shape; how far the 100-yr
+value lies above the largest storm actually run [S]. Then Table 2.
+
+| Point | 1-yr | 10-yr | 100-yr (90% interval) |
+|---|---|---|---|
+| <POINT> | | | |
+
+*Table 2. Hs (m), GEV on annual maxima, <with / without> tide and surge. Say how far the GPD
+values differ [S].*
+
+**Water levels.** Tide type and main constituents; storm-peak still water level (median,
+max) and surge share; 100-yr level; effect of water level on design Hs from paired runs [S].
+
+**<Structure / harbour>.** Basin or lee Hs with and without the structure, and against the
+unknown inputs (crest height, depth) [S].
+
+## 5. Limitations
+
+<Numbered, concrete, one line each. Always cover: local measurements (or their absence);
+unknown structure data (crest, as-built depths); bathymetry source and its coastline error;
+disagreement between data sources (tide models, ERA5 vs altimetry in big swell); boundary
+type (parametric vs 2D spectra); extrapolation (return period vs record length, no climate
+trend); what is not modelled (setup, currents, resonance).>
+
+## 6. Figures
+
+![Figure 1. Hs and direction at the <event> peak [S].](figures/fig1_event_peak.png)
+
+![Figure 2. SWAN and ERA5 against satellite altimetry [S].](figures/fig2_altimetry_scatter.png)
+
+![Figure 3. Return levels of Hs at <main point> with 90% intervals [S].](figures/fig3_return_levels.png)
+
+![Figure 4. Extreme still water level at <main point> [S].](figures/fig4_still_water_level.png)
+
+## 7. Sources and how to reproduce
+
+| Tag | File | What it gives |
+|---|---|---|
+| S1 | `<path>` | <what> |
+
+Commands, in the order used:
+
+```
+<the exact commands run, from docs/cheatsheet.md>
+```
+
+*Prepared with swan-agent (commit <hash>) <and drafted with an AI assistant (<name>)>; the
+numbers were copied from the source files listed above and need checking by the
+responsible engineer before use.*

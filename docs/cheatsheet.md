@@ -5,7 +5,7 @@ something you can say to Claude, the command Claude runs for you, what it needs,
 get back, and where it runs.
 
 You don't have to type the commands. With the skills from `.agents/skills/` loaded
-(`swan-wave-model`, `swan-design-waves`, `swan-validate`; Claude or Antigravity, see the
+(`swan-wave-model`, `swan-design-waves`, `swan-validate`, `swan-site-report`; Claude or Antigravity, see the
 README), asking in plain words is enough: the assistant writes the request file, runs it,
 checks it and shows you the numbers and figures. The commands are here so you can see what happens and repeat a run.
 
@@ -339,6 +339,18 @@ Just the statistics on your own record (Python):
   3. `python -m swanagent doctor`: finds SWAN, runs a 2-second test case, shows the threads.
 - **Tip:** use `python -m swanagent`; the bare `swanagent` command only works when pip's
   script folder is on PATH.
+
+## 15. Site report
+
+- **Ask:** "Write a site report for Pelabuhan Ratu: waves, design storms and water levels."
+- **Command:** the assistant fills `.agents/skills/swan-site-report/references/report-template.md`
+  from the result files, then `python scripts/render_report.py reports/<site>/report.md -o reports/<site>/`.
+- **Needs:** finished results from sections 3, 9 and 10 (any section without results is left
+  out and named under Limitations); `pandoc`; Chrome, Chromium or Edge for the PDF.
+- **Gives:** `report.md`, a self-contained `report.html` and `report.pdf`: about two pages
+  of text plus four figures, every number tagged with the file it came from.
+- **Example:** `docs/examples/pelabuhanratu/report.md` (and `report.pdf`).
+- **Runs:** your computer, seconds.
 
 ---
 

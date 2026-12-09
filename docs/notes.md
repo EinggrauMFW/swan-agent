@@ -173,6 +173,14 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-09 (Claude, site report example)**:
+  - New skill `.agents/skills/swan-site-report/` with a bundled template
+    (`references/report-template.md`); worked example `docs/examples/pelabuhanratu/`
+    (report.md, report.pdf, four figures); `scripts/render_report.py` (pandoc to
+    self-contained HTML, then headless Chrome/Chromium/Edge to PDF). Cheatsheet section 15.
+  - The report cites run outputs by file (S1-S11); those outputs are not in the repo.
+    Figure 1 of the example still shows the old `PRATU_PORT` position (March 2024 run).
+
 - **2026-12-09 (Claude, PR 22 tide and surge in design storms)**:
   - New `src/swanagent/gtsm.py` (`fetch gtsm`, GTSM reanalysis from the CDS; hourly months
     wait ~50 min each at the CDS, daily maxima for 46 years take ~1 h) and
