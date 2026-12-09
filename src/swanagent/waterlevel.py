@@ -42,6 +42,7 @@ class TideModel:
     lat: float
     rms: float              # fit residual RMS (m)
     std: float              # standard deviation of the fitted tide (m)
+    dropped_days: int = 0   # days left out of the robust fit
 
     def predict(self, t) -> np.ndarray:
         import utide
@@ -53,19 +54,36 @@ class TideModel:
         return {str(n): float(a) for n, a in zip(self.coef.name, self.coef.A)}
 
 
-def fit_tide(t, tide, lat: float, constituents=CONSTITUENTS, nodal: bool = True) -> TideModel:
+def fit_tide(t, tide, lat: float, constituents=CONSTITUENTS, nodal: bool = True, robust: bool = True) -> TideModel:
     """Least-squares harmonic fit (utide, nodal corrections included) to an hourly tide
-    series that may have gaps (e.g. scattered months over decades)."""
+    series that may have gaps (e.g. scattered months over decades). ``robust``: refit once
+    without the days whose residual RMS is more than 4 times the median day's (and above
+    5 cm), e.g. a forecast file with a broken tide."""
     import utide
     t = np.asarray(t, "datetime64[m]")
     h = np.asarray(tide, float)
     ok = np.isfinite(h)
-    coef = utide.solve(_utide_time(t[ok]), h[ok], lat=lat, method="ols", conf_int="none",
-                       constit=list(constituents), trend=False, nodal=nodal, verbose=False)
-    model = TideModel(coef, lat, 0.0, 0.0)
-    fit = model.predict(t[ok]) + float(coef.mean)
+    dropped = 0
+    for it in range(2 if robust else 1):
+        coef = utide.solve(_utide_time(t[ok]), h[ok], lat=lat, method="ols", conf_int="none",
+                           constit=list(constituents), trend=False, nodal=nodal, verbose=False)
+        model = TideModel(coef, lat, 0.0, 0.0)
+        if it == 0 and robust:
+            e = np.full(len(h), np.nan)
+            e[ok] = h[ok] - model.predict(t[ok]) - float(coef.mean)
+            days = t.astype("datetime64[D]")
+            ud, inv = np.unique(days, return_inverse=True)
+            ss = np.bincount(inv, np.where(ok, e ** 2, 0.0)); nn = np.bincount(inv, ok.astype(float))
+            drms = np.sqrt(ss / np.maximum(nn, 1))
+            bad = (drms > max(4 * np.median(drms[nn > 0]), 0.05)) & (nn > 0)
+            if not bad.any():
+                break
+            dropped = int(bad.sum())
+            ok &= ~bad[inv]
+    fit = model.predict(t[ok]) + float(model.coef.mean)
     model.rms = float(np.sqrt(np.mean((fit - h[ok]) ** 2)))
     model.std = float(np.std(h[ok]))
+    model.dropped_days = dropped
     return model
 
 
@@ -114,7 +132,8 @@ class StormLevels:
         if tide_series is not None:
             tt, hh = tide_series
             self.model = fit_tide(tt, hh, lat, nodal=nodal)
-            self.tide_source = f"{np.isfinite(hh).sum()} hourly values given ({str(np.min(tt))[:10]} to {str(np.max(tt))[:10]})"
+            self.tide_source = (f"{np.isfinite(hh).sum()} hourly values given ({str(np.min(tt))[:10]} to {str(np.max(tt))[:10]}"
+                                + (f", {self.model.dropped_days} outlier days left out)" if self.model.dropped_days else ")"))
         elif self.tide is not None:
             self.model = fit_tide(self.t, self.tide, lat, nodal=nodal)
             self.tide_source = f"{np.isfinite(self.tide).sum()} hourly GTSM tide values"
