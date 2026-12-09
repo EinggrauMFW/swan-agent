@@ -95,6 +95,9 @@ If the second line fails there is no SWAN executable. Tell the user, then either
 
 ## Other entry points
 
+All workflows at a glance (plain-language examples, commands, inputs, outputs, where they
+run): docs/cheatsheet.md in the repo.
+
 - Full swangen spec: `swanagent run SPEC.yaml -o RUNDIR --inputs DIR`
 - Existing .swn: `swanagent swn FILE.swn -o RUNDIR --inputs DIR`
 - Benchmarks: `SWAN_REPO=DIR swanagent bench -o RUNDIR` (12 runs, ~8 min; DIR holds the

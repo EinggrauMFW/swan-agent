@@ -1,0 +1,302 @@
+# SWAN agent cheatsheet
+
+Everything the SWAN agent can do today, one workflow per section. For each one you get:
+something you can say to Claude, the command Claude runs for you, what it needs, what you
+get back, and where it runs.
+
+You don't have to type the commands. With the `swan-wave-model` skill loaded, asking in
+plain words is enough: Claude writes the request file, runs it, checks it and shows you the
+numbers and figures. The commands are here so you can see what happens and repeat a run.
+
+State of the repository: December 2026, after PR 13. One piece is still in progress (tide
+and surge in the design storms, see the end).
+
+## Where runs happen
+
+| place | good for | how long is OK |
+|---|---|---|
+| **Claude's cloud workspace** | small and medium runs, previews, figures, checks, downloads from AWS S3 and Google Cloud | up to about 10 minutes; longer jobs stop when the turn ends |
+| **Your PC** (`D:\forthewave\swan-agent`, SWAN with its runtime DLLs) | anything you want to see right away; the four fishing-port cases took about 2.5 min each on 12 threads | as long as the PC stays on |
+| **GitHub Actions** (push a `run/<name>` branch) | long runs: week-long nested runs, many storms at once | up to about 5.5 h per job; up to 20 jobs in parallel |
+
+Rule of thumb in this project: runs over about 10 minutes go to GitHub (your choice on
+8 Dec 2026). Results come back as a commit on the same branch in `runs/results/`.
+
+Rough run times: a test beach a few seconds; the 12-hour synthetic storm with a nest about
+2 min; the breakwater harbour (stationary, 3 grids) about 5 min; a week at Pelabuhan Ratu
+with a nested harbour grid about 1 h serial, 14 to 21 min on GitHub.
+
+## Every run gives you
+
+A run folder with `report.txt` (status PASS / WARN / FAIL, Hs, periods, direction at each
+point, every assumption the builder made), `outcome.json` (the same, machine readable), the
+SWAN command file and tables, and a `figures/` folder. Nested grids get their own
+sub-folders.
+
+---
+
+## 1. Quick wave run (one moment, simple site)
+
+- **Ask:** "Waves on a beach that slopes from 20 m to dry land over 4 km, 2 m swell, 10 s,
+  from 250 degrees, 12 m/s wind. What's Hs near the shore?"
+- **Command:** `swanagent request examples/sloping_beach.yaml -o runs/beach`
+- **Needs:** a domain in metres, a depth (constant, a slope or a file), waves (Hs, Tp,
+  direction, spread), optional wind, output points or transects.
+  Nothing to download.
+- **Gives:** `report.txt`, Hs map with direction arrows, spectra at the points, a transect
+  plot of Hs along the line with the depth profile, a 3D view.
+- **Runs:** anywhere; seconds.
+
+Tip: to see what Claude would set up without running it, ask "show me the setup first".
+That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every assumption.
+
+## 2. Real site on a lon/lat grid
+
+- **Ask:** "Model Pelabuhan Ratu bay, 105.8 to 106.9 E, 7.7 to 6.8 S, about 1 km cells, with
+  points at the port and offshore."
+- **Commands:**
+  `python -m swanagent.fetch gmrt --bbox 105.8 -7.7 106.9 -6.8 -o data/gmrt.asc`, then
+  `swanagent request my_site.yaml -o runs/site`
+- **Needs:** `coordinates: spherical`, a box in degrees, `resolution` (degrees) or
+  `resolution_m` (metres), a depth grid (`bathymetry: {esri: file.asc}` from GMRT or a
+  GEBCO export), points as lon/lat.
+- **Gives:** the same as a quick run, drawn on a lon/lat map with the coastline.
+- **Runs:** cloud or PC for a single moment. GMRT downloads work from your PC and from
+  GitHub; the cloud workspace cannot reach gmrt.org.
+
+## 3. Storm or period of time (time-varying run)
+
+- **Ask:** "Run 8 to 14 March 2024 at Pelabuhan Ratu with ERA5 wind and waves. When was the
+  biggest wave at the port?"
+- **Commands:**
+  `python -m swanagent.fetch era5 --bbox 105.8 -7.7 106.9 -6.8 --start 2024-03-08 --end 2024-03-14 -o data/era5.nc`, then
+  `swanagent request examples/pelabuhanratu_nested.yaml -o runs/week`
+- **Needs:** a `time` block (start, end, step, output), wind and waves that change in time:
+  an inline list, a CSV (`time,speed,dir` / `time,hs,tp,dir`) or an ERA5 file
+  (`pip install ".[era5]"`, no key needed).
+- **Gives:** time series at each point (Hs, peak period, direction), the highest Hs of the
+  run at each point and when it happened, a map of the highest Hs anywhere, an Hs
+  animation (GIF), a spectrogram showing swell arrivals and wind-sea growth.
+- **Runs:** a short storm (12 h) in the cloud or on your PC; a week or more on GitHub.
+
+## 4. Fine grid inside a coarse one (nesting)
+
+- **Ask:** "Keep the bay at 1 km but give me 150 m detail around the harbour."
+- **Command:** same `swanagent request ...`, the request has a `nests:` list. Example:
+  `swanagent request examples/storm_nested.yaml -o runs/storm` (about 2 min).
+- **Needs:** for each nest a name and a smaller domain inside the main one, cells 3 to 10
+  times finer. Nests can hold nests (bay, harbour, port).
+- **Gives:** one section per grid in the report, a `nest_boundary` check (WARN when the nest
+  edge differs more than 10% from the coarse run), `hs_map_nested.png` with the fine grid
+  drawn over the coarse one.
+- **Runs:** wherever the time allows (see the table above).
+
+## 5. Tide and water level
+
+- **Ask:** "Add the tide to the March 2024 week and show me where it changes Hs."
+- **Commands:** `swanagent request examples/pelabuhanratu_tide.yaml -o runs/tide`, the same
+  request without `water_level` to `runs/notide`, then
+  `python scripts/compare_tide.py runs/notide runs/tide -o runs/tide_compare`
+- **Needs:** one of
+  - a constant: `water_level: 0.3` (metres above datum, e.g. high tide);
+  - a series: list or CSV with `time,level`;
+  - a netCDF grid that changes in time and space;
+  - NOAA STOFS-2D-Global, downloaded automatically: `water_level: {stofs: htp, file: data/stofs.nc}`
+    (`htp` = tide only, `cwl` = tide + surge, `swl` = surge only). From 2023 on only, no key,
+    `pip install ".[tide]"`.
+- **Gives:** a WATLEV column in every table; from the compare script a table of Hs change
+  per point at high and low water, time series and maps of the change.
+- **What we found:** tide changes Hs by under 1% in 6 to 23 m of water, about 10% in 2 to
+  5 m, 30 to 50% in 0 to 2 m.
+- **Runs:** GitHub for a week (about 21 min per nested run); a stationary high-tide case
+  anywhere.
+
+## 6. ERA5 2D spectra at the boundary (swell and wind sea kept apart)
+
+- **Ask:** "Use the full ERA5 spectra at the boundary instead of Hs/Tp/direction, and show
+  what changes."
+- **Commands:**
+  `python -m swanagent.fetch era5-spectra --bbox ... --start ... --end ... -o data/spec.grib`, then
+  a request with `waves: {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}`, then
+  `python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --param-run RUN_A --spectra-run RUN_B -o out/`
+- **Needs:** a free Copernicus CDS key, kept in `~/.cdsapirc` or the `CDSAPI_KEY`
+  repository secret on GitHub (never paste it in chat); `pip install ".[spectra]"`.
+  Spectra come from tape: the CDS queue can take hours. The fetch is resumable, so a
+  rerun picks up the same queued requests.
+- **Gives:** a boundary check (Hs from spectra vs ERA5's own Hs, hours with two wave
+  systems), point-by-point comparison of the two runs, spectrum figures.
+- **Runs:** GitHub (fetch and runs); the queue wait makes it a long job.
+
+## 7. Breakwaters, diffraction and wave setup
+
+- **Ask:** "How calm is the west basin of the fishing port behind the breakwater in the
+  March 2024 swell? Try crest +2, +3 and +4 m."
+- **Commands:** `swanagent request examples/pelabuhanratu_port.yaml -o runs/port`,
+  the same without obstacles, then
+  `python scripts/compare_obstacles.py runs/noobst/<grid> runs/port/<grid> -o out/`
+- **Needs:**
+  - `obstacles:` lines (x,y or lon,lat corners) with `transmission` (0 to 1, or `goda` /
+    `dangremond` with `crest` height), `reflection`, and `estimated: true` + a `note` when
+    the position or crest is a guess;
+  - `diffraction: true` on the grid that resolves the harbour (cells L/10 to L/5);
+  - `setup: true` for wave setup on a beach (metre grids only, not lon/lat).
+- **Gives:** Hs on both sides of every breakwater in the report (`obstacle:<name>`),
+  `obstacles_zoom.png`, `setup_map.png`; from the compare script a with/without table and
+  ratio map.
+- **What we found (PPN Palabuhanratu, 11 Mar 2024 peak):** about 1.9 m outside, 0.17 m in
+  the west basin with a +3 m crest (0.34 m at +2 m, 0.10 m at +4 m).
+- **Runs:** your PC (about 2.5 min each) or GitHub; the PLTU harbour example about 5 min
+  serial in the cloud.
+
+### Harbour-scale depths
+
+Global depth grids miss dredged basins, channels and where a mole ends. On a fine nest:
+`bathymetry: {esri: ..., resample: 0.00003, edits: [...]}` with polygon edits (`fill`,
+set a `depth`, deepen to at least with `mode: min`) and a `land:` file from
+`python -m swanagent.fetch osm-land --bbox ... -o land.geojson` (OpenStreetMap coastline).
+Each edit is listed in the report.
+
+Check of the method on synthetic cases: `python scripts/validate_coastal.py -o runs/coastal`
+(about 5 min, transmission, reflection, diffraction and setup vs textbook solutions).
+
+## 8. Figures
+
+- **Ask:** "Redraw the maps for last week's run" or "show me the spectra at the port".
+- **Command:** `swanagent plot RUNDIR` (runs draw them by themselves; `--no-plot`,
+  `--no-animation`, `--no-3d` skip them).
+- **Needs:** a finished run folder; `pip install ".[plot]"`.
+- **Gives:** in `RUNDIR/figures/`
+
+  | figure | when |
+  |---|---|
+  | `hs_map_peak.png` Hs and direction at the peak time | map on |
+  | `hs_map_max.png` highest Hs in each cell | map + time |
+  | `hs_map_nested.png` fine grids over the coarse map | nests |
+  | `hs_animation.gif` | map + time |
+  | `hs_3d.png` seabed painted with Hs | map on |
+  | `timeseries.png`, `spectrogram.png` | points + time |
+  | `spectra_polar.png`, `spectra_1d.png` | points |
+  | `transect_<name>.png` (`_time.png`) | transects |
+  | `obstacles_zoom.png`, `setup_map.png` | breakwaters, setup |
+  | `bench_analytic.png`, `bench_measured.png` | benchmarks |
+
+- **Runs:** anywhere; seconds to a minute.
+
+## 9. Check a run against satellites
+
+- **Ask:** "How good is the March 2024 run? Compare it with satellite altimetry and with
+  ERA5."
+- **Command:** `swanagent validate RUNDIR --era5 auto` (several run folders are scored
+  together, e.g. three months).
+- **Needs:** a lon/lat, time-varying run with map output. Downloads IMOS multi-mission
+  altimeter data from AWS (no key). Defaults: quality flag 1, at least 15 km from the
+  coast (`--min-coast-km`), first 12 h skipped (`--spinup`).
+- **Gives:** `RUNDIR/validation/`: `altimetry.md` (bias, RMSE, scatter index, correlation,
+  per satellite pass), `stats.json`, `colocated.csv`, scatter plot, track map, Hs along
+  each pass.
+- **What we found (Jan to Mar 2024, 274 points, 33 passes):** SWAN bias +0.03 m, RMSE
+  0.24 m, scatter index 0.14, r 0.91; ERA5 slightly worse. A single week often has only
+  1 to 3 passes: use a month or more for a firm number. Says nothing about the inside of
+  the harbour.
+- **Runs:** cloud or PC; the months of runs it scores come from GitHub.
+
+## 10. Design waves (1-, 10-, 50-, 100-year Hs)
+
+- **Ask:** "What is the 100-year wave height at the port entrance?"
+- **Commands, in order:**
+  1. `python -m swanagent.fetch era5-record --bbox 105.5 -8.5 107 -7 --start 1979 --end 2025 -o rec/`
+     (47 years of hourly ERA5 Hs, about 45 min with 6 processes; resumes if stopped)
+  2. `python scripts/design_waves.py offshore rec/ --lon 106.25 --lat -7.5 --template examples/pelabuhanratu_design.yaml -o runs/`
+     (offshore statistics, storm catalogue, one SWAN request per selected storm)
+  3. push `runs/` on a `run/<name>` branch: one job per storm on GitHub (38 storms, about
+     300 to 400 runner-minutes; free on a public repository)
+  4. `python scripts/design_waves.py nearshore runs/ -o runs/results` (GitHub's
+     `report.sh` does this)
+- **Needs:** a site template request with the output points; nothing else to download by
+  hand, no key.
+- **Gives:** offshore and per-point return-level plots, `design_hs.md/csv` with GEV and GPD
+  values and 90% intervals, the storm catalogue, the transfer fit and its scatter.
+- **What we found (Pelabuhan Ratu):** offshore 100-year Hs about 4.7 to 4.8 m; 200 m off the
+  fishing-port entrance 2.0 to 2.1 m (90% range 1.84 to 2.31 m).
+- **Assumptions:** ERA5 is the truth offshore, mean sea level (no tide or surge yet), no
+  climate trend; values beyond 2 to 3 times the record are extrapolation.
+- **Runs:** fetch in the cloud or on your PC, storms on GitHub (about 5 h on your PC).
+
+Just the statistics on your own record (Python):
+`from swanagent.extremes import analyse; analyse(time, hs, periods=(1, 10, 50, 100))`.
+
+## 11. Long runs on GitHub
+
+- **Ask:** "Run the tide and no-tide weeks on GitHub."
+- **What Claude does:** makes a branch `run/<name>` with a `runs/` folder:
+
+  | file | job |
+  |---|---|
+  | `requests.txt` | one request per line, each its own parallel job |
+  | `*.yaml` | the requests |
+  | `fetch.sh` (optional) | downloads data (GMRT, ERA5, STOFS, spectra) |
+  | `report.sh` (optional) | runs after all jobs; writes to `runs/results/` |
+
+  then pushes it. GitHub builds SWAN with OpenMP (cached), fetches the data, runs everything
+  and commits the results back to the branch. Full run folders stay downloadable for 7 days.
+- **Needs:** nothing from you, except the `CDSAPI_KEY` secret for ERA5 spectra.
+- **Runs:** GitHub, up to about 5.5 h per job. Run branches are for results, never merged.
+
+## 12. Benchmarks and checks
+
+- **Ask:** "Run the SWAN test bench and tell me if everything still passes."
+- **Commands:** `SWAN_REPO=<folder with the test-case tarballs> swanagent bench -o runs/bench`
+  (12 runs, about 8 min); just check one run:
+  `swancheck check RUN_DIR --case refrac --ref REF_DIR`; repository tests: `pytest -q`.
+- **Needs:** the SWAN test-case tarballs (in the project's `SWAN-Repo` folder, not in the
+  repository).
+- **Gives:** a pass/fail table; plots of SWAN vs analytic solutions and vs buoys. Last
+  result 10 PASS, 2 WARN (the Haringvliet field cases, within 25% of the buoys), 0 FAIL.
+- **Runs:** cloud or PC.
+
+## 13. Expert routes: your own spec or .swn
+
+- **Ask:** "Run this .swn file I have" or "use a SWAN feature the request format doesn't
+  have".
+- **Commands:** `swanagent swn FILE.swn -o runs/x --inputs DIR` (existing command file),
+  `swanagent run SPEC.yaml -o runs/x --inputs DIR` (full swangen spec),
+  `swangen spec.yaml -o out.swn` (only write the command file),
+  `swanagent summary RUNDIR` (re-print a report).
+- **Gives:** the same check, report and figures as any run.
+
+## 14. Setting up SWAN on a new machine
+
+- **Ask:** "Set up the SWAN agent on this computer."
+- **Commands:** `pip install -e ".[test,plot]"` (add `era5`, `tide`, `spectra`,
+  `extremes`, `validate` as needed), then
+  `scripts/build_swan.sh swan4151.tar.gz omp` (needs gfortran, make, perl; installs to
+  `~/.local/share/swanagent/bin`). Or point `SWAN_EXE` at an existing `swan.exe`.
+- **On Windows:** `swan.exe` needs its gfortran runtime DLLs next to it (libgfortran,
+  libgomp, libwinpthread from MSYS2).
+
+---
+
+## Not covered yet
+
+Currents, vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent
+breakwater transmission; WAVEWATCH III boundary spectra; rotated or curvilinear nests; maps
+of unstructured meshes. Ask Claude for the closest setup (for example a constant high-tide
+level instead of a tide series).
+
+## In progress
+
+- **Tide and surge in the design storms:** adds GTSM reanalysis water levels (tide + surge,
+  1979 to 2024, from the Copernicus CDS) to the 38 design storms and the transfer fit, then
+  compares the port design Hs with and without. Branch `feature/design-water-levels`, not
+  merged yet. Until then, design waves assume mean sea level.
+
+## Words used here
+
+- **Hs**: significant wave height, the average of the highest third of the waves.
+- **Tp / TPS / Tm01**: peak period, smoothed peak period, mean period (seconds).
+- **Direction**: where waves come from, degrees clockwise from north.
+- **Stationary run**: one moment in time. **Time-varying**: a storm or a period.
+- **Nest**: a finer grid inside a coarser one that takes its edges from it.
+- **Return period**: average time between two exceedances (100-year Hs is exceeded on
+  average once a century).
+- **PASS / WARN / FAIL**: the checker's verdict on a run; the report says which check and why.

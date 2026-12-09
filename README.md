@@ -17,6 +17,9 @@ site request (YAML) --swanagent.request--> swangen spec --swangen--> .swn --swan
 | `swan_runner` | Runs `swan.exe` the way `swanrun` does and parses `.prt`, TABLE and SPEC output |
 | `swancheck` | Checks a run: normal end, errors, convergence, outputs present, and Hs/Tm01 vs reference, analytical or buoy data |
 
+**New here?** [docs/cheatsheet.md](docs/cheatsheet.md) lists every workflow with an example request,
+the command, its inputs and outputs, and where it runs.
+
 ## Install
 
 Needs Python 3.10+ and a SWAN executable.
