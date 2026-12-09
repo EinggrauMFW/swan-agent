@@ -19,7 +19,7 @@ Concise operational reference distilled from the SWAN 41.51 User Manual (`swanus
   - Align `INPGRID` and `CGRID` (or make `INPGRID` finer than `CGRID`) over shallow ridges, shoals, and bars so bilinear interpolation does not clip or smear crest depths.
 - **Diffraction & 2D wave-setup caveats (§2.3, §4.5.4)**:
   - `DIFFRACTION` uses a **phase-decoupled** approximation: suitable for headlands, shoals, and isolated breakwaters at `L/10`–`L/5` resolution, but **not suitable** for complex harbours, resonant basins, or in front of reflecting obstacles.
-  - 2D `SETUP` is for **open coasts only** (not enclosed harbours/inlets), requires **Cartesian** grids (no spherical), and is **incompatible with MPI** (serial or OpenMP only).
+  - 2D `SETUP` is for **open coasts only** (not enclosed harbours/inlets) and needs **Cartesian** grids (on spherical grids it is computed wrongly, so the request builder refuses it). The manual says it is not supported in parallel runs (MPI or OpenMP); the 41.51 source only refuses it under MPI and this project found an OpenMP build gives the same setup as a serial one (`docs/coastal.md`).
 - **Out-of-grid & out-of-window fallbacks (§2.6.3, §4.4)**:
   - Outside an `INPGRID` footprint: `BOTTOM`, `WLEVEL`, and `FRICTION` extrapolate the nearest edge value; `WIND` and `CURRENT` default to **0**.
   - Outside a `NONSTAT` input time window: before `t_start` forcing is **0**; after `t_end` the last record is **held constant** (with a `.prt` warning).
@@ -99,12 +99,12 @@ python -m swanagent swn FILE.swn -o RUNDIR --inputs DIR
 - **MPI parallel execution**:
   - Run with `swanrun -input CASE -mpi N` (or `mpirun -np N swan.exe`), providing a `machinefile` for multi-node runs.
   - Always use `INPGRID BOTTOM EXCEPTION` so dry land cells are excluded from MPI load balancing.
-  - `SETUP` does not work under MPI; use OpenMP (`-omp N` / `--threads N`) instead.
+  - `SETUP` does not work under MPI (the manual says OpenMP is unsupported too; see the SETUP note in section 1).
 - **Unstructured meshes & Metis**:
   - MPI runs on unstructured grids (`ADCIRC`/`TRIANGLE`/`EASYMESH`) require **Metis** mesh partitioning (`adcprep` / Metis library).
-- **`swanhcat` (MPI hotfile concatenation)**:
-  - MPI runs write per-rank hotfiles (`HOTFILE ... MULTIPLE`). Run `swanhcat` to merge them into a single global hotfile before restarting with a different rank count or in serial/OpenMP mode.
+- **`hcat.exe` (MPI hotfile concatenation, built from `swanhcat.ftn` with `hcat.nml`)**:
+  - An MPI run writes one hotfile per process (`HOTFILE` itself has no MULTIPLE option; it only takes `FREE`/`UNFORMATTED`). Restart with `INITIAL HOTSTART MULTIPLE` on the same number of processes, or merge the files with `hcat.exe` and restart with `INITIAL HOTSTART SINGLE` on any number (structured grids only).
 - **CMake build options**:
-  - Build SWAN 41.51 with CMake using `-DNetCDF_ROOT=<path>` (for netCDF I/O), `-DMetis_ROOT=<path>` (for unstructured MPI), and `-DMPI=ON` / `-DOPENMP=ON` as needed.
+  - Build SWAN 41.51 with CMake (`cmake .. -G Ninja`, then `cmake --build .`) and switch options on with `-DNETCDF=ON` (netCDF output), `-DMPI=ON`, `-DOPENMP=ON`, `-DMETIS=ON` (unstructured MPI); all are OFF by default. A netCDF library in a custom folder is found through the environment variable `NetCDF_ROOT`. The `swan4151.tar.gz` used in this project is the Makefile release (`scripts/build_swan.sh`), not CMake.
 - **`swaninit`**:
   - Created automatically in the working directory if missing. Controls default `INPUT`/`PRINT` filenames, comment symbol (`$`), date format (`IOPT = 1` -> `YYYYMMDD.HHMMSS`), and the **highest file reference number** (raise above `99` when opening many forcing/output files).
