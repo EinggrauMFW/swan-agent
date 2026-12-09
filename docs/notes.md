@@ -71,7 +71,10 @@ Model behaviour (all found in tests; the builder works around each one):
 - **`MUD` (Ng 2000) breaks when the mud is thicker than the water.** For long waves
   k_mud ~ k (1 - (rho_w/rho_m) d_m / 2h): a 0.3 m layer turns k negative below ~0.1 m depth,
   NaN spreads and the grid ends with Hs = 0 (Demak nest). The builder caps a constant or
-  zoned layer at `mud.max_fraction` (0.5) x depth at the lowest water level.
+  zoned layer at `mud.max_fraction` (0.5) x the shallowest depth within one cell of each node
+  at the lowest water level (SWAN's bilinear bottom is shallower than the nearest source node
+  near the shore; a per-node cap still zeroed the Demak nest). Demak test hour: mud 0.3 m
+  takes 70-75% of Hs at the 2 m points, so the layer and viscosity matter a lot.
 
 Request / YAML gotchas:
 
@@ -195,6 +198,10 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-09 (Claude, mud cap from neighbours)**: mud cap uses the shallowest depth within
+  one cell; `no_waves` judges maps at the last output time; `nest_boundary` median diff >= 90%
+  is a FAIL. `swanagent summary` only reprints the stored report (checks are not rerun).
 
 - **2026-12-09 (Claude, Demak on a Windows PC)**: request YAML read as `utf-8-sig` (a BOM
   from PowerShell 5.1 / Notepad broke the first key); STOFS chunks fetched concurrently;
