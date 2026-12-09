@@ -335,15 +335,26 @@ Just the statistics on your own record (Python):
 ## 14. Setting up on a new computer
 
 - **Ask:** "Set up the SWAN agent on this computer."
-- **Commands:**
-  1. `git clone https://github.com/EinggrauMFW/swan-agent`, then
-     `python -m pip install -e ".[plot,era5,tide,validate,extremes]"` (add `spectra` for CDS).
-  2. SWAN: on **Windows** the official installer `SWAN-41.51-Windows.exe` from the
-     [SWAN download page](https://swanmodel.sourceforge.io/download/download.htm), then
-     `python -m swanagent doctor --fix-dlls` (adds the gfortran/OpenMP runtime DLLs it lacks,
-     from MSYS2). On **Linux/macOS** `scripts/build_swan.sh swan4151.tar.gz omp` (needs
-     gfortran, make, perl). Or point `SWAN_EXE` at any `swan.exe`.
-  3. `python -m swanagent doctor`: finds SWAN, runs a 2-second test case, shows the threads.
+- **Command:** after `git clone https://github.com/EinggrauMFW/swan-agent` and `cd swan-agent`:
+  `python scripts/setup.py` (`python3` on Linux/macOS). It pip-installs the package with
+  its extras and runs `python -m swanagent setup`.
+- **What setup does:** installs SWAN 41.51 when no working one is found (asks first; the
+  assistant asks you, then adds `--yes`): the official Windows installer plus the
+  gfortran/OpenMP runtime DLLs it lacks (from MSYS2), or the official Linux / macOS build
+  unpacked to `~/.local/share/swanagent` (macOS also `brew install gcc` for its runtime). Then a 2-second test case, a small benchmark with
+  a known answer (shoaling on a slope vs linear theory) and a check of your CDS key (found,
+  accepted by the CDS, ERA5 licence accepted; the key itself is never shown).
+- **Needs:** Python 3.10+, git, internet (SourceForge and repo.msys2.org). Offline or behind
+  a firewall: download SWAN yourself and run `python -m swanagent setup --swan-from FILE`.
+  A CDS key is optional (sections 6 and 10).
+- **CDS key (optional):** free account at cds.climate.copernicus.eu, copy the Personal
+  Access Token from your profile page, accept the ERA5 licence once, then type it into
+  `python -m swanagent setup --cds-key` in your own terminal (hidden typing; it writes
+  `~/.cdsapirc` and tests it). Never paste the key into a chat.
+- **Gives:** one OK / MISSING / FAIL line per step with what to do next; "Ready" when SWAN
+  runs and the benchmark passes. A minute or two, most of it the pip install.
+- **Runs:** your computer. `--check` only reports; `--bench full` adds the SWAN test bench
+  (section 12).
 - **Tip:** use `python -m swanagent`; the bare `swanagent` command only works when pip's
   script folder is on PATH.
 

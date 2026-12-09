@@ -41,30 +41,48 @@ SWAN, data downloads, figures, and long jobs. Always use `python -m swanagent ..
 
 ## 1. Setup (Once per Machine)
 
-1. Verify `swanagent` and SWAN:
+1. Check what is there (changes nothing):
    ```bash
-   python -m swanagent doctor
+   python -m swanagent setup --check
    ```
-   - If `No module named swanagent`, install from a clone (so `examples/` and
-     `scripts/` are at hand):
+   - If `No module named swanagent`, the package is not installed. With the user's OK,
+     clone and run the one-command setup (it pip-installs the package with its extras,
+     then runs `swanagent setup`):
      ```bash
      git clone https://github.com/EinggrauMFW/swan-agent && cd swan-agent
-     python -m pip install -e ".[plot,era5,tide,validate,extremes,test]"
+     python scripts/setup.py --yes
      ```
-     (Add `spectra` only if the user needs ERA5 2D boundary spectra via CDS.)
-   - If SWAN is missing:
-     - **Windows**: ask the user to install `SWAN-41.51-Windows.exe` from
-       https://swanmodel.sourceforge.io/download/download.htm (installs to
-       `%LOCALAPPDATA%\Programs\swan`). If `doctor` reports missing gfortran
-       DLLs (`0xC0000135` / `3221225781`), ask the user before running
-       `python -m swanagent doctor --fix-dlls`.
-     - **Linux / macOS**: build OpenMP SWAN from `swan4151.tar.gz` with
-       `scripts/build_swan.sh swan4151.tar.gz omp` (needs `gfortran`, `make`,
-       `perl`).
-     - Or point `SWAN_EXE` to an existing executable (Bash:
-       `export SWAN_EXE=/path/to/swan.exe`; PowerShell:
-       `$env:SWAN_EXE="C:\path\to\swan.exe"`).
-2. `python -m swanagent doctor` must finish with `PASS test run`.
+     Add `--spectra` only if the user needs ERA5 2D boundary spectra or GTSM surge (CDS).
+2. If `SWAN` is `MISSING` or the Windows `runtime DLLs` line fails, tell the user that
+   setup will download the official SWAN 41.51 build from SourceForge (GPL, TU Delft;
+   Windows: the installer, then gfortran/OpenMP DLLs from repo.msys2.org next to
+   `swan.exe`; Linux/macOS: a tarball unpacked to `~/.local/share/swanagent`, and on macOS
+   `brew install gcc` for the gfortran runtime it loads). Ask before
+   running it, then:
+   ```bash
+   python -m swanagent setup --yes
+   ```
+   Without `--yes` and without a terminal, setup installs nothing (it cannot ask).
+   - Download blocked or offline: the user downloads the file from
+     https://sourceforge.net/projects/swanmodel/files/swan/ and you run
+     `python -m swanagent setup --yes --swan-from PATH` (installer, prebuilt tarball, or
+     the source `swan4151.tar.gz`, built with `scripts/build_swan.sh`; needs gfortran).
+   - Linux ARM or no prebuilt build: `--swan-from conda` (conda-forge) or the source.
+   - Or point `SWAN_EXE` to an existing executable (Bash:
+     `export SWAN_EXE=/path/to/swan.exe`; PowerShell:
+     `$env:SWAN_EXE="C:\path\to\swan.exe"`).
+   - A `swan.exe` under Program Files needs an administrator shell for the DLLs.
+3. Setup ends with `Ready` when SWAN runs and the shoaling benchmark passes (Hs within
+   2% of linear theory). Report each line to the user in plain words.
+4. `CDS key` line: `INFO` (no key) is fine unless the user wants ERA5 2D spectra or
+   GTSM surge; then they get a free key (Personal Access Token on their profile page at
+   https://cds.climate.copernicus.eu, licence accepted on the ERA5 dataset's Download tab)
+   and run `python -m swanagent setup --cds-key` **in their own terminal** (hidden typing,
+   writes `~/.cdsapirc`, tests it). It refuses to run without a terminal, so do not run it
+   for them. Writing `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc` on Windows) by hand or setting
+   `CDSAPI_KEY` also works. `FAIL` says why (refused, old `UID:KEY` format, ERA5 licence not
+   accepted). Never ask for, read out, print, or store the key.
+5. Later sessions: `python -m swanagent doctor` is a quicker check of SWAN alone.
 
 ## 2. Translate the Request into Site YAML
 

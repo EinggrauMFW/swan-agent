@@ -18,7 +18,7 @@ Then invoke helper scripts as `python "$SWAN_ROOT/scripts/compare_tide.py" ...` 
 |---|---|---|
 | `FAIL` at `request` / `generate` | Invalid or missing YAML key (or bare `name: OFF` parsed as `false`) | Fix the named key in the request YAML; quote strings like `"OFF"` or rename. |
 | `FAIL` with `prt_errors` | SWAN rejected the `.swn` setup | Quote the SWAN error from `.prt`, adjust grid/forcing/physics. |
-| Windows exit code `3221225781` (`0xC0000135`) or `3221225785` | Missing or incompatible gfortran/OpenMP DLLs next to `swan.exe` | Run `python -m swanagent doctor`; ask user before `python -m swanagent doctor --fix-dlls`. |
+| Windows exit code `3221225781` (`0xC0000135`) or `3221225785` | Missing or incompatible gfortran/OpenMP DLLs next to `swan.exe` | Run `python -m swanagent setup --check`; ask user before `python -m swanagent setup --yes` (or `doctor --fix-dlls`). |
 | `accuracy` below `99.5%` | Stationary run or stationary spin-up did not converge | Refine grid or add `numerics: {stat: {mxitst: 50}}`. On design storms, check whether a failed spin-up caused its nest to be skipped. |
 | `nest_boundary` `WARN` | Nested edge Hs differs >10% from coarse grid | Ensure nest lies fully inside wet, resolved coarse cells and `time` windows match. |
 | `prt_warnings` `WARN` ("boundary file exhausted") | Forcing CSV/ERA5/nest file ends before `time.end` | Extend forcing data or shorten `time.end`. |

@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""One command for a new machine, run from a clone of swan-agent:
+
+    python scripts/setup.py            # Windows, Linux, macOS (python3 on Linux/macOS)
+    python scripts/setup.py --yes      # do not ask before installing SWAN / its DLLs
+    python scripts/setup.py --spectra  # also the CDS packages for ERA5 2D spectra / GTSM surge
+
+1. pip-installs this package with its extras into the Python that runs this script
+   (`pip install -e ".[plot,era5,tide,validate,extremes,test]"`, plus `spectra` on request);
+2. runs `python -m swanagent setup` with the other arguments: installs SWAN (and on Windows
+   its runtime DLLs) when missing, runs a test case and a small benchmark with a known
+   answer, and checks your Copernicus CDS key. See `python -m swanagent setup --help`.
+
+Uses the Python you start it with; to keep things separate, make and activate a virtual
+environment first (python -m venv .venv).
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+EXTRAS = ["plot", "era5", "tide", "validate", "extremes", "test"]
+
+
+def main(argv) -> int:
+    if sys.version_info < (3, 10):
+        print(f"swan-agent needs Python 3.10 or newer; this is {sys.version.split()[0]}")
+        return 1
+    extras = EXTRAS + (["spectra"] if "--spectra" in argv else [])
+    rest = [a for a in argv if a not in ("--spectra", "--no-pip")]
+    if "--no-pip" not in argv:
+        cmd = [sys.executable, "-m", "pip", "install", "-e", f"{ROOT}[{','.join(extras)}]"]
+        print("+", " ".join(cmd), flush=True)
+        if subprocess.run(cmd).returncode:
+            print("pip install failed; fix the error above and run this again")
+            return 1
+    cmd = [sys.executable, "-m", "swanagent", "setup", *rest]
+    print("+", " ".join(cmd), flush=True)
+    return subprocess.run(cmd, cwd=ROOT).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
