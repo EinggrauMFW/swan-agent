@@ -14,6 +14,13 @@
      runs, a transfer fit per point (swanagent.transfer), every catalogue storm pushed
      through it, and GEV + GPD design values with intervals that include the fit scatter.
 
+  2b. water    scripts/design_waves.py water-levels runs/ --gtsm gtsm/ --lon .. --lat ..
+     (optional, before step 2) Tide + surge + mean sea level for every storm from the GTSM
+     reanalysis (swanagent.gtsm, swanagent.waterlevel): an hourly water level series per
+     SWAN request (water_level: {series}), the storm-peak level in the catalogue (column wl)
+     and tide levels and extreme still water levels in runs/results. The nearshore step then
+     adds a water level term to the transfer.
+
 All return periods are mean times between exceedances (see swanagent.extremes).
 """
 from __future__ import annotations
@@ -163,47 +170,89 @@ def nearshore(a):
     points = sorted({p for v in sim.values() for p in v}, key=lambda p: list(next(iter(sim.values()))).index(p)
                     if p in next(iter(sim.values())) else 99)
     idx = {r["storm"]: i for i, r in enumerate(cat)}
-    table, fits, design = [], {}, {}
+    has_wl = "wl" in cat[0] and all(r.get("wl") not in (None, "") for r in cat)
+    wl = np.array([float(r["wl"]) for r in cat]) if has_wl else None
+    wl_meta = json.loads((out / "water_levels.json").read_text()) if (out / "water_levels.json").exists() else {}
+    # what-if water levels for every storm (transfer with a wl term only)
+    scen = {}
+    if has_wl:
+        scen["wl0"] = ("all storms at 0 m (mean sea level, as the earlier runs)", 0.0)
+        if wl_meta.get("tide_levels"):
+            scen["mhws"] = (f"all storms at MHWS {wl_meta['tide_levels']['MHWS']:+.2f} m",
+                            float(wl_meta["tide_levels"]["MHWS"]))
+    table, fits, design, extra = [], {}, {}, {}
     for p in points:
         names = [s for s in sim if p in sim[s]]
         ii = np.array([idx[s] for s in names])
         near = np.array([sim[s][p][0] for s in names])
-        tr = TR.fit_transfer(p, hs[ii], tp[ii], dr[ii], near)
+        tr = TR.fit_transfer(p, hs[ii], tp[ii], dr[ii], near, wl=None if wl is None else wl[ii])
         fits[p] = tr
-        pred = tr.predict(hs, tp, dr)
+        pred = tr.predict(hs, tp, dr, wl)
         # storm peaks pushed through the transfer, with its scatter (see transfer.nearshore_extremes)
         res = TR.nearshore_extremes(t, pred, tr.sigma, years, PERIODS, rate=a.rate, n_boot=a.boot)
         gev, gpd = res["gev"], res["gpd"]
         design[p] = res
+        for key, (_, z) in scen.items():
+            r2 = TR.nearshore_extremes(t, tr.predict(hs, tp, dr, np.full_like(hs, z)), tr.sigma, years, PERIODS,
+                                       rate=a.rate, n_boot=max(100, a.boot // 5))
+            extra.setdefault(key, {})[p] = r2
         safe = p.lower()
         EV.return_level_plot(res, out / f"return_levels_{safe}.png",
                              title=f"{p}: Hs design values (ERA5 storms {meta.get('record', ['', ''])[0][:4]}-"
                                    f"{meta.get('record', ['', ''])[1][:4]} through SWAN, transfer scatter "
-                                   f"{100 * (np.exp(tr.sigma) - 1):.0f}%)",
+                                   f"{100 * (np.exp(tr.sigma) - 1):.0f}%"
+                                   + (", with tide + surge)" if has_wl else ")"),
                              sample_labels=("annual maxima of transfer predictions (no scatter)",
                                             "storm peaks, transfer predictions (no scatter)"),
                              ref_lines=[(float(near.max()), f"largest SWAN storm peak ({names[int(np.argmax(near))][1:9]})")])
         for T in (1, 10, 50, 100):
-            table.append({"point": p, "T": T,
-                          "gev": gev.level(T), "gev_lo": float(np.interp(T, gev.periods, gev.lower)),
-                          "gev_hi": float(np.interp(T, gev.periods, gev.upper)),
-                          "gpd": gpd.level(T), "gpd_lo": float(np.interp(T, gpd.periods, gpd.lower)),
-                          "gpd_hi": float(np.interp(T, gpd.periods, gpd.upper))})
-    _transfer_plot(fits, sim, idx, hs, tp, dr, out / "transfer_fit.png")
+            row = {"point": p, "T": T,
+                   "gev": gev.level(T), "gev_lo": float(np.interp(T, gev.periods, gev.lower)),
+                   "gev_hi": float(np.interp(T, gev.periods, gev.upper)),
+                   "gpd": gpd.level(T), "gpd_lo": float(np.interp(T, gpd.periods, gpd.lower)),
+                   "gpd_hi": float(np.interp(T, gpd.periods, gpd.upper))}
+            for key in scen:
+                row[f"gev_{key}"] = extra[key][p]["gev"].level(T)
+                row[f"gpd_{key}"] = extra[key][p]["gpd"].level(T)
+            table.append(row)
+    _transfer_plot(fits, sim, idx, hs, tp, dr, out / "transfer_fit.png", wl)
     with open(out / "design_hs.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(table[0])); w.writeheader()
         w.writerows([{k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()} for r in table])
-    lines = [f"Design Hs (m) from {len(sim)} SWAN storm runs and {len(cat)} ERA5 storms over {years:.1f} years.",
+    lines = [f"Design Hs (m) from {len(sim)} SWAN storm runs and {len(cat)} ERA5 storms over {years:.1f} years"
+             + (", each storm with its tide + surge still water level (GTSM)." if has_wl else ", at mean sea level."),
              "Return period = mean time between exceedances. Intervals: 90% bootstrap, incl. transfer scatter.",
              "", "| point | T (yr) | GEV (annual max) | 90% | GPD (peaks) | 90% |", "|---|---|---|---|---|---|"]
     for r in table:
         lines.append(f"| {r['point']} | {r['T']} | {r['gev']:.2f} | {r['gev_lo']:.2f}-{r['gev_hi']:.2f} | "
                      f"{r['gpd']:.2f} | {r['gpd_lo']:.2f}-{r['gpd_hi']:.2f} |")
-    lines += ["", "Transfer fits (log Hs_near = a + b log Hs_off + c log Tp + d cos dir + e sin dir):",
-              "| point | storms | terms | R2 | leave-one-out scatter | offshore Hs range |", "|---|---|---|---|---|---|"]
+    if scen:
+        lines += ["", "Same transfer, every storm at one fixed water level (central values, m):", "",
+                  "| point | T (yr) | with tide + surge GEV / GPD | " + " | ".join(f"{d} GEV / GPD" for d, _ in scen.values()) + " |",
+                  "|---|---|---|" + "---|" * len(scen)]
+        for r in table:
+            if r["T"] in (10, 100):
+                lines.append(f"| {r['point']} | {r['T']} | {r['gev']:.2f} / {r['gpd']:.2f} | "
+                             + " | ".join(f"{r['gev_' + k]:.2f} / {r['gpd_' + k]:.2f}" for k in scen) + " |")
+    if a.baseline:
+        base = json.loads(Path(a.baseline).read_text())["points"]
+        lines += ["", f"Change against the earlier mean-sea-level runs ({Path(a.baseline).as_posix()}), 100-year Hs:", "",
+                  "| point | before GEV / GPD | now GEV / GPD | change |", "|---|---|---|---|"]
+        for p in points:
+            if p not in base:
+                continue
+            b = [float(np.interp(100, [x["T"] for x in base[p][k]["return_levels"]],
+                                 [x["level"] for x in base[p][k]["return_levels"]])) for k in ("gev", "gpd")]
+            n = [design[p][k].level(100) for k in ("gev", "gpd")]
+            ch = [100 * (n[i] / b[i] - 1) for i in range(2)]
+            lines.append(f"| {p} | {b[0]:.2f} / {b[1]:.2f} | {n[0]:.2f} / {n[1]:.2f} | {ch[0]:+.0f}% / {ch[1]:+.0f}% |")
+    lines += ["", "Transfer fits (log Hs_near = a + b log Hs_off + c log Tp + d cos dir + e sin dir"
+              + (" + f wl" if has_wl else "") + "):",
+              "| point | storms | terms | R2 | leave-one-out scatter | offshore Hs range |"
+              + (" Hs change per +0.5 m water level |" if has_wl else ""), "|---|---|---|---|---|---|" + ("---|" if has_wl else "")]
     for p, tr in fits.items():
         lines.append(f"| {p} | {tr.n} | {'+'.join(tr.terms)} | {tr.r2:.2f} | {100 * (np.exp(tr.sigma) - 1):.0f}% | "
-                     f"{tr.hs_range[0]:.1f}-{tr.hs_range[1]:.1f} m |")
+                     f"{tr.hs_range[0]:.1f}-{tr.hs_range[1]:.1f} m |" + (f" {tr.wl_effect():+.1f}% (+-{tr.wl_effect_se():.1f}) |" if has_wl else ""))
     if "offshore" in meta:
         lines += ["", "Offshore ERA5 cell (same method, no transfer):"]
         for k in ("gev", "gpd"):
@@ -212,13 +261,107 @@ def nearshore(a):
                 f"{T:g} yr {lv[T]['level']:.2f} m ({lv[T]['lower']:.2f}-{lv[T]['upper']:.2f})" for T in (1, 10, 50, 100)))
     (out / "design_hs.md").write_text("\n".join(lines) + "\n")
     (out / "design.json").write_text(json.dumps({"points": {p: {k: v.to_dict() for k, v in r.items()} for p, r in design.items()},
+                                                 "water_level": "tide + surge (GTSM) per storm" if has_wl else "mean sea level",
+                                                 "fixed_level": {k: {"label": scen[k][0], "level": scen[k][1],
+                                                                     "points": {p: {m: v.to_dict() for m, v in r.items()}
+                                                                                for p, r in extra[k].items()}} for k in scen},
                                                  "transfer": {p: tr.to_dict() for p, tr in fits.items()},
                                                  "storm_peaks_swan": sim}, indent=1, default=float))
     print("\n".join(lines))
     return 0
 
 
-def _transfer_plot(fits, sim, idx, hs, tp, dr, path):
+# --------------------------------------------------------------------------- water levels
+
+def water_levels(a):
+    from swanagent import waterlevel as WL
+    runs = Path(a.runs); res_dir = runs / "results"; res_dir.mkdir(parents=True, exist_ok=True)
+    cat_f = runs / "storm_catalogue.csv"
+    cat = list(csv.DictReader(open(cat_f)))
+    sl = WL.StormLevels(a.gtsm, a.lon, a.lat)
+    # every catalogue storm: the highest still water level near its offshore peak
+    for r in cat:
+        r.update({k: (round(v, 3) if isinstance(v, float) else v)
+                  for k, v in sl.at_storm(r["time"][:13], a.half_window).items()})
+    with open(cat_f, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(cat[0])); w.writeheader(); w.writerows(cat)
+    # SWAN requests: hourly water level series over the run window
+    n_req, srcs = 0, {}
+    for r in cat:
+        f = runs / f"{r['storm']}.yaml"
+        if r["swan"] != "1" or not f.exists():
+            continue
+        text = f.read_text()
+        head = "".join(l for l in text.splitlines(True) if l.startswith("#"))
+        req = yaml.safe_load(text)
+        t0 = np.datetime64(str(req["time"]["start"])[:13], "h") - np.timedelta64(1, "h")
+        t1 = np.datetime64(str(req["time"]["end"])[:13], "h") + np.timedelta64(1, "h")
+        hrs, lvl, parts = sl.series(t0, t1)
+        WL.write_series(runs / "wl" / f"{r['storm']}.csv", hrs, lvl)
+        srcs[r["storm"]] = parts["source"]
+        req["water_level"] = {"series": f"wl/{r['storm']}.csv"}
+        keys = list(req)                                   # keep water_level next to bathymetry
+        if "bathymetry" in keys:
+            req = {k: req[k] for k in keys[:keys.index("bathymetry") + 1] + ["water_level"] +
+                   [k for k in keys[keys.index("bathymetry") + 1:] if k != "water_level"]}
+        f.write_text(head + yaml.safe_dump(req, sort_keys=False))
+        n_req += 1
+    # tide levels, uniformity over the box, extreme still water levels
+    lv = WL.tide_levels(sl.model, msl=sl.msl(2024))
+    wl_all = np.array([float(r["wl"]) for r in cat])
+    sw = np.array([float(r["wl"]) for r in cat if r["swan"] == "1"])
+    peak_hours = [np.datetime64(r["wl_time"][:13], "h") for r in cat if r["swan"] == "1"]
+    spread = WL.station_spread(a.gtsm, peak_hours, sl.station["station"])
+    far = [v for v in spread.values() if np.isfinite(v["max_diff"])]
+    swl = None
+    if sl.td is not None:
+        swl = EV.analyse(sl.td.astype("datetime64[h]"), sl.total_dmax, PERIODS, rate=a.rate, n_boot=a.boot)
+        EV.return_level_plot(swl, res_dir / "still_water_level_return_levels.png", label="still water level",
+                             title=f"GTSM total water level (tide + surge + MSL) at {sl.station['lon']:.2f}E "
+                                   f"{sl.station['lat']:.2f}N, daily maxima {str(sl.td[0])[:4]}-{str(sl.td[-1])[:4]}")
+    amp = sl.model.amplitudes()
+    top = sorted(amp, key=amp.get, reverse=True)[:6]
+    lines = [f"Still water level for the design storms (GTSM reanalysis v3, station {sl.station['station']} at "
+             f"{sl.station['lon']:.3f}E {sl.station['lat']:.3f}N, {sl.station['km']:.1f} km from the port point).",
+             "Levels in m relative to mean sea level 1986-2005 (the GTSM datum; the bathymetry is referred to MSL).", "",
+             f"Harmonic fit to {np.isfinite(sl.tide).sum()} hourly GTSM tide values: residual {sl.model.rms * 100:.1f} cm "
+             f"RMS of a {sl.model.std * 100:.0f} cm (standard deviation) tide. Largest constituents: "
+             + ", ".join(f"{k} {amp[k] * 100:.0f} cm" for k in top)
+             + f"; form factor {lv['form_factor']:.2f} (0.25-1.5 = mixed, mainly semidiurnal).", "",
+             "| level | m |", "|---|---|"] + [f"| {k} | {lv[k]:+.2f} |" for k in ("HAT", "MHWS", "MHWN", "MSL", "MLWN", "MLWS", "LAT")]
+    lines += ["", f"(MSL here = the GTSM mean sea level of 2024, {sl.msl(2024):+.2f} m; 1980s about {sl.msl(1985):+.2f} m.)", "",
+              f"Storm-peak still water level (highest within +-{a.half_window} h of the offshore peak):",
+              f"- all {len(cat)} catalogue storms: median {np.median(wl_all):+.2f} m, 10-90% "
+              f"{np.percentile(wl_all, 10):+.2f} to {np.percentile(wl_all, 90):+.2f} m, max {wl_all.max():+.2f} m",
+              f"- the {len(sw)} SWAN storms: median {np.median(sw):+.2f} m, range {sw.min():+.2f} to {sw.max():+.2f} m",
+              f"- surge part of the catalogue storms: median {np.median([float(r['wl_surge']) for r in cat]) * 100:.0f} cm, "
+              f"max {max(float(r['wl_surge']) for r in cat) * 100:.0f} cm",
+              f"- sources: " + ", ".join(f"{k} {sum(1 for r in cat if r['wl_src'] == k)}" for k in sorted({r['wl_src'] for r in cat}))]
+    if far:
+        worst = max(far, key=lambda v: v["max_diff"])
+        lines += ["", f"Uniform level over the grids: at the SWAN storm peaks the {len(far)} GTSM stations in the box differ "
+                  f"from the port station by at most {worst['max_diff'] * 100:.0f} cm (at {worst['lon']:.2f}E {worst['lat']:.2f}N); "
+                  f"median of the station maxima {np.median([v['max_diff'] for v in far]) * 100:.0f} cm."]
+    if swl is not None:
+        lines += ["", "Extreme still water level (annual maxima of GTSM daily maxima, includes the sea-level trend):", "",
+                  "| T (yr) | GEV | 90% | GPD | 90% |", "|---|---|---|---|---|"]
+        for T in (1, 10, 50, 100):
+            g, p = swl["gev"], swl["gpd"]
+            lines.append(f"| {T} | {g.level(T):+.2f} | {np.interp(T, g.periods, g.lower):+.2f} to {np.interp(T, g.periods, g.upper):+.2f} | "
+                         f"{p.level(T):+.2f} | {np.interp(T, p.periods, p.lower):+.2f} to {np.interp(T, p.periods, p.upper):+.2f} |")
+    lines += ["", f"{n_req} SWAN requests got water_level: {{series: wl/<storm>.csv}} ("
+              + ", ".join(f"{k} {list(srcs.values()).count(k)}" for k in sorted(set(srcs.values()))) + ")."]
+    (res_dir / "water_levels.md").write_text("\n".join(lines) + "\n")
+    (res_dir / "water_levels.json").write_text(json.dumps(
+        {"station": sl.station, "tide_levels": lv, "constituents": amp, "fit_rms": sl.model.rms,
+         "msl_year": sl.msl_year, "half_window_h": a.half_window, "spread": spread,
+         "still_water_level": {k: swl[k].to_dict() for k in ("gev", "gpd")} if swl else None,
+         "requests": srcs}, indent=1, default=float))
+    print("\n".join(lines))
+    return 0
+
+
+def _transfer_plot(fits, sim, idx, hs, tp, dr, path, wl=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -230,7 +373,7 @@ def _transfer_plot(fits, sim, idx, hs, tp, dr, path):
         names = [s for s in sim if p in sim[s]]
         ii = np.array([idx[s] for s in names])
         obs = np.array([sim[s][p][0] for s in names])
-        pr = tr.predict(hs[ii], tp[ii], dr[ii])
+        pr = tr.predict(hs[ii], tp[ii], dr[ii], None if wl is None else wl[ii])
         sc = ax.scatter(pr, obs, c=dr[ii], cmap="hsv", vmin=0, vmax=360, s=14)
         lim = [0, max(obs.max(), pr.max()) * 1.08]
         ax.plot(lim, lim, color="0.6", lw=0.8)
@@ -260,8 +403,14 @@ def main(argv=None):
     p = sub.add_parser("nearshore")
     p.add_argument("runs"); p.add_argument("-o", "--out", required=True)
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
+    p.add_argument("--baseline", help="design.json of earlier runs to compare the 100-year values with")
+    p = sub.add_parser("water-levels")
+    p.add_argument("runs"); p.add_argument("--gtsm", required=True, help="folder of GTSM parts (fetch gtsm)")
+    p.add_argument("--lon", type=float, required=True); p.add_argument("--lat", type=float, required=True)
+    p.add_argument("--half-window", type=int, default=3, help="hours around the offshore peak for the storm level")
+    p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
     a = ap.parse_args(argv)
-    return offshore(a) if a.cmd == "offshore" else nearshore(a)
+    return {"offshore": offshore, "nearshore": nearshore, "water-levels": water_levels}[a.cmd](a)
 
 
 if __name__ == "__main__":

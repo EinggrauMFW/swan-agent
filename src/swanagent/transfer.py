@@ -7,7 +7,8 @@ Running SWAN for every hour of 40+ years is too expensive, so the usual engineer
    covers the largest ones and the range of directions and periods;
 3. fit, for every nearshore point, the storm-peak Hs there against the offshore storm
    peak (Hs, peak period, direction): ``log Hs_near = a + b log Hs_off + c log Tp +
-   d cos(dir) + e sin(dir)``;
+   d cos(dir) + e sin(dir)``, plus ``f * wl`` when the storms carry a still water level
+   (tide + surge at the storm peak), so depth-limited points see the level they met;
 4. push every storm of the record through that fit and run the extreme-value analysis on
    the nearshore storm peaks (annual maxima and peaks over threshold).
 
@@ -21,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 
-def _design(hs, tp, dirn, terms=("hs", "tp", "dir")):
+def _design(hs, tp, dirn, terms=("hs", "tp", "dir"), wl=None):
     hs, tp, d = (np.asarray(v, float) for v in (hs, tp, dirn))
     cols = [np.ones_like(hs)]
     if "hs" in terms:
@@ -31,6 +32,10 @@ def _design(hs, tp, dirn, terms=("hs", "tp", "dir")):
     if "dir" in terms:
         r = np.radians(d)
         cols += [np.cos(r), np.sin(r)]
+    if "wl" in terms:
+        if wl is None:
+            raise ValueError("this transfer has a water level term: give wl")
+        cols.append(np.broadcast_to(np.asarray(wl, float), hs.shape))
     return np.column_stack(cols)
 
 
@@ -43,26 +48,47 @@ class Transfer:
     r2: float
     n: int
     hs_range: tuple       # offshore Hs range of the training storms
+    wl_range: tuple = ()  # water level range of the training storms (wl term only)
+    wl_se: float = 0.0    # standard error of the wl coefficient (log units per m)
 
-    def predict(self, hs, tp, dirn):
-        return np.exp(_design(hs, tp, dirn, self.terms) @ self.coef)
+    def predict(self, hs, tp, dirn, wl=None):
+        return np.exp(_design(hs, tp, dirn, self.terms, wl) @ self.coef)
+
+    def wl_effect(self, dz: float = 0.5) -> float:
+        """Relative change of nearshore Hs (%) per ``dz`` m of water level (0 without wl term)."""
+        if "wl" not in self.terms:
+            return 0.0
+        return float(100 * (np.exp(self.coef[-1] * dz) - 1))
+
+    def wl_effect_se(self, dz: float = 0.5) -> float:
+        """Standard error of wl_effect (%), to first order."""
+        return float(100 * abs(dz) * self.wl_se * np.exp(self.coef[-1] * dz)) if "wl" in self.terms else 0.0
 
     def to_dict(self):
         return {"point": self.point, "coef": [float(c) for c in self.coef], "terms": list(self.terms),
                 "loo_sigma_log": self.sigma, "loo_rmse_pct": float(100 * (np.exp(self.sigma) - 1)),
-                "r2": self.r2, "n": self.n, "hs_range": list(self.hs_range)}
+                "r2": self.r2, "n": self.n, "hs_range": list(self.hs_range),
+                **({"wl_range": list(self.wl_range), "pct_per_0.5m": self.wl_effect(),
+                    "pct_per_0.5m_se": self.wl_effect_se()} if self.wl_range else {})}
 
 
-def fit_transfer(point, hs_off, tp_off, dir_off, hs_near, terms=("hs", "tp", "dir")) -> Transfer:
-    """Least-squares fit in log space; falls back to fewer terms with few storms."""
+def fit_transfer(point, hs_off, tp_off, dir_off, hs_near, terms=("hs", "tp", "dir"), wl=None) -> Transfer:
+    """Least-squares fit in log space; falls back to fewer terms with few storms. With
+    ``wl`` (still water level of each storm, m) a linear water level term is added."""
     hs_off, tp_off, dir_off, hs_near = (np.asarray(v, float) for v in (hs_off, tp_off, dir_off, hs_near))
+    wl = None if wl is None else np.asarray(wl, float)
     ok = np.isfinite(hs_off) & np.isfinite(tp_off) & np.isfinite(dir_off) & np.isfinite(hs_near) & (hs_near > 0)
+    if wl is not None:
+        ok &= np.isfinite(wl)
+        wl = wl[ok]
     hs_off, tp_off, dir_off, hs_near = hs_off[ok], tp_off[ok], dir_off[ok], hs_near[ok]
     n = len(hs_near)
-    terms = tuple(terms)
-    if n < 3 * (len(terms) + 2):           # keep at least ~3 storms per coefficient
+    terms = tuple(t for t in terms if t != "wl")
+    if n < 3 * (len(terms) + 2 + (wl is not None)):     # keep at least ~3 storms per coefficient
         terms = ("hs", "dir") if n >= 12 else ("hs",)
-    X = _design(hs_off, tp_off, dir_off, terms)
+    if wl is not None:
+        terms += ("wl",)
+    X = _design(hs_off, tp_off, dir_off, terms, wl)
     y = np.log(hs_near)
     coef, *_ = np.linalg.lstsq(X, y, rcond=None)
     # leave-one-out residuals via the hat matrix
@@ -71,7 +97,12 @@ def fit_transfer(point, hs_off, tp_off, dir_off, hs_near, terms=("hs", "tp", "di
     loo = res / np.clip(1 - np.diag(H), 1e-6, None)
     sigma = float(np.sqrt(np.mean(loo ** 2)))
     r2 = float(1 - np.sum(res ** 2) / max(np.sum((y - y.mean()) ** 2), 1e-12))
-    return Transfer(point, coef, terms, sigma, r2, n, (float(hs_off.min()), float(hs_off.max())))
+    se = 0.0
+    if wl is not None and n > X.shape[1]:
+        s2 = float(np.sum(res ** 2) / (n - X.shape[1]))
+        se = float(np.sqrt(s2 * np.linalg.pinv(X.T @ X)[-1, -1]))
+    return Transfer(point, coef, terms, sigma, r2, n, (float(hs_off.min()), float(hs_off.max())),
+                    () if wl is None else (float(wl.min()), float(wl.max())), se)
 
 
 def select_storms(hs, tp, dirn, n_top: int = 30, n_dir: int = 8, n_mid: int = 4,
