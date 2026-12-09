@@ -346,12 +346,30 @@ def _check_coastal(rep: RunReport, swn: P.SwnInput, tables: dict) -> None:
         hi, lo = max(left, right), min(left, right)
         ratio = lo / hi if hi > 0 else math.nan
         tr = ob.get("trans")
+        tvals = ob.get("trans_values") or []
+        tmode = ob.get("trans_mode")
+        if tr is not None:
+            tr_txt = f", transmission {tr:g}"
+            max_tr: float | None = tr
+        elif tvals:
+            tr_txt = f", {'TRANS2D' if tmode == 'trans2d' else 'TRANS1D'} Kt {min(tvals):g}-{max(tvals):g}"
+            max_tr = max(tvals)
+        elif tmode == "dam":
+            tr_txt = ", DAM formula"
+            max_tr = None
+        else:
+            tr_txt, max_tr = "", None
         detail = (f"Hs next to the line: {hi:.2f} m on the exposed side, {lo:.2f} m on the sheltered side "
-                  f"(ratio {ratio:.2f}" + (f", transmission {tr:g}" if tr is not None else "") + ")")
-        no_effect = hi > 0.05 and ratio > 0.98 and (tr is None or tr < 0.9) and not ob.get("refl")
+                  f"(ratio {ratio:.2f}{tr_txt})")
+        no_effect = hi > 0.05 and ratio > 0.98 and (max_tr is None or max_tr < 0.9) and not ob.get("refl")
+        metrics = {"hs_exposed": hi, "hs_sheltered": lo, "ratio": ratio, "line": [list(p) for p in ob["line"]]}
+        if tmode:
+            metrics["trans_mode"] = tmode
+        if tvals:
+            metrics["trans_range"] = [min(tvals), max(tvals)]
         rep.add(nm, WARN if no_effect else PASS,
                 detail + ("; the obstacle has no visible effect: check it crosses wet grid lines" if no_effect else ""),
-                {"hs_exposed": hi, "hs_sheltered": lo, "ratio": ratio, "line": [list(p) for p in ob["line"]]})
+                metrics)
     if swn.setup:
         found = False
         for t in swn.tables:

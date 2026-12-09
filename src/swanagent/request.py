@@ -44,11 +44,13 @@ Choices the builder makes (all written to ``assumptions`` so the user can see th
 """
 from __future__ import annotations
 
+import csv
 import math
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from swangen.generator import SpecError, resolve_obstacle_transmission
 
 from . import providers as PV
 
@@ -999,7 +1001,160 @@ def _line_length_m(line, spherical: bool) -> float:
     return float(np.hypot(d[:, 0], d[:, 1]).sum())
 
 
-def _obstacle(ob: dict, i: int, coords: str) -> tuple[str, dict, list[str]]:
+def _read_transmission_csv(path: str | Path, what: str) -> dict:
+    """Read a 1D (freq/period, kt) or 2D (dir, freq/period, kt) obstacle transmission CSV."""
+    p = Path(path)
+    if not p.is_file():
+        raise RequestError(f"{what}: transmission file not found: {p}")
+    rows = []
+    with p.open("r", encoding="utf-8-sig", newline="") as f:
+        for line in f:
+            st = line.strip()
+            if st and not st.startswith("#"):
+                rows.append(next(csv.reader([line])))
+    if len(rows) < 2:
+        raise RequestError(f"{what}: transmission CSV needs a header row and data rows: {p}")
+
+    hdr = [c.strip().lower() for c in rows[0]]
+    freq_cols = {"freq", "freq_hz", "frequency", "f"}
+    per_cols = {"period", "period_s", "t", "tp"}
+    dir_cols = {"dir", "dir_deg", "direction", "theta"}
+    val_cols = {"kt", "trans", "transmission", "value", "coef", "k_t"}
+
+    ci_dir = next((k for k, h in enumerate(hdr) if h in dir_cols), None)
+    ci_freq = next((k for k, h in enumerate(hdr) if h in freq_cols), None)
+    ci_per = next((k for k, h in enumerate(hdr) if h in per_cols), None)
+    ci_val = next((k for k, h in enumerate(hdr) if h in val_cols), None)
+
+    if (ci_freq is not None) == (ci_per is not None):
+        raise RequestError(f"{what}: transmission CSV must have either a freq or period column (got {rows[0]})")
+    if ci_val is None:
+        raise RequestError(f"{what}: transmission CSV needs a kt/trans/value/coef column (got {rows[0]})")
+    axis = "freq" if ci_freq is not None else "period"
+    ci_x = ci_freq if ci_freq is not None else ci_per
+
+    def _pnum(s: str, col: str, rno: int) -> float:
+        try:
+            v = float(s.strip())
+        except ValueError:
+            raise RequestError(f"{what}: {p.name} row {rno} invalid number for {col}: {s!r}") from None
+        if not math.isfinite(v):
+            raise RequestError(f"{what}: {p.name} row {rno} non-finite value for {col}")
+        return v
+
+    need = max(k for k in (ci_x, ci_val, ci_dir) if k is not None) + 1
+    if ci_dir is None:
+        xs, kts = [], []
+        for rno, r in enumerate(rows[1:], start=2):
+            if len(r) < need:
+                raise RequestError(f"{what}: {p.name} row {rno} has too few columns")
+            xs.append(_pnum(r[ci_x], axis, rno))
+            kts.append(_pnum(r[ci_val], "kt", rno))
+        return {"trans1d": {f"{axis}s": xs, "values": kts}}
+
+    grid: dict[tuple[float, float], float] = {}
+    d_set, x_set = set(), set()
+    for rno, r in enumerate(rows[1:], start=2):
+        if len(r) < need:
+            raise RequestError(f"{what}: {p.name} row {rno} has too few columns")
+        d = _pnum(r[ci_dir], "dir", rno) % 360.0
+        x = _pnum(r[ci_x], axis, rno)
+        kt = _pnum(r[ci_val], "kt", rno)
+        key = (round(d, 9), round(x, 12))
+        if key in grid:
+            raise RequestError(f"{what}: {p.name} duplicate entry at dir={d:g}, {axis}={x:g}")
+        grid[key] = kt
+        d_set.add(key[0])
+        x_set.add(key[1])
+    dirs = sorted(d_set)
+    xs = sorted(x_set)
+    mat = []
+    for d in dirs:
+        row = []
+        for x in xs:
+            if (d, x) not in grid:
+                raise RequestError(f"{what}: {p.name} 2D table missing entry at dir={d:g}, {axis}={x:g}")
+            row.append(grid[(d, x)])
+        mat.append(row)
+    return {"trans2d": {"dirs": dirs, f"{axis}s": xs, "values": mat}}
+
+
+def _prepare_spectral_transmission(tr, ob: dict, name: str, grid_spec: dict | None, set_cfg: dict | None) -> tuple[dict, str, float | None]:
+    """Normalize a non-scalar/non-Goda transmission input and resolve it against the spectral grid."""
+    if {"crest", "slope", "width", "alpha", "beta"} & set(ob):
+        raise RequestError(f"obstacle {name}: cannot combine frequency-dependent transmission with crest/slope/width/alpha/beta")
+
+    def _from_file(path, forced_kind: str | None = None) -> dict:
+        if not isinstance(path, (str, Path)):
+            raise RequestError(f"obstacle {name}: transmission.file must be a file path")
+        parsed = _read_transmission_csv(path, f"obstacle {name}")
+        if forced_kind and forced_kind not in parsed:
+            got = next(iter(parsed))
+            raise RequestError(f"obstacle {name}: transmission.{forced_kind}.file is a {got} table (expected {forced_kind})")
+        return parsed
+
+    if isinstance(tr, (list, tuple)):
+        if not tr:
+            raise RequestError(f"obstacle {name}: transmission list must not be empty")
+        if all(isinstance(el, dict) for el in tr):
+            sw_tr: dict = {"trans1d": {"table": list(tr)}}
+        elif all(isinstance(el, (list, tuple)) for el in tr):
+            sw_tr = {"trans2d": list(tr)}
+        else:
+            sw_tr = {"trans1d": list(tr)}
+    elif isinstance(tr, dict):
+        if "trans" in tr or "trans1d" in tr or "trans2d" in tr:
+            if len(tr) != 1:
+                raise RequestError(f"obstacle {name}: give only one key when using trans, trans1d, or trans2d")
+            (tk, tv), = tr.items()
+            if isinstance(tv, dict) and "file" in tv:
+                if tk == "trans":
+                    raise RequestError(f"obstacle {name}: transmission.trans does not accept file")
+                if set(tv) != {"file"}:
+                    raise RequestError(f"obstacle {name}: transmission.{tk}.file cannot be combined with other keys")
+                sw_tr = _from_file(tv["file"], tk)
+            else:
+                sw_tr = {tk: tv}
+        elif "file" in tr:
+            if set(tr) != {"file"}:
+                raise RequestError(f"obstacle {name}: transmission.file cannot be combined with other keys")
+            sw_tr = _from_file(tr["file"])
+        elif "dirs" in tr or "matrix" in tr:
+            sw_tr = {"trans2d": tr}
+        else:
+            val_key = next((k for k in ("values", "coefs", "kt") if k in tr), None)
+            if val_key and isinstance(tr[val_key], (list, tuple)) and tr[val_key] \
+                    and isinstance(tr[val_key][0], (list, tuple)):
+                sw_tr = {"trans2d": tr}
+            else:
+                sw_tr = {"trans1d": tr}
+    else:
+        raise RequestError(f"obstacle {name}: unsupported transmission {tr!r}")
+
+    if grid_spec is None:
+        raise RequestError(f"obstacle {name}: frequency-dependent transmission needs a computational spectral grid")
+    spec_for_res = {"grid": grid_spec, "set": set_cfg or {"convention": "nautical"}}
+    try:
+        kind, payload, max_kt = resolve_obstacle_transmission(sw_tr, spec_for_res, what=f"obstacle {name}")
+    except SpecError as e:
+        raise RequestError(str(e)) from None
+
+    if kind == "trans":
+        t = float(max_kt)
+        how = "blocks all waves (transmission 0)" if t == 0 else f"lets through {t:g} of the wave height"
+        return t, how, t
+    if kind == "trans1d":
+        vals = [float(v) for v in payload]
+        how = f"frequency-dependent transmission (TRANS1D, Kt {min(vals):g}-{max(vals):g} across {len(vals)} frequencies)"
+        return {"trans1d": payload}, how, max_kt
+    flat = [float(v) for row in payload for v in row]
+    how = (f"frequency- and direction-dependent transmission (TRANS2D, Kt {min(flat):g}-{max(flat):g} "
+           f"across {len(payload)}x{len(payload[0])} bins)")
+    return {"trans2d": payload}, how, max_kt
+
+
+def _obstacle(ob: dict, i: int, coords: str, grid_spec: dict | None = None, set_cfg: dict | None = None,
+              skip_grid: PV.Grid | None = None) -> tuple[str, dict, list[str]]:
     """Request obstacle -> (name, swangen obstacle, notes)."""
     if not isinstance(ob, dict):
         raise RequestError(f"obstacles[{i}] must be a mapping with at least a line")
@@ -1018,9 +1173,16 @@ def _obstacle(ob: dict, i: int, coords: str) -> tuple[str, dict, list[str]]:
         raise RequestError(f"obstacle {name}: line needs at least two corner points")
     out: dict = {"line": line, "comment": f"obstacle {name}" + (" (position estimated)" if ob.get("estimated") else "")}
     notes = []
+    if skip_grid is not None and not _crosses(line, skip_grid)[0]:
+        return name, out, notes
     tr = ob.get("transmission", "goda" if "crest" in ob else 0.0)
+    if isinstance(tr, bool):
+        raise RequestError(f"obstacle {name}: transmission must be a number (0..1), formula, or table, not bool")
+    max_tr: float | None = None
     if isinstance(tr, str):
         kind = tr.lower()
+        if kind in ("trans1d", "trans2d"):
+            raise RequestError(f"obstacle {name}: transmission {tr!r} needs coefficients, table, or CSV file")
         if "crest" not in ob:
             raise RequestError(f"obstacle {name}: transmission {tr!r} needs crest (crest elevation above datum, m)")
         if kind == "goda":
@@ -1037,20 +1199,24 @@ def _obstacle(ob: dict, i: int, coords: str) -> tuple[str, dict, list[str]]:
             how = (f"d'Angremond/Van der Meer transmission (crest {ob['crest']:g} m above datum, "
                    f"slope {ob['slope']:g} deg, crest width {ob['width']:g} m)")
         else:
-            raise RequestError(f"obstacle {name}: transmission is a number (0..1), goda or dangremond")
+            raise RequestError(f"obstacle {name}: transmission is a number (0..1), goda, dangremond, or trans1d/trans2d")
+    elif isinstance(tr, (dict, list, tuple)):
+        t_val, how, max_tr = _prepare_spectral_transmission(tr, ob, name, grid_spec, set_cfg)
+        out["transmission"] = t_val
     else:
         t = float(tr)
         if not 0 <= t <= 1:
             raise RequestError(f"obstacle {name}: transmission must be within 0..1")
         out["transmission"] = t
+        max_tr = t
         how = "blocks all waves (transmission 0)" if t == 0 else f"lets through {t:g} of the wave height"
         if "transmission" not in ob:
             how += ", the default; give transmission or crest for a low or porous structure"
     r = float(ob.get("reflection", 0.0))
     if not 0 <= r <= 1:
         raise RequestError(f"obstacle {name}: reflection must be within 0..1")
-    if isinstance(out["transmission"], float) and r ** 2 + out["transmission"] ** 2 > 1 + 1e-9:
-        raise RequestError(f"obstacle {name}: reflection^2 + transmission^2 must not exceed 1")
+    if max_tr is not None and r ** 2 + max_tr ** 2 > 1 + 1e-9:
+        raise RequestError(f"obstacle {name}: reflection^2 + max(transmission)^2 must not exceed 1")
     if r:
         out["reflection"] = {"coef": r} | ({"diffuse": ob["diffuse"]} if ob.get("diffuse") else {})
         how += f", reflects {r:g} of the wave height" + (" (diffuse)" if ob.get("diffuse") else " (specular)")
@@ -1067,13 +1233,15 @@ def _obstacle(ob: dict, i: int, coords: str) -> tuple[str, dict, list[str]]:
 
 
 def _coastal(req: dict, base: dict, g: PV.Grid, bathy, wv, tm, coords: str, dxm: float, dym: float,
-             notes: list[str], is_nest: bool) -> dict:
+             notes: list[str], is_nest: bool, grid_spec: dict | None = None,
+             set_cfg: dict | None = None) -> dict:
     """Physics additions for obstacles, wave setup and diffraction on one grid."""
     add: dict = {}
     sph = coords == "spherical"
     obs = list(base.get("obstacles") or []) + (list(req.get("obstacles") or []) if is_nest else [])
     for i, ob in enumerate(obs):
-        name, o, onotes = _obstacle(ob, i, coords)
+        name, o, onotes = _obstacle(ob, i, coords, grid_spec=grid_spec, set_cfg=set_cfg,
+                                    skip_grid=g if is_nest else None)
         some, whole = _crosses(o["line"], g)
         if not some:
             continue
@@ -1294,7 +1462,8 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         # SWAN 41.51 stops with "not recommended to use quadruplets in combination with zero wind"
         ph = dict(ph, switch_off=list(ph.get("switch_off", [])) + ["quadrupl"])
         notes.append("no wind: quadruplets switched off (SWAN 41.51 refuses them with zero wind)")
-    coastal = _coastal(req, base, g, bathy, wv, tm, coords, dxm, dym, notes, nest_file is not None)
+    coastal = _coastal(req, base, g, bathy, wv, tm, coords, dxm, dym, notes, nest_file is not None,
+                       grid_spec=spec["grid"], set_cfg=spec["set"])
     if coastal:
         if not isinstance(ph, dict):
             raise RequestError("obstacles, setup and diffraction need a physics preset or dict")

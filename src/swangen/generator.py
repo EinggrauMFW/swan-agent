@@ -14,6 +14,9 @@ SWAN test bench uses.
 """
 from __future__ import annotations
 
+import math
+import numpy as np
+
 from .keywords import COMMANDS, SUBWORDS, OFF_PROCESSES, is_abbrev, check_quantity
 
 
@@ -77,28 +80,24 @@ def comments(item) -> list:
 
 
 def _num_val(x, what: str) -> float:
-    """Validate a real number (rejecting booleans) and return its float value."""
     if isinstance(x, bool):
-        raise SpecError(f"{what}: expected a number, got boolean {x!r}")
-    R(x)
-    return float(x)
+        raise SpecError(f"{what}: expected a number, got {x!r}")
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        raise SpecError(f"{what}: expected a number, got {x!r}") from None
+    if not math.isfinite(v):
+        raise SpecError(f"{what}: expected a finite number, got {x!r}")
+    return v
 
 
 def _int_val(x, what: str) -> int:
-    """Validate an integer (rejecting booleans and non-integer floats) and return int."""
     if isinstance(x, bool):
-        raise SpecError(f"{what}: expected an integer, got boolean {x!r}")
-    if isinstance(x, float) and not x.is_integer():
-        raise SpecError(f"{what}: expected an integer, got {x}")
-    if isinstance(x, str):
-        try:
-            return int(x)
-        except ValueError:
-            raise SpecError(f"{what}: expected an integer, got {x!r}") from None
-    try:
-        return int(x)
-    except (TypeError, ValueError):
-        raise SpecError(f"{what}: expected an integer, got {x!r}") from None
+        raise SpecError(f"{what}: expected an integer, got {x!r}")
+    v = _num_val(x, what)
+    if not v.is_integer():
+        raise SpecError(f"{what}: expected an integer, got {x!r}")
+    return int(v)
 
 
 def _wrap_cmd(line: str, width: int = 180) -> list[str]:
@@ -116,6 +115,311 @@ def _wrap_cmd(line: str, width: int = 180) -> list[str]:
             cur = "     " + tok
     out.append(cur)
     return out
+
+
+def _kt_val(x, what: str) -> float:
+    """Validate a transmission coefficient within [0, 1]."""
+    v = _num_val(x, what)
+    if not math.isfinite(v) or not 0.0 <= v <= 1.0:
+        raise SpecError(f"{what}: transmission must be within 0..1 (got {v!r})")
+    return v
+
+
+def _wrap_tokens(first_line: str, tokens: list[str], width: int = 160, indent: str = "     ") -> list[str]:
+    """Pack tokens onto continuation lines ending with ' &' so each line stays <= width."""
+    lines: list[str] = []
+    cur = first_line
+    for tok in tokens:
+        if len(cur) + 1 + len(tok) + 2 <= width:
+            cur += " " + tok
+        else:
+            lines.append(cur + " &")
+            cur = indent + tok
+    lines.append(cur)
+    return lines
+
+
+def spectral_grid_bins(spec: dict) -> tuple[np.ndarray | None, np.ndarray, bool]:
+    """Return (freqs_hz_or_None, dirs_deg, is_sector) for the CGRID spectral grid."""
+    sp = (spec.get("grid") or {}).get("spectrum")
+    if not isinstance(sp, dict) or "mdc" not in sp:
+        raise SpecError("grid.spectrum with mdc is required for TRANS1D/TRANS2D")
+    mdc = _int_val(sp["mdc"], "grid.spectrum.mdc")
+    if mdc < 1:
+        raise SpecError("grid.spectrum.mdc must be positive")
+    is_sector = "sector" in sp
+    flow = _num_val(sp["flow"], "grid.spectrum.flow") if "flow" in sp else None
+    fhigh = _num_val(sp["fhigh"], "grid.spectrum.fhigh") if "fhigh" in sp else None
+    msc = _int_val(sp["msc"], "grid.spectrum.msc") if "msc" in sp else None
+    if flow is not None and flow <= 0:
+        raise SpecError("grid.spectrum.flow must be positive")
+    if fhigh is not None and fhigh <= 0:
+        raise SpecError("grid.spectrum.fhigh must be positive")
+    if msc is not None and msc < 1:
+        raise SpecError("grid.spectrum.msc must be positive")
+    if flow is not None and fhigh is not None and fhigh <= flow:
+        raise SpecError("grid.spectrum.fhigh must be greater than flow")
+
+    if flow is not None and fhigh is not None and msc is not None:
+        freqs = flow * (fhigh / flow) ** (np.arange(msc + 1) / msc)
+    elif flow is not None and msc is not None:
+        freqs = flow * (1.1 ** np.arange(msc + 1))
+    elif fhigh is not None and msc is not None:
+        freqs = (fhigh / (1.1 ** msc)) * (1.1 ** np.arange(msc + 1))
+    elif flow is not None and fhigh is not None:
+        msc = max(1, int(round(math.log(fhigh / flow) / math.log(1.1))))
+        freqs = flow * (fhigh / flow) ** (np.arange(msc + 1) / msc)
+    else:
+        freqs = None
+
+    set_cfg = spec.get("set") or {}
+    nautical = set_cfg.get("convention") == "nautical"
+    nor = _num_val(set_cfg.get("nor", 90.0), "set.nor")
+    alpc = _num_val((spec.get("grid") or {}).get("angle", 0.0), "grid.angle")
+    if is_sector:
+        sec = sp["sector"]
+        if not isinstance(sec, (list, tuple)) or len(sec) != 2:
+            raise SpecError("grid.spectrum.sector must be [dir1, dir2]")
+        d1, d2 = _num_val(sec[0], "grid.spectrum.sector[0]"), _num_val(sec[1], "grid.spectrum.sector[1]")
+        span = (d2 - d1) % 360.0
+        if abs(span) < 1e-12:
+            span = 360.0
+        n_dir = mdc + 1
+        step = span / mdc
+        dirs = (d2 - np.arange(n_dir) * step) % 360.0 if nautical else (d1 + np.arange(n_dir) * step) % 360.0
+    else:
+        cdirs = alpc + (np.arange(mdc) + 0.5) * (360.0 / mdc)
+        dirs = (180.0 + nor - cdirs) % 360.0 if nautical else cdirs % 360.0
+    return freqs, dirs, is_sector
+
+
+def _sorted_freq_table(xs, ys, axis: str, what: str) -> tuple[np.ndarray, np.ndarray]:
+    if not isinstance(xs, (list, tuple)) or not isinstance(ys, (list, tuple)) or not xs:
+        raise SpecError(f"{what}: {axis}s and values must be non-empty lists")
+    if len(xs) != len(ys):
+        raise SpecError(f"{what}: {axis}s length ({len(xs)}) must match values length ({len(ys)})")
+    pairs = []
+    for k, (x, y) in enumerate(zip(xs, ys)):
+        xv = _num_val(x, f"{what}.{axis}[{k}]")
+        if not math.isfinite(xv) or xv <= 0:
+            raise SpecError(f"{what}: {axis} must be positive (got {xv!r})")
+        f = 1.0 / xv if axis == "period" else xv
+        pairs.append((f, _kt_val(y, f"{what}.values[{k}]")))
+    pairs.sort(key=lambda p: p[0])
+    fs = np.array([p[0] for p in pairs], float)
+    vs = np.array([p[1] for p in pairs], float)
+    if fs.size > 1 and np.any(np.diff(fs) <= 1e-12):
+        raise SpecError(f"{what}: duplicate frequency/{axis} entries")
+    return fs, vs
+
+
+def _interp_1d_table(xs, ys, axis: str, freqs: np.ndarray | None, what: str) -> list[float]:
+    if freqs is None:
+        raise SpecError(f"{what}: grid.spectrum needs msc (or flow and fhigh) to interpolate frequency table")
+    fs, vs = _sorted_freq_table(xs, ys, axis, what)
+    return [round(float(v), 6) for v in np.interp(freqs, fs, vs)]
+
+
+def _interp_2d_table(dirs_in, xs, values_2d, axis: str, dirs_out: np.ndarray, freqs_out: np.ndarray | None,
+                     is_sector: bool, what: str) -> list[list[float]]:
+    if freqs_out is None:
+        raise SpecError(f"{what}: grid.spectrum needs msc (or flow and fhigh) to interpolate 2D table")
+    if not isinstance(dirs_in, (list, tuple)) or not dirs_in:
+        raise SpecError(f"{what}: dirs must be a non-empty list")
+    if not isinstance(xs, (list, tuple)) or not xs:
+        raise SpecError(f"{what}: {axis}s must be a non-empty list")
+    if not isinstance(values_2d, (list, tuple)) or len(values_2d) != len(dirs_in):
+        raise SpecError(f"{what}: values must have {len(dirs_in)} row(s) matching dirs")
+    fs, _ = _sorted_freq_table(xs, [0.0] * len(xs), axis, what)
+    raw_f = [1.0 / _num_val(x, f"{what}.{axis}") if axis == "period" else _num_val(x, f"{what}.{axis}") for x in xs]
+    order_f = np.argsort(raw_f)
+    d_vals = np.array([_num_val(d, f"{what}.dirs[{j}]") for j, d in enumerate(dirs_in)], float)
+    mat_f = np.empty((len(dirs_in), len(freqs_out)), float)
+    for j, row in enumerate(values_2d):
+        if not isinstance(row, (list, tuple)) or len(row) != len(xs):
+            raise SpecError(f"{what}: row {j} must have {len(xs)} value(s) matching {axis}s")
+        vals = np.array([_kt_val(v, f"{what}.values[{j}][{k}]") for k, v in enumerate(row)], float)
+        mat_f[j] = np.interp(freqs_out, fs, vals[order_f])
+
+    if d_vals.size == 1:
+        out = np.repeat(mat_f, len(dirs_out), axis=0)
+    else:
+        d_mod = np.mod(d_vals, 360.0)
+        order_d = np.argsort(d_mod)
+        d_sorted = d_mod[order_d]
+        if np.any(np.diff(d_sorted) < 1e-9) or (360.0 - (d_sorted[-1] - d_sorted[0]) < 1e-9):
+            raise SpecError(f"{what}: duplicate direction angles (mod 360)")
+        m_sorted = mat_f[order_d]
+        use_periodic = not is_sector
+        if is_sector:
+            mid = float(dirs_out[len(dirs_out) // 2])
+            d_rel = ((d_vals - mid + 180.0) % 360.0) - 180.0
+            if float(d_rel.max() - d_rel.min()) > 180.0:
+                use_periodic = True
+            else:
+                od = np.argsort(d_rel)
+                d_out_rel = ((dirs_out - mid + 180.0) % 360.0) - 180.0
+                out = np.column_stack([np.interp(d_out_rel, d_rel[od], mat_f[od, k])
+                                       for k in range(len(freqs_out))])
+        if use_periodic:
+            d_ext = np.r_[d_sorted[-1] - 360.0, d_sorted, d_sorted[0] + 360.0]
+            d_out_mod = np.mod(dirs_out, 360.0)
+            out = np.column_stack([
+                np.interp(d_out_mod, d_ext, np.r_[m_sorted[-1, k], m_sorted[:, k], m_sorted[0, k]])
+                for k in range(len(freqs_out))
+            ])
+    return [[round(float(v), 6) for v in row] for row in out]
+
+
+def resolve_obstacle_transmission(tr, spec: dict, what: str = "physics.obstacles[0]") -> tuple[str, object, float | None]:
+    """Validate and resolve obstacle transmission into (kind, payload, max_kt).
+
+    Returns:
+      ("trans", scalar_or_str, float_kt)
+      ("goda" | "dangremond", dict, None)
+      ("trans1d", list_of_nfreq_values, max_kt)
+      ("trans2d", list_of_ndir_rows_of_nfreq_values, max_kt)
+    """
+    if not isinstance(tr, dict):
+        return "trans", tr, _kt_val(tr, what)
+    if len(tr) != 1:
+        raise SpecError(f"{what}.transmission: give one of trans, trans1d, trans2d, goda, dangremond")
+    (kind, a), = tr.items()
+    kind = str(kind).lower()
+    if kind == "trans":
+        return "trans", a, _kt_val(a, f"{what}.transmission.trans")
+    if kind in ("goda", "dangremond"):
+        return kind, a, None
+    if kind not in ("trans1d", "trans2d"):
+        raise SpecError(f"{what}.transmission: unknown kind {kind!r}")
+
+    freqs, dirs, is_sector = spectral_grid_bins(spec)
+    n_freq = len(freqs) if freqs is not None else None
+    n_dir = len(dirs)
+    w = f"{what}.transmission.{kind}"
+
+    if kind == "trans1d":
+        if isinstance(a, (list, tuple)):
+            if not a:
+                raise SpecError(f"{w}: coefficient list must not be empty")
+            if all(isinstance(el, (list, tuple)) for el in a):
+                if any(len(el) != 2 for el in a):
+                    raise SpecError(f"{w}: table entries must be [freq, kt] pairs")
+                vals = _interp_1d_table([el[0] for el in a], [el[1] for el in a], "freq", freqs, w)
+                return "trans1d", vals, max(vals)
+            if any(isinstance(el, (list, tuple, dict)) for el in a):
+                raise SpecError(f"{w}: mix of scalar coefficients and nested items")
+            raw_vals = list(a)
+            fvals = [_kt_val(v, f"{w}[{j}]") for j, v in enumerate(raw_vals)]
+            if n_freq is not None and len(fvals) != n_freq:
+                raise SpecError(f"{w}: expected {n_freq} coefficients (msc + 1), got {len(fvals)}")
+            return "trans1d", raw_vals, max(fvals)
+        if not isinstance(a, dict):
+            raise SpecError(f"{w}: expected a coefficient list or mapping")
+        allowed = {"freqs", "periods", "values", "coefs", "kt", "table", "axis"}
+        bad = set(a) - allowed
+        if bad:
+            raise SpecError(f"{w}: unknown keys {sorted(bad)}")
+        if "freqs" in a and "periods" in a:
+            raise SpecError(f"{w}: specify freqs or periods, not both")
+        val_keys = [k for k in ("values", "coefs", "kt") if k in a]
+        if len(val_keys) > 1 or ("table" in a and (val_keys or "freqs" in a or "periods" in a)):
+            raise SpecError(f"{w}: give either table or values/coefs/kt")
+        if "table" in a:
+            tbl = a["table"]
+            if not isinstance(tbl, (list, tuple)) or not tbl:
+                raise SpecError(f"{w}.table must be a non-empty list")
+            axis = str(a.get("axis", "freq")).lower().rstrip("s")
+            if axis not in ("freq", "period"):
+                raise SpecError(f"{w}.axis must be freq or period")
+            xs, ys = [], []
+            for j, row in enumerate(tbl):
+                if isinstance(row, dict):
+                    if "freq" in row and "period" in row:
+                        raise SpecError(f"{w}.table[{j}]: give freq or period, not both")
+                    if "freq" in row:
+                        if j == 0:
+                            axis = "freq"
+                        xs.append(row["freq"])
+                    elif "period" in row:
+                        if j == 0:
+                            axis = "period"
+                        xs.append(row["period"])
+                    else:
+                        raise SpecError(f"{w}.table[{j}]: needs freq or period")
+                    vk = next((k for k in ("kt", "trans", "value", "coef") if k in row), None)
+                    if vk is None:
+                        raise SpecError(f"{w}.table[{j}]: needs kt/value/coef")
+                    ys.append(row[vk])
+                elif isinstance(row, (list, tuple)) and len(row) == 2:
+                    xs.append(row[0]); ys.append(row[1])
+                else:
+                    raise SpecError(f"{w}.table[{j}]: expected [x, kt] pair")
+            vals = _interp_1d_table(xs, ys, axis, freqs, w)
+            return "trans1d", vals, max(vals)
+        if not val_keys:
+            raise SpecError(f"{w}: specify values, coefs, kt, or table")
+        raw = a[val_keys[0]]
+        if "freqs" in a or "periods" in a:
+            axis = "period" if "periods" in a else "freq"
+            vals = _interp_1d_table(a[f"{axis}s"], raw, axis, freqs, w)
+            return "trans1d", vals, max(vals)
+        if not isinstance(raw, (list, tuple)) or not raw:
+            raise SpecError(f"{w}.{val_keys[0]} must be a non-empty list")
+        fvals = [_kt_val(v, f"{w}[{j}]") for j, v in enumerate(raw)]
+        if n_freq is not None and len(fvals) != n_freq:
+            raise SpecError(f"{w}: expected {n_freq} coefficients (msc + 1), got {len(fvals)}")
+        return "trans1d", list(raw), max(fvals)
+
+    # trans2d
+    if n_freq is None:
+        raise SpecError(f"{w}: grid.spectrum needs msc (or flow and fhigh)")
+
+    def _check_2d_direct(raw) -> tuple[list[list], float]:
+        if not isinstance(raw, (list, tuple)) or not raw:
+            raise SpecError(f"{w}: expected a non-empty 2D matrix or flat list")
+        if all(isinstance(r, (list, tuple)) for r in raw):
+            if len(raw) != n_dir:
+                raise SpecError(f"{w}: expected {n_dir} direction rows, got {len(raw)}")
+            rows_out, mx = [], 0.0
+            for j, r in enumerate(raw):
+                if len(r) != n_freq:
+                    raise SpecError(f"{w}: row {j} must have {n_freq} frequencies (msc + 1), got {len(r)}")
+                fvals = [_kt_val(v, f"{w}[{j}][{k}]") for k, v in enumerate(r)]
+                mx = max(mx, max(fvals))
+                rows_out.append(list(r))
+            return rows_out, mx
+        if any(isinstance(r, (list, tuple, dict)) for r in raw):
+            raise SpecError(f"{w}: inconsistent nesting in coefficient matrix")
+        if len(raw) != n_dir * n_freq:
+            raise SpecError(f"{w}: expected {n_dir * n_freq} coefficients ({n_dir} dirs x {n_freq} freqs), got {len(raw)}")
+        fvals = [_kt_val(v, f"{w}[{j}]") for j, v in enumerate(raw)]
+        rows_out = [list(raw[j * n_freq:(j + 1) * n_freq]) for j in range(n_dir)]
+        return rows_out, max(fvals)
+
+    if isinstance(a, (list, tuple)):
+        rows_out, mx = _check_2d_direct(a)
+        return "trans2d", rows_out, mx
+    if not isinstance(a, dict):
+        raise SpecError(f"{w}: expected a 2D coefficient matrix, flat list, or mapping")
+    allowed = {"dirs", "freqs", "periods", "values", "coefs", "kt", "matrix", "table"}
+    bad = set(a) - allowed
+    if bad:
+        raise SpecError(f"{w}: unknown keys {sorted(bad)}")
+    if "freqs" in a and "periods" in a:
+        raise SpecError(f"{w}: specify freqs or periods, not both")
+    val_keys = [k for k in ("values", "coefs", "kt", "matrix", "table") if k in a]
+    if len(val_keys) != 1:
+        raise SpecError(f"{w}: specify exactly one of values, coefs, kt, matrix, or table")
+    raw = a[val_keys[0]]
+    if "dirs" in a or "freqs" in a or "periods" in a:
+        if "dirs" not in a or ("freqs" not in a and "periods" not in a):
+            raise SpecError(f"{w}: 2D table needs both dirs and freqs (or periods)")
+        axis = "period" if "periods" in a else "freq"
+        rows_out = _interp_2d_table(a["dirs"], a[f"{axis}s"], raw, axis, dirs, freqs, is_sector, w)
+        return "trans2d", rows_out, max(v for r in rows_out for v in r)
+    rows_out, mx = _check_2d_direct(raw)
+    return "trans2d", rows_out, mx
 
 
 class Generator:
@@ -809,7 +1113,8 @@ class Generator:
         return cmts + [" ".join(words)]
 
     def obstacle(self, ob: dict, i: int) -> list:
-        """OBSTACLE command (manual 4.5.4): transmission, reflection, freeboard, LINE."""
+        """OBSTACLE command (manual 4.5.4): transmission (TRANSM/TRANS1D/TRANS2D/DAM),
+        reflection, freeboard, LINE."""
         if not isinstance(ob, dict):
             raise SpecError(f"physics.obstacles[{i}] must be a mapping")
         bad = set(ob) - {"transmission", "reflection", "freeboard", "line", "comment"}
@@ -818,64 +1123,74 @@ class Generator:
         line = ob.get("line") or []
         if len(line) < 2 or any(len(p) != 2 for p in line):
             raise SpecError(f"physics.obstacles[{i}].line needs at least two [x, y] corner points")
-        w = [self.kw("OBSTACLE")]
         tr = ob.get("transmission", 0.0)
-        if isinstance(tr, dict):
-            if len(tr) != 1:
-                raise SpecError(f"physics.obstacles[{i}].transmission: give one of trans, goda, dangremond")
-            (kind, a), = tr.items()
-            kind = kind.lower()
-            if kind == "trans":
-                w += ["TRANSM", R(a)]
-                trc = float(a)
-            elif kind == "goda":
-                a = a if isinstance(a, dict) else {"hgt": a}
-                w += ["DAM", "GODA", R(a["hgt"])]
-                if "alpha" in a or "beta" in a:
-                    w += [R(a.get("alpha", 2.6)), R(a.get("beta", 0.15))]
-                trc = None
-            elif kind == "dangremond":
-                try:
-                    w += ["DAM", "DANGREMOND", R(a["hgt"]), R(a["slope"]), R(a["bk"])]
-                except (KeyError, TypeError):
-                    raise SpecError("transmission.dangremond needs hgt, slope (deg) and bk (crest width)") from None
-                trc = None
-            else:
-                raise SpecError(f"physics.obstacles[{i}].transmission: unknown kind {kind!r}")
-        else:
-            w += ["TRANSM", R(tr)]
-            trc = float(tr)
-        if trc is not None and not 0 <= trc <= 1:
-            raise SpecError(f"physics.obstacles[{i}]: transmission must be within 0..1")
+        kind, payload, trc = resolve_obstacle_transmission(tr, self.spec, f"physics.obstacles[{i}]")
+        w = [self.kw("OBSTACLE")]
+        trans2d_rows = None
+        if kind == "trans":
+            w += ["TRANSM", R(payload)]
+        elif kind == "goda":
+            a = payload if isinstance(payload, dict) else {"hgt": payload}
+            w += ["DAM", "GODA", R(a["hgt"])]
+            if "alpha" in a or "beta" in a:
+                w += [R(a.get("alpha", 2.6)), R(a.get("beta", 0.15))]
+        elif kind == "dangremond":
+            a = payload
+            try:
+                w += ["DAM", "DANGREMOND", R(a["hgt"]), R(a["slope"]), R(a["bk"])]
+            except (KeyError, TypeError):
+                raise SpecError("transmission.dangremond needs hgt, slope (deg) and bk (crest width)") from None
+        elif kind == "trans1d":
+            w += ["TRANS1D"] + [R(v) for v in payload]
+        else:  # trans2d
+            trans2d_rows = [[R(v) for v in row] for row in payload]
+
+        tail: list[str] = []
         rf = ob.get("reflection")
         if rf not in (None, 0, 0.0, False):
             rf = rf if isinstance(rf, dict) else {"coef": rf}
-            c = float(rf.get("coef", 1.0))
+            c = _num_val(rf.get("coef", 1.0), f"physics.obstacles[{i}].reflection")
             if not 0 <= c <= 1:
                 raise SpecError(f"physics.obstacles[{i}]: reflection must be within 0..1")
             if trc is not None and c ** 2 + trc ** 2 > 1 + 1e-9:
                 raise SpecError(f"physics.obstacles[{i}]: reflection^2 + transmission^2 must be <= 1")
             sp = (self.spec.get("grid") or {}).get("spectrum") or {}
-            if sp and not sp.get("circle", False):
+            if sp and ("sector" in sp or ("circle" in sp and not sp["circle"])):
                 raise SpecError("obstacle reflection needs a full-circle spectrum (CIRCLE)")
-            w += ["REFL", R(c)]
+            tail += ["REFL", R(c)]
             if rf.get("diffuse") not in (None, False):
-                w += ["RDIFF", R(1 if rf["diffuse"] is True else rf["diffuse"])]
+                tail += ["RDIFF", R(1 if rf["diffuse"] is True else rf["diffuse"])]
         fb = ob.get("freeboard")
         if fb:
-            w += ["FREEBOARD", R(fb["hgt"]), R(fb.get("gammat", 1.0)), R(fb.get("gammar", 1.0))]
+            if kind in ("trans1d", "trans2d"):
+                self.warnings.append(
+                    f"physics.obstacles[{i}]: freeboard dependent factors cannot be applied to "
+                    f"nonconstant ({kind.upper()}) transmission"
+                )
+            tail += ["FREEBOARD", R(fb["hgt"]), R(fb.get("gammat", 1.0)), R(fb.get("gammar", 1.0))]
             if fb.get("quay"):
-                w.append("QUAY")
-        w.append("LINE")
+                tail.append("QUAY")
+
         lines = comments(ob)
         pts = [f"{R(x)} {R(y)}" for x, y in line]
-        head = " ".join(w)
-        # one corner per continuation line keeps long polylines under SWAN's line length
-        if len(pts) <= 3:
-            lines.append(head + " " + " ".join(pts))
+        if kind == "trans1d":
+            all_toks = w[1:] + tail + ["LINE"] + [tok for p in pts for tok in p.split()]
+            lines.extend(_wrap_tokens(w[0], all_toks, width=160))
+        elif kind == "trans2d":
+            lines.append(f"{self.kw('OBSTACLE')} TRANS2D &")
+            for row_toks in trans2d_rows:
+                wrapped = _wrap_tokens("     " + row_toks[0], row_toks[1:], width=160)
+                lines.extend(wrapped[:-1] + [wrapped[-1] + " &"])
+            tail_toks = tail + ["LINE"] + [tok for p in pts for tok in p.split()]
+            lines.extend(_wrap_tokens("     " + tail_toks[0], tail_toks[1:], width=160))
         else:
-            lines.append(head + " " + pts[0] + " &")
-            lines += [f"     {p} &" for p in pts[1:-1]] + [f"     {pts[-1]}"]
+            head = " ".join(w + tail + ["LINE"])
+            # one corner per continuation line keeps long polylines under SWAN's line length
+            if len(pts) <= 3:
+                lines.append(head + " " + " ".join(pts))
+            else:
+                lines.append(head + " " + pts[0] + " &")
+                lines += [f"     {p} &" for p in pts[1:-1]] + [f"     {pts[-1]}"]
         return lines
 
     # -- (f) numerics -------------------------------------------------------

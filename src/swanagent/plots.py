@@ -561,9 +561,89 @@ def plot_obstacles_zoom(run: Run, m: MapData, out, k="peak", nests=()):
     _setup_xy_axes(ax, run, sub.x, sub.y)
     fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label("Hs (m)")
     est = any(o.get("estimated") for o in run.obstacles)
+    has_td = any(o.get("trans_mode") in ("trans1d", "trans2d") for o in run.obstacles)
     ax.set_title("Waves around the obstacles" + (f"\n{_tlabel(m.times[k])}" if m.times else ""), loc="left")
     ax.text(0.0, -0.1, "black lines: obstacles" + ("; dashed: position estimated, not surveyed" if est else "")
-            + "; arrows: direction waves travel", transform=ax.transAxes, fontsize=7, color="#555555", va="top")
+            + "; arrows: direction waves travel"
+            + ("; see obstacles_transmission.png for Kt(f, dir)" if has_td else ""),
+            transform=ax.transAxes, fontsize=7, color="#555555", va="top")
+    return _save(fig, out)
+
+
+def plot_obstacle_transmission(run: Run, out) -> Path:
+    """Plot frequency-dependent (TRANS1D) and 2D (TRANS2D) obstacle transmission Kt."""
+    obs_1d = [o for o in run.obstacles if o.get("trans_mode") == "trans1d" and o.get("trans_values")]
+    obs_2d = [o for o in run.obstacles if o.get("trans_mode") == "trans2d" and o.get("trans_values")]
+    if not (obs_1d or obs_2d):
+        raise ValueError("no TRANS1D/TRANS2D obstacles to plot")
+
+    freqs = dirs = None
+    cgrid = getattr(run.swn, "cgrid", None)
+    if cgrid and "spectrum" in cgrid:
+        try:
+            from swangen.generator import SpecError, spectral_grid_bins
+            spec = {"grid": cgrid, "set": {"convention": "nautical" if run.swn.nautical else "cartesian",
+                                           "nor": getattr(run.swn, "nor", 90.0)}}
+            freqs, dirs, _ = spectral_grid_bins(spec)
+        except SpecError:
+            freqs = dirs = None
+
+    plt = _mpl()
+    n_panels = (1 if obs_1d else 0) + len(obs_2d)
+    fig, axes = plt.subplots(n_panels, 1, figsize=(7.6, max(4.0, 3.6 * n_panels)), squeeze=False)
+    ax_idx = 0
+
+    if obs_1d:
+        ax = axes[ax_idx, 0]
+        ax_idx += 1
+        all_match = freqs is not None and all(len(o["trans_values"]) == len(freqs) for o in obs_1d)
+        for o in obs_1d:
+            vals = np.asarray(o["trans_values"], float)
+            x = freqs if all_match else np.arange(1, len(vals) + 1)
+            ax.plot(x, vals, "o-", markersize=3, linewidth=1.6,
+                    label=f"{o.get('name', 'obstacle')} (Kt {vals.min():g}-{vals.max():g})")
+        if all_match and freqs.max() / max(freqs.min(), 1e-9) > 3:
+            ax.set_xscale("log")
+        ax.set_ylim(-0.04, 1.06)
+        ax.set_xlabel("Frequency [Hz]" if all_match else "Frequency bin")
+        ax.set_ylabel("Transmission Kt")
+        ax.set_title("Frequency-dependent obstacle transmission (TRANS1D)", loc="left")
+        ax.grid(True, alpha=0.3)
+        ax.legend(fontsize=8)
+
+    for o in obs_2d:
+        ax = axes[ax_idx, 0]
+        ax_idx += 1
+        vals = np.asarray(o["trans_values"], float)
+        if freqs is not None and dirs is not None and len(vals) == len(dirs) * len(freqs):
+            n_dir, n_freq, f_ax, d_ax = len(dirs), len(freqs), freqs, dirs
+        elif dirs is not None and len(vals) % len(dirs) == 0:
+            n_dir = len(dirs)
+            n_freq = len(vals) // n_dir
+            f_ax = freqs if (freqs is not None and len(freqs) == n_freq) else None
+            d_ax = dirs
+        elif freqs is not None and len(vals) % len(freqs) == 0:
+            n_freq = len(freqs)
+            n_dir = len(vals) // n_freq
+            f_ax, d_ax = freqs, None
+        else:
+            n_dir, n_freq, f_ax, d_ax = 1, len(vals), None, None
+
+        mat = vals.reshape(n_dir, n_freq)
+        im = ax.imshow(mat, aspect="auto", origin="lower", vmin=0.0, vmax=1.0, cmap="viridis")
+        xt = np.linspace(0, n_freq - 1, min(6, n_freq), dtype=int)
+        yt = np.linspace(0, n_dir - 1, min(7, n_dir), dtype=int)
+        ax.set_xticks(xt)
+        ax.set_xticklabels([f"{f_ax[j]:.3g}" if f_ax is not None else str(int(j) + 1) for j in xt], fontsize=8)
+        ax.set_yticks(yt)
+        ax.set_yticklabels([f"{d_ax[j]:.0f}\N{DEGREE SIGN}" if d_ax is not None else str(int(j) + 1) for j in yt], fontsize=8)
+        ax.set_xlabel("Frequency [Hz]" if f_ax is not None else "Frequency bin")
+        d_kind = "coming-from" if getattr(run.swn, "nautical", False) else "cartesian"
+        ax.set_ylabel(f"Direction [{d_kind} deg]" if d_ax is not None else "Direction bin")
+        ax.set_title(f"{o.get('name', 'obstacle')} — TRANS2D Kt(f, dir) [{mat.min():g}-{mat.max():g}]", loc="left")
+        fig.colorbar(im, ax=ax, label="Transmission Kt")
+
+    fig.tight_layout()
     return _save(fig, out)
 
 
@@ -1045,6 +1125,8 @@ def plot_run(folder, outdir=None, *, animate=True, three_d=True, nested=True, lo
             safe(plot_setup_map, run, m, outdir / "setup_map.png")
         if run.obstacles:
             safe(plot_obstacles_zoom, run, m, outdir / "obstacles_zoom.png")
+            if any(o.get("trans_mode") in ("trans1d", "trans2d") and o.get("trans_values") for o in run.obstacles):
+                safe(plot_obstacle_transmission, run, outdir / "obstacles_transmission.png")
         if len(m.times) > 1:
             safe(plot_map, run, m, "max", outdir / "hs_map_max.png")
             if animate:

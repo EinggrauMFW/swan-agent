@@ -112,9 +112,10 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   `false` on a nest to disable) and add `DISVEG`/`NPLANTS`, `DISMUD`, and
   `AICE`/`HICE`/`DISICE` to tables.
 - **Breakwaters, diffraction, setup**:
-  - Add `obstacles` (transmission `0..1`, `goda`, or `dangremond` with `crest`
-    and `reflection`) and `diffraction: true` on the harbour-resolving grid
-    (cells `L/10` to `L/5`).
+  - Add `obstacles` (transmission `0..1`, `goda` / `dangremond` with `crest`,
+    frequency-dependent `TRANS1D` `{freqs|periods, values|table|file}`, or 2D
+    `TRANS2D` `{dirs, freqs|periods, values|file}`, plus `reflection`) and
+    `diffraction: true` on the harbour-resolving grid (cells `L/10` to `L/5`).
   - Mark any map-traced or guessed obstacle geometry/crest with
     `estimated: true` and a `note`, and state it clearly to the user.
   - Wave setup (`setup: true`) works on Cartesian grids only (not spherical).
@@ -157,7 +158,8 @@ Inspect every image you plan to reference before replying:
   `hs_animation.gif`).
 - Swell vs wind sea / sheltering: `spectra_polar.png`, `spectrogram.png`.
 - Beach profile / breaking / setup: `transect_<name>.png`, `setup_map.png`.
-- Breakwaters: `obstacles_zoom.png` and `obstacle:<name>` lines in `report.txt`.
+- Breakwaters: `obstacles_zoom.png`, `obstacles_transmission.png` (for `TRANS1D/2D`),
+  and `obstacle:<name>` lines in `report.txt`.
 
 Redraw figures anytime with `python -m swanagent plot RUNDIR` (or re-print a
 report with `python -m swanagent summary RUNDIR`). For accuracy scoring against
@@ -224,7 +226,6 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
   `swancheck check RUN_DIR --case NAME [--ref REF_DIR]` (or
   `python -m swancheck ...`) to verify a run against SWAN test-bench references.
 - **Not supported by the request format**: wave setup on
-  lon/lat grids, frequency-dependent obstacle transmission (`TRANS1D/2D`),
-  rotated/curvilinear nests, and maps
+  lon/lat grids, rotated/curvilinear nests, and maps
   of unstructured meshes. If asked for one, state the limit and offer the
   closest supported alternative, a direct `swangen` spec, or a raw `.swn` file.
