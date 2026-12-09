@@ -132,7 +132,13 @@ top-level settings unless overridden or set to `false`):
   plus optional spatial `zones` (`box`/`polygon`), 2D/3D netCDF `grid`, or SWAN `file` (`INPGRID NPLANTS`).
   Tables gain `DISVEG` (`+ NPLANTS` when gridded).
 - `mud:` `{layer, rhom, viscm}` (`Ng 2000`), or spatial `zones`, `grid`, `file` (`INPGRID MUDLAYER`).
-  Tables gain `DISMUD`.
+  Tables gain `DISMUD`. A constant or zoned layer is capped at `max_fraction` (default 0.5) x the water
+  depth at the lowest water level, because SWAN's mud model blows up (Hs = 0 everywhere) when the mud
+  is much thicker than the water; the report lists how many points were capped.
+- Mangrove zones: `python -m swanagent.fetch landcover --bbox ... --kind mangrove -o mangroves.geojson`
+  (Overture Maps land_cover = ESA WorldCover, no key; needs the `landcover` extra), then
+  `vegetation: {..., zones: [{polygon: mangroves.geojson, nstems: N}]}`. Example:
+  `examples/demak_mangrove.yaml` (Demak, Central Java: Java Sea wind sea, mangroves, mud, tide).
 - `ice:` `{aice, hice, method: r19|d15|m18|r21b}` (plus `coeffs`/`chf`/`npf`, `icewind: 0|1`),
   or spatial `grid` (2D/3D netCDF), per-field `{grid}`/`{file}`, or `zones` (`INPGRID AICE`/`HICE`).
   Tables gain `AICE`, `HICE`, `DISICE`.
@@ -146,7 +152,7 @@ top-level settings unless overridden or set to `false`):
   a request with `waves: {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}`
   (or `waves: {ww3: data/ww3.nc, spacing: 0.25, sides: [S, E, W]}` for a WAVEWATCH III NetCDF or
   ASCII transfer file), then
-  `python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --param-run RUN_A --spectra-run RUN_B -o out/`
+  `python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --bbox LON0 LAT0 LON1 LAT1 --param-run RUN_A --spectra-run RUN_B -o out/`
 - **Needs:** for ERA5 spectra, your own free Copernicus CDS key, kept in `~/.cdsapirc`
   (`%USERPROFILE%\.cdsapirc` on Windows) or the `CDSAPI_KEY` environment variable; never paste
   it in chat. Set it up at https://cds.climate.copernicus.eu/how-to-api. `pip install ".[spectra]"`.
@@ -185,7 +191,8 @@ top-level settings unless overridden or set to `false`):
 Global depth grids miss dredged basins, channels and where a mole ends. On a fine nest:
 `bathymetry: {esri: ..., resample: 0.00003, edits: [...]}` with polygon edits (`fill`,
 set a `depth`, deepen to at least with `mode: min`) and a `land:` file from
-`python -m swanagent.fetch osm-land --bbox ... -o land.geojson` (OpenStreetMap coastline).
+`python -m swanagent.fetch osm-land --bbox ... -o land.geojson` (OpenStreetMap coastline; or
+`fetch landcover --kind ...` for Overture land-cover polygons when the OSM API is blocked).
 Each edit is listed in the report.
 
 Check of the method on synthetic cases: `python scripts/validate_coastal.py -o runs/coastal`

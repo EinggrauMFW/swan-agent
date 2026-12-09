@@ -364,9 +364,9 @@ folders (e.g. consecutive months) are scored together. Details: [docs/validation
 
 #### Data downloads
 
-`python -m swanagent.fetch era5|era5-record|gmrt|tide|altimetry|osm-land` downloads the open
+`python -m swanagent.fetch era5|era5-record|gmrt|tide|altimetry|osm-land|landcover` downloads the open
 data a request needs (ERA5 from ARCO on Google Cloud, GMRT, NOAA STOFS and IMOS altimetry
-on AWS, the OpenStreetMap coastline), no keys. `fetch era5-spectra` gets ERA5 2D wave
+on AWS, the OpenStreetMap coastline, Overture Maps land cover such as mangroves on AWS), no keys. `fetch era5-spectra` gets ERA5 2D wave
 spectra from the Copernicus CDS and needs your own free CDS key in `~/.cdsapirc`
 (`%USERPROFILE%\.cdsapirc` on Windows) or the `CDSAPI_KEY` environment variable; see
 <https://cds.climate.copernicus.eu/how-to-api>. CDS requests queue for an hour or more, and

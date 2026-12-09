@@ -172,7 +172,7 @@ Remember: **high grid resolution alone does not guarantee an accurate model.**
 - [ ] **Key A/B sensitivity runs (where relevant):**
   - Tide vs no-tide: `python scripts/compare_tide.py RUN_NOTIDE RUN_TIDE -o out/`
   - With vs without breakwaters (and crest-height sensitivity): `python scripts/compare_obstacles.py RUN_NOOBST/<grid> RUN_OBST/<grid> -o out/`
-  - Parametric vs ERA5 2D spectra: `python scripts/compare_spectra.py --era5 ... --spectra ... --param-run ... --spectra-run ... -o out/`
+  - Parametric vs ERA5 2D spectra: `python scripts/compare_spectra.py --era5 ... --spectra ... --bbox ... --param-run ... --spectra-run ... -o out/`
 - [ ] **Document assumptions, provenance & caveats in the final deliverable:**
   - Archive source-data versions, scripts, SWAN version, and datum transformations for reproducibility.
   - Include all `assumption:` lines from `report.txt`.

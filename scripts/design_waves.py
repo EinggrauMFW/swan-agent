@@ -64,6 +64,23 @@ def load_record(folder, lon, lat, var="hs"):
     return np.concatenate(t).astype("datetime64[h]"), np.concatenate(x).astype(float), cell
 
 
+def template_bbox_gmrt(tmpl: dict, bbox: str | None, gmrt: str | None) -> tuple[str, str]:
+    """Fetch box and GMRT file name: given values win, else taken from the template (its
+    lon/lat domain and its bathymetry esri file), so a new site never inherits another's box."""
+    if not bbox:
+        dom = tmpl.get("domain") or {}
+        if tmpl.get("coordinates") != "spherical" or "origin" not in dom or "length" not in dom:
+            raise SystemExit("--bbox LON0 LAT0 LON1 LAT1 is needed (the template has no lon/lat domain)")
+        (x0, y0), (lx, ly) = dom["origin"], dom["length"]
+        bbox = f"{x0:g} {y0:g} {x0 + lx:g} {y0 + ly:g}"
+    if gmrt is None:
+        b = tmpl.get("bathymetry") or {}
+        e = b.get("esri") if isinstance(b, dict) else None
+        e = e.get("path") if isinstance(e, dict) else e
+        gmrt = Path(str(e)).name if e else ""
+    return bbox, gmrt
+
+
 def offshore(a):
     out = Path(a.out); res_dir = out / "results"; res_dir.mkdir(parents=True, exist_ok=True)
     t, hs, (ci, cj, clat, clon) = load_record(a.record, a.lon, a.lat)
@@ -87,6 +104,7 @@ def offshore(a):
     sel = TR.select_storms(hs[pk], tp, dr, a.n_top, a.n_dir, a.n_mid)
     tmpl = yaml.safe_load(open(a.template))
     tmpl_dir = Path(a.template).resolve().parent
+    a.bbox, a.gmrt = template_bbox_gmrt(tmpl, a.bbox, a.gmrt)
     # plain command lines (no shell variables), so they run as they are in PowerShell, cmd or bash
     reqs, fetch = [], ["# ERA5 for every storm window (into data/, which the requests read as ../data)"]
     if a.gmrt:
@@ -458,8 +476,10 @@ def main(argv=None):
     p = sub.add_parser("offshore")
     p.add_argument("record"); p.add_argument("--lon", type=float, required=True); p.add_argument("--lat", type=float, required=True)
     p.add_argument("--template", required=True); p.add_argument("-o", "--out", required=True)
-    p.add_argument("--bbox", default="105.8 -7.7 106.9 -6.8", help="ERA5/GMRT box of the SWAN grid")
-    p.add_argument("--gmrt", default="gmrt_pelabuhanratu.asc", help="GMRT file name the template reads ('' = none)")
+    p.add_argument("--bbox", default=None, help="ERA5/GMRT box of the SWAN grid, 'LON0 LAT0 LON1 LAT1' "
+                   "(default: the template's lon/lat domain)")
+    p.add_argument("--gmrt", default=None, help="GMRT file name the template reads ('' = none; default: the "
+                   "template's bathymetry esri file)")
     p.add_argument("--rate", type=float, default=3.0, help="storms per year for the GPD threshold")
     p.add_argument("--gap", type=float, default=48.0, help="hours between independent storms")
     p.add_argument("--n-top", type=int, default=30); p.add_argument("--n-dir", type=int, default=8)
