@@ -199,6 +199,12 @@ def test_gebco_errors_and_resolve_paths(tmp_path):
     with pytest.raises(RQ.RequestError, match="does not cover"):
         RQ.build(req, tmp_path / "o1")
 
+    # GEBCO is lon/lat: a Cartesian (metres) request is refused with a clear message
+    cart = dict(req, coordinates="cartesian",
+                domain={"origin": [0, 0], "length": [20000, 20000], "resolution": 1000})
+    with pytest.raises(RQ.RequestError, match="set coordinates: spherical"):
+        RQ.build(cart, tmp_path / "o1c")
+
     # Unknown nested key
     with pytest.raises(RQ.RequestError, match="unknown keys"):
         RQ.build(dict(req, bathymetry={"gebco": {"path": str(nc), "foo": 1}}), tmp_path / "o2")

@@ -832,6 +832,16 @@ WW3_SPEC_NAMES = ("efth", "Efth", "spec", "spectrum", "wave_spectrum", "variance
 _WW3_NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?")
 
 
+def _first_valid_along(da, dim: str):
+    """First non-NaN value along ``dim`` (station positions repeated per time in ww3_ounp
+    files). Plain numpy, so it needs no bottleneck (xarray's ffill does)."""
+    vals = np.moveaxis(np.asarray(da.values, float), da.get_axis_num(dim), 0)
+    ok = np.isfinite(vals)
+    first = np.where(ok.any(axis=0), ok.argmax(axis=0), 0)
+    out = np.take_along_axis(vals, first[None, ...], axis=0)[0]
+    return da.isel({dim: 0}).copy(data=out)
+
+
 def _dir_widths(dirs: np.ndarray) -> np.ndarray:
     d = np.asarray(dirs, float) % 360.0
     if len(d) < 2:
@@ -1129,9 +1139,9 @@ class WW3Spectra(Boundary):
                 if xda is None or yda is None:
                     raise ValueError(f"{path}: station WW3 file needs longitude/latitude (or x/y) coordinates")
                 if tn and tn in xda.dims:
-                    xda = xda.ffill(tn).bfill(tn).isel({tn: 0})
+                    xda = _first_valid_along(xda, tn)
                 if tn and tn in yda.dims:
-                    yda = yda.ffill(tn).bfill(tn).isel({tn: 0})
+                    yda = _first_valid_along(yda, tn)
                 lons = np.asarray(xda.values, float).reshape(-1)
                 lats = np.asarray(yda.values, float).reshape(-1)
                 is_sph = _is_deg(xname, xda) or _is_deg(yname, yda)
