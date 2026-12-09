@@ -289,8 +289,24 @@ def test_fetch_cds_gives_up_but_keeps_jobs(tmp_path):
     c.submit = lambda coll, req, c=c: c.remotes.setdefault(req["date"], _FakeRemote(req["date"], req, ["accepted"]))
     with pytest.raises(E5.StillQueued, match="run again later"):
         E5.fetch_cds(bbox, "2024-03-08T00:00", "2024-03-14T00:00", tmp_path / "s.grib", step_h=3,
-                     client=c, poll_s=0, max_wait_min=0, max_queued=2, log=lambda *a: None)
-    assert len(c.remotes) == 2                                       # never more than 2 waiting
+                     client=c, poll_s=0, max_wait_min=0, log=lambda *a: None)
+    assert len(c.remotes) == 1                                       # one waiting at a time (CDS limit)
+
+
+def test_fetch_cds_waits_for_other_queued_jobs(tmp_path):
+    """An unrelated queued request of the same dataset holds the only slot: submit nothing
+    until it is gone; a rejected job is not resubmitted in the same round."""
+    bbox = (105.8, -7.7, 106.9, -6.8)
+    other = _FakeRemote("other", dict(E5.cds_request(bbox, *E5.cds_days("2024-03-08", "2024-03-08T23:00")[0]),
+                                      time="00:00:00"), ["running", "running", "successful"])
+    c = _FakeClient([other])
+    c.get_jobs = lambda limit=None, status=None: type("J", (), {"request_ids": ["other"] if status == "running" else []})()
+    logs = []
+    out = E5.fetch_cds(bbox, "2024-03-08T00:00", "2024-03-14T00:00", tmp_path / "s.grib", step_h=3,
+                       client=c, poll_s=0, log=logs.append)
+    assert any("hold queue slots" in m for m in logs)
+    assert c.submitted == ["2024-03-08/to/2024-03-10", "2024-03-11/to/2024-03-13", "2024-03-14"]
+    assert out.exists()
 
 
 def test_canon_matches_cds_echo():
