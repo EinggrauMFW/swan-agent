@@ -350,6 +350,31 @@ class Bathymetry:
     def depth_at(self, x, y):  # for boundary-side selection and sanity checks
         raise NotImplementedError
 
+    def min_depth_around(self, x, y):
+        """Shallowest depth SWAN can see at (x, y): bathymetry written on its own grid is
+        interpolated bilinearly by SWAN, so the depth at a computational node can be as shallow
+        as the shallowest of the four source nodes around it. Gridded bathymetry written on the
+        computational grid itself has no such gap, so the default is depth_at."""
+        return self.depth_at(x, y)
+
+
+def _corner_min(xax, yax, depth, x, y):
+    """Min of the four nodes of the regular (yax, xax) grid cell around each (x, y); NaN = dry.
+
+    Axes must be ascending. Points outside the grid use the edge cell."""
+    xax = np.asarray(xax, float)
+    yax = np.asarray(yax, float)
+    d = np.where(np.isfinite(depth), depth, -99.0)
+    xv = np.asarray(x, float)
+    yv = np.asarray(y, float)
+    j1 = np.clip(np.searchsorted(xax, xv, side="right"), 1, max(len(xax) - 1, 1))
+    i1 = np.clip(np.searchsorted(yax, yv, side="right"), 1, max(len(yax) - 1, 1))
+    j0 = np.clip(j1 - 1, 0, len(xax) - 1)
+    i0 = np.clip(i1 - 1, 0, len(yax) - 1)
+    j1 = np.clip(j1, 0, len(xax) - 1)
+    i1 = np.clip(i1, 0, len(yax) - 1)
+    return np.minimum(np.minimum(d[i0, j0], d[i0, j1]), np.minimum(d[i1, j0], d[i1, j1]))
+
 
 class _GriddedBathy(Bathymetry):
     def field(self, grid: Grid) -> np.ndarray:            # shape (my+1, mx+1), rows south->north
@@ -429,6 +454,19 @@ class BottomFile(Bathymetry):
         i = np.clip(np.rint((np.asarray(y) - self.origin[1]) / dy).astype(int), 0, my)
         j = np.clip(np.rint((np.asarray(x) - self.origin[0]) / dx).astype(int), 0, mx)
         return a[i, j]
+
+    def min_depth_around(self, x, y):
+        vals = np.loadtxt(self.file, skiprows=self.nhedf).ravel() * self.fac
+        mx, my = self.cells
+        a = vals.reshape(my + 1, mx + 1)
+        if self.idla == 1:                                  # upper-left first
+            a = a[::-1]
+        if self.exception is not None:
+            a = np.where(a == self.exception * self.fac, np.nan, a)
+        dx, dy = self.spacing
+        xax = self.origin[0] + dx * np.arange(mx + 1)
+        yax = self.origin[1] + dy * np.arange(my + 1)
+        return _corner_min(xax, yax, a, x, y)
 
 
 # GEBCO is implemented below after ElevationGrid.
@@ -1914,6 +1952,11 @@ class ElevationGrid(Bathymetry):
         j = np.clip(np.searchsorted(self.lon, np.asarray(x)), 0, len(self.lon) - 1)
         return -self.elev[i, j]
 
+    def min_depth_around(self, x, y):
+        # The grid SWAN reads is the written one (every stride-th point), so use that.
+        s = self.stride
+        return _corner_min(self.lon[::s], self.lat[::s], -self.elev[::s, ::s], x, y)
+
 
 GEBCO_ELEV_NAMES = ("elevation", "z", "elev", "topo", "Band1", "bathymetry")
 GEBCO_TID_NAMES = ("tid", "TID", "source_type", "type_identifier")
@@ -2162,6 +2205,10 @@ class GEBCO(ElevationGrid):
         i = _nearest_index(self.lat, y)
         j = _nearest_index(self.lon, x)
         return -self.elev[i, j]
+
+    def min_depth_around(self, x, y):
+        self.load(self.grid)
+        return super().min_depth_around(x, y)
 
 
 def _swan_time(t) -> str:

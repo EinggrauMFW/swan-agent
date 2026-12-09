@@ -71,14 +71,20 @@ Model behaviour (all found in tests; the builder works around each one):
 - **`MUD` (Ng 2000) breaks when the mud is thicker than the water.** For long waves
   k_mud ~ k (1 - (rho_w/rho_m) d_m / 2h): a 0.3 m layer turns k negative below ~0.1 m depth,
   NaN spreads and the grid ends with Hs = 0 (Demak nest). The builder caps a constant or
-  zoned layer at `mud.max_fraction` (0.5) x the shallowest depth within one cell of each node
-  at the lowest water level (SWAN's bilinear bottom is shallower than the nearest source node
-  near the shore; a per-node cap still zeroed the Demak nest). Demak test hour: mud 0.3 m
-  takes 70-75% of Hs at the 2 m points, so the layer and viscosity matter a lot.
-  **Open:** even with the neighbour cap the 6-day Demak nest went NaN over every mud cell at
-  hour 11 (26 Jan 11 UTC, rising tide); k and dissipation from Ng's dispersion stay positive
-  at those depths, so the cause is still unknown. Treat MUD in nonstationary runs as
-  experimental; the `nan_output` check now FAILs such a run.
+  zoned layer at `mud.max_fraction` (0.5) x the depth at the lowest water level. That depth
+  must be the one SWAN can see: SWAN interpolates the bottom grid bilinearly, so a node can
+  be as shallow as the shallowest of the four source pixels around it
+  (`Bathymetry.min_depth_around`), not the nearest pixel. The cap takes that minimum within
+  one cell of each node. Demak test hour: mud 0.3 m takes 70-75% of Hs at the 2 m points,
+  so the layer and viscosity matter a lot.
+  **Time-varying runs (solved 2026-12-09):** the 6-day Demak nest went NaN at 26 Jan
+  10:40 UTC on the rising tide. A debug SWAN build (NaN check after each grid point) showed
+  the first NaN at node (59, 46): a one-pixel GMRT island (+4.6 m) between 2 m pixels, dry
+  at low water, that flooded to 5 cm under an uncapped 0.3 m layer. Ng's k went negative
+  for every frequency, and the NaN spread over all wet cells within one time step. The old
+  cap sampled GMRT at the next pixel up (`depth_at` uses `searchsorted`), one computational
+  cell apart, so pixels between the samples were missed (7 such nodes at Demak). The
+  stationary test hour probably passed because that node was dry at its water level.
 
 Request / YAML gotchas:
 
@@ -202,6 +208,12 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-09 (Claude, mud in time-varying runs)**: root cause of the Demak NaN found
+  with an instrumented SWAN build: a dry node next to a one-pixel island flooded under an
+  uncapped mud layer (k < 0). New `Bathymetry.min_depth_around` (ElevationGrid/GEBCO,
+  BottomFile: min of the 4 source pixels SWAN interpolates from); `_cap_mud` uses it.
+  Tests in `tests/test_mud_nonstat.py` (one-pixel island, Ng k < 0 vs the 0.5 cap).
 
 - **2026-12-09 (Claude, mud cap from neighbours)**: mud cap uses the shallowest depth within
   one cell; `no_waves` judges maps at the last output time; `nest_boundary` median diff >= 90%
