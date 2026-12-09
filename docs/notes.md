@@ -65,6 +65,13 @@ Model behaviour (all found in tests; the builder works around each one):
   component). `SICE` belongs in physics block `(e)`, and partial `R19` coefficients leave
   SWAN's default `c4=0.023` active unless all 7 coefficients are written (`swangen` pads
   unspecified `R19` slots with `0.`). `SET ... ICEWIND` must come after `NAUTICAL`/`CARTESIAN`.
+- **A `nan` in an input file zeroes the run without an error.** SWAN reads `nan` in a TPAR
+  file, ends "normally" and writes Hs = 0 on every point (found at Demak). The ERA5 TPAR
+  writer never writes one, and the report FAILs any run with Hs = 0 everywhere (`no_waves`).
+- **`MUD` (Ng 2000) breaks when the mud is thicker than the water.** For long waves
+  k_mud ~ k (1 - (rho_w/rho_m) d_m / 2h): a 0.3 m layer turns k negative below ~0.1 m depth,
+  NaN spreads and the grid ends with Hs = 0 (Demak nest). The builder caps a constant or
+  zoned layer at `mud.max_fraction` (0.5) x depth at the lowest water level.
 
 Request / YAML gotchas:
 
@@ -122,6 +129,8 @@ Building and running:
 | Satellite Hs | IMOS Wave-Wind-Altimetry DM00 (Ribal & Young) on S3 `imos-data` (ap-southeast-2, anonymous) | One netCDF per mission per 1x1 deg tile, ~0.3 MB. Path `<MISSION>/<20deg block e.g. 020S_100E>/IMOS_SRS-Surface-Waves_MW_<MISSION>_FV02_008S-106E-DM00.nc` (tile = SW corner, lon 0-360 E). Vars `SWH_KU_CAL`, `SWH_KU_quality_control`, `DIST2COAST`. Delayed mode, data to ~mid-2026. |
 | Breakwaters, piers | Overture Maps on S3 `overturemaps-us-west-2`, `base/infrastructure`, class breakwater/pier (= OSM) | pyarrow anonymous with a bbox filter, ~2 s. |
 | Coastline / land | OpenStreetMap coastline (`fetch osm-land`) | |
+| Mangroves (land cover) | Overture Maps `base/land_cover` (ESA WorldCover) on S3 `overturemaps-us-west-2`, anonymous (`fetch landcover --kind mangrove`) | 128 files, ~100 GB: the fetcher prunes row groups by their bbox statistics itself (pyarrow's struct filter did not prune on a Windows install and never finished); a coastal box reads ~3 row groups in 1-2 min. Polygons are generalised 10 m WorldCover; Overture `base/bathymetry` is only coarse depth bands. |
+| ERA5 peak period | ARCO-ERA5 `peak_wave_period` | In shallow enclosed seas (Java Sea off Demak) some cells have Hs but never a peak period; the boundary uses the nearest cell that has one, else mwp x the cell's Tp/mwp ratio. |
 | Tide + surge reanalysis | GTSM on the CDS (1979-2024) | Being added for design storms (branch `feature/design-water-levels`); same one-queued-request CDS limit. |
 
 ## 4. Pelabuhan Ratu results and caveats
@@ -182,6 +191,15 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-09 (Claude, second site: Demak, PRs 32 + follow-up)**:
+  - Ran the agent at Demak (Central Java, mangrove/mud coast, NW-monsoon storm 26 Jan - 1 Feb
+    2025; `examples/demak_mangrove.yaml`). Two silent Hs = 0 failures fixed (ERA5 `nan` peak
+    period in TPAR; mud thicker than water), `no_waves` FAIL check, `fetch landcover`
+    (mangroves, extra `landcover`), `design_waves.py offshore` box/GMRT now from the template,
+    `compare_spectra.py --bbox` required. Follow-up: landcover prunes row groups by hand,
+    STOFS download in `spec`/`request` prints progress (it was silent for an hour on a home
+    link). Skill `swan-wave-model`: landcover fetcher, mangroves only act on wet cells.
 
 - **2026-12-09 (Claude, one-command setup)**:
   - New `src/swanagent/setup.py` (`python -m swanagent setup [--yes] [--check]

@@ -172,27 +172,54 @@ def gmrt(bbox, out, resolution: str = "max", log=print):
 def landcover(bbox, out, kinds=("mangrove",), release: str | None = None, log=print):
     """Overture Maps land_cover polygons of the given subtypes that touch bbox -> GeoJSON.
 
-    Reads only the row groups whose bbox overlaps (pyarrow filter on the bbox struct), so a
-    coastal box takes seconds. Polygons are written whole (not clipped). Data: Overture Maps
+    Reads only the row groups whose bbox statistics overlap the box (pruned by hand from each
+    file's footer), so a coastal box takes a minute or two whatever the pyarrow version. Polygons are written whole (not clipped). Data: Overture Maps
     Foundation, land_cover from ESA WorldCover (CC BY 4.0).
     """
     import json
     import pyarrow.compute as pc
-    import pyarrow.dataset as ds
     import pyarrow.fs as pfs
     import shapely
     import shapely.geometry
+    import pyarrow as pa
+    import pyarrow.parquet as pq
     s3 = pfs.S3FileSystem(anonymous=True, region="us-west-2")
     if release is None:
         infos = s3.get_file_info(pfs.FileSelector(f"{OVERTURE_BUCKET}/release"))
         release = sorted(i.base_name for i in infos if i.type == pfs.FileType.Directory)[-1]
     lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
-    d = ds.dataset(f"{OVERTURE_BUCKET}/release/{release}/theme=base/type=land_cover",
-                   filesystem=s3, format="parquet")
-    box = ((pc.field("bbox", "xmin") < lon1) & (pc.field("bbox", "xmax") > lon0)
-           & (pc.field("bbox", "ymin") < lat1) & (pc.field("bbox", "ymax") > lat0))
     kinds = [k.strip() for k in kinds if k.strip()]
-    tb = d.to_table(columns=["id", "subtype", "geometry"], filter=box & pc.field("subtype").isin(kinds))
+    root = f"{OVERTURE_BUCKET}/release/{release}/theme=base/type=land_cover"
+    files = sorted(i.path for i in s3.get_file_info(pfs.FileSelector(root)) if i.path.endswith(".parquet")
+                   or i.type == pfs.FileType.File)
+    # Prune row groups by their bbox column statistics ourselves: pyarrow's dataset filter on a
+    # nested struct does not prune on every version and then reads all ~100 GB of land_cover.
+    tables, n_rg = [], 0
+    for k, path in enumerate(files):
+        pf = pq.ParquetFile(s3.open_input_file(path))
+        md = pf.metadata
+        names = [md.schema.column(c).path for c in range(md.num_columns)]
+        ix = {n: names.index(n) for n in ("bbox.xmin", "bbox.xmax", "bbox.ymin", "bbox.ymax") if n in names}
+        keep = []
+        for r in range(md.num_row_groups):
+            rg = md.row_group(r)
+            st = {n: rg.column(c).statistics for n, c in ix.items()}
+            if len(st) == 4 and all(v is not None and v.has_min_max for v in st.values()):
+                if (st["bbox.xmin"].min > lon1 or st["bbox.xmax"].max < lon0
+                        or st["bbox.ymin"].min > lat1 or st["bbox.ymax"].max < lat0):
+                    continue
+            keep.append(r)
+        if keep:
+            n_rg += len(keep)
+            t = pf.read_row_groups(keep, columns=["id", "subtype", "geometry", "bbox"])
+            bb = t.column("bbox").combine_chunks()
+            m = pc.and_(pc.and_(pc.less(bb.field("xmin"), lon1), pc.greater(bb.field("xmax"), lon0)),
+                        pc.and_(pc.less(bb.field("ymin"), lat1), pc.greater(bb.field("ymax"), lat0)))
+            m = pc.and_(m, pc.is_in(t.column("subtype"), value_set=pa.array(kinds)))
+            tables.append(t.filter(m).select(["id", "subtype", "geometry"]))
+        if (k + 1) % 16 == 0 or k + 1 == len(files):
+            log(f"  {k + 1}/{len(files)} files checked, {n_rg} row group(s) in the box read")
+    tb = pa.concat_tables(tables) if tables else pa.table({"id": [], "subtype": [], "geometry": []})
     feats, area = [], 0.0
     for r in tb.to_pylist():
         g = shapely.from_wkb(r["geometry"])
