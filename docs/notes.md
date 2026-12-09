@@ -276,3 +276,17 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Added `SwnInput.cgrid` / `readgrid` / `blocks` parsing in `src/swancheck/parsers.py`; implemented pure-NumPy `nest_consistency` (rotated regular bilinear + curvilinear quad-split barycentric interpolation + `parent_dir` check in `check_run`) in `src/swancheck/checks.py` and delegated `swanagent.pipeline.nest_consistency` to it.
   - Updated `src/swanagent/plots.py` to load and plot rotated `FRAME`, curvilinear `COMPGRID`, and unstructured triangular meshes (`fort.14`, Triangle `.node`/`.ele`, Easymesh `.n`/`.e`, `.mat`, or nodal tables via Delaunay fallback) with `tripcolor`/`tricontourf`, spatially binned direction arrows (`_arrow_samples`), rotated/polyline nest overlays, animation (`hs_animation.gif`), obstacles zoom, and 3D seabed plots (`plot_trisurf`).
   - Added synthetic + live SWAN tests in `tests/test_nonstat_nesting.py` and `tests/test_plots.py`, and updated `README.md`, `docs/cheatsheet.md`, `docs/notes.md`, `.agents/skills/swan-wave-model/references/request-schema.md`, and `SKILL.md`.
+- **2026-12-09 (Claude — review of PRs 26, 27, 28)**:
+  - All three branched from before PRs 20-25, so they failed CI on the old HOTSTART test
+    (fixed on main) and conflicted with main and with each other. Merged in order 26, 27, 28
+    on `review/prs-26-28`; conflicts were docs plus `request.py`, `generator.py` and
+    `swancheck/parsers.py` (kept both sides: veg/mud/ice + TRANS1D/2D + curvilinear output,
+    WW3 `notes` and `FileNotFoundError` handling, `SET NOR/NAUT` parsing).
+  - Checked against the 41.51 manual: `VEGETATION [iveg] <height diamtr nstems drag>`, `MUD`,
+    `SICE R19|D15|M18|R21B`, `ICE [aice] [hice]`, `SET .. [icewind]`, `OBSTACLE TRANS1D|TRANS2D`
+    (msc+1 values; one row per direction). Named data without `=` (e.g. `MUD VISCM 0.05`) is
+    accepted by SWAN 41.51: same dissipation as the positional form in a live run.
+  - Known gap, not from these PRs: with a rotated domain the automatic side choice opens only
+    sides facing within 90 deg of the mean direction, so a wave nearly parallel to a side loses
+    directional spread energy (angle 30, dir 250: Hs 1.90 vs 2.00 unrotated). List `sides`
+    explicitly for rotated grids until that is fixed.
