@@ -62,8 +62,9 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
   `python -m swanagent.fetch gmrt --bbox 105.8 -7.7 106.9 -6.8 -o data/gmrt.asc`, then
   `swanagent request my_site.yaml -o runs/site`
 - **Needs:** `coordinates: spherical`, a box in degrees, `resolution` (degrees) or
-  `resolution_m` (metres), a depth grid (`bathymetry: {esri: file.asc}` from GMRT or a
-  GEBCO export), points as lon/lat.
+  `resolution_m` (metres), a depth grid (`bathymetry: {esri: file.asc}` from GMRT or
+  `bathymetry: {gebco: gebco.nc}` from a GEBCO NetCDF, optionally with `tid: tid.nc` for a
+  source-type summary), points as lon/lat.
 - **Gives:** the same as a quick run, drawn on a lon/lat map with the coastline.
 - **Runs:** your computer; the GMRT download takes seconds.
 
@@ -120,19 +121,23 @@ or `{speed, dir}` (going-towards, deg CW from N), a `series` (inline or CSV with
 `time,speed,dir`), or a 2D/3D netCDF `grid` (`u_var`, `v_var`). Tables get `VEL` and nests
 inherit the current field.
 
-## 6. ERA5 2D spectra at the boundary (swell and wind sea kept apart)
+## 6. 2D spectra at the boundary (ERA5 or WAVEWATCH III)
 
-- **Ask:** "Use the full ERA5 spectra at the boundary instead of Hs/Tp/direction, and show
+- **Ask:** "Use the full ERA5 (or WAVEWATCH III) spectra at the boundary instead of Hs/Tp/direction, and show
   what changes."
 - **Commands:**
   `python -m swanagent.fetch era5-spectra --bbox ... --start ... --end ... -o data/spec.grib`, then
-  a request with `waves: {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}`, then
+  a request with `waves: {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}`
+  (or `waves: {ww3: data/ww3.nc, spacing: 0.25, sides: [S, E, W]}` for a WAVEWATCH III NetCDF or
+  ASCII transfer file), then
   `python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --param-run RUN_A --spectra-run RUN_B -o out/`
-- **Needs:** your own free Copernicus CDS key, kept in `~/.cdsapirc`
+- **Needs:** for ERA5 spectra, your own free Copernicus CDS key, kept in `~/.cdsapirc`
   (`%USERPROFILE%\.cdsapirc` on Windows) or the `CDSAPI_KEY` environment variable; never paste
   it in chat. Set it up at https://cds.climate.copernicus.eu/how-to-api. `pip install ".[spectra]"`.
   Spectra come from tape: the CDS queue can take hours. The fetch is resumable, so a
-  rerun picks up the same queued requests.
+  rerun picks up the same queued requests. For WAVEWATCH III, point `ww3` at a `ww3_ounp` NetCDF,
+  gridded 2D spectral NetCDF, or `'WAVEWATCH III SPECTRA'` ASCII file (going-to directions and
+  `m2/Hz/rad` are converted automatically to SWAN `.sp2` files; also works for stationary runs).
 - **Gives:** a boundary check (Hs from spectra vs ERA5's own Hs, hours with two wave
   systems), point-by-point comparison of the two runs, spectrum figures.
 - **Runs:** your computer, the fetch in the background because of the CDS queue.
@@ -320,7 +325,7 @@ Just the statistics on your own record (Python):
 ## Not covered yet
 
 Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent
-breakwater transmission; WAVEWATCH III boundary spectra; rotated or curvilinear nests; maps
+breakwater transmission; rotated or curvilinear nests; maps
 of unstructured meshes. Ask Claude or Antigravity for the closest setup (or use a `swangen`
 spec / raw `.swn` via `swanagent run` or `swanagent swn`).
 

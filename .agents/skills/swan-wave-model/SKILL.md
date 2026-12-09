@@ -86,16 +86,17 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   List every guessed value in your final reply.
 - **Real sites (lon/lat)**: set `coordinates: spherical`, domain and points in
   lon/lat degrees, `resolution_m` for cell size in metres, and
-  `bathymetry: {esri: data/gmrt.asc}` fetched via
-  `python -m swanagent.fetch gmrt --bbox LON0 LAT0 LON1 LAT1 -o data/gmrt.asc`.
+  `bathymetry: {esri: data/gmrt.asc}` (fetched via
+  `python -m swanagent.fetch gmrt --bbox LON0 LAT0 LON1 LAT1 -o data/gmrt.asc`)
+  or `bathymetry: {gebco: data/gebco.nc}` (with optional `tid` for source-type summary).
 - **Harbour-scale bathymetry**: global grids (GMRT ~60-120 m, GEBCO ~450 m)
   miss dredged basins, channels, and exact shorelines. On a fine nest, use
   `bathymetry.resample` + `bathymetry.edits` (`fill`, `land` via
   `python -m swanagent.fetch osm-land`, `depth`, `mode: min`).
 - **Storms / time-varying runs**: add a `time` block (`start`, `end`, `step`
   10-20 min, `output`, sparse `map_output: 3 hr` or more) and supply `wind` /
-  `waves` as `series`, `era5` (`python -m swanagent.fetch era5`, no key), or
-  `era5_spectra` (when swell and wind sea arrive together).
+  `waves` as `series`, `era5` (`python -m swanagent.fetch era5`, no key),
+  `era5_spectra`, or `ww3` (WAVEWATCH III 2D spectra, when swell and wind sea arrive together).
 - **Nesting**: keep the main grid coarse and add a `nests` entry inside wet,
   resolved water (typically 3-10x finer; nests can be nested for bay -> harbour
   -> port).
@@ -218,6 +219,6 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
   `python -m swancheck ...`) to verify a run against SWAN test-bench references.
 - **Not supported by the request format**: vegetation, mud, ice, wave setup on
   lon/lat grids, frequency-dependent obstacle transmission (`TRANS1D/2D`),
-  WAVEWATCH III boundary spectra, rotated/curvilinear nests, and maps
+  rotated/curvilinear nests, and maps
   of unstructured meshes. If asked for one, state the limit and offer the
   closest supported alternative, a direct `swangen` spec, or a raw `.swn` file.

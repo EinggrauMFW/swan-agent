@@ -66,10 +66,11 @@ def test_unknown_request_key(tmp_path):
         RQ.build({"name": "x", "domian": {}}, tmp_path)
 
 
-def test_gebco_provider_not_yet(tmp_path):
-    req = {"name": "x", "domain": {"length": [1000, 1000], "resolution": 100},
-           "bathymetry": {"gebco": "gebco.nc"}, "waves": {"hs": 1, "tp": 8, "dir": 270}}
-    with pytest.raises(NotImplementedError):
+def test_gebco_missing_file_raises_request_error(tmp_path):
+    req = {"name": "x", "coordinates": "spherical",
+           "domain": {"origin": [106.0, -7.5], "length": [0.1, 0.1], "resolution": 0.01},
+           "bathymetry": {"gebco": str(tmp_path / "gebco.nc")}, "waves": {"hs": 1, "tp": 8, "dir": 270}}
+    with pytest.raises(RQ.RequestError, match="not found"):
         RQ.build(req, tmp_path)
 
 
