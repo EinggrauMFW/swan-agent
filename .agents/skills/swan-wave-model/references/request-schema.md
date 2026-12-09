@@ -36,7 +36,7 @@ bathymetry: {esri: {path: data/gmrt.asc, stride: 2}}
 bathymetry: {gebco: {path: data/gebco.nc, stride: 1, tid: data/gebco_tid.nc, tid_var: tid}}
 points: [{name: PORT, lon: 106.5400, lat: -6.9885}]                       # lon/lat or x/y
 ```
-- Spherical grids are unrotated (`angle` is not supported).
+- Spherical regular grids are unrotated (`angle` is not supported); `type: curvilinear` works in either Cartesian or spherical coordinates.
 - `resolution_m` converts metres to degrees at the domain's mid-latitude.
 - Both `esri` and `gebco` support `resample` and `edits`. `tid` (separate NetCDF file) and/or `tid_var` (variable name in the GEBCO or TID file) logs a source-type summary to `report.txt`.
 
@@ -166,3 +166,11 @@ nests:
 numerics:
   stat: {mxitst: 50}           # increase stationary iteration cap when accuracy < 99.5%
 ```
+- **Rotated & curvilinear domains/nests**:
+  - Cartesian grids and nests accept non-zero `angle` (CCW degrees); parent/child orientation mismatch is checked automatically.
+  - Set `domain: {type: curvilinear, cells: [mx, my], ...}` using any of:
+    - external SWAN grid file: `file: grid.grd` (or `read: {file, fac, idla, nhedf, nhedvec}`), optional `exception`
+    - inline 2D coordinate arrays: `x: [[...]], y: [[...]]` (shape `(my+1, mx+1)`)
+    - 4 quad corners: `corners: [[x_sw, y_sw], [x_se, y_se], [x_ne, y_ne], [x_nw, y_nw]]` (+ optional `stretch: [rx, ry]`)
+    - graded rectangular box: `origin: [...], length: [...], angle?: 0, stretch: [rx, ry]`
+  - Regular and exact-rectangle curvilinear nests inside a regular parent write `NGRID` + `NESTOUT`; warped curvilinear nests or nests inside a curvilinear parent write perimeter `POINTS` + `SPECOUT` (read by `BOUN NEST`). Top-level curvilinear grids emit `BOUN SEGMENT XY`, `INPGRID ... CURVILINEAR`, and `TABLE 'COMPGRID'`.

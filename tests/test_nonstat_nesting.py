@@ -4,6 +4,7 @@ The builder tests need no SWAN. The last test runs a small 3-hour storm with a n
 through SWAN (about 20 s) when a SWAN executable is available.
 """
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -220,3 +221,240 @@ def test_series_from_csv(tmp_path):
     assert wnd[0] == "20240101.000000" and len([w for w in wnd if w.startswith("2024")]) == 2   # 3-hourly
     tpar = (tmp_path / "run" / "storm_bnd.tpar").read_text().splitlines()
     assert tpar[2].split() == ["20240101.030000", "2.000", "9.00", "270.0", "30.0"]
+
+
+# ------------------------------------------------------------------ rotated & curvilinear nesting
+def test_rotated_nests_spec_and_world_bathy(tmp_path):
+    req = {
+        "name": "rotp",
+        "domain": {"origin": [0, 0], "length": [8000, 6000], "resolution": 400, "angle": 15},
+        "bathymetry": {"slope": {"start": 30, "end": 5, "axis": "x"}},
+        "waves": {"hs": 2.0, "tp": 9.0, "dir": 255},
+        "nests": [{
+            "name": "rotc",
+            "domain": {"origin": [3500, 2200], "length": [2000, 1500], "resolution": 100, "angle": 30},
+            "points": [{"name": "H", "x": 4200, "y": 3200}],
+            "map": True,
+        }],
+        "map": True,
+    }
+    runs = RQ.build_runs(req, tmp_path)
+    parent, child = (generate(r.spec)[0] for r in runs)
+    assert "CGRID 0. 0. 15. 8000. 6000. 20 15" in parent
+    assert "NGRID 'NEST1' 3500. 2200. 30. 2000. 1500." in parent
+    assert "NESTOUT 'NEST1' 'rotp_rotc.nst'" in parent
+    assert "CGRID 3500. 2200. 30. 2000. 1500. 20 15" in child
+    assert "BOUN NEST 'rotp_rotc.nst' CLOSED" in child
+    # Bottom field on rotated grid must evaluate slope at true world (X, Y)
+    pg = RQ._grid(req["domain"])
+    pb = RQ._bathy(req["bathymetry"], pg)
+    X, Y = pg.coords_2d()
+    np.testing.assert_allclose(pb.field(pg), pb.depth_at(X, Y))
+
+
+def test_rotated_and_curvilinear_refusals(tmp_path):
+    with pytest.raises(RQ.RequestError, match="unrotated"):
+        RQ.build({"name": "sp", "coordinates": "spherical",
+                  "domain": {"origin": [106, -7], "length": [1, 1], "cells": [10, 10], "angle": 10},
+                  "bathymetry": {"depth": 20}, "waves": {"hs": 1, "tp": 8, "dir": 270}, "map": True}, tmp_path)
+    # Corner protrudes outside parent after rotation
+    with pytest.raises(RQ.RequestError, match="inside"):
+        RQ.build_runs({
+            "name": "p", "domain": {"origin": [0, 0], "length": [2000, 2000], "resolution": 200, "angle": 0},
+            "bathymetry": {"depth": 20}, "waves": {"hs": 1, "tp": 8, "dir": 270},
+            "nests": [{"name": "c", "domain": {"origin": [1200, 1200], "length": [1000, 1000], "resolution": 100, "angle": 45},
+                       "map": True}],
+        }, tmp_path / "out")
+    # Coarser cell rotated inside fine parent
+    with pytest.raises(RQ.RequestError, match="no larger"):
+        RQ.build_runs({
+            "name": "p", "domain": {"origin": [0, 0], "length": [2000, 2000], "resolution": 100, "angle": 10},
+            "bathymetry": {"depth": 20}, "waves": {"hs": 1, "tp": 8, "dir": 270},
+            "nests": [{"name": "c", "domain": {"origin": [500, 500], "length": [800, 800], "resolution": 200, "angle": 25},
+                       "map": True}],
+        }, tmp_path / "coarse")
+    # Inverted (clockwise / non-CCW) curvilinear quad rejected cleanly
+    with pytest.raises(RQ.RequestError, match="non-CCW"):
+        RQ.build({"name": "badcurv",
+                  "domain": {"type": "curvilinear", "cells": [4, 4],
+                             "corners": [[0, 0], [0, 1000], [1000, 1000], [1000, 0]]},
+                  "bathymetry": {"depth": 20}, "waves": {"hs": 1, "tp": 8, "dir": 270}, "map": True},
+                 tmp_path / "badc")
+
+
+def test_curvilinear_grid_and_nesting_modes(tmp_path):
+    from swanagent.pipeline import _map_file
+    # 1. Stretched rectangular curvilinear child -> uses NGRID + NESTOUT, COMPGRID map
+    req_rect = {
+        "name": "main",
+        "domain": {"origin": [0, 0], "length": [4000, 3000], "resolution": 250},
+        "bathymetry": {"slope": {"start": 25, "end": 5}},
+        "waves": {"hs": 2.0, "tp": 9.0, "dir": 270},
+        "nests": [{
+            "name": "crect",
+            "domain": {"type": "curvilinear", "origin": [1000, 600], "length": [1800, 1400],
+                       "angle": 12, "cells": [12, 10], "stretch": [1.1, 1.05]},
+            "points": [{"name": "P", "x": 1800, "y": 1400}],
+            "map": True,
+        }],
+    }
+    runs = RQ.build_runs(req_rect, tmp_path / "rect")
+    parent_swn, child_swn = (generate(r.spec)[0] for r in runs)
+    assert "NGRID 'NEST1' 1000. 600. 12. 1800. 1400." in parent_swn
+    assert "CGRID CURVILINEAR 12 10" in child_swn
+    assert ("READGRID COOR" in child_swn or "READ COOR" in child_swn)
+    assert "INPGRID BOTTOM CURVILINEAR 0. 0. 12 10" in child_swn
+    assert "TABLE 'COMPGRID' HEAD 'crect_map.tab'" in child_swn
+    assert _map_file(runs[1].spec) == "crect_map.tab"
+
+    # 2. Warped/trapezoidal curvilinear child (corners) -> POINTS + SPECOUT + BOUN NEST
+    req_warp = {
+        "name": "main",
+        "domain": {"origin": [0, 0], "length": [4000, 3000], "resolution": 250},
+        "bathymetry": {"depth": 20},
+        "waves": {"hs": 1.8, "tp": 8.0, "dir": 270},
+        "nests": [{
+            "name": "cwarp",
+            "domain": {"type": "curvilinear", "cells": [8, 6],
+                       "corners": [[1000, 700], [2600, 800], [2500, 2300], [1100, 2100]]},
+            "map": True,
+        }],
+    }
+    wruns = RQ.build_runs(req_warp, tmp_path / "warp")
+    wp_swn, wc_swn = (generate(r.spec)[0] for r in wruns)
+    assert "POINTS 'NEST1' FILE 'main_cwarp.loc'" in wp_swn
+    assert ("SPECOUT 'NEST1' SPEC2D 'main_cwarp.nst'" in wp_swn
+            or "SPEC 'NEST1' SPEC2D 'main_cwarp.nst'" in wp_swn)
+    assert (tmp_path / "warp" / "main" / "main_cwarp.loc").exists()
+    assert "CGRID CURVILINEAR 8 6" in wc_swn and "BOUN NEST 'main_cwarp.nst' CLOSED" in wc_swn
+
+    # 3. Top-level curvilinear domain via external grid file (idla=1) -> BOUN SEGMENT XY
+    nx, ny = 5, 4
+    X = np.tile(np.linspace(0, 2000, nx), (ny, 1))
+    Y = np.tile(np.linspace(0, 1500, ny)[:, None], (1, nx)) + 0.05 * X
+    gfile = tmp_path / "ext.grd"
+    with gfile.open("w") as f:
+        for row in X[::-1]:
+            f.write(" ".join(f"{v:.2f}" for v in row) + "\n")
+        for row in Y[::-1]:
+            f.write(" ".join(f"{v:.2f}" for v in row) + "\n")
+    req_ext = RQ.resolve_paths({
+        "name": "topc",
+        "domain": {"type": "curvilinear", "cells": [nx - 1, ny - 1], "file": "ext.grd", "idla": 1},
+        "bathymetry": {"depth": 18},
+        "waves": {"hs": 1.5, "tp": 8, "dir": 270},
+        "nests": [{"name": "sub", "domain": {"origin": [500, 400], "length": [800, 600], "resolution": 100}, "map": True}],
+        "map": True,
+    }, tmp_path)
+    truns = RQ.build_runs(req_ext, tmp_path / "ext_run")
+    tp_swn, tc_swn = (generate(r.spec)[0] for r in truns)
+    assert "BOUN SEGMENT XY" in tp_swn and "BOUN SIDE" not in tp_swn
+    assert "POINTS 'NEST1' FILE 'topc_sub.loc'" in tp_swn and (
+        "SPECOUT 'NEST1' SPEC2D 'topc_sub.nst'" in tp_swn or "SPEC 'NEST1' SPEC2D 'topc_sub.nst'" in tp_swn)
+
+
+def _write_tab(path: Path, cols: list[str], rows: list[list[float]]):
+    hdr = ["%", "% Run:A1  Table:MAP  SWAN version:41.51AB", "%",
+           "%       " + "  ".join(cols), "%       " + "  ".join("[ ]" for _ in cols), "%"]
+    lines = ["  ".join(f"{v:.6f}" for v in r) for r in rows]
+    path.write_text("\n".join(hdr + lines) + "\n")
+
+
+def test_nest_consistency_rotated_and_curvilinear(tmp_path):
+    from swanagent.pipeline import nest_consistency
+    from swancheck.checks import check_run
+
+    def field_hs(x, y, scale=1.0):
+        return scale * (1.8 + 0.00015 * x - 0.00008 * y)
+
+    # 1. Rotated parent (20 deg) + rotated child (35 deg), NO .swn metadata needed
+    pg = PV.Grid(0.0, 0.0, 5000.0, 4000.0, 10, 8, angle=20.0)
+    cg = PV.Grid(1400.0, 1200.0, 1600.0, 1200.0, 8, 6, angle=35.0)
+    pX, pY = pg.coords_2d()
+    cX, cY = cg.coords_2d()
+    ptab, ctab = tmp_path / "p_rot.tab", tmp_path / "c_rot.tab"
+    _write_tab(ptab, ["XP", "YP", "HS"], np.column_stack([pX.ravel(), pY.ravel(), field_hs(pX, pY).ravel()]))
+    _write_tab(ctab, ["XP", "YP", "HS"], np.column_stack([cX.ravel(), cY.ravel(), field_hs(cX, cY).ravel()]))
+    res = nest_consistency(ptab, ctab)
+    assert res["status"] == "PASS" and res["metrics"]["median_rel_diff"] < 0.01
+
+    bad_tab = tmp_path / "c_bad.tab"
+    _write_tab(bad_tab, ["XP", "YP", "HS"], np.column_stack([cX.ravel(), cY.ravel(), field_hs(cX, cY, 1.35).ravel()]))
+    assert nest_consistency(ptab, bad_tab)["status"] == "WARN"
+
+    # 2. Curvilinear parent + warped curvilinear child with TIME, verified through swancheck.check_run
+    cg_p = RQ._grid({"type": "curvilinear", "cells": [10, 8], "corners": [[0, 0], [5000, 300], [4800, 4200], [100, 3900]]})
+    cg_c = RQ._grid({"type": "curvilinear", "cells": [6, 5], "corners": [[1200, 1000], [3200, 1200], [3000, 2900], [1300, 2700]]})
+    pdir, cdir = tmp_path / "cp", tmp_path / "cc"
+    pdir.mkdir(); cdir.mkdir()
+    (pdir / "p.swn").write_text(
+        "PROJECT 'p' 'A1'\nMODE NONST TWOD\nCGRID CURV 10 8 CIRCLE 36 0.03 1. 37\n"
+        "READGRID COOR 1. 'p.grd' 3 0 FREE\nTABLE 'COMPGRID' HEAD 'p_map.tab' TIME XP YP HS\n"
+        "COMPUTE NONSTAT 20240101.000000 1. HR 20240101.010000\nSTOP\n")
+    (cdir / "c.swn").write_text(
+        "PROJECT 'c' 'A1'\nMODE NONST TWOD\nCGRID CURV 6 5 CIRCLE 36 0.03 1. 37\n"
+        "READGRID COOR 1. 'c.grd' 3 0 FREE\nTABLE 'COMPGRID' HEAD 'c_map.tab' TIME XP YP HS\n"
+        "COMPUTE NONSTAT 20240101.000000 1. HR 20240101.010000\nSTOP\n")
+    (cdir / "norm_end").write_text("normal end of run\n")
+    (cdir / "c.prt").write_text("SWAN VERSION NUMBER 41.51AB\n accuracy OK in 100.0 % of wet grid points ( 99.5 % required)\n")
+    px2, py2 = cg_p.coords_2d()
+    cx2, cy2 = cg_c.coords_2d()
+    prows = [[t, x, y, field_hs(x, y, 1.0 + 0.2 * k)] for k, t in enumerate((20240101.00, 20240101.01))
+             for x, y in zip(px2.ravel(), py2.ravel())]
+    crows = [[t, x, y, field_hs(x, y, 1.0 + 0.2 * k)] for k, t in enumerate((20240101.00, 20240101.01))
+             for x, y in zip(cx2.ravel(), cy2.ravel())]
+    _write_tab(pdir / "p_map.tab", ["TIME", "XP", "YP", "HS"], prows)
+    _write_tab(cdir / "c_map.tab", ["TIME", "XP", "YP", "HS"], crows)
+    rep = check_run(cdir, "c.swn", parent_dir=pdir)
+    nb = next(c for c in rep.checks if c.name == "nest_boundary")
+    assert nb.status == "PASS" and nb.metrics["times"] == 2 and nb.metrics["median_rel_diff"] < 0.01
+
+
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_live_rotated_and_curvilinear_nests(tmp_path):
+    from swanagent.pipeline import run_request
+
+    rot_req = {
+        "name": "rotrun",
+        "domain": {"origin": [0, 0], "length": [4000, 3000], "resolution": 400, "angle": 15},
+        "bathymetry": {"slope": {"start": 25, "end": 8, "axis": "x"}},
+        "waves": {"hs": 1.8, "tp": 8.0, "dir": 255},
+        "nests": [{
+            "name": "subrot",
+            "domain": {"origin": [1200, 1000], "length": [1400, 1000], "resolution": 140, "angle": 30},
+            "points": [{"name": "P", "x": 1800, "y": 1600}],
+            "map": True,
+        }],
+        "map": True,
+    }
+    out = run_request(rot_req, tmp_path / "rot_live")
+    assert out.status == "PASS", out.report_text()
+    assert out.nests[0].status == "PASS", out.report_text()
+    nb = next(c for c in out.nests[0].checks if c["name"] == "nest_boundary")
+    assert nb["metrics"]["median_rel_diff"] < 0.10
+
+    curv_req = {
+        "name": "curvrun",
+        "domain": {"origin": [0, 0], "length": [4000, 3000], "resolution": 400},
+        "bathymetry": {"slope": {"start": 25, "end": 8, "axis": "x"}},
+        "waves": {"hs": 1.8, "tp": 8.0, "dir": 270},
+        "nests": [{
+            "name": "warp",
+            "domain": {"type": "curvilinear", "cells": [8, 6],
+                       "corners": [[1000, 600], [2800, 700], [2700, 2300], [1100, 2200]]},
+            "points": [{"name": "P", "x": 1800, "y": 1400}],
+            "map": True,
+        }],
+        "map": True,
+    }
+    out2 = run_request(curv_req, tmp_path / "curv_live")
+    assert out2.status == "PASS", out2.report_text()
+    assert out2.nests[0].status == "PASS", out2.report_text()
+    nb2 = next(c for c in out2.nests[0].checks if c["name"] == "nest_boundary")
+    assert nb2["metrics"]["median_rel_diff"] < 0.10
+
+    from swanagent import plots as PL
+    r_figs = {p.name for p in PL.plot_run(tmp_path / "rot_live", animate=False, three_d=False)}
+    c_figs = {p.name for p in PL.plot_run(tmp_path / "curv_live", animate=False, three_d=False)}
+    assert {"hs_map_peak.png", "hs_map_nested.png"} <= r_figs
+    assert {"hs_map_peak.png", "hs_map_nested.png"} <= c_figs

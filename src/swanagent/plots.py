@@ -80,16 +80,28 @@ def swan_datetime(v) -> datetime:
 @dataclass
 class MapData:
     name: str
-    x: np.ndarray                 # (nx,)
-    y: np.ndarray                 # (ny,)
+    x: np.ndarray                 # (nx,) regular; (ny, nx) rotated/curvilinear; (npts,) unstructured
+    y: np.ndarray                 # (ny,) regular; (ny, nx) rotated/curvilinear; (npts,) unstructured
     times: list                   # datetimes; [] for stationary
-    var: dict                     # quantity -> (nt, ny, nx)
+    var: dict                     # quantity -> (nt, ny, nx) or (nt, npts)
+    kind: str = "regular"         # "regular" | "rotated" | "curvilinear" | "unstructured"
+    angle: float = 0.0
+    triangles: np.ndarray | None = None    # (ntri, 3) vertex indices when kind == "unstructured"
+    mesh_depth: np.ndarray | None = None   # (npts,) vertex depth from mesh file when DEP absent
 
     def __getitem__(self, k):
         return self.var[k.upper()]
 
     def has(self, k):
         return k.upper() in self.var
+
+    @property
+    def is_unstructured(self) -> bool:
+        return self.kind == "unstructured"
+
+    def bounds(self) -> tuple[float, float, float, float]:
+        return (float(np.nanmin(self.x)), float(np.nanmin(self.y)),
+                float(np.nanmax(self.x)), float(np.nanmax(self.y)))
 
 
 @dataclass
@@ -136,6 +148,7 @@ class Run:
     spectra: list[tuple[str, P.Spectra, list[str]]] = field(default_factory=list)
     bottom: Bottom | None = None
     nest_boxes: list[tuple[str, tuple]] = field(default_factory=list)   # name, (x0, y0, angle, lx, ly)
+    nest_outlines: list[tuple[str, np.ndarray]] = field(default_factory=list)  # name, (N, 2) polyline
     obstacles: list[dict] = field(default_factory=list)   # {"line", "trans", "refl", "name", "estimated"}
 
     @property
@@ -168,32 +181,238 @@ def _split_times(tab: P.Table):
     return [swan_datetime(t) for t in uniq], np.array([pos[t] for t in tv])
 
 
-def _read_map(tab: P.Table, frame_args, name) -> MapData | None:
+def read_adcirc_fort14(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Read ADCIRC ``fort.14`` triangular mesh -> ``(x, y, depth, triangles)`` (0-based)."""
+    lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    if len(lines) < 3:
+        raise ValueError(f"{path}: truncated fort.14")
+    hdr = lines[1].split()
+    ne, np_ = int(hdr[0]), int(hdr[1])
+    xs, ys, deps = np.empty(np_, float), np.empty(np_, float), np.empty(np_, float)
+    id_map: dict[int, int] = {}
+    idx = 2
+    for k in range(np_):
+        t = lines[idx].split()
+        idx += 1
+        nid = int(float(t[0]))
+        id_map[nid] = k
+        xs[k], ys[k], deps[k] = float(t[1]), float(t[2]), float(t[3])
+    tris = np.empty((ne, 3), dtype=int)
+    for k in range(ne):
+        t = lines[idx].split()
+        idx += 1
+        tris[k] = [id_map[int(float(t[2]))], id_map[int(float(t[3]))], id_map[int(float(t[4]))]]
+    return xs, ys, deps, tris
+
+
+def _noncomment_lines(path: Path) -> list[str]:
+    out = []
+    for ln in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        s = ln.split("#", 1)[0].strip()
+        if s:
+            out.append(s)
+    return out
+
+
+def read_triangle_mesh(stem_or_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Read Triangle ``.node`` + ``.ele`` mesh -> ``(x, y, triangles)`` (0-based)."""
+    p = Path(stem_or_path)
+    node_p = p if p.suffix.lower() == ".node" and p.exists() else p.with_suffix(".node")
+    ele_p = p.with_suffix(".ele")
+    if not node_p.exists() or not ele_p.exists():
+        raise FileNotFoundError(f"Triangle mesh needs {node_p.name} and {ele_p.name}")
+    nlines = _noncomment_lines(node_p)
+    np_ = int(nlines[0].split()[0])
+    xs, ys = np.empty(np_, float), np.empty(np_, float)
+    id_map: dict[int, int] = {}
+    for k in range(np_):
+        t = nlines[k + 1].split()
+        id_map[int(t[0])] = k
+        xs[k], ys[k] = float(t[1]), float(t[2])
+    elines = _noncomment_lines(ele_p)
+    ne = int(elines[0].split()[0])
+    tris = np.empty((ne, 3), dtype=int)
+    for k in range(ne):
+        t = elines[k + 1].split()
+        tris[k] = [id_map[int(t[1])], id_map[int(t[2])], id_map[int(t[3])]]
+    return xs, ys, tris
+
+
+def read_easymesh(stem_or_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Read Easymesh ``.n`` + ``.e`` mesh -> ``(x, y, triangles)`` (0-based)."""
+    p = Path(stem_or_path)
+    n_p = p if p.suffix.lower() == ".n" and p.exists() else p.with_suffix(".n")
+    e_p = p.with_suffix(".e")
+    if not n_p.exists() or not e_p.exists():
+        raise FileNotFoundError(f"Easymesh needs {n_p.name} and {e_p.name}")
+    nlines = _noncomment_lines(n_p)
+    np_ = int(nlines[0].split()[0])
+    xs, ys = np.empty(np_, float), np.empty(np_, float)
+    id_map: dict[int, int] = {}
+    for k in range(np_):
+        t = nlines[k + 1].replace(":", " ").split()
+        id_map[int(t[0])] = k
+        xs[k], ys[k] = float(t[1]), float(t[2])
+    elines = _noncomment_lines(e_p)
+    ne = int(elines[0].split()[0])
+    tris = np.empty((ne, 3), dtype=int)
+    for k in range(ne):
+        t = elines[k + 1].replace(":", " ").split()
+        tris[k] = [id_map[int(t[1])], id_map[int(t[2])], id_map[int(t[3])]]
+    return xs, ys, tris
+
+
+def _load_unstructured_mesh(folder: Path, swn: P.SwnInput | None) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray] | None:
+    rg = getattr(swn, "readgrid", None) if swn is not None else None
+    try:
+        if rg and rg.get("type") == "unstructured":
+            fmt = rg.get("format", "adcirc")
+            fname = rg.get("file") or ("fort.14" if fmt == "adcirc" else "")
+            target = folder / fname if fname else folder / "fort.14"
+            if fmt == "adcirc" and target.exists():
+                return read_adcirc_fort14(target)
+            if fmt == "triangle":
+                xs, ys, tris = read_triangle_mesh(folder / fname)
+                return xs, ys, None, tris
+            if fmt == "easymesh":
+                xs, ys, tris = read_easymesh(folder / fname)
+                return xs, ys, None, tris
+        # Auto-discover mesh in run folder if .swn didn't expose READGRID UNST
+        if (folder / "fort.14").exists():
+            return read_adcirc_fort14(folder / "fort.14")
+        eles = sorted(folder.glob("*.ele"))
+        if len(eles) == 1 and eles[0].with_suffix(".node").exists():
+            xs, ys, tris = read_triangle_mesh(eles[0])
+            return xs, ys, None, tris
+        es = sorted(folder.glob("*.e"))
+        if len(es) == 1 and es[0].with_suffix(".n").exists():
+            xs, ys, tris = read_easymesh(es[0])
+            return xs, ys, None, tris
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _read_map(tab: P.Table, frame_args, name, swn: P.SwnInput | None = None,
+              folder: Path | None = None, info: dict | None = None) -> MapData | None:
     if not (tab.has("XP") and tab.has("YP") and tab.has("HS")):
         return None
     times, lev = _split_times(tab)
     nt = max(len(times), 1)
     n = tab.data.shape[0] // nt
+    first = tab.data[lev == 0] if times else tab.data
+    xp = first[:, tab.columns.index("XP")]
+    yp = first[:, tab.columns.index("YP")]
     v = _nums(frame_args or [])
-    if len(v) >= 7 and abs(v[2]) < 1e-9 and (int(v[5]) + 1) * (int(v[6]) + 1) == n:
+
+    # 1. Explicit FRAME with known origin, angle, length, cells
+    if len(v) >= 7 and (int(v[5]) + 1) * (int(v[6]) + 1) == n:
         mx, my = int(v[5]), int(v[6])
-        x = v[0] + np.arange(mx + 1) * v[3] / mx
-        y = v[1] + np.arange(my + 1) * v[4] / my
+        ang = float(v[2])
+        if abs(ang) < 1e-9:
+            x = v[0] + np.arange(mx + 1) * v[3] / mx
+            y = v[1] + np.arange(my + 1) * v[4] / my
+            var = {c: tab[c].reshape(nt, y.size, x.size) for c in tab.columns if c not in ("TIME", "XP", "YP")}
+            return MapData(name, x, y, times, var, kind="regular", angle=0.0)
+        from swancheck.checks import _to_local_coords
+        U, V = _to_local_coords(xp, yp, float(v[0]), float(v[1]), ang)
+        scale = max(float(v[3]), float(v[4]), 1.0) * 1e-4
+        order = np.lexsort((np.round(U / scale), np.round(V / scale)))
+        X2 = xp[order].reshape(my + 1, mx + 1)
+        Y2 = yp[order].reshape(my + 1, mx + 1)
+        var = {}
+        for c in tab.columns:
+            if c in ("TIME", "XP", "YP"):
+                continue
+            arr = tab[c].reshape(nt, n)
+            var[c] = arr[:, order].reshape(nt, my + 1, mx + 1)
+        return MapData(name, X2, Y2, times, var, kind="rotated", angle=ang)
+
+    # 2. Check unstructured BEFORE regular lattice (an unstructured mesh can lie on an nx x ny grid!)
+    is_frame = bool(info and info.get("type") == "FRAM")
+    mesh = _load_unstructured_mesh(folder, swn) if (folder is not None and not is_frame) else None
+    cg = getattr(swn, "cgrid", None) if swn is not None else None
+    if (cg and cg.get("type") == "unstructured" and not is_frame) or (
+            mesh is not None and not (cg and cg.get("type") in ("regular", "curvilinear"))):
+        tris = mesh[3] if (mesh is not None and mesh[0].size == n) else None
+        mdep = mesh[2] if (mesh is not None and mesh[2] is not None and mesh[0].size == n) else None
+        var = {c: tab[c].reshape(nt, n) for c in tab.columns if c not in ("TIME", "XP", "YP")}
+        return MapData(name, xp, yp, times, var, kind="unstructured", triangles=tris, mesh_depth=mdep)
+
+    # 3. Structured COMPGRID / unknown map table via swancheck grid classifier
+    from swancheck.checks import _structured_grid_info, _to_local_coords
+    kind, shape_yx, params = _structured_grid_info(xp, yp, Path(f"{name}.tab"), swn if not is_frame else None)
+    if kind == "regular" and params is not None:
+        x0, y0, ang, lx, ly, mx, my = params
+        if abs(ang) < 1e-9:
+            x = np.unique(np.round(xp, 6))
+            y = np.unique(np.round(yp, 6))
+            if x.size * y.size == n:
+                var = {c: tab[c].reshape(nt, y.size, x.size) for c in tab.columns if c not in ("TIME", "XP", "YP")}
+                return MapData(name, x, y, times, var, kind="regular", angle=0.0)
+        U, V = _to_local_coords(xp, yp, x0, y0, ang)
+        scale = max(lx, ly, 1.0) * 1e-4
+        order = np.lexsort((np.round(U / scale), np.round(V / scale)))
+        X2, Y2 = xp[order].reshape(my + 1, mx + 1), yp[order].reshape(my + 1, mx + 1)
+        var = {c: tab[c].reshape(nt, n)[:, order].reshape(nt, my + 1, mx + 1)
+               for c in tab.columns if c not in ("TIME", "XP", "YP")}
+        return MapData(name, X2, Y2, times, var, kind="rotated", angle=ang)
+    if kind == "curvilinear" and shape_yx is not None:
+        ny, nx = shape_yx
+        X2, Y2 = xp.reshape(ny, nx), yp.reshape(ny, nx)
+        var = {c: tab[c].reshape(nt, ny, nx) for c in tab.columns if c not in ("TIME", "XP", "YP")}
+        return MapData(name, X2, Y2, times, var, kind="curvilinear")
+
+    # 4. Fallback: scattered / unstructured nodes (Delaunay triangulation on plot)
+    var = {c: tab[c].reshape(nt, n) for c in tab.columns if c not in ("TIME", "XP", "YP")}
+    return MapData(name, xp, yp, times, var, kind="unstructured")
+
+
+def _read_mat_map(folder: Path, bcmd: P.TableCmd, swn: P.SwnInput) -> MapData | None:
+    """Fallback loader for SWAN BLOCK ... '.mat' outputs (e.g. unstructured COMPGRID)."""
+    if not bcmd.fname or not bcmd.fname.lower().endswith(".mat"):
+        return None
+    fpath = folder / bcmd.fname
+    if not fpath.exists():
+        return None
+    try:
+        from scipy.io import loadmat
+    except ImportError:
+        return None
+    mat = loadmat(fpath)
+    xp = np.asarray(mat["Xp"], float).ravel() if "Xp" in mat else None
+    yp = np.asarray(mat["Yp"], float).ravel() if "Yp" in mat else None
+    if xp is None or yp is None or "Hsig" not in mat:
+        return None
+    hs_keys = [k for k in mat if k == "Hsig" or k.startswith("Hsig_")]
+    if not hs_keys:
+        return None
+    n = xp.size
+    if len(hs_keys) == 1 and hs_keys[0] == "Hsig":
+        times = []
+        var = {"HS": np.asarray(mat["Hsig"], float).reshape(1, n)}
+        if "Dir" in mat:
+            var["DIR"] = np.asarray(mat["Dir"], float).reshape(1, n)
+        if "Depth" in mat:
+            var["DEP"] = np.asarray(mat["Depth"], float).reshape(1, n)
     else:
-        first = tab.data[lev == 0] if times else tab.data
-        x = np.unique(np.round(first[:, tab.columns.index("XP")], 6))
-        y = np.unique(np.round(first[:, tab.columns.index("YP")], 6))
-        if x.size * y.size != n:
-            return None            # rotated or curvilinear: not drawn
-    var = {}
-    for c in tab.columns:
-        if c in ("TIME", "XP", "YP"):
-            continue
-        var[c] = tab[c].reshape(nt, y.size, x.size)
-    return MapData(name, x, y, times, var)
+        stamps = sorted(k[5:] for k in hs_keys if k.startswith("Hsig_"))
+        times = [datetime.strptime(s, "%Y%m%d_%H%M%S") for s in stamps]
+        var = {"HS": np.vstack([np.asarray(mat[f"Hsig_{s}"], float).ravel() for s in stamps])}
+        if all(f"Dir_{s}" in mat for s in stamps):
+            var["DIR"] = np.vstack([np.asarray(mat[f"Dir_{s}"], float).ravel() for s in stamps])
+        if "Depth" in mat:
+            d0 = np.asarray(mat["Depth"], float).ravel()
+            var["DEP"] = np.repeat(d0[None, :], len(stamps), axis=0)
+        elif all(f"Depth_{s}" in mat for s in stamps):
+            var["DEP"] = np.vstack([np.asarray(mat[f"Depth_{s}"], float).ravel() for s in stamps])
+    mesh = _load_unstructured_mesh(folder, swn)
+    tris = mesh[3] if (mesh is not None and mesh[0].size == n) else None
+    mdep = mesh[2] if (mesh is not None and mesh[2] is not None and mesh[0].size == n) else None
+    return MapData(bcmd.sname, xp, yp, times, var, kind="unstructured", triangles=tris, mesh_depth=mdep)
 
 
-def _read_bottom(folder: Path) -> Bottom | None:
+def _read_bottom(folder: Path, swn: P.SwnInput | None = None) -> Bottom | None:
     sp = folder / "spec.yaml"
     if not sp.exists():
         return None
@@ -204,13 +423,9 @@ def _read_bottom(folder: Path) -> Bottom | None:
             continue
         g, r = inp.get("grid") or {}, inp.get("read") or {}
         f = folder / str(r.get("file", ""))
-        if not f.is_file() or not g.get("cells") or not g.get("spacing"):
+        if not f.is_file() or not g.get("cells"):
             return None
         mx, my = (int(c) for c in g["cells"])
-        dx, dy = (float(s) for s in g["spacing"])
-        x0, y0 = (float(o) for o in g.get("origin", [0, 0]))
-        if abs(float(g.get("angle", 0) or 0)) > 1e-9:
-            return None
         txt = f.read_text(errors="replace").splitlines()[int(r.get("nhedf", 0) or 0):]
         vals = np.array([P.ffloat(t) for l in txt for t in l.split()], float)
         if vals.size < (mx + 1) * (my + 1):
@@ -221,6 +436,31 @@ def _read_bottom(folder: Path) -> Bottom | None:
         exc = g.get("exception")
         if exc is not None:
             d[np.isclose(d, float(exc) * float(r.get("fac", 1) or 1))] = -1.0
+        if g.get("type") == "curvilinear":
+            sg = (spec.get("grid") or {}) if spec else {}
+            srd = sg.get("read") or (swn.readgrid if swn else None) or {}
+            cf = srd.get("file")
+            if not cf or not (folder / str(cf)).exists():
+                return None
+            from . import providers as PV
+            cg = PV.read_curvilinear_coords(
+                folder / str(cf), (mx, my),
+                fac=float(srd.get("fac", 1) or 1),
+                idla=int(srd.get("idla", 1) or 1),
+                nhedf=int(srd.get("nhedf", 0) or 0),
+                nhedvec=int(srd.get("nhedvec", 0) or 0),
+                exception=sg.get("exception"),
+            )
+            return Bottom(cg.X, cg.Y, d)
+        if not g.get("spacing"):
+            return None
+        dx, dy = (float(s) for s in g["spacing"])
+        x0, y0 = (float(o) for o in g.get("origin", [0, 0]))
+        ang = float(g.get("angle", 0) or 0)
+        if abs(ang) > 1e-9:
+            from . import providers as PV
+            X, Y = PV.Grid(x0, y0, dx * mx, dy * my, mx, my, ang).coords_2d()
+            return Bottom(X, Y, d)
         return Bottom(x0 + dx * np.arange(mx + 1), y0 + dy * np.arange(my + 1), d)
     return None
 
@@ -266,7 +506,12 @@ def load_run(folder) -> Run:
             var = {c: tab[c].reshape(nt, n) for c in tab.columns if c not in ("TIME",)}
             run.curves.append(CurveData(t.sname, var["DIST"][0], times, var))
         else:
-            m = _read_map(tab, info.get("args") if typ == "FRAM" else None, t.sname)
+            m = _read_map(tab, info.get("args") if typ == "FRAM" else None, t.sname, swn=swn, folder=folder, info=info)
+            if m is not None:
+                run.maps.append(m)
+    if not run.maps:
+        for bcmd in getattr(swn, "blocks", []):
+            m = _read_mat_map(folder, bcmd, swn)
             if m is not None:
                 run.maps.append(m)
     for s in swn.specs:
@@ -283,7 +528,12 @@ def load_run(folder) -> Run:
             v = _nums(info.get("args", []))
             if len(v) >= 5:
                 run.nest_boxes.append((nm, tuple(v[:5])))
-    run.bottom = _read_bottom(folder)
+        elif info.get("type") == "POIN" and any(sp.sname == nm for sp in swn.specs) \
+                and not any(tb.sname == nm for tb in swn.tables):
+            xy = _point_coords(folder, info)
+            if xy and len(xy) >= 3:
+                run.nest_outlines.append((nm, np.asarray(xy, float)))
+    run.bottom = _read_bottom(folder, swn)
     run.obstacles = _read_obstacles(folder, swn)
     return run
 
@@ -323,13 +573,15 @@ def _time_index(times, t) -> int:
 
 
 def _setup_xy_axes(ax, run: Run, x, y):
+    xmin, xmax = float(np.nanmin(x)), float(np.nanmax(x))
+    ymin, ymax = float(np.nanmin(y)), float(np.nanmax(y))
     if run.spherical:
-        ax.set_aspect(1.0 / math.cos(math.radians(float(np.mean(y)))))
+        ax.set_aspect(1.0 / math.cos(math.radians(float(np.nanmean(y)))))
         ax.set_xlabel("Longitude (°E)")
         ax.set_ylabel("Latitude (°)")
     else:
         ax.set_aspect("equal")
-        span = max(np.ptp(x), np.ptp(y))
+        span = max(xmax - xmin, ymax - ymin)
         if span > 5000:
             from matplotlib.ticker import FuncFormatter
             f = FuncFormatter(lambda v, _: f"{v / 1000:g}")
@@ -343,8 +595,8 @@ def _setup_xy_axes(ax, run: Run, x, y):
     from matplotlib.ticker import MaxNLocator
     ax.xaxis.set_major_locator(MaxNLocator(5))
     ax.yaxis.set_major_locator(MaxNLocator(6))
-    ax.set_xlim(x.min(), x.max())
-    ax.set_ylim(y.min(), y.max())
+    ax.set_xlim(xmin, xmax)
+    ax.set_ylim(ymin, ymax)
     for s in ("top", "right"):
         ax.spines[s].set_visible(True)
 
@@ -355,7 +607,17 @@ def _halo(lw=2.5):
 
 
 def _depth_field(run: Run, m: MapData):
-    """(x, y, depth) for coastline/contours: the bottom input if readable, else the map's DEP."""
+    """(x, y, depth) for coastline/contours."""
+    if m.is_unstructured:
+        if m.has("DEP"):
+            d = m["DEP"][0].copy()
+            d[np.isnan(d)] = -1.0
+            return m.x, m.y, d
+        if m.mesh_depth is not None:
+            d = m.mesh_depth.copy()
+            d[np.isnan(d)] = -1.0
+            return m.x, m.y, d
+        return None
     if run.bottom is not None:
         b = run.bottom
         return b.x, b.y, b.depth
@@ -366,31 +628,133 @@ def _depth_field(run: Run, m: MapData):
     return None
 
 
+def _triangulation(m: MapData, vals: np.ndarray | None = None):
+    """Build matplotlib Triangulation for an unstructured MapData, masking invalid vertices."""
+    from matplotlib.tri import Triangulation
+    fin = np.isfinite(m.x) & np.isfinite(m.y)
+    if vals is not None:
+        fin = fin & np.isfinite(vals)
+    if m.triangles is not None:
+        tri = Triangulation(np.nan_to_num(m.x), np.nan_to_num(m.y), m.triangles)
+        mask = np.any(~fin[tri.triangles], axis=1)
+        if np.any(mask):
+            tri.set_mask(mask)
+        return tri
+    # Node-only unstructured table: fall back to Delaunay on finite vertices
+    tri = Triangulation(np.nan_to_num(m.x), np.nan_to_num(m.y))
+    mask = np.any(~fin[tri.triangles], axis=1)
+    if np.any(mask):
+        tri.set_mask(mask)
+    return tri
+
+
+def _safe_2d_coords(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Ensure 2D grid coords are finite for pcolormesh and return valid node mask."""
+    if x.ndim == 1:
+        return x, y, np.ones((y.size, x.size), bool)
+    ok = np.isfinite(x) & np.isfinite(y)
+    if np.all(ok):
+        return x, y, ok
+    xm, ym = float(np.nanmean(x)), float(np.nanmean(y))
+    return np.where(ok, x, xm), np.where(ok, y, ym), ok
+
+
+def _draw_scalar_map(ax, m: MapData, vals: np.ndarray, cmap, norm, zorder=1):
+    """Draw a scalar field on regular, rotated, curvilinear, or unstructured maps."""
+    if m.is_unstructured:
+        tri = _triangulation(m, vals)
+        z = np.nan_to_num(vals)
+        return ax.tripcolor(tri, z, shading="gouraud", cmap=cmap, norm=norm, zorder=zorder)
+    X, Y, ok = _safe_2d_coords(m.x, m.y)
+    z = np.ma.masked_where(~np.isfinite(vals) | ~ok, vals)
+    return ax.pcolormesh(X, Y, z, shading="gouraud" if X.ndim == 2 else "nearest",
+                         cmap=cmap, norm=norm, zorder=zorder)
+
+
 def _draw_land_and_depth(ax, run: Run, m: MapData, contours=True):
     df = _depth_field(run, m)
     if df is None:
         return
     x, y, d = df
+    if m.is_unstructured:
+        tri = _triangulation(m, d)
+        if (d <= 0).any() and (d > -1e9).any():
+            ax.tricontourf(tri, d, levels=[-1e9, 0], colors=[LAND], zorder=2)
+            if (d > 0).any():
+                ax.tricontour(tri, d, levels=[0], colors=[COAST], linewidths=0.8, zorder=3)
+        if contours:
+            dmax = float(np.nanmax(d))
+            lv = [l for l in DEPTH_LEVELS if l < dmax][-6:]
+            if lv and float(np.nanmin(d)) < lv[-1]:
+                cs = ax.tricontour(tri, d, levels=lv, colors="white", linewidths=0.5, alpha=0.7, zorder=2.5)
+                if cs.levels.size:
+                    ax.clabel(cs, fmt="%g m", fontsize=6, inline=True)
+        return
+    X, Y, ok = _safe_2d_coords(x, y)
+    dm = np.ma.masked_where(~ok | ~np.isfinite(d), d) if (not np.all(ok)) else d
     if (d <= 0).any():
-        ax.contourf(x, y, d, levels=[-1e9, 0], colors=[LAND], zorder=2)
-        ax.contour(x, y, d, levels=[0], colors=[COAST], linewidths=0.8, zorder=3)
+        ax.contourf(X, Y, dm, levels=[-1e9, 0], colors=[LAND], zorder=2)
+        if (d > 0).any():
+            ax.contour(X, Y, dm, levels=[0], colors=[COAST], linewidths=0.8, zorder=3)
     if contours:
         dmax = np.nanmax(d)
         lv = [l for l in DEPTH_LEVELS if l < dmax][-6:]
-        if lv:
-            cs = ax.contour(x, y, d, levels=lv, colors="white", linewidths=0.5, alpha=0.7, zorder=2.5)
+        if lv and np.nanmin(d) < lv[-1]:
+            cs = ax.contour(X, Y, dm, levels=lv, colors="white", linewidths=0.5, alpha=0.7, zorder=2.5)
             ax.clabel(cs, fmt="%g m", fontsize=6, inline=True)
+
+
+def _arrow_samples(m: MapData, ref_hs: np.ndarray, n_across: int = 22):
+    """Select well-spaced sample indices/coords for quiver arrows on any grid type."""
+    if m.is_unstructured:
+        px, py = np.asarray(m.x, float), np.asarray(m.y, float)
+        h = np.asarray(ref_hs, float).ravel()
+        ok = np.isfinite(px) & np.isfinite(py) & np.isfinite(h) & (h > 0.05)
+        if not np.any(ok):
+            ok = np.isfinite(px) & np.isfinite(py)
+        if not np.any(ok):
+            return None
+        xmin, ymin, xmax, ymax = m.bounds()
+        step = max(xmax - xmin, ymax - ymin, 1e-12) / max(1, n_across)
+        ix = np.floor((px[ok] - xmin) / step).astype(int)
+        iy = np.floor((py[ok] - ymin) / step).astype(int)
+        cx = xmin + (ix + 0.5) * step
+        cy = ymin + (iy + 0.5) * step
+        d2 = (px[ok] - cx) ** 2 + (py[ok] - cy) ** 2
+        best: dict[tuple[int, int], tuple[float, int]] = {}
+        for k, cell, dist2 in zip(np.nonzero(ok)[0].tolist(), zip(ix.tolist(), iy.tolist()), d2.tolist()):
+            if cell not in best or dist2 < best[cell][0]:
+                best[cell] = (dist2, k)
+        sel = np.array([v[1] for v in best.values()], dtype=int)
+        return ("unst", px[sel], py[sel], sel)
+    if m.x.ndim == 2:
+        ny, nx = m.x.shape
+        sx = max(1, int(round(nx / n_across)))
+        sy = max(1, int(round(ny / max(1.0, n_across * ny / max(nx, 1)))))
+        s = max(sx, sy)
+        return ("grid2d", m.x[::s, ::s], m.y[::s, ::s], s)
+    sx = max(1, int(round(m.x.size / n_across)))
+    sy = max(1, int(round(m.y.size / (n_across * m.y.size / max(m.x.size, 1)))) if m.x.size else 1)
+    s = max(sx, sy)
+    X, Y = np.meshgrid(m.x[::s], m.y[::s])
+    return ("grid2d", X, Y, s)
 
 
 def _draw_arrows(ax, run: Run, m: MapData, hs2d, dir2d, n_across=22):
     if dir2d is None:
         return None
-    sx = max(1, int(round(m.x.size / n_across)))
-    sy = max(1, int(round(m.y.size / (n_across * m.y.size / max(m.x.size, 1)))) if m.x.size else 1)
-    s = max(sx, sy)
-    X, Y = np.meshgrid(m.x[::s], m.y[::s])
-    u, v = _going_to(dir2d[::s, ::s], run.nautical)
-    ok = np.isfinite(hs2d[::s, ::s]) & (hs2d[::s, ::s] > 0.05)
+    samp = _arrow_samples(m, hs2d, n_across=n_across)
+    if samp is None:
+        return None
+    mode, X, Y, sel = samp
+    if mode == "unst":
+        hs_s = hs2d.ravel()[sel]
+        dr_s = dir2d.ravel()[sel]
+    else:
+        hs_s = hs2d[::sel, ::sel]
+        dr_s = dir2d[::sel, ::sel]
+    u, v = _going_to(dr_s, run.nautical)
+    ok = np.isfinite(X) & np.isfinite(Y) & np.isfinite(hs_s) & (hs_s > 0.05) & np.isfinite(dr_s)
     u = np.where(ok, u, np.nan)
     v = np.where(ok, v, np.nan)
     return ax.quiver(X, Y, u, v, angles="uv", pivot="middle", scale=n_across * 1.6, width=0.0035,
@@ -399,11 +763,12 @@ def _draw_arrows(ax, run: Run, m: MapData, hs2d, dir2d, n_across=22):
 
 
 def _draw_points(ax, run: Run, m: MapData):
+    xmin, ymin, xmax, ymax = m.bounds()
     for pdat in run.points:
         for (x, y), nm in zip(pdat.xy, pdat.names):
             if not (np.isfinite(x) and np.isfinite(y)):
                 continue
-            if not (m.x.min() <= x <= m.x.max() and m.y.min() <= y <= m.y.max()):
+            if not (xmin <= x <= xmax and ymin <= y <= ymax):
                 continue
             ax.plot(x, y, "o", ms=5, mfc="white", mec="#111111", mew=1.0, zorder=6)
             ax.annotate(nm, (x, y), xytext=(4, 4), textcoords="offset points", fontsize=7,
@@ -411,11 +776,20 @@ def _draw_points(ax, run: Run, m: MapData):
 
 
 def _draw_nests(ax, run: Run, label=True):
-    from matplotlib.patches import Rectangle
+    from matplotlib.patches import Polygon, Rectangle
     for nm, (x0, y0, ang, lx, ly) in run.nest_boxes:
         ax.add_patch(Rectangle((x0, y0), lx, ly, angle=ang, fill=False, ec=NEST, lw=1.4, ls="--", zorder=5))
         if label:
-            ax.annotate(f"nest {nm}", (x0 + lx, y0), xytext=(-2, 3), textcoords="offset points", ha="right",
+            a = math.radians(ang)
+            ax.annotate(f"nest {nm}", (x0 + lx * math.cos(a), y0 + lx * math.sin(a)),
+                        xytext=(-2, 3), textcoords="offset points", ha="right",
+                        fontsize=7, color=NEST, path_effects=_halo(), zorder=7)
+    for nm, poly in getattr(run, "nest_outlines", []):
+        ax.add_patch(Polygon(poly, closed=True, fill=False, ec=NEST, lw=1.4, ls="--", zorder=5))
+        if label and len(poly):
+            k = int(np.argmax(poly[:, 0] - poly[:, 1]))
+            ax.annotate(f"nest {nm}", (float(poly[k, 0]), float(poly[k, 1])),
+                        xytext=(-2, 3), textcoords="offset points", ha="right",
                         fontsize=7, color=NEST, path_effects=_halo(), zorder=7)
 
 
@@ -470,16 +844,19 @@ def plot_map(run: Run, m: MapData, k="peak", out=None, nests=(), norm=None):
             title += f"\n{_tlabel(m.times[k])}"
     norm = norm or _hs_norm(m, *[n[1] for n in nests])
     fig, ax = plt.subplots(figsize=(7.2, 6.0))
-    pc = ax.pcolormesh(m.x, m.y, np.ma.masked_invalid(hs), shading="nearest", cmap=HS_CMAP, norm=norm, zorder=1)
+    pc = _draw_scalar_map(ax, m, hs, HS_CMAP, norm, zorder=1)
     for nrun, nm in nests:               # finer grids drawn over the coarse field
         nk = _time_index(nm.times, m.times[k] if (m.times and isinstance(k, int)) else None) if k != "max" else None
         nhs = np.nanmax(nm["HS"], axis=0) if k == "max" else nm["HS"][nk]
-        ax.pcolormesh(nm.x, nm.y, np.ma.masked_invalid(nhs), shading="nearest", cmap=HS_CMAP, norm=norm, zorder=1.5)
+        _draw_scalar_map(ax, nm, nhs, HS_CMAP, norm, zorder=1.5)
     _draw_land_and_depth(ax, run, m)
     for nrun, nm in nests:
         if nrun.bottom is not None:
             b = nrun.bottom
-            ax.contour(b.x, b.y, b.depth, levels=[0], colors=[COAST], linewidths=0.6, zorder=3)
+            BX, BY, bok = _safe_2d_coords(b.x, b.y)
+            bd = np.ma.masked_where(~bok | ~np.isfinite(b.depth), b.depth) if not np.all(bok) else b.depth
+            if (b.depth <= 0).any() and (b.depth > 0).any():
+                ax.contour(BX, BY, bd, levels=[0], colors=[COAST], linewidths=0.6, zorder=3)
     _draw_arrows(ax, run, m, hs, dr)
     _draw_nests(ax, run)
     _draw_obstacles(ax, run.obstacles)
@@ -515,7 +892,7 @@ def plot_setup_map(run: Run, m: MapData, out, k="peak"):
     lo, hi = float(np.nanmin(su)), float(np.nanmax(su))
     norm = TwoSlopeNorm(0.0, min(lo, -0.01), max(hi, 0.01))
     fig, ax = plt.subplots(figsize=(7.2, 6.0))
-    pc = ax.pcolormesh(m.x, m.y, np.ma.masked_invalid(su), shading="nearest", cmap="RdBu_r", norm=norm, zorder=1)
+    pc = _draw_scalar_map(ax, m, su, "RdBu_r", norm, zorder=1)
     _draw_land_and_depth(ax, run, m)
     _draw_obstacles(ax, run.obstacles)
     _draw_points(ax, run, m)
@@ -538,27 +915,45 @@ def plot_obstacles_zoom(run: Run, m: MapData, out, k="peak", nests=()):
     plt = _mpl()
     xy = np.vstack([np.asarray(o["line"], float) for o in run.obstacles])
     (x0, y0), (x1, y1) = xy.min(axis=0), xy.max(axis=0)
-    dx, dy = m.x[1] - m.x[0], m.y[1] - m.y[0]
-    pad = max(0.6 * max(x1 - x0, y1 - y0), 12 * max(dx, dy))
-    x0, x1, y0, y1 = x0 - pad, x1 + pad, y0 - pad, y1 + pad
-    ix = (m.x >= x0) & (m.x <= x1)
-    iy = (m.y >= y0) & (m.y <= y1)
-    if ix.sum() < 4 or iy.sum() < 4:
-        return None
     if k == "peak":
         k = _peak_index(run) if len(m.times) > 1 else 0
-    hs = m["HS"][k][np.ix_(iy, ix)]
-    dr = m["DIR"][k][np.ix_(iy, ix)] if m.has("DIR") else None
-    sub = MapData(m.name, m.x[ix], m.y[iy], m.times[k:k + 1] if m.times else [],
-                  {kk: v[k:k + 1][:, iy][:, :, ix] for kk, v in m.var.items()})
-    fig, ax = plt.subplots(figsize=(7.2, 6.0))
-    pc = ax.pcolormesh(sub.x, sub.y, np.ma.masked_invalid(hs), shading="nearest", cmap=HS_CMAP,
-                       norm=_hs_norm(sub), zorder=1)
-    _draw_land_and_depth(ax, run, sub)
-    _draw_arrows(ax, run, sub, hs, dr, n_across=26)
-    _draw_obstacles(ax, run.obstacles)
-    _draw_points(ax, run, sub)
-    _setup_xy_axes(ax, run, sub.x, sub.y)
+    if m.kind != "regular":
+        xmin, ymin, xmax, ymax = m.bounds()
+        pad = max(0.6 * max(x1 - x0, y1 - y0), 0.1 * max(xmax - xmin, ymax - ymin))
+        zx0, zx1, zy0, zy1 = x0 - pad, x1 + pad, y0 - pad, y1 + pad
+        if zx1 < xmin or zx0 > xmax or zy1 < ymin or zy0 > ymax:
+            return None
+        hs = m["HS"][k]
+        dr = m["DIR"][k] if m.has("DIR") else None
+        fig, ax = plt.subplots(figsize=(7.2, 6.0))
+        pc = _draw_scalar_map(ax, m, hs, HS_CMAP, _hs_norm(m), zorder=1)
+        _draw_land_and_depth(ax, run, m)
+        _draw_arrows(ax, run, m, hs, dr, n_across=26)
+        _draw_obstacles(ax, run.obstacles)
+        _draw_points(ax, run, m)
+        _setup_xy_axes(ax, run, m.x, m.y)
+        ax.set_xlim(zx0, zx1)
+        ax.set_ylim(zy0, zy1)
+    else:
+        dx, dy = m.x[1] - m.x[0], m.y[1] - m.y[0]
+        pad = max(0.6 * max(x1 - x0, y1 - y0), 12 * max(dx, dy))
+        x0, x1, y0, y1 = x0 - pad, x1 + pad, y0 - pad, y1 + pad
+        ix = (m.x >= x0) & (m.x <= x1)
+        iy = (m.y >= y0) & (m.y <= y1)
+        if ix.sum() < 4 or iy.sum() < 4:
+            return None
+        hs = m["HS"][k][np.ix_(iy, ix)]
+        dr = m["DIR"][k][np.ix_(iy, ix)] if m.has("DIR") else None
+        sub = MapData(m.name, m.x[ix], m.y[iy], m.times[k:k + 1] if m.times else [],
+                      {kk: v[k:k + 1][:, iy][:, :, ix] for kk, v in m.var.items()})
+        fig, ax = plt.subplots(figsize=(7.2, 6.0))
+        pc = ax.pcolormesh(sub.x, sub.y, np.ma.masked_invalid(hs), shading="nearest", cmap=HS_CMAP,
+                           norm=_hs_norm(sub), zorder=1)
+        _draw_land_and_depth(ax, run, sub)
+        _draw_arrows(ax, run, sub, hs, dr, n_across=26)
+        _draw_obstacles(ax, run.obstacles)
+        _draw_points(ax, run, sub)
+        _setup_xy_axes(ax, run, sub.x, sub.y)
     fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label("Hs (m)")
     est = any(o.get("estimated") for o in run.obstacles)
     has_td = any(o.get("trans_mode") in ("trans1d", "trans2d") for o in run.obstacles)
@@ -655,22 +1050,43 @@ def plot_animation(run: Run, m: MapData, out, fps=4):
     dr_all = m["DIR"] if m.has("DIR") else None
     norm = _hs_norm(m)
     fig, ax = plt.subplots(figsize=(6.4, 5.2), dpi=90)
-    pc = ax.pcolormesh(m.x, m.y, np.ma.masked_invalid(hs_all[0]), shading="nearest", cmap=HS_CMAP, norm=norm)
+    if m.is_unstructured:
+        tri = _triangulation(m)
+        pc = ax.tripcolor(tri, np.ma.masked_invalid(hs_all[0]), shading="gouraud", cmap=HS_CMAP, norm=norm)
+    else:
+        pc = _draw_scalar_map(ax, m, hs_all[0], HS_CMAP, norm, zorder=1)
     _draw_land_and_depth(ax, run, m, contours=False)
-    q = _draw_arrows(ax, run, m, hs_all[0], dr_all[0] if dr_all is not None else None, n_across=18)
+    ref_hs = np.nanmax(np.where(np.isfinite(hs_all), hs_all, -np.inf), axis=0)
+    samp = _arrow_samples(m, ref_hs, n_across=18)
+    q = None
+    if dr_all is not None and samp is not None:
+        mode, X, Y, sel = samp
+        hs0 = hs_all[0].ravel()[sel] if mode == "unst" else hs_all[0][::sel, ::sel]
+        dr0 = dr_all[0].ravel()[sel] if mode == "unst" else dr_all[0][::sel, ::sel]
+        u, v = _going_to(dr0, run.nautical)
+        ok = np.isfinite(X) & np.isfinite(Y) & np.isfinite(hs0) & (hs0 > 0.05) & np.isfinite(dr0)
+        q = ax.quiver(X, Y, np.where(ok, u, np.nan), np.where(ok, v, np.nan),
+                      angles="uv", pivot="middle", scale=18 * 1.6, width=0.0035,
+                      headwidth=4, headlength=4.5, headaxislength=4, color="white",
+                      edgecolor="#222222", linewidth=0.35, zorder=4)
     _draw_nests(ax, run, label=False)
     _draw_obstacles(ax, run.obstacles, label=False)
     _draw_points(ax, run, m)
     _setup_xy_axes(ax, run, m.x, m.y)
     fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label("Hs (m)")
     ttl = ax.set_title("", loc="left")
-    s = max(1, int(round(m.x.size / 18)))
 
     def frame(i):
-        pc.set_array(np.ma.masked_invalid(hs_all[i]).ravel())
-        if q is not None:
-            u, v = _going_to(dr_all[i][::s, ::s], run.nautical)
-            ok = np.isfinite(hs_all[i][::s, ::s]) & (hs_all[i][::s, ::s] > 0.05)
+        if m.is_unstructured:
+            pc.set_array(np.ma.masked_invalid(hs_all[i]))
+        else:
+            pc.set_array(np.ma.masked_invalid(hs_all[i]).ravel())
+        if q is not None and samp is not None:
+            mode, _, _, sel = samp
+            h_f = hs_all[i].ravel()[sel] if mode == "unst" else hs_all[i][::sel, ::sel]
+            d_f = dr_all[i].ravel()[sel] if mode == "unst" else dr_all[i][::sel, ::sel]
+            u, v = _going_to(d_f, run.nautical)
+            ok = np.isfinite(h_f) & (h_f > 0.05) & np.isfinite(d_f)
             q.set_UVC(np.where(ok, u, np.nan), np.where(ok, v, np.nan))
         ttl.set_text(f"Hs and wave direction  {_tlabel(m.times[i]) if m.times else ''}")
         return pc, ttl
@@ -691,40 +1107,95 @@ def plot_3d(run: Run, m: MapData, out, k="peak", max_cells=170, clip_depth=200.0
     if k == "peak":
         k = _peak_index(run)
     hs = m["HS"][k]
-    df = _depth_field(run, m)
-    if df is None:
-        bx, by, d = m.x, m.y, np.where(np.isfinite(hs), 50.0, -1.0)
-    else:
-        bx, by, d = df
-    sx = max(1, int(math.ceil(bx.size / max_cells)))
-    sy = max(1, int(math.ceil(by.size / max_cells)))
-    bx, by, d = bx[::sx], by[::sy], d[::sy, ::sx]
-    BX, BY = np.meshgrid(bx, by)
-    d = np.where(np.isfinite(d), d, -1.0)
-    land = d <= 0
-    z = -np.clip(d, 0, clip_depth)
-    # Hs at each seabed node: nearest map cell
-    ix = np.clip(np.searchsorted(m.x, bx) - 1, 0, m.x.size - 1)
-    iy = np.clip(np.searchsorted(m.y, by) - 1, 0, m.y.size - 1)
-    ix = np.where((ix + 1 < m.x.size) & (np.abs(m.x[np.minimum(ix + 1, m.x.size - 1)] - bx) < np.abs(m.x[ix] - bx)), ix + 1, ix)
-    iy = np.where((iy + 1 < m.y.size) & (np.abs(m.y[np.minimum(iy + 1, m.y.size - 1)] - by) < np.abs(m.y[iy] - by)), iy + 1, iy)
-    H = hs[np.ix_(iy, ix)]
     norm = _hs_norm(m)
-    rgb = plt.get_cmap(HS_CMAP)(norm(np.nan_to_num(H)))
-    shade = LightSource(azdeg=315, altdeg=35).hillshade(z, vert_exag=1.0, fraction=1.0)
-    rgb[..., :3] *= (0.55 + 0.45 * shade)[..., None]
-    rgb[land | ~np.isfinite(H)] = [0.89, 0.87, 0.82, 1.0]
     yfac = 111_320.0 if run.spherical else 1.0
-    xfac = math.cos(math.radians(float(np.mean(m.y)))) * yfac if run.spherical else 1.0
-    xspan, yspan = np.ptp(bx) * xfac, np.ptp(by) * yfac
-    fin = np.isfinite(hs)
-    edges = {e: float(np.nanmean(v)) if np.isfinite(v).any() else -1.0
-             for e, v in (("S", hs[0]), ("N", hs[-1]), ("W", hs[:, 0]), ("E", hs[:, -1]))}
-    side = max(edges, key=edges.get) if fin.any() else "S"
-    azim = {"S": -100, "N": 80, "W": -170, "E": 10}[side]
-    fig = plt.figure(figsize=(8.5, 6.0))
-    ax = fig.add_subplot(projection="3d")
-    ax.plot_surface(BX, BY, z, facecolors=rgb, rstride=1, cstride=1, linewidth=0, antialiased=False, shade=False)
+    xfac = math.cos(math.radians(float(np.nanmean(m.y)))) * yfac if run.spherical else 1.0
+    xmin, ymin, xmax, ymax = m.bounds()
+    xspan, yspan = (xmax - xmin) * xfac, (ymax - ymin) * yfac
+
+    if m.is_unstructured:
+        df = _depth_field(run, m)
+        d = df[2] if df is not None else np.where(np.isfinite(hs), 50.0, -1.0)
+        d = np.where(np.isfinite(d), d, -1.0)
+        z = -np.clip(d, 0, clip_depth)
+        tri = _triangulation(m)
+        ti = tri.triangles
+        h_tri = np.mean(hs[ti], axis=1)
+        d_tri = np.mean(d[ti], axis=1)
+        rgba = plt.get_cmap(HS_CMAP)(norm(np.nan_to_num(h_tri)))
+        rgba[(d_tri <= 0) | ~np.isfinite(h_tri)] = [0.89, 0.87, 0.82, 1.0]
+        xm_c, ym_c = 0.5 * (xmin + xmax), 0.5 * (ymin + ymax)
+        fin = np.isfinite(hs)
+        side = "S"
+        if fin.any():
+            edges = {
+                "S": float(np.nanmean(hs[fin & (m.y < ymin + 0.2 * (ymax - ymin))])) if np.any(fin & (m.y < ymin + 0.2 * (ymax - ymin))) else -1.0,
+                "N": float(np.nanmean(hs[fin & (m.y > ymax - 0.2 * (ymax - ymin))])) if np.any(fin & (m.y > ymax - 0.2 * (ymax - ymin))) else -1.0,
+                "W": float(np.nanmean(hs[fin & (m.x < xmin + 0.2 * (xmax - xmin))])) if np.any(fin & (m.x < xmin + 0.2 * (xmax - xmin))) else -1.0,
+                "E": float(np.nanmean(hs[fin & (m.x > xmax - 0.2 * (xmax - xmin))])) if np.any(fin & (m.x > xmax - 0.2 * (xmax - xmin))) else -1.0,
+            }
+            side = max(edges, key=edges.get)
+        azim = {"S": -100, "N": 80, "W": -170, "E": 10}[side]
+        fig = plt.figure(figsize=(8.5, 6.0))
+        ax = fig.add_subplot(projection="3d")
+        pc = ax.plot_trisurf(tri, z, linewidth=0, antialiased=False, shade=True)
+        pc.set_facecolor(rgba)
+    elif m.x.ndim == 2:
+        df = _depth_field(run, m)
+        if df is not None and df[2].shape == hs.shape:
+            BX, BY, d = df[0], df[1], df[2]
+        else:
+            BX, BY = m.x, m.y
+            d = m["DEP"][0].copy() if m.has("DEP") else np.where(np.isfinite(hs), 50.0, -1.0)
+        sy = max(1, int(math.ceil(BX.shape[0] / max_cells)))
+        sx = max(1, int(math.ceil(BX.shape[1] / max_cells)))
+        BX, BY, d, H = BX[::sy, ::sx], BY[::sy, ::sx], d[::sy, ::sx], hs[::sy, ::sx]
+        BX, BY, _ = _safe_2d_coords(BX, BY)
+        d = np.where(np.isfinite(d), d, -1.0)
+        land = d <= 0
+        z = -np.clip(d, 0, clip_depth)
+        rgb = plt.get_cmap(HS_CMAP)(norm(np.nan_to_num(H)))
+        shade = LightSource(azdeg=315, altdeg=35).hillshade(z, vert_exag=1.0, fraction=1.0)
+        rgb[..., :3] *= (0.55 + 0.45 * shade)[..., None]
+        rgb[land | ~np.isfinite(H)] = [0.89, 0.87, 0.82, 1.0]
+        fin = np.isfinite(hs)
+        edges = {e: float(np.nanmean(v)) if np.isfinite(v).any() else -1.0
+                 for e, v in (("S", hs[0]), ("N", hs[-1]), ("W", hs[:, 0]), ("E", hs[:, -1]))}
+        side = max(edges, key=edges.get) if fin.any() else "S"
+        azim = {"S": -100, "N": 80, "W": -170, "E": 10}[side]
+        fig = plt.figure(figsize=(8.5, 6.0))
+        ax = fig.add_subplot(projection="3d")
+        ax.plot_surface(BX, BY, z, facecolors=rgb, rstride=1, cstride=1, linewidth=0, antialiased=False, shade=False)
+    else:
+        df = _depth_field(run, m)
+        if df is None:
+            bx, by, d = m.x, m.y, np.where(np.isfinite(hs), 50.0, -1.0)
+        else:
+            bx, by, d = df
+        sx = max(1, int(math.ceil(bx.size / max_cells)))
+        sy = max(1, int(math.ceil(by.size / max_cells)))
+        bx, by, d = bx[::sx], by[::sy], d[::sy, ::sx]
+        BX, BY = np.meshgrid(bx, by)
+        d = np.where(np.isfinite(d), d, -1.0)
+        land = d <= 0
+        z = -np.clip(d, 0, clip_depth)
+        ix = np.clip(np.searchsorted(m.x, bx) - 1, 0, m.x.size - 1)
+        iy = np.clip(np.searchsorted(m.y, by) - 1, 0, m.y.size - 1)
+        ix = np.where((ix + 1 < m.x.size) & (np.abs(m.x[np.minimum(ix + 1, m.x.size - 1)] - bx) < np.abs(m.x[ix] - bx)), ix + 1, ix)
+        iy = np.where((iy + 1 < m.y.size) & (np.abs(m.y[np.minimum(iy + 1, m.y.size - 1)] - by) < np.abs(m.y[iy] - by)), iy + 1, iy)
+        H = hs[np.ix_(iy, ix)]
+        rgb = plt.get_cmap(HS_CMAP)(norm(np.nan_to_num(H)))
+        shade = LightSource(azdeg=315, altdeg=35).hillshade(z, vert_exag=1.0, fraction=1.0)
+        rgb[..., :3] *= (0.55 + 0.45 * shade)[..., None]
+        rgb[land | ~np.isfinite(H)] = [0.89, 0.87, 0.82, 1.0]
+        fin = np.isfinite(hs)
+        edges = {e: float(np.nanmean(v)) if np.isfinite(v).any() else -1.0
+                 for e, v in (("S", hs[0]), ("N", hs[-1]), ("W", hs[:, 0]), ("E", hs[:, -1]))}
+        side = max(edges, key=edges.get) if fin.any() else "S"
+        azim = {"S": -100, "N": 80, "W": -170, "E": 10}[side]
+        fig = plt.figure(figsize=(8.5, 6.0))
+        ax = fig.add_subplot(projection="3d")
+        ax.plot_surface(BX, BY, z, facecolors=rgb, rstride=1, cstride=1, linewidth=0, antialiased=False, shade=False)
     ax.set_box_aspect((xspan, yspan, max(xspan, yspan) * 0.22))
     ax.view_init(elev=35, azim=azim)
     ax.set_xlabel("Longitude (°E)" if run.spherical else "x (m)", labelpad=4)

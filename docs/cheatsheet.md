@@ -89,7 +89,10 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
 - **Command:** same `swanagent request ...`, the request has a `nests:` list. Example:
   `swanagent request examples/storm_nested.yaml -o runs/storm` (about 2 min).
 - **Needs:** for each nest a name and a smaller domain inside the main one, cells 3 to 10
-  times finer. Nests can hold nests (bay, harbour, port).
+  times finer. Cartesian grids/nests may set `angle`, and `type: curvilinear` accepts external
+  SWAN `.grd` (`file`/`read`), inline `x`/`y`, 4 `corners`, or graded `stretch` (`NGRID`+`NESTOUT`
+  when rectangular on a regular parent; `POINTS`+`SPECOUT` for warped/curvilinear bounds).
+  Nests can hold nests (bay, harbour, port).
 - **Gives:** one section per grid in the report, a `nest_boundary` check (WARN when the nest
   edge differs more than 10% from the coarse run), `hs_map_nested.png` with the fine grid
   drawn over the coarse one.
@@ -209,7 +212,9 @@ Check of the method on synthetic cases: `python scripts/validate_coastal.py -o r
   | `obstacles_zoom.png`, `obstacles_transmission.png`, `setup_map.png` | breakwaters (`TRANS1D`/`2D`), setup |
   | `bench_analytic.png`, `bench_measured.png` | benchmarks |
 
-- **Runs:** your computer; seconds to a minute.
+- **Runs:** your computer; seconds to a minute. Works on regular, rotated, curvilinear
+  (`COMPGRID`), and unstructured triangular (`fort.14`, `.node`/`.ele`, `.n`/`.e`, `.mat`,
+  or nodal tables via Delaunay fallback with spatially thinned arrows) map outputs.
 
 ## 9. Check a run against satellites
 
@@ -339,9 +344,9 @@ Just the statistics on your own record (Python):
 
 ## Not covered yet
 
-Wave setup on lon/lat grids; rotated or curvilinear nests; maps
-of unstructured meshes. Ask Claude or Antigravity for the closest setup (or use a `swangen`
-spec / raw `.swn` via `swanagent run` or `swanagent swn`).
+Wave setup on lon/lat grids; creating unstructured meshes in
+the request format (use a `swangen` spec via `swanagent run` or raw `.swn` via `swanagent swn`;
+`swanagent plot` plots unstructured map outputs automatically).
 
 ## Words used here
 

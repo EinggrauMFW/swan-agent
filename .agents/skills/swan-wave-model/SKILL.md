@@ -226,6 +226,7 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
   `swancheck check RUN_DIR --case NAME [--ref REF_DIR]` (or
   `python -m swancheck ...`) to verify a run against SWAN test-bench references.
 - **Not supported by the request format**: wave setup on
-  lon/lat grids, rotated/curvilinear nests, and maps
-  of unstructured meshes. If asked for one, state the limit and offer the
-  closest supported alternative, a direct `swangen` spec, or a raw `.swn` file.
+  lon/lat grids, and creating unstructured meshes (use `swangen`
+  / `swanagent swn` to run an unstructured mesh; `swanagent plot` plots unstructured
+  Hs maps directly). If asked for an unsupported option, state the limit and offer
+  the closest supported alternative, a direct `swangen` spec, or a raw `.swn` file.
