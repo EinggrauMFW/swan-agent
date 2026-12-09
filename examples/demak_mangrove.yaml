@@ -40,4 +40,4 @@ nests:
       - {name: MORODEMAK, lon: 110.53, lat: -6.83}
       - {name: WEDUNG, lon: 110.551, lat: -6.78}        # 110.56 is land on GMRT; ~1.9 m here
     transects:
-      - {name: SAYUNGX, start: [110.40, -6.86], end: [110.48, -6.92], n: 60}
+      - {name: SAYUNGX, start: [110.425, -6.875], end: [110.48, -6.92], n: 50}

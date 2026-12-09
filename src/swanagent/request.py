@@ -904,12 +904,20 @@ class _ArrayField(PV.ZoneScalarField):
 
 def _cap_mud(arr, g: PV.Grid, bathy, wl_min: float, frac: float):
     """Cap a mud-layer array at frac x water depth at the lowest level; returns (arr, n_capped) or None."""
+    # SWAN interpolates the bottom grid bilinearly onto its own nodes, so the depth it uses can be
+    # shallower than the source value nearest a node (Demak: a 0.3 m layer capped at single
+    # nodes still zeroed the nest). Take the shallowest depth within one cell around each node.
     try:
         X, Y = g.coords_2d()
-        depth = np.asarray(bathy.depth_at(X, Y), float)
+        depth = None
+        for fx in (-1.0, 0.0, 1.0):
+            for fy in (-1.0, 0.0, 1.0):
+                d = np.asarray(bathy.depth_at(X + fx * g.dx, Y + fy * g.dy), float)
+                if d.shape != X.shape:
+                    return None
+                d = np.nan_to_num(d, nan=-99.0)
+                depth = d if depth is None else np.minimum(depth, d)
     except Exception:  # noqa: BLE001  (bathymetry without a vectorised depth_at: leave the layer alone)
-        return None
-    if depth.shape != X.shape:
         return None
     h = np.nan_to_num(depth, nan=-99.0) + float(wl_min)
     cap = frac * np.clip(h, 0.0, None)

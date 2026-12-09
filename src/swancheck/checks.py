@@ -675,6 +675,8 @@ def nest_consistency(
         "times": len(common),
     }
     st = PASS if m["median_rel_diff"] <= tol else WARN
+    if m["median_rel_diff"] >= 0.9:      # the nest lost (nearly) all its boundary waves: a broken run
+        st = FAIL
     return {
         "status": st,
         "metrics": m,
