@@ -11,14 +11,16 @@ See also: [README](../README.md) (request format), [cheatsheet](cheatsheet.md) (
 
 ---
 
-## 1. Environment & Pre-Flight
+## 1. Purpose, Environment & Pre-Flight
 
+- [ ] **Define purpose & acceptance criteria upfront:** state the intended use (hindcast, forecast, harbour agitation, extreme design waves, erosion, navigation) and define acceptable error thresholds *before* calibration—there is no single universal acceptable RMSE.
 - [ ] **Verify SWAN 41.51 install:** run `python -m swanagent doctor` and confirm the 2-second test passes.
   - On Windows, if `swan.exe` exits with `0xC0000135`, run `python -m swanagent doctor --fix-dlls`.
 - [ ] **Install needed extras:** `python -m pip install -e ".[plot,era5,tide,validate,extremes]"` (add `spectra` if using ERA5 2D spectra from Copernicus CDS).
-- [ ] **Choose coordinate system:**
+- [ ] **Choose coordinate system & grid type:**
   - `coordinates: spherical` (lon/lat, unrotated) for real coastal sites using GMRT/GEBCO/ERA5/OSM.
   - Cartesian (metres) if you need **wave setup (`setup: true`)** (SWAN refuses `SETUP` on spherical grids) or rotated grids.
+  - If you need **unstructured/curvilinear meshes**, **custom bottom friction** (`collins`/`madsen`/`ripples`), **alternative `GEN3` formulations**, or **vegetation/mud/ice**, step up from `request` YAML to a `swangen` spec (`swanagent run`) or raw `.swn` (`swanagent swn`).
 - [ ] **Plan compute & parallelism:**
   - OpenMP runs on all cores by default; use `--threads N` if sharing the machine.
   - Note: `SETUP` works with serial and OpenMP, **not** MPI.
@@ -52,8 +54,10 @@ See also: [README](../README.md) (request format), [cheatsheet](cheatsheet.md) (
 
 ## 3. High-Resolution Bathymetry & Shoreline
 
-Global grids (GMRT ~61 m, GEBCO ~450 m) miss dredged basins, entrance channels, and moles, and their coastlines are often 100–200 m off at harbour scale.
+Global grids (GMRT ~61 m, GEBCO 15 arc-sec ≈ 450 m) miss dredged basins, entrance channels, and moles, and their coastlines are often 100–200 m off at harbour scale. **Interpolating a coarse global grid onto a finer mesh does not create new seabed information**—prioritize recent local multibeam/single-beam hydrographic surveys wherever available.
 
+- [ ] **Record bathymetry provenance & metadata:**
+  - Document survey date, horizontal CRS, vertical datum, spatial resolution, sign convention (SWAN depth is positive down; ESRI ASCII elevation is positive up), and—if using GEBCO—check its source-type (TID) layer to see which cells are actual soundings vs interpolated.
 - [ ] **Align or over-sample bathymetry on fine nests:**
   - Set `bathymetry.resample` finer than or equal to the computational cell size (e.g., `resample: 0.00003` deg ≈ 3 m for a ~7 m nest) so bilinear interpolation does not clip shoal crests or smear narrow channels.
 - [ ] **Inspect raw bathymetry for artifacts before trusting depths:**
@@ -88,7 +92,8 @@ Global grids (GMRT ~61 m, GEBCO ~450 m) miss dredged basins, entrance channels, 
 - [ ] **Ambient currents (`currents:`):**
   - Include currents near tidal inlets, river mouths, or strong coastal jets (`{u, v}`, `{speed, dir}`, `series`, or 2D/3D netCDF `grid`).
   - Double-check convention: `currents.dir` is **oceanographic going-towards** (opposite to waves and wind).
-- [ ] **Zero-wind runs:**
+- [ ] **Wind forcing & local verification (`wind:`):**
+  - Check ERA5 winds (`U10`/`V10`) against local weather stations or buoys where available—in sheltered bays, fjords, or complex coastal terrain, 0.25° ERA5 winds can miss orographic sheltering/funneling and require a higher-resolution atmospheric product.
   - `swanagent` automatically disables `QUAD` when wind is zero (SWAN 41.51 stops if quadruplets run with zero wind). Verify in `report.txt` if customizing `physics`.
 
 ---
@@ -148,15 +153,38 @@ After the run finishes, inspect both `report.txt` / `outcome.json` and `figures/
 
 ---
 
-## 8. Validation, Sensitivity & Transparent Reporting
+## 8. Calibration, Validation, Sensitivity & Reporting
 
+Remember: **high grid resolution alone does not guarantee an accurate model.**
+
+- [ ] **Calibrate with discipline:**
+  - Check wind forcing, offshore wave boundaries, and bathymetry *before* tuning physical coefficients (whitecapping, breaking, bottom friction).
+  - Test physically defensible settings (e.g., sediment-appropriate friction via `swangen` spec) rather than tuning many parameters to fit a single storm.
+  - Keep a strict split between **calibration** and **independent validation** periods, storms, or stations.
+- [ ] **Run a grid-convergence check:**
+  - Compare coarse vs fine grid outputs on a representative baseline/storm; retain the finer mesh only if it materially improves results for the intended engineering use.
 - [ ] **Offshore satellite validation:** run `swanagent validate RUNDIR --era5 auto` across at least **1 month** of time-varying runs (a single week often has only 1–3 passes; defaults: QC flag 1, `>= 15 km` from coast, 12 h spin-up). Check bias, RMSE, scatter index, correlation, and whether SWAN improves on ERA5.
+- [ ] **Nearshore / buoy validation (when observations exist):**
+  - Record instrument type, location, water depth, record dates, and QC method.
+  - Evaluate **Hs, wave period (`Tp`/`Tm01`), and mean direction** (not Hs alone), plus **peak storm timing and magnitude** and spectral shape where buoy spectra exist.
+  - Stratify results across normal vs storm conditions, seasons, and exposed vs sheltered sites.
 - [ ] **Coastal physics sanity check (if modifying coastal setup/code):** run `python scripts/validate_coastal.py -o runs/coastal` to confirm transmission, reflection, diffraction, and setup pass against analytical benchmarks.
 - [ ] **Key A/B sensitivity runs (where relevant):**
   - Tide vs no-tide: `python scripts/compare_tide.py RUN_NOTIDE RUN_TIDE -o out/`
   - With vs without breakwaters (and crest-height sensitivity): `python scripts/compare_obstacles.py RUN_NOOBST/<grid> RUN_OBST/<grid> -o out/`
   - Parametric vs ERA5 2D spectra: `python scripts/compare_spectra.py --era5 ... --spectra ... --param-run ... --spectra-run ... -o out/`
-- [ ] **Document assumptions & caveats in the final deliverable:**
+- [ ] **Document assumptions, provenance & caveats in the final deliverable:**
+  - Archive source-data versions, scripts, SWAN version, and datum transformations for reproducibility.
   - Include all `assumption:` lines from `report.txt`.
   - List every `bathymetry.edits` override and every `estimated: true` obstacle parameter.
-  - Explicitly state vertical datum assumptions, bathymetry age/siltation caveats, lack of local nearshore wave buoys (if only offshore altimetry was available), and SWAN phase-averaged limits inside harbours.
+  - Explicitly state vertical datum assumptions, bathymetry age/siltation caveats, lack of local nearshore wave buoys (if only offshore altimetry was available), and SWAN phase-averaged limits inside harbours (consider a phase-resolving or coupled hydrodynamic model if harbour resonance, wave-by-wave impact, or inundation is critical).
+
+---
+
+## References
+
+- **Bellotti, G., Franco, L., & Cecioni, C. (2021).** *Regional Downscaling of Copernicus ERA5 Wave Data for Coastal Engineering Activities and Operational Coastal Services.* Water, 13(6), 859. https://www.mdpi.com/2073-4441/13/6/859
+- **Alday, M., Accensi, M., Ardhuin, F., & Dodet, G. (2022).** *Accuracy of numerical wave model results: application to the Atlantic coasts of Europe.* Ocean Science, 18, 1665–1689 (WAVEWATCH III study; forcing, spectral resolution, currents, and friction lessons apply equally to SWAN). https://os.copernicus.org/articles/18/1665/2022/
+- **Christakos, K., Varlas, G., Cheliotis, I., Spyrou, C., Aarnes, O. J., & Furevik, B. R. (2020).** *The importance of wind forcing in fjord wave modelling.* Ocean Dynamics, 70, 57–75. https://link.springer.com/article/10.1007/s10236-019-01323-w
+- **Du, J., Bolaños, R., Larsén, X. G., & Kelly, M. (2019).** *Wave boundary layer model in SWAN revisited.* Ocean Science, 15, 361–377. https://os.copernicus.org/articles/15/361/2019/
+- **GEBCO Gridded Bathymetry Data** (15 arc-second grid, TID source-type layer, and coastal datum notes): https://www.gebco.net/data-products/gridded-bathymetry-data
