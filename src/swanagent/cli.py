@@ -10,6 +10,8 @@
   swanagent validate RUNDIR [RUNDIR ...] [--era5 FILE|auto]   score Hs against satellite altimetry
   swanagent doctor [--fix-dlls]                      check that SWAN runs here (Windows: add its DLLs)
   swanagent batch runs/requests.txt [-o runs/out]    many requests locally; rerun to resume
+  swanagent setup [--yes] [--check]                  first-time setup: install SWAN (+ Windows DLLs),
+                                                     run a benchmark, check the CDS key
 
 Runs draw their figures into RUNDIR/figures when matplotlib is installed
 (pip install "swan-agent[plot]"): Hs maps with direction arrows, point time series,
@@ -79,6 +81,17 @@ def main(argv=None) -> int:
     p = sub.add_parser("doctor", help="check that SWAN runs here; --fix-dlls adds missing Windows DLLs")
     p.add_argument("--fix-dlls", action="store_true", help="Windows: copy the MSYS2 runtime DLLs next to swan.exe")
     p.add_argument("--threads", type=int)
+    p = sub.add_parser("setup", help="first-time setup: SWAN, Windows DLLs, extras, benchmark, CDS key")
+    p.add_argument("--yes", "-y", action="store_true", help="install what is missing without asking")
+    p.add_argument("--check", action="store_true", help="only check and report; install and run nothing")
+    p.add_argument("--swan-from", metavar="FILE|conda",
+                   help="install SWAN from this file (Windows installer, prebuilt or source tarball) "
+                        "or 'conda' instead of downloading the official build")
+    p.add_argument("--bench", choices=("small", "full"), default="small",
+                   help="full: also the 12 SWAN test-bench runs (needs SWAN_REPO, ~8 min)")
+    p.add_argument("--keep", metavar="DIR", help="keep the benchmark run folders in DIR")
+    p.add_argument("--no-cds-check", action="store_true", help="do not contact the CDS to test the key")
+    p.add_argument("--threads", type=int)
     p = sub.add_parser("batch", help="run many requests locally, skipping finished ones (resume)")
     p.add_argument("requests", nargs="+", help="request YAML files and/or lists of them (e.g. runs/requests.txt)")
     p.add_argument("-o", "--out", default="runs/out", help="one sub-folder per request (default runs/out)")
@@ -96,6 +109,10 @@ def main(argv=None) -> int:
     if a.cmd == "doctor":
         from .doctor import doctor
         return doctor(fix=a.fix_dlls, threads=a.threads)
+    if a.cmd == "setup":
+        from .setup import setup
+        return setup(yes=a.yes, check_only=a.check, swan_from=a.swan_from, bench=a.bench,
+                     threads=a.threads, cds_online=not a.no_cds_check, workdir=a.keep)
     if a.cmd == "batch":
         from .batch import run_batch
         st = run_batch(a.requests, a.out, jobs=a.jobs, threads=a.threads, timeout=a.timeout,

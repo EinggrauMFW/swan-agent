@@ -23,12 +23,36 @@ the command, its inputs and outputs, and where it runs.
 ## Install
 
 Everything runs on your own computer (Windows, Linux or macOS): SWAN, data downloads,
-figures and long jobs. Needs Python 3.10+ and a SWAN executable.
+figures and long jobs. Needs Python 3.10+ and git. One command after the clone sets up the rest:
 
 ```bash
 git clone https://github.com/EinggrauMFW/swan-agent && cd swan-agent
-python -m pip install -e ".[plot,era5,tide,validate,extremes,test]"   # add spectra for ERA5 2D spectra
-python -m swanagent doctor        # finds SWAN, runs a 2-second test case, says what is missing
+python scripts/setup.py            # python3 on Linux/macOS; add --spectra for the CDS packages
+```
+
+It pip-installs the package with its extras, then runs `python -m swanagent setup`, which
+
+1. downloads and installs the official SWAN 41.51 build for your system when no working SWAN
+   is found (asks first; `--yes` skips the question): the Windows installer
+   (`SWAN-41.51-Windows.exe`, then the gfortran/OpenMP runtime DLLs it lacks, from MSYS2),
+   or the prebuilt Linux x86-64 / macOS Intel / macOS Apple Silicon tarball, unpacked to
+   `~/.local/share/swanagent` (where swanagent looks);
+2. runs a 2-second test case and a small benchmark with a known answer (SWAN test A21:
+   shoaling on a slope, Hs against linear wave theory, a few seconds);
+3. checks your Copernicus CDS key if you have one (`~/.cdsapirc` or `CDSAPI_KEY`): that
+   the CDS accepts it and that the ERA5 licence is accepted. The key is never printed or
+   copied. Only ERA5 2D spectra and GTSM surge need it.
+
+It ends with an OK / MISSING / FAIL line per step and what to do about each. Run it again any
+time; it changes nothing that already works. Other forms:
+
+```bash
+python -m swanagent setup --check                  # report only, install and run nothing
+python -m swanagent setup --swan-from FILE         # offline: a SWAN installer or tarball you downloaded
+                                                   # (swan4151.tar.gz source is built with build_swan.sh)
+python -m swanagent setup --swan-from conda        # conda-forge swan (Linux, Intel macOS)
+SWAN_REPO=... python -m swanagent setup --bench full   # also the 12 SWAN test-bench runs (~8 min)
+python -m swanagent doctor        # later: finds SWAN, runs the 2-second test case
 ```
 
 `python -m swanagent` works everywhere; the plain `swanagent` command needs pip's script
@@ -36,7 +60,8 @@ folder on `PATH`, which the Microsoft Store Python on Windows does not set up.
 
 ### SWAN itself
 
-SWAN is not bundled; get it from the [SWAN download page](https://swanmodel.sourceforge.io/download/download.htm).
+SWAN is not bundled; `swanagent setup` gets it from the [SWAN download page](https://swanmodel.sourceforge.io/download/download.htm)
+for you. By hand:
 
 - **Windows:** run the installer `SWAN-41.51-Windows.exe`. It installs an OpenMP `swan.exe`
   to `%LOCALAPPDATA%\Programs\swan` (where swanagent looks) but not the gfortran runtime DLLs
@@ -70,6 +95,7 @@ swanagent spec    examples/sloping_beach.yaml -o tmp/          # show the spec a
 swanagent run  SPEC.yaml -o runs/x --inputs DIR                # full swangen spec
 swanagent swn  FILE.swn  -o runs/x --inputs DIR                # existing command file
 swanagent batch runs/requests.txt -o runs/out                  # many requests; rerun to resume
+swanagent setup [--yes] [--check]                              # first-time setup (SWAN, benchmark, CDS key)
 swanagent doctor [--fix-dlls]                                  # check the SWAN install
 swanagent summary runs/beach                                   # re-print a report
 swanagent plot runs/beach                                      # (re)draw the figures of a run

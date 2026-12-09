@@ -93,6 +93,12 @@ Building and running:
 
 - The Windows installer's `swan.exe` lacks its gfortran/OpenMP runtime DLLs (status
   0xC0000135); `swanagent doctor --fix-dlls` copies them from MSYS2 ucrt64.
+- `swanagent setup` (`python scripts/setup.py` from a clone) installs SWAN for a new user:
+  official prebuilt 41.51 builds from SourceForge (`SWAN-41.51-Windows.exe`,
+  `-Linux.tar.gz` x86-64, `-macOS.tar.gz`, `-macOS-Silicon.tar.gz`), then the DLL fix on
+  Windows, the doctor test, and an A21 shoaling benchmark vs linear theory (needs no test
+  data; 0.07% max error with our build, the A21 `.ana` agrees with the formula to 0.1%).
+  conda-forge `swan` 41.51 exists for linux-64, linux-aarch64 and osx-64 only.
 - Linux: `make config; make ser` (or `omp`) with gfortran works; the official tarball is
   `swan4151.tar.gz` (sha256 starts `325c229f`; the conda-forge recipe's hash differs).
   Only `https://swanmodel.sourceforge.io/download/zip/swan4151.tar.gz` worked as a
@@ -172,6 +178,18 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-09 (Claude, one-command setup)**:
+  - New `src/swanagent/setup.py` (`python -m swanagent setup [--yes] [--check]
+    [--swan-from FILE|conda] [--bench full]`) and `scripts/setup.py` (pip install with
+    extras, then setup). Steps: Python extras, CDS key (found / accepted / ERA5 licence;
+    the key is never printed), SWAN install if missing, Windows DLLs, doctor test, shoaling
+    benchmark. Asks before installing; without a terminal it needs `--yes`.
+  - `.github/workflows/setup.yml` runs the setup on clean Windows, Linux and macOS runners
+    when the setup code changes.
+  - Skill `swan-wave-model` section 1 now uses `setup`; `swan-design-waves` requirements and
+    `references/troubleshooting.md` point to it. Cheatsheet section 14 and README Install
+    rewritten.
 
 - **2026-12-09 (Claude, PR 22 tide and surge in design storms)**:
   - New `src/swanagent/gtsm.py` (`fetch gtsm`, GTSM reanalysis from the CDS; hourly months

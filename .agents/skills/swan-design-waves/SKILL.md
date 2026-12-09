@@ -15,8 +15,9 @@ End-to-end workflow for offshore and nearshore design wave heights (1-, 10-,
 `scripts/design_waves.py`. Read `docs/design-waves.md` for method details and
 caveats before modifying parameters.
 
-Requires: `python -m pip install -e ".[plot,era5,extremes]"` and a passing
-`python -m swanagent doctor`.
+Requires: a set-up machine (`python -m swanagent setup --check` ends with no FAIL /
+MISSING; if not, follow setup in the `swan-wave-model` skill) and, for step 3b (GTSM
+surge), a CDS key line that is `OK`.
 
 If running from outside the `swan-agent` repository, locate `scripts/` first:
 - Bash: `SWAN_ROOT=$(python3 -c "import swanagent, pathlib; print(pathlib.Path(swanagent.__file__).resolve().parents[2])")`
