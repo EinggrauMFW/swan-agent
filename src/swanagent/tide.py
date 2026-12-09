@@ -50,6 +50,14 @@ def _times(var) -> np.ndarray:
     return t0 + var[:].astype("int64").astype("timedelta64[s]")
 
 
+def _mesh_cache_path(out, n_nodes: int, box) -> Path | None:
+    """Sidecar file next to ``out`` with the box's mesh nodes, so a rerun skips the mesh."""
+    if out is None:
+        return None
+    tag = "_".join(f"{v:.2f}" for v in box)
+    return Path(out).parent / f".stofs_nodes_{n_nodes}_{tag}.npz"
+
+
 def fetch_stofs(bbox, start, end, kind: str = "htp", out: str | Path | None = None,
                 spacing: float | None = None, pad: float = 0.1, log=print):
     """Water level on a regular lon/lat grid covering ``bbox`` = (lon0, lat0, lon1, lat1),
@@ -89,17 +97,31 @@ def fetch_stofs(bbox, start, end, kind: str = "htp", out: str | Path | None = No
             raise FileNotFoundError(f"no STOFS-2D-Global {kind} file for {day:%Y-%m-%d} "
                                     f"(s3://{BUCKET}, data start in 2023)")
         log(f"  reading s3://{key}")
-        with fs.open(key, block_size=8 * 2**20) as fh, h5py.File(fh, "r") as h:
+        # cache_type "none": fetch exactly the byte ranges h5py asks for. The former 8 MB
+        # read-ahead blocks pulled ~385 MB per day for ~76 MB of zeta chunks (probe, Demak,
+        # Dec 2026): an hour-long download on a home connection.
+        with fs.open(key, cache_type="none") as fh, h5py.File(fh, "r") as h:
             if sel is None:          # same mesh in every file: find the box's nodes once
-                x = h["x"][:]
-                y = h["y"][:]
-                x = np.where(x > 180, x - 360, x)
-                inbox = np.nonzero((x >= lo0 - 0.2) & (x <= lo1 + 0.2) & (y >= la0 - 0.2) & (y <= la1 + 0.2))[0]
-                if inbox.size < 3:
-                    raise ValueError("no STOFS mesh nodes in the box")
-                i0, i1 = int(inbox.min()), int(inbox.max()) + 1
-                sel = (i0, i1, inbox - i0, x[inbox], y[inbox])
-                log(f"  {inbox.size} mesh nodes in the box (node range {i0}..{i1})")
+                n_nodes = int(h["x"].shape[0])
+                mesh_cache = _mesh_cache_path(out, n_nodes, (lo0, la0, lo1, la1))
+                if mesh_cache is not None and mesh_cache.exists():
+                    m = np.load(mesh_cache)
+                    sel = (int(m["i0"]), int(m["i1"]), m["rel"], m["x"], m["y"])
+                    log(f"  mesh nodes from {mesh_cache.name} (skips the 146 MB mesh download)")
+                else:
+                    log(f"  reading the mesh coordinates ({n_nodes} nodes, ~150 MB, once per box)")
+                    x = h["x"][:]
+                    y = h["y"][:]
+                    x = np.where(x > 180, x - 360, x)
+                    inbox = np.nonzero((x >= lo0 - 0.2) & (x <= lo1 + 0.2) & (y >= la0 - 0.2) & (y <= la1 + 0.2))[0]
+                    if inbox.size < 3:
+                        raise ValueError("no STOFS mesh nodes in the box")
+                    i0, i1 = int(inbox.min()), int(inbox.max()) + 1
+                    sel = (i0, i1, inbox - i0, x[inbox], y[inbox])
+                    if mesh_cache is not None:
+                        mesh_cache.parent.mkdir(parents=True, exist_ok=True)
+                        np.savez(mesh_cache, i0=i0, i1=i1, rel=sel[2], x=sel[3], y=sel[4])
+                log(f"  {sel[2].size} mesh nodes in the box (node range {sel[0]}..{sel[1]})")
             i0, i1, rel, nx, ny = sel
             tt = _times(h["time"])
             fill = h["zeta"].attrs.get("_FillValue", -99999.0)
