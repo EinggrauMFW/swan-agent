@@ -233,7 +233,9 @@ def _all_hs_zero(summary) -> bool:
             t = dataclasses.asdict(t)
         vals = [r.get("hs") for r in t.get("rows", [])] + [(r.get("peak") or {}).get("hs") for r in t.get("rows", [])]
         st = t.get("stats") or {}
-        vals += [st.get("hs_max"), st.get("run_hs_max")]
+        # the last output time only for maps and curves: a nest whose waves die after the
+        # stationary start (Demak, NaN from the mud model) still shows Hs > 0 at the first time
+        vals += [st.get("hs_max")]
         for v in vals:
             if v is None:
                 continue

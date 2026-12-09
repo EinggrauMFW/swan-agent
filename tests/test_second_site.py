@@ -67,7 +67,9 @@ def test_all_hs_zero_flags_dead_runs():
             {"rows": [], "stats": {"hs_max": 0.0, "run_hs_max": 0.0}}]
     assert PL._all_hs_zero(dead)
     live = json.loads(json.dumps(dead))
-    live[1]["stats"]["run_hs_max"] = 0.4
+    live[1]["stats"]["run_hs_max"] = 0.4          # waves only at the start, then gone: still dead
+    assert PL._all_hs_zero(live)
+    live[1]["stats"]["hs_max"] = 0.4
     assert not PL._all_hs_zero(live)
     assert not PL._all_hs_zero([{"rows": [{"hs": None}], "stats": {}}])
 
@@ -130,3 +132,13 @@ def test_stofs_parallel_chunk_read_matches_h5py(tmp_path):
         rows = _parallel_read(fs, str(f), h["zeta"], 300, 777, [1, 4])
         assert np.array_equal(rows[0], z[1, 300:777]) and np.array_equal(rows[1], z[4, 300:777])
         assert np.array_equal(_parallel_read(fs, str(f), h["x"], 0, 1000)[0], z[0])
+
+
+def test_mud_cap_uses_shallowest_neighbour():
+    from swanagent import request as R
+    g = PV.Grid(0.0, 0.0, 1000.0, 1000.0, 10, 10)
+    bathy = PV.LinearSlope(0.1, 5.0, "x", 0.0, 1000.0)
+    arr, _ = R._cap_mud(np.full((11, 11), 0.3), g, bathy, 0.0, 0.5)
+    X, _ = g.coords_2d()
+    h_left = 0.1 + 4.9 * np.clip(X - 100.0, 0, None) / 1000.0   # depth one cell shoreward
+    assert np.all(arr <= 0.5 * h_left + 1e-9)

@@ -223,7 +223,9 @@ def test_nest_propagation_and_override(tmp_path):
     for r in (parent, keep_all):
         (vi,) = _inputs(r.spec, "nplants")
         assert (r.folder / vi["read"]["file"]).exists()
-        assert r.spec["physics"]["mud"] == {"layer": 0.4}
+        # constant layer, or (where the grid reaches the shore) a MUDLAYER grid capped by depth
+        assert r.spec["physics"]["mud"] == {"layer": 0.4} or (
+            r.spec["physics"]["mud"] is True and _inputs(r.spec, "mudlayer"))
         assert r.spec["ice"] == {"aice": 0.5}
         assert r.spec["physics"]["sice"] == {"method": "r19"}
         assert all({"DISVEG", "NPLANTS", "DISMUD", "AICE", "DISICE"}.issubset(qs) for qs in _table_quantities(r.spec))
