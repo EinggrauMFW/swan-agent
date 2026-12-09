@@ -105,6 +105,12 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   tide + surge); otherwise use a constant, `series`, or `grid`.
 - **Ambient currents**: use `currents:` (constant `{u, v}` or `{speed, dir}`,
   `series`, or 2D/3D netCDF `grid`); tables gain `VEL` and nests inherit it.
+- **Vegetation, mud, and sea ice**: use `vegetation:` (`height`, `diameter`, `nstems`,
+  `drag`, or `layers`, plus optional `zones`/`grid`/`file`), `mud:` (`layer`, `rhom`,
+  `viscm`, or `zones`/`grid`/`file`), and `ice:` (`aice`, `hice`, `method:
+  r19|d15|m18|r21b`, `icewind`, or `grid`/`zones`). All propagate to nests (set
+  `false` on a nest to disable) and add `DISVEG`/`NPLANTS`, `DISMUD`, and
+  `AICE`/`HICE`/`DISICE` to tables.
 - **Breakwaters, diffraction, setup**:
   - Add `obstacles` (transmission `0..1`, `goda`, or `dangremond` with `crest`
     and `reflection`) and `diffraction: true` on the harbour-resolving grid
@@ -217,7 +223,7 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
   `python -m swangen ...`) to generate a `.swn` directly, and
   `swancheck check RUN_DIR --case NAME [--ref REF_DIR]` (or
   `python -m swancheck ...`) to verify a run against SWAN test-bench references.
-- **Not supported by the request format**: vegetation, mud, ice, wave setup on
+- **Not supported by the request format**: wave setup on
   lon/lat grids, frequency-dependent obstacle transmission (`TRANS1D/2D`),
   rotated/curvilinear nests, and maps
   of unstructured meshes. If asked for one, state the limit and offer the

@@ -687,6 +687,218 @@ class GriddedCurrentFile(Current):
             "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedvec": 0, "format": "free"}}]}
 
 
+# ---------------------------------------------------------------- vegetation, mud & sea-ice scalar fields
+NPLANTS_NAMES = ("nplants", "nplant", "nstems", "vegetation_density", "plant_density", "density")
+MUD_NAMES = ("mudlayer", "mudlay", "mud_thickness", "mud_layer", "hmud", "thickness", "layer")
+AICE_NAMES = ("aice", "sic", "siconc", "ice_concentration", "sea_ice_area_fraction", "ice_fraction", "icec")
+HICE_NAMES = ("hice", "sit", "sithick", "ice_thickness", "sea_ice_thickness")
+
+
+def netcdf_has_var(path: str | Path, candidates: tuple[str, ...], var: str | None = None) -> bool:
+    """Return True if ``path`` contains ``var`` or any variable in ``candidates``."""
+    import xarray as xr
+    with xr.open_dataset(path) as ds:
+        if var is not None:
+            return var in ds.data_vars
+        return any(v in ds.data_vars for v in candidates)
+
+
+@dataclass
+class ScalarGridFile:
+    """An existing SWAN scalar input file on its own regular grid (passed through as is)."""
+    quantity: str
+    file: str
+    origin: tuple
+    cells: tuple
+    spacing: tuple
+    idla: int = 1
+    nhedf: int = 0
+    exception: float | None = None
+    fac: float = 1.0
+    nonstat: dict | None = None
+    nhedt: int | None = None
+
+    def spec(self, folder: Path, stem: str) -> dict:
+        src = Path(self.file)
+        dst = Path(folder) / src.name
+        if src.resolve() != dst.resolve():
+            dst.write_bytes(src.read_bytes())
+        g = {"origin": list(self.origin), "angle": 0, "cells": list(self.cells), "spacing": list(self.spacing)}
+        if self.exception is not None:
+            g["exception"] = self.exception
+        rd: dict = {"fac": self.fac, "file": src.name, "idla": self.idla, "nhedf": self.nhedf, "format": "free"}
+        if self.nhedt is not None:
+            rd["nhedt"] = self.nhedt
+        item: dict = {"quantity": self.quantity, "grid": g, "read": rd}
+        if self.nonstat:
+            item["nonstat"] = dict(self.nonstat)
+        return {"inputs_extra": [item]}
+
+
+@dataclass
+class GriddedScalarFile:
+    """Scalar field on a regular 2D (y, x) or 3D (time, y, x) netCDF grid.
+    Cropped to the run grid plus one cell and written as INPGRID <QUANTITY> REG."""
+    path: str
+    grid: Grid
+    quantity: str
+    ext: str
+    var_candidates: tuple[str, ...]
+    start: str | None = None
+    end: str | None = None
+    var: str | None = None
+    label: str = ""
+    bounds: tuple[float | None, float | None] = (None, None)
+
+    def _data(self):
+        import xarray as xr
+        lbl = self.label or self.quantity
+        with xr.open_dataset(self.path) as ds:
+            name = self.var or next((v for v in self.var_candidates if v in ds.data_vars), None)
+            if name is None or name not in ds.data_vars:
+                raise ValueError(f"{self.path}: no {lbl} variable (looked for {self.var or self.var_candidates})")
+            da = ds[name]
+            xn = next((d for d in ("lon", "longitude", "x") if d in da.dims), None)
+            yn = next((d for d in ("lat", "latitude", "y") if d in da.dims), None)
+            if xn is None or yn is None:
+                raise ValueError(f"{self.path}:{name} needs dims lon/lat (or x/y), has {da.dims}")
+            has_time = "time" in da.dims
+            if has_time:
+                da = da.transpose("time", yn, xn).sortby(yn).sortby(xn)
+                if da.sizes["time"] == 1 and self.start is None and self.end is None:
+                    da = da.isel(time=0)
+                    has_time = False
+                elif self.start is None and self.end is None:
+                    raise ValueError(f"{self.path}: time-varying {lbl} grid needs a time block (time-varying run)")
+                else:
+                    t0 = np.datetime64(parse_time(self.start)) if self.start else None
+                    t1 = np.datetime64(parse_time(self.end)) if self.end else None
+                    tv = da.time.values
+                    if (t0 is not None and tv[0] > t0) or (t1 is not None and tv[-1] < t1):
+                        raise ValueError(f"{self.path} covers {tv[0]} .. {tv[-1]}, not the run {self.start} .. {self.end}")
+                    i0 = 0 if t0 is None else max(0, int(np.searchsorted(tv, t0, "right")) - 1)
+                    i1 = len(tv) if t1 is None else min(len(tv), int(np.searchsorted(tv, t1, "left")) + 1)
+                    da = da.isel(time=slice(i0, i1))
+            else:
+                da = da.transpose(yn, xn).sortby(yn).sortby(xn)
+            ox, oy, sx, sy = _cover_box(self.grid, 0.0)
+            xs, ys = da[xn].values, da[yn].values
+            if len(xs) < 2 or len(ys) < 2:
+                raise ValueError(f"{self.path}: {lbl} grid needs at least 2x2 points")
+            dx, dy = float(xs[1] - xs[0]), float(ys[1] - ys[0])
+            if xs[0] > ox or xs[-1] < ox + sx or ys[0] > oy or ys[-1] < oy + sy:
+                raise ValueError(f"{self.path} ({xs[0]:g}..{xs[-1]:g}, {ys[0]:g}..{ys[-1]:g}) does not "
+                                 f"cover the grid ({ox:g}..{ox + sx:g}, {oy:g}..{oy + sy:g})")
+            ix = np.nonzero((xs >= ox - dx) & (xs <= ox + sx + dx))[0]
+            iy = np.nonzero((ys >= oy - dy) & (ys <= oy + sy + dy))[0]
+            da = da.isel({xn: slice(ix[0], ix[-1] + 1), yn: slice(iy[0], iy[-1] + 1)}).load()
+        arr = da.values.astype(float)
+        finite = arr[np.isfinite(arr)]
+        lo_b, hi_b = self.bounds
+        if lo_b is not None and finite.size and np.any(finite < lo_b - 1e-9):
+            raise ValueError(f"{self.path}:{name} has values below {lo_b} (min {float(finite.min()):g})")
+        if hi_b is not None and finite.size and np.any(finite > hi_b + 1e-9):
+            raise ValueError(f"{self.path}:{name} has values above {hi_b} (max {float(finite.max()):g})")
+        arr = np.nan_to_num(arr, nan=0.0)
+        if lo_b is not None:
+            arr = np.maximum(arr, lo_b)
+        if hi_b is not None:
+            arr = np.minimum(arr, hi_b)
+        return da, arr, xn, yn, has_time
+
+    def range(self) -> tuple[float, float]:
+        _, arr, _, _, _ = self._data()
+        return float(arr.min()), float(arr.max())
+
+    def spec(self, folder: Path, stem: str) -> dict:
+        da, arr, xn, yn, has_time = self._data()
+        xs, ys = da[xn].values, da[yn].values
+        fname = f"{stem}.{self.ext}"
+        grid_spec = {"origin": [round(float(xs[0]), 6), round(float(ys[0]), 6)], "angle": 0,
+                     "cells": [len(xs) - 1, len(ys) - 1],
+                     "spacing": [float(xs[1] - xs[0]), float(ys[1] - ys[0])]}
+        if has_time:
+            tv = da.time.values
+            steps = np.diff(tv) / np.timedelta64(1, "s")
+            if len(tv) < 2 or np.any(steps != steps[0]):
+                raise ValueError(f"{self.path}: times must be regular (at least two steps)")
+            with open(Path(folder) / fname, "w") as f:
+                for k in range(len(tv)):
+                    f.write(f"{swan_time(tv[k])}\n")
+                    for row in arr[k]:
+                        f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
+            val, unit = swan_step(float(steps[0]))
+            return {"inputs_extra": [{
+                "quantity": self.quantity,
+                "grid": grid_spec,
+                "nonstat": {"start": swan_time(tv[0]), "step": float(val), "unit": unit, "end": swan_time(tv[-1])},
+                "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "format": "free"}}]}
+        with open(Path(folder) / fname, "w") as f:
+            for row in arr:
+                f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
+        return {"inputs_extra": [{
+            "quantity": self.quantity,
+            "grid": grid_spec,
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "format": "free"}}]}
+
+
+@dataclass
+class ZoneScalarField:
+    """Spatially varying scalar field defined by box or polygon zones, rasterized onto ``grid``."""
+    grid: Grid
+    quantity: str
+    ext: str
+    zones: list[dict]
+    value_key: str = "value"
+    default: float = 0.0
+    bounds: tuple[float | None, float | None] = (None, None)
+
+    def _array(self) -> np.ndarray:
+        from . import bathyedit as BE
+        g = self.grid
+        u = g.dx * np.arange(g.mx + 1)
+        v = g.dy * np.arange(g.my + 1)
+        U, V = np.meshgrid(u, v)
+        a = math.radians(g.angle)
+        X = g.x0 + U * math.cos(a) - V * math.sin(a)
+        Y = g.y0 + U * math.sin(a) + V * math.cos(a)
+        arr = np.full(X.shape, float(self.default), float)
+        lo_b, hi_b = self.bounds
+        for i, z in enumerate(self.zones):
+            if self.value_key not in z or z[self.value_key] is None:
+                continue
+            val = float(z[self.value_key])
+            if lo_b is not None and val < lo_b:
+                raise ValueError(f"zone {i + 1}: {self.value_key} must be >= {lo_b}, got {val}")
+            if hi_b is not None and val > hi_b:
+                raise ValueError(f"zone {i + 1}: {self.value_key} must be <= {hi_b}, got {val}")
+            if "box" in z:
+                x0, y0, x1, y1 = [float(c) for c in z["box"]]
+                mask = (X >= min(x0, x1)) & (X <= max(x0, x1)) & (Y >= min(y0, y1)) & (Y <= max(y0, y1))
+            elif "polygon" in z:
+                mask = BE.inside(X, Y, BE.polygons(z["polygon"]))
+            else:
+                raise ValueError(f"zone {i + 1}: give box [x0, y0, x1, y1] or polygon")
+            arr[mask] = val
+        return arr
+
+    def range(self) -> tuple[float, float]:
+        arr = self._array()
+        return float(arr.min()), float(arr.max())
+
+    def spec(self, folder: Path, stem: str) -> dict:
+        arr = self._array()
+        g = self.grid
+        fname = f"{stem}.{self.ext}"
+        with open(Path(folder) / fname, "w") as f:
+            for row in arr:
+                f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
+        return {"inputs_extra": [{
+            "quantity": self.quantity,
+            "grid": {"origin": [g.x0, g.y0], "angle": g.angle, "cells": [g.mx, g.my], "spacing": [g.dx, g.dy]},
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "format": "free"}}]}
+
+
 # ---------------------------------------------------------------- boundary waves
 class Boundary:
     def conditions(self, sides: list[str], folder: Path, stem: str) -> dict:

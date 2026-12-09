@@ -279,6 +279,7 @@ HEADER_ALIASES = {
     "BOTLEV": "BOTLEV", "WATLEV": "WATLEV", "WLEN": "WLEN", "QB": "QB",
     "UBOT": "UBOT", "URMS": "URMS", "STEEPNESS": "STEEPNESS", "DISSIP": "DISSIP",
     "TIME": "TIME", "TSEC": "TSEC", "SETUP": "SETUP", "PER": "PER", "RPER": "RPER",
+    "SVEG": "DISVEG", "SMUD": "DISMUD", "SICE": "DISICE", "NPLANT": "NPLANTS",
     # long HEAD labels written by SWAN 41.51
     "TPSMOO": "TPS", "PKDIR": "PDIR", "TM-10": "TMM10", "BOTLEV": "BOTLEV", "WATLEV": "WATLEV",
     "PERIOD": "PER", "RPERIOD": "RPER", "SETUP": "SETUP", "QB": "QB",

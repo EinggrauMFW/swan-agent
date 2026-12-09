@@ -121,6 +121,19 @@ or `{speed, dir}` (going-towards, deg CW from N), a `series` (inline or CSV with
 `time,speed,dir`), or a 2D/3D netCDF `grid` (`u_var`, `v_var`). Tables get `VEL` and nests
 inherit the current field.
 
+### Vegetation, mud and sea ice
+
+Add `vegetation:`, `mud:`, or `ice:` to any request (top-level or per nest; nests inherit
+top-level settings unless overridden or set to `false`):
+- `vegetation:` `{height, diameter, nstems, drag}` (optional `layers` or `method: suzuki|jacobsen`),
+  plus optional spatial `zones` (`box`/`polygon`), 2D/3D netCDF `grid`, or SWAN `file` (`INPGRID NPLANTS`).
+  Tables gain `DISVEG` (`+ NPLANTS` when gridded).
+- `mud:` `{layer, rhom, viscm}` (`Ng 2000`), or spatial `zones`, `grid`, `file` (`INPGRID MUDLAYER`).
+  Tables gain `DISMUD`.
+- `ice:` `{aice, hice, method: r19|d15|m18|r21b}` (plus `coeffs`/`chf`/`npf`, `icewind: 0|1`),
+  or spatial `grid` (2D/3D netCDF), per-field `{grid}`/`{file}`, or `zones` (`INPGRID AICE`/`HICE`).
+  Tables gain `AICE`, `HICE`, `DISICE`.
+
 ## 6. 2D spectra at the boundary (ERA5 or WAVEWATCH III)
 
 - **Ask:** "Use the full ERA5 (or WAVEWATCH III) spectra at the boundary instead of Hs/Tp/direction, and show
@@ -324,7 +337,7 @@ Just the statistics on your own record (Python):
 
 ## Not covered yet
 
-Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent
+Wave setup on lon/lat grids; frequency-dependent
 breakwater transmission; rotated or curvilinear nests; maps
 of unstructured meshes. Ask Claude or Antigravity for the closest setup (or use a `swangen`
 spec / raw `.swn` via `swanagent run` or `swanagent swn`).

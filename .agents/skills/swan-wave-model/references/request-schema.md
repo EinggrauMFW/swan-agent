@@ -83,6 +83,32 @@ currents: {grid: data/currents.nc, u_var: u, v_var: v}         # 2D static or 3D
 ```
 - `dir` for currents follows the oceanographic **going-towards** convention (unlike wave/wind directions which are coming-from). Tables automatically gain `VEL` (`VEL_X`, `VEL_Y`) when `currents` is set, and currents propagate to nested grids.
 
+## Vegetation, Mud & Sea Ice
+
+```yaml
+vegetation:                                                    # VEGE (+ INPGRID NPLANTS when spatial)
+  height: 0.8                                                  # m; or layers: [{height, diameter, nstems, drag}, ...]
+  diameter: 0.01                                               # m (or diamtr)
+  nstems: 100                                                  # integer stems/m2 (default 1 when grid/file/zones set)
+  drag: 1.0                                                    # Cd; method: suzuki (1, default) or jacobsen (2, single layer)
+  # spatial (at most one): zones: [{box|polygon, nstems}], grid: path.nc (+ optional var), or file: {path, origin, cells, spacing}
+
+mud:                                                           # MUD (+ INPGRID MUDLAYER when spatial; Ng 2000)
+  layer: 0.5                                                   # m (or thickness); omit when grid/file/zones set
+  rhom: 1300                                                   # kg/m3 (default 1300); viscm: 0.0076 m2/s; optional rhow, viscw
+  # spatial (at most one): zones: [{box|polygon, layer|thickness}], grid: path.nc (+ optional var), or file: {...}
+
+ice:                                                           # ICE / INPGRID AICE+HICE + SICE
+  aice: 0.8                                                    # 0..1, or {grid: path.nc, var}, or {file: {...}}
+  hice: 0.5                                                    # m (required for d15/m18/r21b; optional for r19), or {grid}/{file}
+  method: d15                                                  # r19 (default Meylan 2014) | d15 | m18 | r21b | none
+  # optional: chf, npf (r21b), coeffs: [c0..c6] or c0..c6 (r19), icewind: 0|1 (0 scales wind by 1-aice; 1 unscaled)
+  # or top-level spatial: grid: seaice.nc (+ aice_var, hice_var)  OR  zones: [{box|polygon, aice[, hice]}]
+```
+- Top-level `vegetation`, `mud`, and `ice` propagate to nested grids (a nest can also specify its own block, or `false` to opt out).
+- Tables gain `DISVEG` (`+ NPLANTS` when `nplants` is spatially varying), `DISMUD`, and `AICE` / `HICE` / `DISICE`.
+- `grid` accepts 2D static `(y, x)` or 3D time-varying `(time, y, x)` NetCDF files (3D requires a `time` block). `zones` accept `box: [x0, y0, x1, y1]` or `polygon: [[x, y], ...]` / GeoJSON path.
+
 ## Breakwaters, Diffraction & Wave Setup
 
 ```yaml
