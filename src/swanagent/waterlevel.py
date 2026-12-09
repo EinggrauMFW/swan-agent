@@ -114,21 +114,25 @@ class StormLevels:
     def __init__(self, gtsm_folder, lon: float, lat: float, log=print, nodal: bool = True, tide_series=None):
         from . import gtsm as G
         self.t = self.total = self.surge = self.tide = None
+        self.td = self.total_dmax = self.surge_dmax = None
         self.station = None
-        try:
-            self.t, v, self.station = G.load(gtsm_folder, lon, lat, "hourly")
-            self.total, self.surge, self.tide = v["total"], v.get("surge"), v.get("tide")
-        except FileNotFoundError:
-            pass
-        try:
-            self.td, vd, st = G.load(gtsm_folder, lon, lat, "daily_maximum")
-            self.td = self.td.astype("datetime64[D]")
-            self.total_dmax, self.surge_dmax = vd["total"], vd.get("surge")
-            self.station = self.station or st
-        except FileNotFoundError:
-            self.td = self.total_dmax = self.surge_dmax = None
-        if self.station is None:
-            raise FileNotFoundError(f"no GTSM parts in {gtsm_folder}")
+        if gtsm_folder is not None:
+            try:
+                self.t, v, self.station = G.load(gtsm_folder, lon, lat, "hourly")
+                self.total, self.surge, self.tide = v["total"], v.get("surge"), v.get("tide")
+            except FileNotFoundError:
+                pass
+            try:
+                self.td, vd, st = G.load(gtsm_folder, lon, lat, "daily_maximum")
+                self.td = self.td.astype("datetime64[D]")
+                self.total_dmax, self.surge_dmax = vd["total"], vd.get("surge")
+                self.station = self.station or st
+            except FileNotFoundError:
+                pass
+            if self.station is None:
+                raise FileNotFoundError(f"no GTSM parts in {gtsm_folder}")
+        elif tide_series is None:
+            raise ValueError("give GTSM parts, tide_series or both")
         if tide_series is not None:
             tt, hh = tide_series
             self.model = fit_tide(tt, hh, lat, nodal=nodal)
@@ -139,8 +143,9 @@ class StormLevels:
             self.tide_source = f"{np.isfinite(self.tide).sum()} hourly GTSM tide values"
         else:
             raise ValueError("no hourly tide to fit: give tide_series or hourly GTSM parts with tidal_elevation")
-        log(f"GTSM station {self.station['station']} at {self.station['lon']:.3f}E {self.station['lat']:.3f}N "
-            f"({self.station['km']:.1f} km from the point); harmonic fit to {self.tide_source}: "
+        log((f"GTSM station {self.station['station']} at {self.station['lon']:.3f}E {self.station['lat']:.3f}N "
+             f"({self.station['km']:.1f} km from the point); " if self.station else "tide only (no GTSM: no surge, MSL 0); ")
+            + f"harmonic fit to {self.tide_source}: "
             f"residual {self.model.rms * 100:.1f} cm RMS of a {self.model.std * 100:.0f} cm tide")
         self.msl_year = {}
         if self.tide is not None and self.surge is not None:

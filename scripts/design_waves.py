@@ -172,6 +172,9 @@ def nearshore(a):
     idx = {r["storm"]: i for i, r in enumerate(cat)}
     has_wl = "wl" in cat[0] and all(r.get("wl") not in (None, "") for r in cat)
     wl = np.array([float(r["wl"]) for r in cat]) if has_wl else None
+    # the level the SWAN runs saw (column wl_swan, e.g. tide only) if it differs from the
+    # storm's full level (wl): the fit learns the response, the record carries the full level
+    wl_fit = np.array([float(r.get("wl_swan") or r["wl"]) for r in cat]) if has_wl else None
     wl_meta = json.loads((out / "water_levels.json").read_text()) if (out / "water_levels.json").exists() else {}
     # what-if water levels for every storm (transfer with a wl term only)
     scen = {}
@@ -185,7 +188,7 @@ def nearshore(a):
         names = [s for s in sim if p in sim[s]]
         ii = np.array([idx[s] for s in names])
         near = np.array([sim[s][p][0] for s in names])
-        tr = TR.fit_transfer(p, hs[ii], tp[ii], dr[ii], near, wl=None if wl is None else wl[ii])
+        tr = TR.fit_transfer(p, hs[ii], tp[ii], dr[ii], near, wl=None if wl is None else wl_fit[ii])
         fits[p] = tr
         pred = tr.predict(hs, tp, dr, wl)
         # storm peaks pushed through the transfer, with its scatter (see transfer.nearshore_extremes)
@@ -215,7 +218,7 @@ def nearshore(a):
                 row[f"gev_{key}"] = extra[key][p]["gev"].level(T)
                 row[f"gpd_{key}"] = extra[key][p]["gpd"].level(T)
             table.append(row)
-    _transfer_plot(fits, sim, idx, hs, tp, dr, out / "transfer_fit.png", wl)
+    _transfer_plot(fits, sim, idx, hs, tp, dr, out / "transfer_fit.png", wl_fit)
     with open(out / "design_hs.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(table[0])); w.writeheader()
         w.writerows([{k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()} for r in table])
@@ -313,7 +316,7 @@ def water_levels(a):
     wl_all = np.array([float(r["wl"]) for r in cat])
     sw = np.array([float(r["wl"]) for r in cat if r["swan"] == "1"])
     peak_hours = [np.datetime64(r["wl_time"][:13], "h") for r in cat if r["swan"] == "1"]
-    spread = WL.station_spread(a.gtsm, peak_hours, sl.station["station"])
+    spread = WL.station_spread(a.gtsm, peak_hours, sl.station["station"]) if sl.station else {}
     far = [v for v in spread.values() if np.isfinite(v["max_diff"])]
     swl = None
     if sl.td is not None:
@@ -323,8 +326,9 @@ def water_levels(a):
                                    f"{sl.station['lat']:.2f}N, daily maxima {str(sl.td[0])[:4]}-{str(sl.td[-1])[:4]}")
     amp = sl.model.amplitudes()
     top = sorted(amp, key=amp.get, reverse=True)[:6]
-    lines = [f"Still water level for the design storms (GTSM reanalysis v3, station {sl.station['station']} at "
-             f"{sl.station['lon']:.3f}E {sl.station['lat']:.3f}N, {sl.station['km']:.1f} km from the port point).",
+    lines = [(f"Still water level for the design storms (GTSM reanalysis v3, station {sl.station['station']} at "
+              f"{sl.station['lon']:.3f}E {sl.station['lat']:.3f}N, {sl.station['km']:.1f} km from the port point)."
+              if sl.station else "Water level for the design storms: astronomical tide only (no GTSM surge or sea level)."),
              "Levels in m relative to mean sea level 1986-2005 (the GTSM datum; the bathymetry is referred to MSL).", "",
              f"Harmonic fit to {sl.tide_source}: residual {sl.model.rms * 100:.1f} cm "
              f"RMS of a {sl.model.std * 100:.0f} cm (standard deviation) tide. Largest constituents: "
@@ -411,7 +415,7 @@ def main(argv=None):
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
     p.add_argument("--baseline", help="design.json of earlier runs to compare the 100-year values with")
     p = sub.add_parser("water-levels")
-    p.add_argument("runs"); p.add_argument("--gtsm", required=True, help="folder of GTSM parts (fetch gtsm)")
+    p.add_argument("runs"); p.add_argument("--gtsm", help="folder of GTSM parts (fetch gtsm); without it: tide only")
     p.add_argument("--lon", type=float, required=True); p.add_argument("--lat", type=float, required=True)
     p.add_argument("--tide-nc", nargs="+", help="gridded hourly tide (e.g. STOFS htp from swanagent.tide) for the "
                    "harmonic fit; default: the hourly GTSM tide")
