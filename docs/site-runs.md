@@ -49,11 +49,16 @@ Copernicus Climate Data Store, which needs a free CDS account. To use it in this
 add the key once as a repository secret: Settings > Secrets and variables > Actions > New
 repository secret, name `CDSAPI_KEY`, value = the key from your `~/.cdsapirc` (the part
 after `key:`). The workflow passes it to `runs/fetch.sh` as an environment variable; it is
-never written to the repository or the logs. Spectra come from tape, so the fetch step can
-wait an hour or more in the CDS queue. Requests hold at most one day of hourly spectra (17,280
-fields; larger ones fail with "cost limits exceeded", so 3-hourly spectra need fewer
-requests) and go one after the other: the CDS rejects new requests while a few of yours are still queued (the fetch then waits and
-retries every 5 minutes). Your queue is at https://cds.climate.copernicus.eu/requests.
+never written to the repository or the logs.
+
+Spectra come from tape, so each request can wait hours in the CDS queue. The fetch splits
+the period into requests of at most one day of hourly spectra (17,280 fields; larger ones
+fail with "cost limits exceeded", so 3-hourly spectra need fewer requests) and keeps at
+most two waiting at a time, because the CDS rejects more. A GitHub job may run only 6
+hours, so the fetch is resumable: it gives up after `--max-wait` minutes (default 320) and
+leaves its requests queued at the CDS. Rerun the failed jobs later and it attaches to those
+same requests (it lists your CDS jobs and matches the request) instead of queueing new
+ones. Your queue is at https://cds.climate.copernicus.eu/requests.
 
 Example, parametric vs spectral boundary at Pelabuhan Ratu:
 
