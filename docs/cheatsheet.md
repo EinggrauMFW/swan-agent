@@ -334,7 +334,7 @@ Just the statistics on your own record (Python):
 - **What setup does:** installs SWAN 41.51 when no working one is found (asks first; the
   assistant asks you, then adds `--yes`): the official Windows installer plus the
   gfortran/OpenMP runtime DLLs it lacks (from MSYS2), or the official Linux / macOS build
-  unpacked to `~/.local/share/swanagent`. Then a 2-second test case, a small benchmark with
+  unpacked to `~/.local/share/swanagent` (macOS also `brew install gcc` for its runtime). Then a 2-second test case, a small benchmark with
   a known answer (shoaling on a slope vs linear theory) and a check of your CDS key (found,
   accepted by the CDS, ERA5 licence accepted; the key itself is never shown).
 - **Needs:** Python 3.10+, git, internet (SourceForge and repo.msys2.org). Offline or behind

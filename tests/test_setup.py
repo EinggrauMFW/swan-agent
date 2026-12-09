@@ -149,3 +149,22 @@ def test_shoaling_analytic_matches_linear_theory():
 def test_shoaling_benchmark_runs(tmp_path):
     st, msg = SU.run_shoaling(tmp_path / "shoal")
     assert st == SU.OK, msg
+
+
+def test_macos_missing_gfortran_runtime_uses_homebrew(monkeypatch, tmp_path):
+    exe = tmp_path / "swan.exe"
+    monkeypatch.setattr(SU.paths, "swan_exe", lambda: exe)
+    errs = iter(["dyld: Library not loaded: /opt/homebrew/opt/gcc/lib/gcc/current/libgfortran.5.dylib; x", None])
+    monkeypatch.setattr(SU, "start_error", lambda e: next(errs))
+    monkeypatch.setattr(SU.sys, "platform", "darwin")
+    monkeypatch.setattr(SU.shutil, "which", lambda n: "/opt/homebrew/bin/brew" if n == "brew" else None)
+    calls = []
+    monkeypatch.setattr(SU.subprocess, "run", lambda cmd, **k: calls.append(cmd))
+    monkeypatch.delenv("CDSAPI_KEY", raising=False)
+    monkeypatch.setenv("CDSAPI_RC", str(tmp_path / "none"))
+    lines = []
+    import swanagent.doctor as D                    # stop before the SWAN runs
+    monkeypatch.setattr(D, "doctor", lambda **k: 1)
+    SU.setup(yes=True, log=lines.append)
+    assert calls == [["brew", "install", "gcc"]]
+    assert any(ln.startswith("OK      runtime libraries") for ln in lines)

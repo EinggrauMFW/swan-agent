@@ -21,15 +21,16 @@ Steps, each reported as OK / MISSING / FAIL / INFO:
    executable, which is where swanagent looks. `--swan-from` takes instead a file you
    downloaded (installer, prebuilt tarball, or the source swan4151.tar.gz, which is built
    with scripts/build_swan.sh), or `conda` (conda-forge `swan`, Linux and Intel macOS).
-4. Windows: the official swan.exe lacks the gfortran/OpenMP runtime DLLs; they are copied
-   from MSYS2 next to swan.exe (same as `swanagent doctor --fix-dlls`). Linux/macOS: says
-   which runtime library is missing, if any.
+4. Runtime libraries. Windows: the official swan.exe lacks the gfortran/OpenMP runtime DLLs;
+   they are copied from MSYS2 next to swan.exe (same as `swanagent doctor --fix-dlls`).
+   macOS: the official builds load Homebrew's gcc runtime; `brew install gcc` adds it.
+   Linux: says which runtime library is missing, if any.
 5. The 2-second doctor test run, then a small benchmark with a known answer: SWAN test A21
    (shoaling of a 10 s swell on a 20 m to 0 m slope, no dissipation), Hs compared with
    linear wave theory, Hs/Hs0 = sqrt(Cg0/Cg) (agrees with the test's own .ana file within
    0.1%). Needs no data. `--bench full` adds the SWAN test bench.
 
-Installing SWAN or DLLs is asked first (y/N); --yes answers yes, and without a terminal
+Installing SWAN, DLLs or Homebrew gcc is asked first (y/N); --yes answers yes, and without a terminal
 (an assistant's shell) nothing is installed unless --yes is given.
 """
 from __future__ import annotations
@@ -482,8 +483,19 @@ def setup(yes: bool = False, check_only: bool = False, swan_from: str | None = N
             return _finish(rows, log)
         report("runtime DLLs", OK, f"added next to {exe}")
     elif err:
-        report("runtime libraries", FAIL, err)
-        return _finish(rows, log)
+        # the official macOS builds link Homebrew's gcc (libgfortran/libgomp under /opt/homebrew
+        # or /usr/local): `brew install gcc` puts them there
+        if sys.platform == "darwin" and "libgfortran" in err and shutil.which("brew"):
+            log(f"        swan.exe cannot start: {err.split(';')[0]}")
+            if _ask("Install the gfortran runtime with Homebrew (brew install gcc, a few minutes)?",
+                    yes, check_only, log):
+                subprocess.run(["brew", "install", "gcc"])
+                err = start_error(exe)
+                if not err:
+                    report("runtime libraries", OK, "gfortran runtime installed with Homebrew (gcc)")
+        if err:
+            report("runtime libraries", FAIL, err)
+            return _finish(rows, log)
 
     # 5. doctor test run and benchmark
     if not check_only:

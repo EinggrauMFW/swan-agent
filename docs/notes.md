@@ -99,6 +99,10 @@ Building and running:
   Windows, the doctor test, and an A21 shoaling benchmark vs linear theory (needs no test
   data; 0.07% max error with our build, the A21 `.ana` agrees with the formula to 0.1%).
   conda-forge `swan` 41.51 exists for linux-64, linux-aarch64 and osx-64 only.
+  Download URL that works: `https://swanmodel.sourceforge.io/download/zip/<file>`. The
+  Windows installer is Inno Setup (silent with `/VERYSILENT /CURRENTUSER`, installs to
+  `%LOCALAPPDATA%\Programs\swan`). The macOS builds load libgfortran from Homebrew's gcc
+  (`/opt/homebrew/opt/gcc/...` on Apple Silicon), so they need `brew install gcc`.
 - Linux: `make config; make ser` (or `omp`) with gfortran works; the official tarball is
   `swan4151.tar.gz` (sha256 starts `325c229f`; the conda-forge recipe's hash differs).
   Only `https://swanmodel.sourceforge.io/download/zip/swan4151.tar.gz` worked as a

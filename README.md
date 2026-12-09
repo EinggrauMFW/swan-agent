@@ -36,7 +36,8 @@ It pip-installs the package with its extras, then runs `python -m swanagent setu
    is found (asks first; `--yes` skips the question): the Windows installer
    (`SWAN-41.51-Windows.exe`, then the gfortran/OpenMP runtime DLLs it lacks, from MSYS2),
    or the prebuilt Linux x86-64 / macOS Intel / macOS Apple Silicon tarball, unpacked to
-   `~/.local/share/swanagent` (where swanagent looks);
+   `~/.local/share/swanagent` (where swanagent looks; on macOS it also needs Homebrew's gcc
+   runtime, which setup adds with `brew install gcc`);
 2. runs a 2-second test case and a small benchmark with a known answer (SWAN test A21:
    shoaling on a slope, Hs against linear wave theory, a few seconds);
 3. checks your Copernicus CDS key if you have one (`~/.cdsapirc` or `CDSAPI_KEY`): that

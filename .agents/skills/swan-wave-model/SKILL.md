@@ -56,7 +56,8 @@ SWAN, data downloads, figures, and long jobs. Always use `python -m swanagent ..
 2. If `SWAN` is `MISSING` or the Windows `runtime DLLs` line fails, tell the user that
    setup will download the official SWAN 41.51 build from SourceForge (GPL, TU Delft;
    Windows: the installer, then gfortran/OpenMP DLLs from repo.msys2.org next to
-   `swan.exe`; Linux/macOS: a tarball unpacked to `~/.local/share/swanagent`). Ask before
+   `swan.exe`; Linux/macOS: a tarball unpacked to `~/.local/share/swanagent`, and on macOS
+   `brew install gcc` for the gfortran runtime it loads). Ask before
    running it, then:
    ```bash
    python -m swanagent setup --yes
