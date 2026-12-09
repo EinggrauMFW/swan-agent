@@ -1,0 +1,43 @@
+# Demak (Central Java north coast), 26 Jan - 1 Feb 2025: NW-monsoon wind sea on a muddy,
+# subsiding, mangrove-fringed coast (the second real site after Pelabuhan Ratu). The event is
+# the largest ERA5 Hs off Demak in 2023-2025 (2.0 m on 29 Jan 2025 21 UTC, wind ~11 m/s
+# from WNW). Coarse Java Sea grid (~550 m) + nested Demak coast (~110 m) with mangrove
+# vegetation zones and a fluid-mud layer; tide from STOFS (micro-tidal, about +-0.5 m).
+# Fetch the data into ../data first (run from this folder):
+#   python -m swanagent.fetch gmrt --bbox 110.1 -7.0 110.8 -6.4 -o ../data/gmrt_demak.asc
+#   python -m swanagent.fetch era5 --bbox 110.1 -7.0 110.8 -6.4 --start 2025-01-26 --end 2025-02-01 -o ../data/era5_demak_202501.nc
+#   python -m swanagent.fetch landcover --bbox 110.4 -6.98 110.65 -6.7 --kind mangrove -o ../data/mangroves_demak.geojson
+# (the STOFS tide file is downloaded on the first run and kept in ../data)
+#   python -m swanagent request demak_mangrove.yaml -o ../runs/demak
+# Guessed values (no local survey): mangrove height/diameter/density, mud layer thickness and
+# viscosity (Ng 2000 with the commonly used rhom 1300 kg/m3, viscm 0.0076 m2/s).
+name: demak
+title: "Demak 26 Jan - 1 Feb 2025: Java Sea grid + nested Demak coast with mangroves and mud"
+coordinates: spherical
+domain: {origin: [110.1, -7.0], length: [0.7, 0.6], resolution: 0.005}
+bathymetry: {esri: ../data/gmrt_demak.asc}
+time: {start: 2025-01-26T00:00, end: 2025-02-01T00:00, step: 20 min, output: 1 hr, map_output: 3 hr}
+wind: {era5: ../data/era5_demak_202501.nc}
+waves: {era5: ../data/era5_demak_202501.nc, spacing: 0.25, sides: [N, W]}
+water_level: {stofs: htp, file: ../data/stofs_htp_demak_202501.nc}
+points:
+  - {name: OFFSHORE, lon: 110.30, lat: -6.50}
+  - {name: SEMARANG_BAY, lon: 110.40, lat: -6.85}
+  - {name: DEMAK_OFF, lon: 110.45, lat: -6.80}
+nests:
+  - name: demak_coast
+    domain: {origin: [110.42, -6.96], length: [0.20, 0.24], resolution: 0.001}
+    vegetation:                          # mangroves (guess: Avicennia/Rhizophora mix, trunks + roots)
+      height: 1.0
+      diameter: 0.05
+      drag: 1.0
+      zones: [{polygon: ../data/mangroves_demak.geojson, nstems: 20}]
+    mud: {layer: 0.3, rhom: 1300, viscm: 0.0076}   # fluid-mud layer over the whole nest (guess)
+    points:
+      - {name: DEMAK_OFF, lon: 110.45, lat: -6.80}
+      - {name: SAYUNG, lon: 110.465, lat: -6.915}
+      - {name: TIMBULSLOKO, lon: 110.49, lat: -6.885}
+      - {name: MORODEMAK, lon: 110.53, lat: -6.83}
+      - {name: WEDUNG, lon: 110.56, lat: -6.78}
+    transects:
+      - {name: SAYUNGX, start: [110.40, -6.86], end: [110.48, -6.92], n: 60}
