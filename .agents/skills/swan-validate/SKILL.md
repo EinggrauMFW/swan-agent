@@ -23,7 +23,7 @@ If running from outside the `swan-agent` repository, locate `scripts/` first:
 ## 1. Satellite Altimetry Validation (Real Sites)
 
 Applies to lon/lat (`coordinates: spherical`), time-varying runs with `map: true`.
-Inside the repo, see `docs/validation.md` for full details.
+Read `docs/validation.md` for full details.
 Requires `pip install -e ".[validate,plot,era5]"`.
 
 ```bash
@@ -40,7 +40,7 @@ python -m swanagent validate RUNDIR --era5 auto
 ### What to Inspect and Report
 1. Read `RUNDIR/validation/altimetry.md` (and `stats.json` if needed).
 2. Inspect `RUNDIR/validation/altimetry_scatter.png`,
-   `altimetry_tracks.png`, and `altimetry_passes.png` with `read_file`.
+   `altimetry_tracks.png`, and `altimetry_passes.png`.
 3. Report:
    - Bias, RMSE, scatter index (SI), Pearson r, and symmetric slope for SWAN
      and (with `--era5 auto`) for ERA5 at the same co-located points.
@@ -61,7 +61,7 @@ python -m swanagent validate RUNDIR --era5 auto
 ## 2. Sensitivity & A/B Run Comparisons
 
 Use the repo comparison scripts to quantify the effect of a single model change
-between two completed runs (inspect generated tables and plots with `read_file`):
+between two completed runs (inspect generated tables and plots before replying):
 
 - **With vs. without tide / water level**:
   ```bash
@@ -83,8 +83,7 @@ textbook analytical solutions (~5 min; reference: `docs/coastal.md`):
 ```bash
 python scripts/validate_coastal.py -o runs/coastal
 ```
-Read the summary output and inspect the generated figures in `runs/coastal/`
-with `read_file`.
+Read the summary output and inspect the generated figures in `runs/coastal/`.
 
 ## 4. Official SWAN Test-Bench Suite
 
@@ -102,7 +101,7 @@ repo). Runs 12 cases (~8 min; reference: `docs/benchmarks.md`):
   ```
 
 - Inspect `runs/bench/report.txt` and `bench_analytic.png` /
-  `bench_measured.png` with `read_file`.
+  `bench_measured.png`.
 - Expected baseline on SWAN 41.51: 10 PASS, 2 WARN, 0 FAIL (the two Haringvliet
   field cases warn against legacy 41.41 reference outputs due to 41.51 default
   `GEN3`/`TRIAD` changes, while remaining within 25% of buoy measurements).

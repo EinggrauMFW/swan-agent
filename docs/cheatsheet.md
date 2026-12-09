@@ -4,9 +4,10 @@ Everything the SWAN agent can do today, one workflow per section. For each one y
 something you can say to Claude, the command Claude runs for you, what it needs, what you
 get back, and where it runs.
 
-You don't have to type the commands. With the `swan-wave-model` skill loaded, asking in
-plain words is enough: Claude writes the request file, runs it, checks it and shows you the
-numbers and figures. The commands are here so you can see what happens and repeat a run.
+You don't have to type the commands. With the skills from `.agents/skills/` loaded
+(`swan-wave-model`, `swan-design-waves`, `swan-validate`; Claude or Antigravity, see the
+README), asking in plain words is enough: the assistant writes the request file, runs it,
+checks it and shows you the numbers and figures. The commands are here so you can see what happens and repeat a run.
 
 State of the repository: December 2026, after PR 15 and the local-first change. One piece is still in progress (tide
 and surge in the design storms, see the end).

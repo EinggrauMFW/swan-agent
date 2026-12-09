@@ -2,46 +2,59 @@
 name: swan-wave-model
 description: >-
   Run the SWAN 41.51 spectral wave model from a plain-language request (site,
-  bathymetry, waves, wind, output points, time-varying storms, nested grids,
-  lon/lat spherical domains, tides, breakwaters, harbour bathymetry edits,
-  diffraction, wave setup) on the user's machine and report Hs, period,
-  direction, and figures. Use when the user asks to model waves, nearshore wave
-  transformation, harbour agitation, storm hindcasts, or run a SWAN simulation.
+  bathymetry, waves, wind, currents, output points, time-varying storms, nested
+  grids, lon/lat spherical domains, tides, breakwaters, harbour bathymetry
+  edits, diffraction, wave setup) on the user's own computer and report Hs,
+  period, direction, and figures. Use when the user asks to model waves,
+  nearshore wave transformation, harbour agitation, storm hindcasts, or run a
+  SWAN simulation.
 ---
 
 # SWAN Wave Modelling
 
-Runs the local `swan-agent` package (`swangen` -> `swan_runner` -> `swancheck`)
-with SWAN 41.51 on the user's own machine (Windows, Linux, or macOS).
-Always invoke commands with `python -m swanagent ...` (`python3` on Linux/macOS)
-so they work even when pip's scripts folder is not on `PATH`.
+Uses the `swan-agent` Python package (https://github.com/EinggrauMFW/swan-agent):
+`swangen` writes the SWAN command file, `swan_runner` runs SWAN 41.51, `swancheck`
+checks the run. Everything runs on the user's own machine (Windows, Linux, or macOS):
+SWAN, data downloads, figures, and long jobs. Always use `python -m swanagent ...`
+(`python3` on Linux/macOS) so commands work even when pip's scripts folder is not on
+`PATH`.
 
-- **Bundled references** (portable across workspaces):
+- **Bundled references** (self-contained when installed outside the repo):
   - [Request YAML Schema](./references/request-schema.md)
   - [Manual SWAN & swangen Reference](./references/manual-swan.md)
   - [Troubleshooting & SWAN 41.51 Quirks](./references/troubleshooting.md)
   - Starters: [sloping_beach.yaml](./examples/sloping_beach.yaml),
     [spherical_nested_storm.yaml](./examples/spherical_nested_storm.yaml)
-- **Sibling skills**: use `swan-design-waves` for return-period design waves
-  (1-, 10-, 50-, 100-year Hs), and `swan-validate` for satellite altimetry,
-  A/B sensitivity comparisons, or benchmark verification.
-- Inside the `swan-agent` repo, see `docs/cheatsheet.md` and `docs/notes.md`
-  for the full workflow catalogue and project history.
+- **Related skills**: `swan-design-waves` for return-period design waves (1-, 10-,
+  50-, 100-year Hs); `swan-validate` for satellite altimetry, A/B comparisons,
+  coastal-physics checks, and the SWAN test bench.
+- **Repo docs** (paths relative to the `swan-agent` clone): `docs/cheatsheet.md`
+  (all workflows at a glance) and `docs/notes.md` (decisions, SWAN quirks, data limits).
 
-## 1. Environment Check (Once per Machine)
+## Tool notes
+
+- **Antigravity:** open images with `read_file`; for a command that may take more than
+  a minute or two, give `run_command` a generous `NotificationTimeoutSeconds` or use
+  `swanagent batch` in the background (section 5).
+- **Claude:** look at images with the Read tool; a command that may outlast your tool's
+  time limit (a few minutes) goes in the background with `swanagent batch` (section 5).
+
+## 1. Setup (Once per Machine)
 
 1. Verify `swanagent` and SWAN:
    ```bash
    python -m swanagent doctor
    ```
-   - If `No module named swanagent`, install the repo in editable mode:
+   - If `No module named swanagent`, install from a clone (so `examples/` and
+     `scripts/` are at hand):
      ```bash
+     git clone https://github.com/EinggrauMFW/swan-agent && cd swan-agent
      python -m pip install -e ".[plot,era5,tide,validate,extremes,test]"
      ```
      (Add `spectra` only if the user needs ERA5 2D boundary spectra via CDS.)
    - If SWAN is missing:
      - **Windows**: ask the user to install `SWAN-41.51-Windows.exe` from
-       <https://swanmodel.sourceforge.io/download/download.htm> (installs to
+       https://swanmodel.sourceforge.io/download/download.htm (installs to
        `%LOCALAPPDATA%\Programs\swan`). If `doctor` reports missing gfortran
        DLLs (`0xC0000135` / `3221225781`), ask the user before running
        `python -m swanagent doctor --fix-dlls`.
@@ -56,11 +69,12 @@ so they work even when pip's scripts folder is not on `PATH`.
 ## 2. Translate the Request into Site YAML
 
 Read [references/request-schema.md](./references/request-schema.md) for exact
-keys and write a request YAML:
+keys (and `examples/sloping_beach.yaml` as a starter):
 
 - **Conventions**:
-  - Directions are **nautical, coming-from**, clockwise from north (convert if
-    the user specifies "going towards").
+  - Wave and wind directions are **nautical, coming-from**, clockwise from north
+    (convert if the user specifies "towards"). Current `dir` uses oceanographic
+    **going-towards** (or pass `{u, v}` east/north m/s).
   - Depth is **positive below datum**, negative on land.
   - Bare numeric durations are **minutes**.
   - Relative paths in a request resolve from the request YAML's folder.
@@ -77,8 +91,7 @@ keys and write a request YAML:
 - **Harbour-scale bathymetry**: global grids (GMRT ~60-120 m, GEBCO ~450 m)
   miss dredged basins, channels, and exact shorelines. On a fine nest, use
   `bathymetry.resample` + `bathymetry.edits` (`fill`, `land` via
-  `python -m swanagent.fetch osm-land`, `depth`, `mode: min`) as shown in
-  [references/request-schema.md](./references/request-schema.md).
+  `python -m swanagent.fetch osm-land`, `depth`, `mode: min`).
 - **Storms / time-varying runs**: add a `time` block (`start`, `end`, `step`
   10-20 min, `output`, sparse `map_output: 3 hr` or more) and supply `wind` /
   `waves` as `series`, `era5` (`python -m swanagent.fetch era5`, no key), or
@@ -89,6 +102,8 @@ keys and write a request YAML:
 - **Tides / water level**: for lon/lat time-varying runs from 2023 onward, use
   `water_level: {stofs: htp, file: data/stofs_htp.nc}` (`htp` = tide, `cwl` =
   tide + surge); otherwise use a constant, `series`, or `grid`.
+- **Ambient currents**: use `currents:` (constant `{u, v}` or `{speed, dir}`,
+  `series`, or 2D/3D netCDF `grid`); tables gain `VEL` and nests inherit it.
 - **Breakwaters, diffraction, setup**:
   - Add `obstacles` (transmission `0..1`, `goda`, or `dangremond` with `crest`
     and `reflection`) and `diffraction: true` on the harbour-resolving grid
@@ -118,9 +133,6 @@ keys and write a request YAML:
    - OpenMP uses all CPU cores by default; pass `--threads N` if requested.
    - During iterative grid/bathymetry tuning, pass `--no-animation --no-3d`
      (or `--no-plot`) to save time, then redraw full figures on the final run.
-   - For runs expected to take more than ~1-2 minutes, set a generous
-     `NotificationTimeoutSeconds` on `run_command`, or use `swanagent batch`
-     (section 5) so the job is resumable.
    - On Windows PowerShell 5.1, chain commands with `;` (not `&&`).
 3. **Inspect `RUNDIR/report.txt`** (or `--json` / `RUNDIR/outcome.json`).
    Consult [references/troubleshooting.md](./references/troubleshooting.md) for
@@ -131,7 +143,7 @@ keys and write a request YAML:
 ## 4. Inspect Figures and Report Results
 
 Figures are written to `RUNDIR/figures/` (nested grids: `RUNDIR/<nest>/figures/`).
-Use `read_file` to inspect every image you plan to reference before replying:
+Inspect every image you plan to reference before replying:
 
 - Always check `hs_map_peak.png` (or `hs_map_nested.png` when nested).
 - Time-varying runs: `timeseries.png`, `hs_map_max.png` (and offer
@@ -204,8 +216,6 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
   `python -m swangen ...`) to generate a `.swn` directly, and
   `swancheck check RUN_DIR --case NAME [--ref REF_DIR]` (or
   `python -m swancheck ...`) to verify a run against SWAN test-bench references.
-- **Currents**: `currents:` is supported in request YAML (as well as
-  `current`/`vx`/`vy` inputs in `swangen`).
 - **Not supported by the request format**: vegetation, mud, ice, wave setup on
   lon/lat grids, frequency-dependent obstacle transmission (`TRANS1D/2D`),
   WAVEWATCH III boundary spectra, rotated/curvilinear nests, and maps

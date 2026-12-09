@@ -12,9 +12,8 @@ description: >-
 
 End-to-end workflow for offshore and nearshore design wave heights (1-, 10-,
 50-, 100-year Hs) using `swanagent.extremes`, `swanagent.transfer`, and
-`scripts/design_waves.py`. Inside the `swan-agent` repo, read
-`docs/design-waves.md` for method details and caveats before modifying
-parameters.
+`scripts/design_waves.py`. Read `docs/design-waves.md` for method details and
+caveats before modifying parameters.
 
 Requires: `python -m pip install -e ".[plot,era5,extremes]"` and a passing
 `python -m swanagent doctor`.
@@ -71,8 +70,7 @@ This writes:
    - Run the first request from `runs/requests.txt` into a scratch folder
      (`python -m swanagent request <first_storm.yaml> -o runs/smoke --no-animation --no-3d`).
    - Verify `report.txt` (`PASS`, stationary spin-up `accuracy >= 99.5%`, no dry
-     output points) and inspect `hs_map_peak.png` / `hs_map_nested.png` with
-     `read_file`.
+     output points) and inspect `hs_map_peak.png` / `hs_map_nested.png`.
 3. **Run the full storm batch** via `swanagent batch` (resumable; skips
    finished folders):
    ```bash
@@ -100,8 +98,8 @@ python scripts/design_waves.py nearshore runs/ -o runs/results
 ## Inspect and Report
 
 Inspect the generated plots in `runs/results/` (offshore and per-point
-return-level plots, transfer scatter plots) with `read_file` before replying,
-and read `runs/results/design_hs.md`.
+return-level plots, transfer scatter plots) before replying, and read
+`runs/results/design_hs.md`.
 
 Always report:
 - Both **GEV** and **GPD** design Hs values with their **90% confidence
