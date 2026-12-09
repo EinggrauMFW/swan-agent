@@ -7,6 +7,7 @@
   python -m swanagent.fetch era5-record --bbox LON0 LAT0 LON1 LAT1 --start 1979 --end 2025 [--every 1] -o rec/
   python -m swanagent.fetch era5-spectra --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o spec.grib
   python -m swanagent.fetch altimetry --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o alt.csv
+  python -m swanagent.fetch gtsm --bbox LON0 LAT0 LON1 LAT1 --agg hourly --months 2024-03 -o gtsm/
 
 era5  hourly ERA5 wind and wave parameters from ARCO-ERA5 on Google Cloud (public zarr,
       anonymous), the variables ``wind: {era5}`` and ``waves: {era5}`` read. The box is
@@ -25,6 +26,9 @@ era5-spectra  ERA5 2D wave spectra (30 freq x 24 dir, hourly) from the Copernicu
       ~/.cdsapirc or the CDSAPI_KEY environment variable (see swanagent.era5spec).
 altimetry  satellite altimeter Hs along tracks, all missions (IMOS on AWS S3; see
       swanagent.validate), as a CSV that `swanagent validate --obs` reads.
+gtsm  tide and storm surge from the GTSM reanalysis (ERA5-forced, 1950-2024) on the
+      Copernicus CDS: hourly, 10-minute or daily-maximum water levels at the GTSM output
+      points in the box, one .npz per month or year (needs the CDS key; see swanagent.gtsm).
 
 Some networks block these servers; then download them by hand and point the request at
 the files.
@@ -154,7 +158,7 @@ def gmrt(bbox, out, resolution: str = "max", log=print):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m swanagent.fetch", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "osm-land", "tide", "era5-spectra", "altimetry"])
+    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "osm-land", "tide", "era5-spectra", "altimetry", "gtsm"])
     ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("LON0", "LAT0", "LON1", "LAT1"))
     ap.add_argument("--start")
     ap.add_argument("--end")
@@ -165,8 +169,19 @@ def main(argv=None) -> int:
     ap.add_argument("--grid", type=float, default=0.25, help="era5-spectra: lon/lat grid step, degrees")
     ap.add_argument("--max-wait", type=float, default=320,
                     help="era5-spectra: minutes to wait for the CDS before giving up (rerun to resume)")
+    ap.add_argument("--agg", default="hourly", help="gtsm: hourly, 10_min or daily_maximum")
+    ap.add_argument("--months", nargs="+", metavar="YYYY-MM",
+                    help="gtsm: months to fetch (instead of every month of --start..--end years)")
+    ap.add_argument("--gtsm-vars", default="total_water_level,storm_surge_residual",
+                    help="gtsm: comma list of total_water_level, storm_surge_residual, tidal_elevation, mean_sea_level")
     ap.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
+    if a.what == "gtsm":
+        if not (a.months or (a.start and a.end)):
+            ap.error("gtsm needs --months or --start and --end (years)")
+        from .gtsm import fetch_gtsm
+        fetch_gtsm(a.bbox, a.out, a.agg, a.start, a.end, a.months, a.gtsm_vars.split(","), max_wait_min=a.max_wait)
+        return 0
     if a.what in ("era5", "tide", "era5-spectra", "altimetry", "era5-record") and not (a.start and a.end):
         ap.error(f"{a.what} needs --start and --end")
     if a.what == "era5":

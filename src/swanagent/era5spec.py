@@ -368,28 +368,20 @@ class StillQueued(RuntimeError):
     """The CDS has not finished every request before the deadline; rerun later to resume."""
 
 
-def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=print,
-              max_wait_min: float = 320, max_queued: int = 2, poll_s: int = 120, client=None):
-    """Download ERA5 2D spectra from the Copernicus Climate Data Store into one GRIB file.
+def cds_jobs(dataset: str, reqs: list, parts: list, labels: list, *, canon, client=None, log=print,
+             max_wait_min: float = 320, max_queued: int = 2, poll_s: int = 120, finish=None):
+    """Resumable CDS download of ``reqs`` (one file per request into ``parts``).
 
-    Needs a CDS key in ~/.cdsapirc or the CDSAPI_KEY environment variable; it is never
-    printed or written. Spectra come from tape and can wait hours in the CDS queue, longer
-    than a GitHub job may run, so this function is resumable: it first looks for CDS jobs of
-    the same account with the same request (queued, running or finished, also from an
-    earlier, killed run) and attaches to them; it submits the missing ones, at most
-    ``max_queued`` waiting at a time (the CDS rejects more); it downloads what is ready. If
-    anything is still queued after ``max_wait_min`` it raises StillQueued: run it again
-    later and it picks up where it stopped. GRIB parts concatenate byte for byte."""
+    Looks for jobs of the same account with the same request (``canon`` makes requests
+    comparable), attaches to them, submits the missing ones with at most ``max_queued``
+    waiting, downloads what is ready and calls ``finish(tmp, part)`` (default: rename) to
+    turn a download into its part. Parts already on disk are skipped. Raises StillQueued
+    after ``max_wait_min``."""
     import time
     client = client or _cds_client()
-    out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    chunks = cds_chunks(start, end, step_h)
-    reqs = [cds_request(bbox, days, hours, grid) for days, hours in chunks]
-    parts = [out.with_name(f"{out.stem}.{d0:%Y%m%d}-{d1:%Y%m%d}.part") for (d0, d1), _ in chunks]
-    want = {_canon(r): k for k, r in enumerate(reqs)}
+    finish = finish or (lambda tmp, part: Path(tmp).rename(part))
+    want = {canon(r): k for k, r in enumerate(reqs)}
     t0 = time.time()
-    log(f"CDS {CDS_DATASET}: {len(reqs)} request(s), {start} .. {end} every {step_h} h, grid {grid} deg")
 
     remotes = {}
     for st in ("successful", "running", "accepted"):           # attach to earlier jobs
@@ -401,14 +393,14 @@ def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=pr
         for rid in ids:
             try:
                 r = client.get_remote(rid)
-                if r.collection_id != CDS_DATASET:
+                if r.collection_id != dataset:
                     continue
-                k = want.get(_canon(r.request))
+                k = want.get(canon(r.request))
             except Exception:                                    # noqa: BLE001
                 continue
             if k is not None and k not in remotes:
                 remotes[k] = r
-                log(f"  {reqs[k]['date']}: found CDS job {rid[:8]} ({st})")
+                log(f"  {labels[k]}: found CDS job {rid[:8]} ({st})")
 
     while True:
         pending = 0
@@ -422,10 +414,10 @@ def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=pr
             if st == "successful":
                 tmp = part.with_suffix(".tmp")
                 r.download(str(tmp))
-                tmp.rename(part)
-                log(f"  {req['date']}: {part.stat().st_size / 1e6:.1f} MB after {(time.time() - t0) / 60:.0f} min")
+                finish(tmp, part)
+                log(f"  {labels[k]}: {part.stat().st_size / 1e6:.1f} MB after {(time.time() - t0) / 60:.0f} min")
             elif st in ("failed", "rejected", "dismissed", "deleted"):
-                log(f"  {req['date']}: CDS job {r.request_id[:8]} {st}; submitting again")
+                log(f"  {labels[k]}: CDS job {r.request_id[:8]} {st}; submitting again")
                 del remotes[k]
             else:
                 pending += 1
@@ -435,7 +427,7 @@ def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=pr
             if k in remotes or (parts[k].exists() and parts[k].stat().st_size > 0):
                 continue
             try:
-                remotes[k] = client.submit(CDS_DATASET, req)
+                remotes[k] = client.submit(dataset, req)
             except Exception as e:                               # noqa: BLE001
                 resp = getattr(e, "response", None)
                 if "queued requests" in str(e) + (getattr(resp, "text", "") or ""):
@@ -443,14 +435,38 @@ def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=pr
                     break
                 raise
             pending += 1
-            log(f"  {req['date']}: submitted CDS job {remotes[k].request_id[:8]}")
+            log(f"  {labels[k]}: submitted CDS job {remotes[k].request_id[:8]}")
         if all(p.exists() and p.stat().st_size > 0 for p in parts):
             break
         if (time.time() - t0) / 60 > max_wait_min:
-            left = [reqs[k]["date"] for k, p in enumerate(parts) if not p.exists()]
+            left = [labels[k] for k, p in enumerate(parts) if not p.exists()]
             raise StillQueued(f"CDS still working on {', '.join(left)} after {max_wait_min:.0f} min; "
                               "the jobs stay queued at the CDS: run again later to pick them up")
         time.sleep(poll_s)
+
+
+def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=print,
+              max_wait_min: float = 320, max_queued: int = 2, poll_s: int = 120, client=None):
+    """Download ERA5 2D spectra from the Copernicus Climate Data Store into one GRIB file.
+
+    Needs a CDS key in ~/.cdsapirc or the CDSAPI_KEY environment variable; it is never
+    printed or written. Spectra come from tape and can wait hours in the CDS queue, longer
+    than a GitHub job may run, so this function is resumable: it first looks for CDS jobs of
+    the same account with the same request (queued, running or finished, also from an
+    earlier, killed run) and attaches to them; it submits the missing ones, at most
+    ``max_queued`` waiting at a time (the CDS rejects more); it downloads what is ready. If
+    anything is still queued after ``max_wait_min`` it raises StillQueued: run it again
+    later and it picks up where it stopped. GRIB parts concatenate byte for byte."""
+    client = client or _cds_client()
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    chunks = cds_chunks(start, end, step_h)
+    reqs = [cds_request(bbox, days, hours, grid) for days, hours in chunks]
+    parts = [out.with_name(f"{out.stem}.{d0:%Y%m%d}-{d1:%Y%m%d}.part") for (d0, d1), _ in chunks]
+    log(f"CDS {CDS_DATASET}: {len(reqs)} request(s), {start} .. {end} every {step_h} h, grid {grid} deg")
+
+    cds_jobs(CDS_DATASET, reqs, parts, [r["date"] for r in reqs], canon=_canon, client=client, log=log,
+             max_wait_min=max_wait_min, max_queued=max_queued, poll_s=poll_s)
 
     with open(out, "wb") as f:
         for p in parts:
