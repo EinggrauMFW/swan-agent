@@ -2,7 +2,8 @@
 
 Environment variables:
   SWAN_EXE         SWAN executable to run (else swan.exe / swan on PATH, else
-                   $SWANAGENT_HOME/bin/swan.exe as installed by scripts/build_swan.sh)
+                   $SWANAGENT_HOME/bin/swan.exe as installed by scripts/build_swan.sh, else
+                   the Windows installer's %LOCALAPPDATA%\\Programs\\swan or %ProgramFiles%\\swan)
   SWAN_REPO        folder with the SWAN test-case tarballs (refrac.tar.gz, shoal.tar.gz, ...)
                    used by the benchmarks; not shipped with this package
   SWANAGENT_HOME   default ~/.local/share/swanagent
@@ -39,8 +40,11 @@ def swan_exe() -> Path:
     if hit:
         return Path(hit)
     local = HOME / "bin" / "swan.exe"
-    if local.is_file() and os.access(local, os.X_OK):
-        return local
+    # the SWAN Windows installer's default folders (it adds them to PATH, but only for new shells)
+    for d in (local.parent, Path(os.environ.get("LOCALAPPDATA", "~")) / "Programs" / "swan",
+              Path(os.environ.get("ProgramFiles", "~")) / "swan"):
+        if (d / "swan.exe").is_file() and os.access(d / "swan.exe", os.X_OK):
+            return d / "swan.exe"
     raise FileNotFoundError(
         "no SWAN executable: build one with scripts/build_swan.sh (installs to "
         f"{local}), put swan.exe on PATH, or set SWAN_EXE")
