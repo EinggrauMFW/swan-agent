@@ -91,3 +91,12 @@ def test_mud_request_note(tmp_path):
     spec, notes = R.build(req, tmp_path)
     assert spec["physics"]["mud"] is True  # layer now comes from INPGRID MUDLAYER
     assert any("mud layer capped" in n for n in notes)
+
+
+def test_all_hs_zero_accepts_table_summaries():
+    from swanagent.summary import PointRow, TableSummary
+    import dataclasses
+    fields = {f.name for f in dataclasses.fields(PointRow)}
+    row = PointRow(**{k: (0.0 if k == "hs" else None) for k in fields if k not in ("extra", "peak")})
+    t = TableSummary("a.tab", "PTS", "points", None, None, rows=[row])
+    assert PL._all_hs_zero([t])

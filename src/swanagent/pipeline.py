@@ -224,8 +224,11 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
 
 def _all_hs_zero(summary) -> bool:
     """True when every table in the summary has Hs 0 (or none) at every row and map cell."""
+    import dataclasses
     seen = False
     for t in summary or []:
+        if dataclasses.is_dataclass(t):
+            t = dataclasses.asdict(t)
         vals = [r.get("hs") for r in t.get("rows", [])] + [(r.get("peak") or {}).get("hs") for r in t.get("rows", [])]
         st = t.get("stats") or {}
         vals += [st.get("hs_max"), st.get("run_hs_max")]
