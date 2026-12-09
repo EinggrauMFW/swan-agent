@@ -22,7 +22,8 @@ nests:
     bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 1}}
     map: false
     points:
-      - {name: PRATU_PORT, lon: 106.535, lat: -6.9997}      # ~20 m, off the harbour entrance
+      - {name: PRATU_PORT, lon: 106.5400, lat: -6.9885}     # ~10 m, 200 m off the PPN fishing-port entrance
+      - {name: PRATU_OLD, lon: 106.535, lat: -6.9997}       # ~20 m, the PRATU_PORT of runs before Dec 2026
       - {name: PORT_SHORE, lon: 106.535, lat: -6.9860}      # ~8 m, off the beach east of the port
       - {name: CIMAJA, lon: 106.48, lat: -6.9777}           # ~21 m
       - {name: CIMAJA_SHORE, lon: 106.48, lat: -6.9655}     # ~8 m, Cimaja surf break

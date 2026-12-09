@@ -36,15 +36,58 @@ What the tests showed, and what the request builder now does about it:
 - **Setup is not computed on lon/lat grids** (manual; SWAN warns but runs), so the builder
   refuses `setup` with `coordinates: spherical`.
 
-## Pelabuhan Ratu port
+## PPN Palabuhanratu fishing port
 
-`examples/pelabuhanratu_breakwater.yaml`: the design swell of 11 Mar 2024 23 UTC (ERA5 at
-106.25E 7.5S: Hs 3.8 m, Tp 11.6 s from 266 deg, wind 13 m/s from 319 deg), stationary, on
-three grids: bay (~1.1 km) -> harbour (~165 m) -> port (~22 m, 200 x 200, diffraction). The
+`examples/pelabuhanratu_port.yaml`: the design swell of 11 Mar 2024 23 UTC (ERA5 at 106.25E
+7.5S: Hs 3.8 m, Tp 11.6 s from 266 deg, wind 13 m/s from 319 deg), stationary, on three
+grids: bay (~1.1 km) -> harbour (~165 m) -> port (~7 m, 200 x 200, diffraction). The port is
+the two-basin fishing harbour in Palabuhanratu town at about 106.542E 6.989S.
+
+| input | value | source |
+|---|---|---|
+| shoreline, moles, basin outlines | land polygons from the OpenStreetMap coastline (way 281343260), checked on Esri World Imagery | `python -m swanagent.fetch osm-land` |
+| kolam 1 (east, 1993, ~3 ha) | 2.5 m | KKP port registry (pipp.kkp.go.id): 2 m, silting; UPT PPN 2023 in Surahmat et al., ALBACORE 8(4) 2024: -2 to -3 m |
+| kolam 2 (west, 2005, ~2 ha) | 3.0 m | KKP registry and UPT PPN 2023: 3 m |
+| entrance channel | at least 5 m, 294 m long; line and 35 m width assumed | KKP registry |
+| west breakwater | concrete A-Jack (2005); obstacle along its crest, Goda transmission | KKP registry; line traced from OpenStreetMap/imagery |
+| crest height | +3.0 m, ESTIMATED (runs with +2 and +4 m below) | not published; the KKP elevation field is empty and Copernicus GLO-30 flattens the structure to sea level |
+| reflection | 0.45 | Zanuttigh & Van der Meer (2008), permeable slope 1:1.5-1:2 under 10-11 s swell: 0.38-0.53 |
+| depth outside | GMRT (~61 m cells), two single-cell spikes next to the port filled from their surroundings | |
+
+The registry does not give the depth datum; depths are taken below mean sea level. The
+basins silt up (IPB 2017 sounding: 0-3.7 m and 0-4.5 m; fishermen in Sep 2026 report about
+0.5 m at low tide in places), so the basin depths are design values, not today's.
+
+Results (GitHub site run, SWAN 41.51 OpenMP, about 1 minute per case):
+
+| point | depth (m) | Hs, crest +2 m | +3 m | +4 m | no breakwater |
+|---|---|---|---|---|---|
+| PRATU_PORT, 200 m off the entrance | 11.5 | 1.88 | 1.88 | 1.88 | 1.84 |
+| BW_TOE, seaward of the breakwater | 12.1 | 1.91 | 1.91 | 1.91 | 1.86 |
+| ENTRANCE | 9.0 | 1.28 | 1.28 | 1.28 | 1.29 |
+| KOLAM2 (west basin) | 3.0 | 0.34 | 0.17 | 0.10 | 1.60 |
+| KOLAM1 mouth | 4.0 | 0.22 | 0.22 | 0.22 | 0.22 |
+| KOLAM1 (east basin) | 2.5 | 0.09 | 0.09 | 0.09 | 0.09 |
+
+The west basin is sheltered mostly by the breakwater itself: what reaches it is the wave
+that overtops or passes through the crest, so its Hs scales with the crest height (0.34 m at
++2 m, 0.10 m at +4 m), and without the breakwater it would see 1.6 m. The east basin is
+behind the central mole with a narrow north-facing mouth and sees only local wind sea
+(~0.1 m). Reflection adds 2-3 % at the breakwater toe. A phase-averaged model does not
+resolve harbour resonance or the diffraction through a 30 m wide mouth in detail; treat the
+basin values as indicative.
+
+![PPN Palabuhanratu, crest +3 m](figures/ppn_port.png)
+
+## PLTU Palabuhan Ratu harbour
+
+`examples/pelabuhanratu_pltu.yaml` is the same design swell at the harbour of the PLTU
+Palabuhan Ratu coal power plant, 3.5 km south of the fishing port by the Cimandiri river
+mouth (until Dec 2026 this example was mistaken for the fishing port). Port grid ~22 m. The
 two breakwater arms are crest lines from OpenStreetMap (ways 701043508 and 705330571; the
 breakwater areas are ways 691976166 and 691976167), read from Overture Maps release
 2026-11-18.0 on AWS. Their crest height (+2.5 m, Goda transmission) and reflection (0.3) are
-guesses for a rubble mound. About 3 minutes serial for all three grids.
+guesses for a rubble mound.
 
 | point | depth (m) | Hs without breakwaters (m) | Hs with (m) | change |
 |---|---|---|---|---|
@@ -53,10 +96,7 @@ guesses for a rubble mound. About 3 minutes serial for all three grids.
 | BASIN_W | 8.8 | 2.02 | 0.82 | -60% |
 | BASIN_E | 4.8 | 1.65 | 0.50 | -70% |
 
-![Pelabuhan Ratu port with and without breakwaters](figures/pelabuhanratu_breakwater.png)
+![PLTU Palabuhan Ratu harbour with and without breakwaters](figures/pelabuhanratu_breakwater.png)
 
-Limits of this example: depths come from GMRT (~120 m cells), which places the shoreline
-about 100-200 m east of OpenStreetMap's and does not know the dredged basin or the
-entrance channel, so the basin numbers are indicative only. The `PRATU_PORT` point of the
-earlier Pelabuhan Ratu runs (106.535E, 6.9997S) lies about 2 km north of the port; this
-example adds points in the port itself.
+Depths there come from GMRT, which does not know the dredged basin, so the basin numbers are
+indicative only.

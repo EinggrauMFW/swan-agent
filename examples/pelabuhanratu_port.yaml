@@ -1,0 +1,101 @@
+# PPN Palabuhanratu fishing port (Pelabuhan Perikanan Nusantara, Palabuhanratu town, West
+# Java, about 106.542E 6.989S): waves outside and inside the two basins at the peak of the
+# 8-14 Mar 2024 swell (ERA5 11 Mar 23 UTC at 106.25E 7.5S: Hs 3.8 m, Tp 11.6 s from 266 deg,
+# spread ~28 deg; wind 13 m/s from 319 deg), stationary.
+# Grids: bay (~1.1 km) -> harbour (~165 m) -> port (~6.6 m, 200 x 200, diffraction).
+#
+# Sources (docs/coastal.md has the details):
+#  - shoreline, moles and basin outlines: OpenStreetMap coastline (way 281343260), checked
+#    against Esri World Imagery; land polygons by `python -m swanagent.fetch osm-land`
+#  - basin and channel depths: KKP port registry (pipp.kkp.go.id, PPN Palabuhanratu) and
+#    UPT PPN Palabuhanratu 2023 via Surahmat et al., ALBACORE 8(4) 2024: kolam 1 (1993, 3 ha)
+#    2-3 m, kolam 2 (2005, 2 ha) 3 m, entrance channel 294 m long, 5 m deep. Datum not
+#    stated (taken as mean sea level). The basins silt up (IPB 2017 sounding: 0-3.7 m and
+#    0-4.5 m; fishermen in Sep 2026: about 0.5 m at low tide in places).
+#  - west breakwater: concrete A-Jack, 2005 (KKP registry). Its crest height is not
+#    published: +3.0 m is an ESTIMATE (rerun with 2.0 and 4.0 for the sensitivity).
+#    Reflection 0.45 from Zanuttigh & Van der Meer (2008) for a permeable rubble/A-Jack
+#    slope of 1:1.5-1:2 under 10-11 s swell (0.38-0.53).
+#  - outside the port: GMRT (~61 m cells), which does not resolve the moles or basins.
+#   python -m swanagent.fetch gmrt --bbox 105.8 -7.7 106.9 -6.8 -o data/gmrt_pelabuhanratu.asc
+#   python -m swanagent.fetch osm-land --bbox 106.532 -6.998 106.548 -6.982 -o data/ppn_land.geojson
+#   swanagent request pelabuhanratu_port.yaml -o run
+name: pratu_ppn
+title: "PPN Palabuhanratu fishing port: design swell 11 Mar 2024 23 UTC"
+coordinates: spherical
+domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution: 0.01}
+bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 2}}
+waves: {hs: 3.8, tp: 11.6, dir: 266, spread: 28, sides: [S, W]}
+wind: {speed: 13, dir: 319}
+points:
+  - {name: OFFSHORE, lon: 106.2504, lat: -7.5501}
+  - {name: BAYCENTRE, lon: 106.3295, lat: -7.1502}
+map: false
+nests:
+  - name: pratu_harb
+    domain: {origin: [106.38, -7.13], length: [0.22, 0.19], resolution: 0.0015}
+    bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 1}}
+    map: false
+    points:
+      - {name: PRATU_PORT, lon: 106.5400, lat: -6.9885}   # off the fishing-port entrance, ~10 m
+      - {name: PRATU_OLD, lon: 106.535, lat: -6.9997}     # the earlier runs' PRATU_PORT, ~20 m
+    nests:
+      - name: pratu_port
+        domain: {origin: [106.534, -6.996], length: [0.012, 0.012], resolution: 0.00006}
+        diffraction: true
+        bathymetry:
+          esri: {path: ../data/gmrt_pelabuhanratu.asc}
+          resample: 0.00003
+          edits:
+            - name: gmrt_spike_s
+              polygon: [[106.5402, -6.9913], [106.5413, -6.9913], [106.5413, -6.9898], [106.5402, -6.9898]]
+              mode: fill
+              note: "one GMRT cell at 0.8 m among 11-14 m off the breakwater; open water on imagery"
+            - name: gmrt_spike_n
+              polygon: [[106.5413, -6.9873], [106.5423, -6.9873], [106.5423, -6.9863], [106.5413, -6.9863]]
+              mode: fill
+              note: "one GMRT cell at +2.5 m (dry) among 4-8 m depth; open water on imagery"
+            - name: land
+              land: ../data/ppn_land.geojson
+              min_depth: 0.5
+              slope: 0.02
+              note: "OpenStreetMap coastline; sea next to it at least 0.5 m + 1:50"
+            - name: kolam1
+              polygon: [[106.54282, -6.98793], [106.54305, -6.98727], [106.54336, -6.98752], [106.54383, -6.98766],
+                        [106.54407, -6.98791], [106.54367, -6.98842], [106.54327, -6.98885], [106.54294, -6.98974],
+                        [106.54276, -6.99028], [106.54225, -6.99013], [106.54243, -6.98935], [106.54264, -6.98850]]
+              depth: 2.5
+              note: "east basin, 1993, 3 ha; KKP/UPT 2023: -2 to -3 m"
+            - name: kolam2
+              polygon: [[106.54162, -6.98918], [106.54208, -6.98885], [106.54216, -6.98943], [106.54193, -6.99035],
+                        [106.54171, -6.99102], [106.54108, -6.99086], [106.54140, -6.98986]]
+              depth: 3.0
+              note: "west basin, 2005, 2 ha; KKP/UPT 2023: -3 m"
+            - name: west_bw_footprint
+              polygon: [[106.54162, -6.98914], [106.54145, -6.98934], [106.54107, -6.99035], [106.54094, -6.99077],
+                        [106.54098, -6.99094], [106.54110, -6.99099], [106.54112, -6.99084], [106.54142, -6.98988],
+                        [106.54170, -6.98930]]
+              depth: 3.0
+              note: "west breakwater body made wet: the obstacle below carries it"
+            - name: channel
+              polygon: [[106.54211, -6.98879], [106.54021, -6.98689], [106.53999, -6.98711], [106.54189, -6.98901]]
+              depth: 5.0
+              mode: min
+              note: "KKP: entrance channel 294 m, 5 m deep; line and 35 m width assumed"
+        obstacles:
+          - name: west_breakwater
+            line: [[106.54160, -6.98920], [106.54126, -6.99010], [106.54103, -6.99085], [106.54105, -6.99102]]
+            transmission: goda
+            crest: 3.0
+            reflection: 0.45
+            estimated: true
+            note: "A-Jack (KKP 2005); traced from OpenStreetMap/imagery; crest +3.0 m estimated, reflection 0.45 from Zanuttigh & Van der Meer 2008"
+        points:
+          - {name: PRATU_PORT, lon: 106.5400, lat: -6.9885}
+          - {name: BW_TOE, lon: 106.5405, lat: -6.9900}
+          - {name: ENTRANCE, lon: 106.54185, lat: -6.98895}
+          - {name: KOLAM2, lon: 106.5416, lat: -6.9900}
+          - {name: KOLAM1_MOUTH, lon: 106.5429, lat: -6.98760}
+          - {name: KOLAM1, lon: 106.5430, lat: -6.9885}
+        transects:
+          - {name: INTO, start: [106.5360, -6.9860], end: [106.5417, -6.9902], n: 100}

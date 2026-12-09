@@ -2,6 +2,7 @@
 
   python -m swanagent.fetch era5 --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o era5.nc
   python -m swanagent.fetch gmrt --bbox LON0 LAT0 LON1 LAT1 -o gmrt.asc
+  python -m swanagent.fetch osm-land --bbox LON0 LAT0 LON1 LAT1 -o land.geojson
   python -m swanagent.fetch tide --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 [--kind htp] -o tide.nc
   python -m swanagent.fetch era5-record --bbox LON0 LAT0 LON1 LAT1 --start 1979 --end 2025 [--every 1] -o rec/
   python -m swanagent.fetch era5-spectra --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o spec.grib
@@ -12,6 +13,8 @@ era5  hourly ERA5 wind and wave parameters from ARCO-ERA5 on Google Cloud (publi
       padded by 0.6 degree so the boundary points always find a wet ERA5 cell.
 gmrt  GMRT topography/bathymetry (Lamont-Doherty, CC BY 4.0) as an ESRI ASCII grid, the
       format ``bathymetry: {esri}`` reads, at the highest resolution GMRT serves.
+osm-land  land polygons (GeoJSON) from the OpenStreetMap coastline in a small box (harbour
+      scale), for ``bathymetry: {edits: [{land: FILE}]}`` (see swanagent.bathyedit).
 era5-record  decades of hourly ERA5 Hs (or any ARCO variable) in a small box, for
       extreme-value statistics. ARCO stores one global field per hour, so this reads the
       chunks directly in parallel (~130 hours/s) and keeps only the box; one .npz per
@@ -151,7 +154,7 @@ def gmrt(bbox, out, resolution: str = "max", log=print):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m swanagent.fetch", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "tide", "era5-spectra", "altimetry"])
+    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "osm-land", "tide", "era5-spectra", "altimetry"])
     ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("LON0", "LAT0", "LON1", "LAT1"))
     ap.add_argument("--start")
     ap.add_argument("--end")
@@ -175,6 +178,9 @@ def main(argv=None) -> int:
         fetch_cds(a.bbox, a.start, a.end, a.out, step_h=a.step, grid=a.grid, max_wait_min=a.max_wait)
     elif a.what == "gmrt":
         gmrt(a.bbox, a.out)
+    elif a.what == "osm-land":
+        from .bathyedit import osm_land
+        osm_land(a.bbox, a.out)
     elif a.what == "altimetry":
         from .validate import active_missions, fetch_altimetry, write_obs_csv
         rows = fetch_altimetry(a.bbox, a.start, a.end, missions=active_missions(a.start, a.end), log=print)

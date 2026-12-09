@@ -192,7 +192,30 @@ and `setup_map.png` maps the setup. Nests can hold their own `nests` (bay, harbo
 `scripts/compare_obstacles.py` compares runs with and without the obstacles.
 
 Validated against reference solutions on synthetic cases: [docs/coastal.md](docs/coastal.md).
-Example: `examples/pelabuhanratu_breakwater.yaml` (port breakwaters from OpenStreetMap).
+Examples: `examples/pelabuhanratu_port.yaml` (PPN Palabuhanratu fishing port, ~7 m grid,
+documented basin depths) and `examples/pelabuhanratu_pltu.yaml` (the coal power plant
+harbour 3.5 km south, breakwaters from OpenStreetMap).
+
+#### Harbour-scale bathymetry
+
+Global grids (GMRT ~60-120 m, GEBCO ~450 m) do not know a dredged basin, an entrance
+channel or where a mole ends. On a fine nest, resample the elevation grid and correct it:
+
+```yaml
+bathymetry:
+  esri: {path: ../data/gmrt.asc}
+  resample: 0.00003                        # degrees; interpolated onto this grid over the nest
+  edits:                                   # applied in order, each listed in the report
+    - {name: spike, polygon: [[lon, lat], ...], mode: fill}     # replace by the depths around it
+    - {name: land, land: ../data/land.geojson, min_depth: 0.5, slope: 0.02}
+    - {name: basin, polygon: [[lon, lat], ...], depth: 3.0}     # set the depth (m below datum)
+    - {name: channel, polygon: [[lon, lat], ...], depth: 5.0, mode: min}   # deepen to at least
+```
+
+`land` makes the cells inside dry and gives sea cells that the source grid has dry (its
+shoreline is often 100 m off at this scale) `min_depth + slope x distance to land`.
+`python -m swanagent.fetch osm-land --bbox ... -o land.geojson` writes the land polygons
+from the OpenStreetMap coastline. Polygons are corner lists or GeoJSON files.
 
 #### Nested grids
 
