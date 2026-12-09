@@ -196,6 +196,34 @@ currents: {grid: data/currents.nc, u_var: u, v_var: v}  # 2D static or 3D time-v
 For `currents`, `dir` uses the oceanographic **going-towards** convention (unlike waves and
 wind, which are coming-from).
 
+#### Vegetation, mud and sea ice
+
+```yaml
+vegetation:                              # VEGE (+ INPGRID NPLANTS when spatial)
+  height: 0.8                            # m; or layers: [{height, diameter, nstems, drag}, ...]
+  diameter: 0.01                         # m (or diamtr)
+  nstems: 100                            # integer stems/m2 (or multiplier when gridded; default 1)
+  drag: 1.0                              # Cd; method: suzuki (1, default) or jacobsen (2, single layer)
+  # zones: [{box: [400, 0, 1600, 1000], nstems: 100}]    # or polygon: [[x,y],...] / GeoJSON
+  # grid: data/nplants.nc                # 2D/3D netCDF (optional var); or file: {path, origin, cells, spacing}
+
+mud:                                     # MUD (+ INPGRID MUDLAYER when spatial; Ng 2000)
+  layer: 0.5                             # m (or thickness); omit when using grid/file/zones
+  rhom: 1300                             # kg/m3 (default 1300); viscm: 0.0076 m2/s (default 0.0076)
+  # zones: [...]  or  grid: data/mud.nc  or  file: {...}
+
+ice:                                     # ICE / INPGRID AICE+HICE + SICE
+  aice: 0.8                              # 0..1 (or {grid: ..., var: ...} or {file: {...}})
+  hice: 0.5                              # m (required for d15/m18/r21b; optional for r19)
+  method: d15                            # r19 (default Meylan 2014) | d15 | m18 | r21b
+  # chf: 0.1  (d15/m18/r21b), npf: 4.5 (r21b), coeffs: [c0..c6] (r19), icewind: 0|1
+  # or grid: data/seaice.nc  or  zones: [{box: [...], aice: 0.8, hice: 0.5}]
+```
+
+Top-level `vegetation`, `mud`, and `ice` propagate to nested grids (or a nest can override
+them, or pass `false` to disable). Tables automatically gain `DISVEG` (`+ NPLANTS` when
+gridded), `DISMUD`, and `AICE` / `HICE` / `DISICE`.
+
 #### Breakwaters, diffraction and wave setup
 
 ```yaml
@@ -410,7 +438,7 @@ defaults; they are within 25% of the buoy measurements.
 
 ## Not covered yet
 
-Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D); WAVEWATCH III spectra at the boundary;
+Wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D); WAVEWATCH III spectra at the boundary;
 rotated or curvilinear nests; plots of unstructured-mesh maps. A swangen spec (`swanagent run`) can still reach SWAN
 features the request format leaves out (including `INITIAL` / `HOTSTART`, 1D mode, curvilinear/unstructured grids, and alternate `GEN`/`FRICTION` formulations).
 

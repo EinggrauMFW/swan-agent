@@ -76,6 +76,48 @@ def comments(item) -> list:
     return ["$ " + ln if ln else "$" for ln in ([c] if isinstance(c, str) else c)]
 
 
+def _num_val(x, what: str) -> float:
+    """Validate a real number (rejecting booleans) and return its float value."""
+    if isinstance(x, bool):
+        raise SpecError(f"{what}: expected a number, got boolean {x!r}")
+    R(x)
+    return float(x)
+
+
+def _int_val(x, what: str) -> int:
+    """Validate an integer (rejecting booleans and non-integer floats) and return int."""
+    if isinstance(x, bool):
+        raise SpecError(f"{what}: expected an integer, got boolean {x!r}")
+    if isinstance(x, float) and not x.is_integer():
+        raise SpecError(f"{what}: expected an integer, got {x}")
+    if isinstance(x, str):
+        try:
+            return int(x)
+        except ValueError:
+            raise SpecError(f"{what}: expected an integer, got {x!r}") from None
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        raise SpecError(f"{what}: expected an integer, got {x!r}") from None
+
+
+def _wrap_cmd(line: str, width: int = 180) -> list[str]:
+    """Wrap a SWAN command line with ' &' continuations only when it exceeds ``width``."""
+    if len(line) <= width:
+        return [line]
+    import re
+    tokens = re.findall(r"'[^']*'|\S+", line)
+    out, cur = [], tokens[0]
+    for tok in tokens[1:]:
+        if len(cur) + 1 + len(tok) + 2 <= width:
+            cur += " " + tok
+        else:
+            out.append(cur + " &")
+            cur = "     " + tok
+    out.append(cur)
+    return out
+
+
 class Generator:
     def __init__(self, spec: dict):
         self.spec = spec
@@ -84,14 +126,14 @@ class Generator:
         self.warnings: list[str] = []
         self.names: set[str] = set()
         self.grid_type = None
-        top = {"project", "set", "mode", "coordinates", "grid", "inputs", "wind",
+        top = {"project", "set", "mode", "coordinates", "grid", "inputs", "wind", "ice",
                "boundary", "physics", "numerics", "outputs", "test", "compute", "layout"}
         bad = [k for k in spec if k not in top]
         if bad:
             raise SpecError(f"unknown top-level keys {bad} (note: YAML reads a bare "
                             f"off/on/no/yes as a boolean)")
-        phys = {"gen", "breaking", "friction", "triad", "scattering", "obstacles", "setup",
-                "diffraction", "switch_off"}
+        phys = {"gen", "breaking", "friction", "triad", "vegetation", "mud", "sice",
+                "scattering", "obstacles", "setup", "diffraction", "switch_off"}
         bad = [k for k in (spec.get("physics") or {}) if k not in phys]
         if bad:
             raise SpecError(f"unknown physics keys {bad}; allowed {sorted(phys)}")
@@ -139,6 +181,11 @@ class Generator:
                 if conv not in ("nautical", "cartesian"):
                     raise SpecError("set.convention must be nautical|cartesian")
                 words.append("NAUTICAL" if conv == "nautical" else "CARTESIAN")
+            if "icewind" in s and s["icewind"] is not None:
+                iw = _int_val(s["icewind"], "set.icewind")
+                if iw not in (0, 1):
+                    raise SpecError("set.icewind must be 0 or 1")
+                words += ["ICEWIND", str(iw)]
             out.append(" ".join(words))
         m = self.spec.get("mode")
         if m:
@@ -216,8 +263,48 @@ class Generator:
     # -- (c) input fields ---------------------------------------------------
     INPUT_QUANTITIES = {"bottom": "BOTTOM", "wlevel": "WLEVEL", "current": "CURRENT",
                         "friction": "FRICTION", "wind": "WIND", "vx": "VX", "vy": "VY",
-                        "wx": "WX", "wy": "WY", "nplants": "NPLANTS", "aice": "AICE",
-                        "hice": "HICE"}
+                        "wx": "WX", "wy": "WY", "nplants": "NPLANTS",
+                        "mudlayer": "MUDLAYER", "mudlay": "MUDLAYER",
+                        "aice": "AICE", "hice": "HICE"}
+
+    def _input_quantities(self) -> set[str]:
+        quants: set[str] = set()
+        for inp in self.spec.get("inputs", []):
+            if isinstance(inp, dict) and "quantity" in inp:
+                q = str(inp["quantity"]).lower()
+                quants.add("mudlayer" if q == "mudlay" else q)
+        return quants
+
+    def _ice_input(self, seen_quants: set[str]) -> list[str]:
+        """ICE [aice] [hice] command (manual 4.5.2, p. 46)."""
+        ice = self.spec.get("ice")
+        if not isinstance(ice, dict):
+            raise SpecError("ice must be a mapping with aice and/or hice")
+        bad = set(ice) - {"aice", "hice", "comment"}
+        if bad:
+            raise SpecError(f"ice: unknown keys {sorted(bad)}; allowed ['aice', 'comment', 'hice']")
+        aice = ice.get("aice")
+        hice = ice.get("hice")
+        if aice is not None:
+            av = _num_val(aice, "ice.aice")
+            if not 0.0 <= av <= 1.0:
+                raise SpecError(f"ice.aice must be within 0..1, got {aice!r}")
+        elif "aice" not in seen_quants:
+            raise SpecError("ice.aice is required unless an aice input grid is provided")
+        if hice is not None:
+            hv = _num_val(hice, "ice.hice")
+            if hv < 0.0:
+                raise SpecError(f"ice.hice must be non-negative, got {hice!r}")
+        elif "hice" not in seen_quants:
+            sice = (self.spec.get("physics") or {}).get("sice")
+            method = ""
+            if isinstance(sice, str):
+                method = sice.strip().upper()
+            elif isinstance(sice, dict):
+                method = str(sice.get("method", "R19")).strip().upper()
+            if method in ("D15", "M18", "R21B"):
+                raise SpecError(f"ice.hice is required for SICE {method} unless an hice input grid is provided")
+        return comments(ice) + [f"{self.kw('ICE')} {R(0.0 if aice is None else aice)} {R(0.0 if hice is None else hice)}"]
 
     def inputs(self):
         groups = []
@@ -271,6 +358,13 @@ class Generator:
         if wind:
             groups.append(comments(wind) +
                           [f"{self.kw('WIND')} {R(wind['speed'])} {R(wind['dir'])}"])
+        seen_quants = self._input_quantities()
+        ice = self.spec.get("ice")
+        if ice is not None:
+            groups.append(self._ice_input(seen_quants))
+        if (ice is not None or "aice" in seen_quants or "hice" in seen_quants) \
+                and (self.spec.get("physics") or {}).get("sice") in (None, False):
+            self.warnings.append("sea ice field given without physics.sice: SWAN will not compute sea-ice wave dissipation")
         return groups
 
     # -- (d) boundary & initial ---------------------------------------------
@@ -474,6 +568,16 @@ class Generator:
             return ("gen" if w.startswith("GEN") else "breaking" if w.startswith("BRE")
                     else "friction" if w.startswith("FRI") else "triad")
         keyed = [(_key(ln), [ln]) for ln in lines]
+        seen_quants = self._input_quantities()
+        veg = ph.get("vegetation")
+        if veg is not None and veg is not False:
+            keyed.append(("vegetation", self._vegetation(veg)))
+        mud = ph.get("mud")
+        if mud is not None and mud is not False:
+            keyed.append(("mud", self._mud(mud, seen_quants)))
+        sice = ph.get("sice")
+        if sice is not None and sice is not False:
+            keyed.append(("sice", self._sice(sice, seen_quants)))
         sc = ph.get("scattering")
         if sc:
             sc = sc if isinstance(sc, dict) else {}
@@ -532,6 +636,169 @@ class Generator:
         if ph.get("switch_off") and ph.get("gen") is None:
             pass  # GEN3 is default; OFF after implicit GEN3 is what the test bench does
         return groups
+
+    def _vegetation(self, veg) -> list[str]:
+        """VEGETATION [iveg] < [height] [diamtr] [nstems] [drag] > (manual 4.5.4, p. 68-69)."""
+        if not isinstance(veg, dict):
+            raise SpecError("physics.vegetation must be a mapping")
+        allowed = {"iveg", "method", "layers", "height", "diamtr", "diameter", "nstems", "drag", "comment"}
+        bad = set(veg) - allowed
+        if bad:
+            raise SpecError(f"physics.vegetation: unknown keys {sorted(bad)}")
+        if "iveg" in veg and "method" in veg:
+            raise SpecError("physics.vegetation: specify iveg or method, not both")
+        raw_m = veg.get("iveg", veg.get("method", 1))
+        if isinstance(raw_m, bool):
+            raise SpecError("physics.vegetation.iveg must be 1 (suzuki) or 2 (jacobsen)")
+        if isinstance(raw_m, str):
+            iveg = {"suzuki": 1, "1": 1, "jacobsen": 2, "2": 2}.get(raw_m.strip().lower())
+            if iveg is None:
+                raise SpecError(f"physics.vegetation: unknown method {raw_m!r}; use 1/suzuki or 2/jacobsen")
+        else:
+            iveg = _int_val(raw_m, "physics.vegetation.iveg")
+            if iveg not in (1, 2):
+                raise SpecError("physics.vegetation.iveg must be 1 (suzuki) or 2 (jacobsen)")
+        single_keys = ("height", "diamtr", "diameter", "nstems", "drag")
+        if "layers" in veg:
+            if any(k in veg for k in single_keys):
+                raise SpecError("physics.vegetation: specify either layers or single-layer height/diamtr/drag, not both")
+            layers = veg["layers"]
+            if not isinstance(layers, list) or not layers:
+                raise SpecError("physics.vegetation.layers must be a non-empty list")
+        else:
+            layers = [{k: v for k, v in veg.items() if k in single_keys}]
+        if iveg == 2 and len(layers) > 1:
+            raise SpecError("physics.vegetation: iveg=2 (Jacobsen) does not support multiple vertical layers")
+        layer_strs = []
+        for idx, lay in enumerate(layers):
+            if not isinstance(lay, dict):
+                raise SpecError(f"physics.vegetation.layers[{idx}] must be a mapping")
+            bad_l = set(lay) - set(single_keys)
+            if bad_l:
+                raise SpecError(f"physics.vegetation.layers[{idx}]: unknown keys {sorted(bad_l)}")
+            if "diamtr" in lay and "diameter" in lay:
+                raise SpecError(f"physics.vegetation.layers[{idx}]: specify diamtr or diameter, not both")
+            h = lay.get("height")
+            d = lay.get("diamtr", lay.get("diameter"))
+            cd = lay.get("drag")
+            if h is None or d is None or cd is None:
+                raise SpecError(f"physics.vegetation.layers[{idx}] requires height, diamtr, and drag")
+            if _num_val(h, "physics.vegetation.height") <= 0:
+                raise SpecError("physics.vegetation.height must be positive")
+            if _num_val(d, "physics.vegetation.diamtr") <= 0:
+                raise SpecError("physics.vegetation.diamtr must be positive")
+            if _num_val(cd, "physics.vegetation.drag") < 0:
+                raise SpecError("physics.vegetation.drag must be non-negative")
+            ns = _int_val(lay.get("nstems", 1), "physics.vegetation.nstems")
+            if ns < 0:
+                raise SpecError("physics.vegetation.nstems must be non-negative")
+            # SWAN 41.51 requires integer IVEG and integer NSTEMS
+            layer_strs.append(f"{R(h)} {R(d)} {ns} {R(cd)}")
+        head = f"{self.kw('VEGETATION')} {iveg}"
+        single = head + " " + " ".join(layer_strs)
+        if len(single) <= 180 or len(layer_strs) <= 1:
+            body = [single]
+        else:
+            body = [head + " " + layer_strs[0] + " &"]
+            body += [f"     {it} &" for it in layer_strs[1:-1]] + [f"     {layer_strs[-1]}"]
+        return comments(veg) + body
+
+    def _mud(self, mud, seen_quants: set[str]) -> list[str]:
+        """MUD [layer] [rhom] [viscm] [rhow] [viscw] (manual 4.5.4, p. 69)."""
+        has_grid = "mudlayer" in seen_quants
+        if mud is True:
+            if not has_grid:
+                raise SpecError("physics.mud: layer thickness is required unless a mudlayer input grid is provided")
+            return [self.kw("MUD")]
+        if not isinstance(mud, dict):
+            raise SpecError("physics.mud must be true or a mapping")
+        keys = ("layer", "rhom", "viscm", "rhow", "viscw")
+        bad = set(mud) - (set(keys) | {"comment"})
+        if bad:
+            raise SpecError(f"physics.mud: unknown keys {sorted(bad)}")
+        if mud.get("layer") is None and not has_grid:
+            raise SpecError("physics.mud: layer thickness is required unless a mudlayer input grid is provided")
+        present = [k for k in keys if mud.get(k) is not None]
+        for k in present:
+            v = _num_val(mud[k], f"physics.mud.{k}")
+            if (k == "layer" and v < 0) or (k != "layer" and v <= 0):
+                raise SpecError(f"physics.mud.{k} must be {'non-negative' if k == 'layer' else 'positive'}")
+        if not present:
+            return comments(mud) + [self.kw("MUD")]
+        if present == list(keys[:len(present)]):
+            args = [R(mud[k]) for k in present]
+        else:
+            args = [tok for k in present for tok in (k.upper(), R(mud[k]))]
+        return comments(mud) + [" ".join([self.kw("MUD")] + args)]
+
+    def _sice(self, sice, seen_quants: set[str]) -> list[str]:
+        """SICE R19|D15|M18|R21B ... (manual 4.5.4, p. 70-71)."""
+        ice_spec = self.spec.get("ice") or {}
+        has_aice = ("aice" in seen_quants) or (isinstance(ice_spec, dict) and ice_spec.get("aice") is not None)
+        has_hice = ("hice" in seen_quants) or (isinstance(ice_spec, dict) and ice_spec.get("hice") is not None)
+        cmts: list[str] = []
+        if sice is True:
+            method, params, explicit_method = "R19", [], False
+        elif isinstance(sice, str):
+            method = sice.strip().upper()
+            if method not in ("R19", "D15", "M18", "R21B"):
+                raise SpecError(f"physics.sice: unknown method {sice!r}; use R19, D15, M18, or R21B")
+            params, explicit_method = [], True
+        elif isinstance(sice, dict):
+            ckeys = [f"c{i}" for i in range(7)]
+            allowed = {"method", "coeffs", "chf", "npf", "comment", *ckeys}
+            bad = set(sice) - allowed
+            if bad:
+                raise SpecError(f"physics.sice: unknown keys {sorted(bad)}")
+            cmts = comments(sice)
+            method = str(sice.get("method", "R19")).strip().upper()
+            if method not in ("R19", "D15", "M18", "R21B"):
+                raise SpecError(f"physics.sice: unknown method {sice.get('method')!r}; use R19, D15, M18, or R21B")
+            explicit_method = True
+            params = []
+            if method == "R19":
+                if "chf" in sice or "npf" in sice:
+                    raise SpecError("physics.sice: chf/npf are only for D15, M18, or R21B")
+                if "coeffs" in sice and any(k in sice for k in ckeys):
+                    raise SpecError("physics.sice: specify either coeffs or c0..c6, not both")
+                if "coeffs" in sice:
+                    arr = sice["coeffs"]
+                    if not isinstance(arr, (list, tuple)) or not 1 <= len(arr) <= 7:
+                        raise SpecError("physics.sice.coeffs must be a list of 1 to 7 numbers")
+                    vals = [_num_val(x, f"physics.sice.coeffs[{i}]") for i, x in enumerate(arr)]
+                    vals += [0.0] * (7 - len(vals))
+                    params = [R(x) for x in vals]
+                elif any(k in sice for k in ckeys):
+                    params = [R(_num_val(sice.get(k, 0.0), f"physics.sice.{k}")) for k in ckeys]
+            elif method in ("D15", "M18"):
+                if "coeffs" in sice or any(k in sice for k in ckeys) or "npf" in sice:
+                    raise SpecError(f"physics.sice: {method} only accepts chf")
+                if sice.get("chf") is not None:
+                    if _num_val(sice["chf"], "physics.sice.chf") < 0:
+                        raise SpecError("physics.sice.chf must be non-negative")
+                    params = [R(sice["chf"])]
+            else:  # R21B
+                if "coeffs" in sice or any(k in sice for k in ckeys):
+                    raise SpecError("physics.sice: R21B only accepts chf and npf")
+                chf = sice.get("chf")
+                npf = sice.get("npf")
+                if npf is not None and chf is None:
+                    chf = 2.9
+                if chf is not None:
+                    if _num_val(chf, "physics.sice.chf") < 0:
+                        raise SpecError("physics.sice.chf must be non-negative")
+                    params.append(R(chf))
+                if npf is not None:
+                    _num_val(npf, "physics.sice.npf")
+                    params.append(R(npf))
+        else:
+            raise SpecError("physics.sice must be true, a method name, or a mapping")
+        if not has_aice:
+            self.warnings.append("physics.sice has no ice concentration (ice or aice input grid); SWAN assumes no sea ice")
+        if method in ("D15", "M18", "R21B") and not has_hice:
+            self.warnings.append(f"physics.sice {method} depends on ice thickness (hice), which is not set")
+        words = [self.kw("SICE")] + ([method] if explicit_method else []) + params
+        return cmts + [" ".join(words)]
 
     def obstacle(self, ob: dict, i: int) -> list:
         """OBSTACLE command (manual 4.5.4): transmission, reflection, freeboard, LINE."""
@@ -779,7 +1046,7 @@ class Generator:
                         cells.append(cell.ljust(width[i]))
                     elif cell != "":
                         cells.append(cell)
-                lines.append(" ".join(cells).rstrip())
+                lines.extend(_wrap_cmd(" ".join(cells).rstrip()))
             out.append(lines)
         return out
 

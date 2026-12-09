@@ -61,9 +61,9 @@ PRESETS = {
 }
 REQUEST_KEYS = {"name", "title", "coordinates", "domain", "bathymetry", "water_level", "currents", "waves",
                 "wind", "physics", "points", "transects", "map", "spectrum", "spectra", "numerics", "time", "nests",
-                "obstacles", "setup", "diffraction"}
+                "obstacles", "setup", "diffraction", "vegetation", "mud", "ice"}
 NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum", "spectra",
-             "obstacles", "setup", "diffraction", "nests"}
+             "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "nests"}
 OBSTACLE_KEYS = {"name", "line", "transmission", "crest", "slope", "width", "alpha", "beta", "reflection",
                  "diffuse", "note", "estimated"}
 TIME_KEYS = {"start", "end", "step", "output", "map_output", "nest_output", "spinup"}
@@ -466,6 +466,432 @@ def _currents(cur, g: PV.Grid, tm: dict | None) -> tuple[PV.Current, str]:
             f"gridded current from {Path(cur['grid']).name}")
 
 
+VEG_KEYS = {"iveg", "method", "layers", "height", "diamtr", "diameter", "nstems", "drag", "grid", "var", "file", "zones"}
+MUD_KEYS = {"layer", "thickness", "rhom", "viscm", "rhow", "viscw", "grid", "var", "file", "zones"}
+ICE_KEYS = {"aice", "hice", "method", "coeffs", "c0", "c1", "c2", "c3", "c4", "c5", "c6",
+            "chf", "npf", "icewind", "grid", "aice_var", "hice_var", "zones"}
+
+
+def _num_val(v, what: str, *, min_val: float | None = None, max_val: float | None = None,
+             strict_min: bool = False) -> float:
+    if isinstance(v, bool):
+        raise RequestError(f"{what} must be a number, not boolean")
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise RequestError(f"{what} must be a number, got {v!r}") from None
+    if min_val is not None and (x <= min_val if strict_min else x < min_val):
+        cmp = ">" if strict_min else ">="
+        raise RequestError(f"{what} must be {cmp} {min_val}, got {x:g}")
+    if max_val is not None and x > max_val:
+        raise RequestError(f"{what} must be <= {max_val}, got {x:g}")
+    return x
+
+
+def _int_num(v, what: str, *, min_val: int = 0) -> int:
+    if isinstance(v, bool):
+        raise RequestError(f"{what} must be an integer, not boolean")
+    if isinstance(v, float) and not v.is_integer():
+        raise RequestError(f"{what} must be an integer, got {v}")
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        raise RequestError(f"{what} must be an integer, got {v!r}") from None
+    if n < min_val:
+        raise RequestError(f"{what} must be >= {min_val}, got {n}")
+    return n
+
+
+def _scalar_file_provider(quantity: str, fdict, what: str) -> PV.ScalarGridFile:
+    if not isinstance(fdict, dict):
+        raise RequestError(f"{what} must be a dict with path, origin, cells, spacing")
+    missing = [k for k in ("path", "origin", "cells", "spacing") if k not in fdict]
+    if missing:
+        raise RequestError(f"{what} is missing required keys {missing}")
+    return PV.ScalarGridFile(
+        quantity, str(fdict["path"]), tuple(fdict["origin"]), tuple(fdict["cells"]),
+        tuple(fdict["spacing"]), fdict.get("idla", 1), fdict.get("nhedf", 0),
+        fdict.get("exception"), fdict.get("fac", 1.0), fdict.get("nonstat"), fdict.get("nhedt"),
+    )
+
+
+def _apply_scalar_provider(prov, spec: dict, folder: Path, stem: str, what: str) -> str:
+    try:
+        frag = prov.spec(folder, stem)
+        rng = prov.range() if hasattr(prov, "range") else None
+    except (ValueError, FileNotFoundError, OSError) as e:
+        raise RequestError(f"{what}: {e}") from None
+    spec["inputs"] += frag["inputs_extra"]
+    if rng is not None:
+        return f"{rng[0]:g} to {rng[1]:g}"
+    return Path(prov.file).name
+
+
+def _resolve_vegetation(veg, g: PV.Grid, tm: dict | None, folder: Path, stem: str,
+                        spec: dict, ph, notes: list[str]) -> tuple[bool, bool]:
+    """Attach vegetation physics (+ optional INPGRID NPLANTS). Returns (has_veg, has_nplants_grid)."""
+    if veg in (None, False, {}):
+        return False, False
+    if not isinstance(veg, dict):
+        raise RequestError("vegetation: give a dict with height, diameter (or diamtr), drag, and nstems (or grid/file/zones)")
+    bad = set(veg) - VEG_KEYS
+    if bad:
+        raise RequestError(f"vegetation: unknown keys {sorted(bad)}; allowed {sorted(VEG_KEYS)}")
+    if isinstance(ph, dict) and "vegetation" in ph:
+        raise RequestError("give vegetation either at top level or inside physics, not both")
+    if not isinstance(ph, dict):
+        raise RequestError("vegetation needs a physics preset or dict")
+    if "iveg" in veg and "method" in veg:
+        raise RequestError("vegetation: specify iveg or method, not both")
+
+    spatial_modes = [k for k in ("grid", "file", "zones") if k in veg and veg[k] is not None]
+    if len(spatial_modes) > 1:
+        raise RequestError(f"vegetation: give at most one of grid, file, zones (got {spatial_modes})")
+    if "var" in veg and "grid" not in veg:
+        raise RequestError("vegetation: var is only for vegetation.grid")
+
+    t0, t1 = (tm["start"].isoformat(), tm["end"].isoformat()) if tm else (None, None)
+    prov = None
+    if "grid" in veg and veg["grid"] is not None:
+        prov = PV.GriddedScalarFile(
+            str(veg["grid"]), g, "nplants", "veg", PV.NPLANTS_NAMES, t0, t1,
+            veg.get("var"), label="vegetation density", bounds=(0.0, None),
+        )
+    elif "file" in veg and veg["file"] is not None:
+        prov = _scalar_file_provider("nplants", veg["file"], "vegetation.file")
+    elif "zones" in veg and veg["zones"] is not None:
+        zones = veg["zones"]
+        if not isinstance(zones, list) or not zones:
+            raise RequestError("vegetation.zones must be a non-empty list of {box|polygon, nstems} dicts")
+        for idx, z in enumerate(zones):
+            if not isinstance(z, dict) or "nstems" not in z:
+                raise RequestError(f"vegetation.zones[{idx}] needs box/polygon and nstems")
+            _num_val(z["nstems"], f"vegetation.zones[{idx}].nstems", min_val=0.0)
+        prov = PV.ZoneScalarField(g, "nplants", "veg", zones, value_key="nstems", default=0.0, bounds=(0.0, None))
+
+    raw_m = veg.get("iveg", veg.get("method", 1))
+    if isinstance(raw_m, bool):
+        raise RequestError("vegetation: iveg must be 1 (suzuki) or 2 (jacobsen)")
+    if isinstance(raw_m, str):
+        iveg = {"suzuki": 1, "1": 1, "jacobsen": 2, "2": 2}.get(raw_m.strip().lower())
+        if iveg is None:
+            raise RequestError(f"vegetation: unknown method {raw_m!r}; use 1/suzuki or 2/jacobsen")
+    else:
+        iveg = _int_num(raw_m, "vegetation.iveg", min_val=1)
+        if iveg not in (1, 2):
+            raise RequestError("vegetation: iveg must be 1 (suzuki) or 2 (jacobsen)")
+    single_keys = ("height", "diamtr", "diameter", "nstems", "drag")
+    if "layers" in veg:
+        if any(k in veg for k in single_keys):
+            raise RequestError("vegetation: give either layers or single-layer height/diameter/drag, not both")
+        raw_layers = veg["layers"]
+        if not isinstance(raw_layers, list) or not raw_layers:
+            raise RequestError("vegetation.layers must be a non-empty list")
+        if iveg == 2 and len(raw_layers) > 1:
+            raise RequestError("vegetation: method jacobsen (iveg=2) does not support multiple vertical layers")
+        layers = []
+        for idx, lay in enumerate(raw_layers):
+            if not isinstance(lay, dict):
+                raise RequestError(f"vegetation.layers[{idx}] must be a dict")
+            bad_l = set(lay) - set(single_keys)
+            if bad_l:
+                raise RequestError(f"vegetation.layers[{idx}]: unknown keys {sorted(bad_l)}")
+            if "diamtr" in lay and "diameter" in lay:
+                raise RequestError(f"vegetation.layers[{idx}]: specify diamtr or diameter, not both")
+            h = lay.get("height")
+            d = lay.get("diamtr", lay.get("diameter"))
+            cd = lay.get("drag")
+            if h is None or d is None or cd is None:
+                raise RequestError(f"vegetation.layers[{idx}] needs height, diameter (or diamtr), and drag")
+            if prov is None and "nstems" not in lay:
+                raise RequestError(f"vegetation.layers[{idx}] needs nstems (or spatial grid/file/zones)")
+            layers.append({
+                "height": _num_val(h, f"vegetation.layers[{idx}].height", min_val=0.0, strict_min=True),
+                "diamtr": _num_val(d, f"vegetation.layers[{idx}].diameter", min_val=0.0, strict_min=True),
+                "nstems": _int_num(lay.get("nstems", 1), f"vegetation.layers[{idx}].nstems", min_val=0),
+                "drag": _num_val(cd, f"vegetation.layers[{idx}].drag", min_val=0.0),
+            })
+        veg_phys: dict = {"iveg": iveg, "layers": layers}
+        desc = f"{len(layers)} vertical layer(s)"
+    else:
+        if "diamtr" in veg and "diameter" in veg:
+            raise RequestError("vegetation: specify diamtr or diameter, not both")
+        h = veg.get("height")
+        d = veg.get("diamtr", veg.get("diameter"))
+        cd = veg.get("drag")
+        if h is None or d is None or cd is None:
+            raise RequestError("vegetation: height, diameter (or diamtr), and drag are required")
+        if prov is None and veg.get("nstems") is None:
+            raise RequestError("vegetation: nstems (stems/m2) is required unless grid, file, or zones is given")
+        hv = _num_val(h, "vegetation.height", min_val=0.0, strict_min=True)
+        dv = _num_val(d, "vegetation.diameter", min_val=0.0, strict_min=True)
+        cdv = _num_val(cd, "vegetation.drag", min_val=0.0)
+        nsv = _int_num(veg.get("nstems", 1), "vegetation.nstems", min_val=0)
+        veg_phys = {"iveg": iveg, "height": hv, "diamtr": dv, "nstems": nsv, "drag": cdv}
+        desc = f"height {hv:g} m, diam {dv:g} m, drag {cdv:g}" + (f", {nsv} stems/m2" if prov is None else f" (multiplier {nsv})")
+
+    ph["vegetation"] = veg_phys
+    if prov is not None:
+        rng = _apply_scalar_provider(prov, spec, folder, stem, "vegetation")
+        notes.append(f"vegetation ({desc}, spatially varying NPLANTS: {rng} stems/m2); DISVEG and NPLANTS added to outputs")
+    else:
+        notes.append(f"vegetation ({desc}); DISVEG added to outputs")
+    return True, prov is not None
+
+
+def _resolve_mud(mud, g: PV.Grid, tm: dict | None, folder: Path, stem: str,
+                 spec: dict, ph, notes: list[str]) -> bool:
+    """Attach mud physics (+ optional INPGRID MUDLAYER). Returns has_mud."""
+    if mud in (None, False, {}):
+        return False
+    if not isinstance(mud, dict):
+        raise RequestError("mud: give a dict with layer (or grid/file/zones) and optional rhom, viscm")
+    bad = set(mud) - MUD_KEYS
+    if bad:
+        raise RequestError(f"mud: unknown keys {sorted(bad)}; allowed {sorted(MUD_KEYS)}")
+    if isinstance(ph, dict) and "mud" in ph:
+        raise RequestError("give mud either at top level or inside physics, not both")
+    if not isinstance(ph, dict):
+        raise RequestError("mud needs a physics preset or dict")
+    if "layer" in mud and "thickness" in mud:
+        raise RequestError("mud: specify layer or thickness, not both")
+    if "var" in mud and "grid" not in mud:
+        raise RequestError("mud: var is only for mud.grid")
+
+    spatial_modes = [k for k in ("grid", "file", "zones") if k in mud and mud[k] is not None]
+    if len(spatial_modes) > 1:
+        raise RequestError(f"mud: give at most one of grid, file, zones (got {spatial_modes})")
+
+    layer_val = mud.get("layer", mud.get("thickness"))
+    if spatial_modes and layer_val is not None:
+        raise RequestError("mud: give either constant layer or spatial grid/file/zones, not both")
+    if not spatial_modes and layer_val is None:
+        raise RequestError("mud: give layer (thickness in m) or spatial grid/file/zones")
+
+    t0, t1 = (tm["start"].isoformat(), tm["end"].isoformat()) if tm else (None, None)
+    prov = None
+    if "grid" in mud and mud["grid"] is not None:
+        prov = PV.GriddedScalarFile(
+            str(mud["grid"]), g, "mudlayer", "mud", PV.MUD_NAMES, t0, t1,
+            mud.get("var"), label="mud layer thickness", bounds=(0.0, None),
+        )
+    elif "file" in mud and mud["file"] is not None:
+        prov = _scalar_file_provider("mudlayer", mud["file"], "mud.file")
+    elif "zones" in mud and mud["zones"] is not None:
+        zones = mud["zones"]
+        if not isinstance(zones, list) or not zones:
+            raise RequestError("mud.zones must be a non-empty list of {box|polygon, layer|thickness} dicts")
+        norm_zones = []
+        for idx, z in enumerate(zones):
+            if not isinstance(z, dict):
+                raise RequestError(f"mud.zones[{idx}] must be a dict")
+            if "layer" in z and "thickness" in z:
+                raise RequestError(f"mud.zones[{idx}]: specify layer or thickness, not both")
+            lv = z.get("layer", z.get("thickness"))
+            if lv is None:
+                raise RequestError(f"mud.zones[{idx}] needs layer (or thickness) in metres")
+            nz = dict(z)
+            nz["layer"] = _num_val(lv, f"mud.zones[{idx}].layer", min_val=0.0)
+            norm_zones.append(nz)
+        prov = PV.ZoneScalarField(g, "mudlayer", "mud", norm_zones, value_key="layer", default=0.0, bounds=(0.0, None))
+
+    mud_phys: dict = {}
+    if layer_val is not None:
+        mud_phys["layer"] = _num_val(layer_val, "mud.layer", min_val=0.0)
+    for k in ("rhom", "viscm", "rhow", "viscw"):
+        if mud.get(k) is not None:
+            mud_phys[k] = _num_val(mud[k], f"mud.{k}", min_val=0.0, strict_min=True)
+
+    ph["mud"] = mud_phys if mud_phys else True
+    parts = [f"rhom={mud_phys.get('rhom', 1300):g} kg/m3", f"viscm={mud_phys.get('viscm', 0.0076):g} m2/s"]
+    if prov is not None:
+        rng = _apply_scalar_provider(prov, spec, folder, stem, "mud")
+        notes.append(f"mud dissipation (Ng 2000, spatial MUDLAYER {rng} m, {', '.join(parts)}); DISMUD added to outputs")
+    else:
+        notes.append(f"mud dissipation (Ng 2000, layer={mud_phys['layer']:g} m, {', '.join(parts)}); DISMUD added to outputs")
+    return True
+
+
+def _ice_field(val, what: str, quantity: str, ext: str, candidates: tuple[str, ...],
+               g: PV.Grid, t0: str | None, t1: str | None, bounds: tuple[float | None, float | None]):
+    if isinstance(val, dict):
+        bad = set(val) - {"grid", "var", "file"}
+        if bad:
+            raise RequestError(f"{what}: unknown keys {sorted(bad)}; allowed ['file', 'grid', 'var']")
+        if "grid" in val and "file" in val:
+            raise RequestError(f"{what}: give grid or file, not both")
+        if "var" in val and "grid" not in val:
+            raise RequestError(f"{what}: var is only for {what}.grid")
+        if "grid" in val:
+            return None, PV.GriddedScalarFile(str(val["grid"]), g, quantity, ext, candidates,
+                                              t0, t1, val.get("var"), label=what, bounds=bounds)
+        if "file" in val:
+            return None, _scalar_file_provider(quantity, val["file"], f"{what}.file")
+        raise RequestError(f"{what}: give a number, {{grid}}, or {{file}}")
+    lo, hi = bounds
+    return _num_val(val, what, min_val=lo, max_val=hi), None
+
+
+def _resolve_ice(ice, g: PV.Grid, tm: dict | None, folder: Path, stem: str,
+                 spec: dict, ph, notes: list[str]) -> tuple[bool, bool, bool]:
+    """Attach sea-ice fields (ICE or INPGRID AICE/HICE), SET ICEWIND, and physics.sice.
+    Returns (has_ice, has_hice, has_sice)."""
+    if ice in (None, False, {}):
+        return False, False, False
+    if not isinstance(ice, dict):
+        raise RequestError("ice: give a dict with aice (0..1 or {grid|file}), grid, or zones")
+    bad = set(ice) - ICE_KEYS
+    if bad:
+        raise RequestError(f"ice: unknown keys {sorted(bad)}; allowed {sorted(ICE_KEYS)}")
+    if isinstance(ph, dict) and "sice" in ph:
+        raise RequestError("give ice either at top level or inside physics.sice, not both")
+    if not isinstance(ph, dict):
+        raise RequestError("ice needs a physics preset or dict")
+
+    if "icewind" in ice and ice["icewind"] is not None:
+        iw = _int_num(ice["icewind"], "ice.icewind", min_val=0)
+        if iw not in (0, 1):
+            raise RequestError("ice.icewind must be 0 (wind scaled by 1-aice) or 1 (wind unscaled)")
+        spec["set"]["icewind"] = iw
+
+    raw_method = ice.get("method", "r19")
+    if raw_method in (None, False) or (isinstance(raw_method, str) and raw_method.strip().lower() == "none"):
+        method = None
+    else:
+        method = str(raw_method).strip().lower()
+        if method not in ("r19", "d15", "m18", "r21b"):
+            raise RequestError(f"ice.method {raw_method!r} unknown; use r19, d15, m18, r21b, or none")
+
+    t0, t1 = (tm["start"].isoformat(), tm["end"].isoformat()) if tm else (None, None)
+    aice_const = hice_const = None
+    aice_prov = hice_prov = None
+
+    has_top_grid = "grid" in ice and ice["grid"] is not None
+    has_zones = "zones" in ice and ice["zones"] is not None
+    if has_top_grid and has_zones:
+        raise RequestError("ice: give grid or zones, not both")
+    if (has_top_grid or has_zones) and "aice" in ice:
+        raise RequestError("ice: do not combine aice with top-level grid or zones")
+    if ("aice_var" in ice or "hice_var" in ice) and not has_top_grid:
+        raise RequestError("ice: aice_var and hice_var are only for ice.grid")
+
+    if has_top_grid:
+        path = str(ice["grid"])
+        aice_prov = PV.GriddedScalarFile(
+            path, g, "aice", "aice", PV.AICE_NAMES, t0, t1,
+            ice.get("aice_var"), label="ice concentration", bounds=(0.0, 1.0),
+        )
+        if "hice" in ice and ice["hice"] is not None:
+            if isinstance(ice["hice"], dict):
+                raise RequestError("ice: hice must be a scalar when combined with top-level ice.grid")
+            hice_const = _num_val(ice["hice"], "ice.hice", min_val=0.0)
+        else:
+            try:
+                has_hvar = "hice_var" in ice or PV.netcdf_has_var(path, PV.HICE_NAMES)
+            except (FileNotFoundError, ValueError, OSError) as e:
+                raise RequestError(f"ice.grid: {e}") from None
+            if has_hvar:
+                hice_prov = PV.GriddedScalarFile(
+                    path, g, "hice", "hice", PV.HICE_NAMES, t0, t1,
+                    ice.get("hice_var"), label="ice thickness", bounds=(0.0, None),
+                )
+    elif has_zones:
+        zones = ice["zones"]
+        if not isinstance(zones, list) or not zones:
+            raise RequestError("ice.zones must be a non-empty list of {box|polygon, aice[, hice]} dicts")
+        for idx, z in enumerate(zones):
+            if not isinstance(z, dict) or "aice" not in z:
+                raise RequestError(f"ice.zones[{idx}] needs box/polygon and aice")
+            _num_val(z["aice"], f"ice.zones[{idx}].aice", min_val=0.0, max_val=1.0)
+            if z.get("hice") is not None:
+                _num_val(z["hice"], f"ice.zones[{idx}].hice", min_val=0.0)
+        aice_prov = PV.ZoneScalarField(g, "aice", "aice", zones, value_key="aice", default=0.0, bounds=(0.0, 1.0))
+        bg_h = _num_val(ice["hice"], "ice.hice", min_val=0.0) if ice.get("hice") is not None else None
+        if any(z.get("hice") is not None for z in zones):
+            dflt_h = 0.0 if bg_h is None else bg_h
+            hzones = [dict(z, hice=float(z.get("hice", dflt_h))) for z in zones]
+            hice_prov = PV.ZoneScalarField(g, "hice", "hice", hzones, value_key="hice", default=dflt_h, bounds=(0.0, None))
+        elif bg_h is not None:
+            hice_const = bg_h
+    elif "aice" in ice and ice["aice"] is not None:
+        aice_const, aice_prov = _ice_field(ice["aice"], "ice.aice", "aice", "aice", PV.AICE_NAMES, g, t0, t1, (0.0, 1.0))
+        if ice.get("hice") is not None:
+            hice_const, hice_prov = _ice_field(ice["hice"], "ice.hice", "hice", "hice", PV.HICE_NAMES, g, t0, t1, (0.0, None))
+    else:
+        raise RequestError("ice: give aice (0..1 or {grid|file}), grid, or zones")
+
+    has_hice = hice_const is not None or hice_prov is not None
+    if method in ("d15", "m18", "r21b") and not has_hice:
+        raise RequestError(f"ice: method {method} requires ice thickness hice (constant or gridded)")
+
+    desc_parts = []
+    if aice_prov is not None:
+        rng = _apply_scalar_provider(aice_prov, spec, folder, stem, "ice.aice")
+        desc_parts.append(f"aice grid ({rng})")
+    else:
+        desc_parts.append(f"aice={aice_const:g}")
+
+    if hice_prov is not None:
+        rng = _apply_scalar_provider(hice_prov, spec, folder, stem, "ice.hice")
+        desc_parts.append(f"hice grid ({rng} m)")
+    elif hice_const is not None:
+        desc_parts.append(f"hice={hice_const:g} m")
+
+    if aice_const is not None or hice_const is not None:
+        ice_blk: dict = {}
+        if aice_const is not None:
+            ice_blk["aice"] = aice_const
+        if hice_const is not None:
+            ice_blk["hice"] = hice_const
+        spec["ice"] = ice_blk
+
+    has_sice = False
+    if method is not None:
+        ckeys = [f"c{i}" for i in range(7)]
+        sice_dict: dict = {"method": method}
+        if method == "r19":
+            if ice.get("chf") is not None or ice.get("npf") is not None:
+                raise RequestError("ice: chf and npf are only for methods d15, m18, or r21b")
+            if ice.get("coeffs") is not None and any(ice.get(k) is not None for k in ckeys):
+                raise RequestError("ice: specify either coeffs or c0..c6, not both")
+            if ice.get("coeffs") is not None:
+                arr = ice["coeffs"]
+                if not isinstance(arr, (list, tuple)) or not 1 <= len(arr) <= 7:
+                    raise RequestError("ice.coeffs must be a list of 1 to 7 numbers")
+                sice_dict["coeffs"] = [_num_val(x, f"ice.coeffs[{i}]") for i, x in enumerate(arr)]
+            else:
+                for k in ckeys:
+                    if ice.get(k) is not None:
+                        sice_dict[k] = _num_val(ice[k], f"ice.{k}")
+        elif method in ("d15", "m18"):
+            if ice.get("coeffs") is not None or any(ice.get(k) is not None for k in ckeys) or ice.get("npf") is not None:
+                raise RequestError(f"ice: method {method} only accepts chf")
+            if ice.get("chf") is not None:
+                sice_dict["chf"] = _num_val(ice["chf"], "ice.chf", min_val=0.0)
+        else:  # r21b
+            if ice.get("coeffs") is not None or any(ice.get(k) is not None for k in ckeys):
+                raise RequestError("ice: method r21b only accepts chf and npf")
+            if ice.get("chf") is not None:
+                sice_dict["chf"] = _num_val(ice["chf"], "ice.chf", min_val=0.0)
+            if ice.get("npf") is not None:
+                sice_dict["npf"] = _num_val(ice["npf"], "ice.npf")
+        ph["sice"] = sice_dict
+        has_sice = True
+        desc_parts.append(f"SICE {method.upper()}")
+    else:
+        for k in ("coeffs", "c0", "c1", "c2", "c3", "c4", "c5", "c6", "chf", "npf"):
+            if ice.get(k) is not None:
+                raise RequestError(f"ice: {k} requires a dissipation method (r19, d15, m18, or r21b)")
+        desc_parts.append("no SICE dissipation (wind scaling only)")
+
+    if "icewind" in spec["set"]:
+        desc_parts.append(f"ICEWIND={spec['set']['icewind']}")
+
+    out_cols = ["AICE"] + (["HICE"] if has_hice else []) + (["DISICE"] if has_sice else [])
+    notes.append(f"sea ice ({', '.join(desc_parts)}); {', '.join(out_cols)} added to outputs")
+    return True, has_hice, has_sice
+
+
 
 # ---------------------------------------------------------------- coastal features
 def _crosses(line, g: PV.Grid) -> tuple[bool, bool]:
@@ -664,11 +1090,13 @@ def _spec_dim(req: dict) -> str:
 
 
 def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, has_wind: bool,
-             has_wlev: bool = False, has_setup: bool = False, has_cur: bool = False) -> list:
+             has_wlev: bool = False, has_setup: bool = False, has_cur: bool = False,
+             extra_cols: tuple[str, ...] = ()) -> list:
     outs = []
     tq = ["TIME"] if tm else []
     wq = (["WATLEV"] if has_wlev else []) + (["SETUP"] if has_setup else [])
     cq = ["VEL"] if has_cur else []
+    eq = list(extra_cols)
     pts = req.get("points") or []
     if pts:
         names = [p.get("name", f"P{i + 1}") for i, p in enumerate(pts)]
@@ -687,7 +1115,7 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
             if not _point_in(g, x, y):
                 raise RequestError(f"point {p.get('name')} ({x}, {y}) lies outside its grid "
                                    f"({g.x0}..{g.x0 + g.lx}, {g.y0}..{g.y0 + g.ly})")
-        q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else []) + cq
+        q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else []) + cq + eq
         outs.append({"points": {"name": "PTS", "xy": xy},
                      "requests": [{"table": {"header": True, "file": f"{stem}_pts.tab", "quantities": q,
                                              **_out_times(tm, "output")}},
@@ -697,13 +1125,13 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
         nm = str(t.get("name", f"T{i + 1}"))[:8]
         outs.append({"curve": {"name": nm, "start": list(t["start"]), "segments": [[int(t.get("n", 50)), *t["end"]]]},
                      "requests": [{"table": {"header": True, "file": f"{stem}_{nm.lower()}.tab",
-                                             "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq,
+                                             "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq + eq,
                                              **_out_times(tm, "output")}}]})
     if req.get("map", True):
         outs.append({"frame": {"name": "MAP", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
                                "cells": [g.mx, g.my]},
                      "requests": [{"table": {"header": True, "file": f"{stem}_map.tab",
-                                             "quantities": tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq,
+                                             "quantities": tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq + eq,
                                              **_out_times(tm, "map_output")}}]})
     if not outs:
         raise RequestError("ask for at least one of points, transects or map")
@@ -807,6 +1235,13 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         if not isinstance(ph, dict):
             raise RequestError("obstacles, setup and diffraction need a physics preset or dict")
         ph = dict(ph) | coastal
+    is_nest = nest_file is not None
+    veg = req["vegetation"] if (is_nest and "vegetation" in req) else base.get("vegetation")
+    mud = req["mud"] if (is_nest and "mud" in req) else base.get("mud")
+    ice = req["ice"] if (is_nest and "ice" in req) else base.get("ice")
+    has_veg, has_nplants = _resolve_vegetation(veg, g, tm, folder, stem, spec, ph, notes)
+    has_mud = _resolve_mud(mud, g, tm, folder, stem, spec, ph, notes)
+    has_ice, has_hice, has_sice = _resolve_ice(ice, g, tm, folder, stem, spec, ph, notes)
     spec["physics"] = ph
     num = dict(req.get("numerics", base.get("numerics")) or {})
     if ph.get("diffraction") and not tm and "stat" not in num:
@@ -825,7 +1260,23 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     if num:
         spec["numerics"] = num
 
-    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None, bool(ph.get("setup")), has_cur)
+    extra_cols = []
+    if has_veg or (isinstance(ph, dict) and ph.get("vegetation")):
+        extra_cols.append("DISVEG")
+        if has_nplants:
+            extra_cols.append("NPLANTS")
+    if has_mud or (isinstance(ph, dict) and ph.get("mud")):
+        extra_cols.append("DISMUD")
+    if has_ice:
+        extra_cols.append("AICE")
+        if has_hice:
+            extra_cols.append("HICE")
+        if has_sice:
+            extra_cols.append("DISICE")
+    elif isinstance(ph, dict) and ph.get("sice"):
+        extra_cols.append("DISICE")
+    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None,
+                               bool(ph.get("setup")), has_cur, tuple(extra_cols))
     if tm:
         v, u = PV.swan_step(tm["step"])
         spec["compute"] = {"nonstationary": True, "start": PV.swan_time(tm["start"]), "step": v, "unit": u,
@@ -877,6 +1328,18 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
             for e in b.get("edits") or []:
                 fix(e, "land")
                 fix(e, "polygon")
+        for k in ("vegetation", "mud", "ice"):
+            blk = part.get(k)
+            if isinstance(blk, dict):
+                fix(blk, "grid")
+                fix(blk.get("file"), "path")
+                for z in blk.get("zones") or ():
+                    fix(z, "polygon")
+                for subk in ("aice", "hice"):
+                    sub = blk.get(subk)
+                    if isinstance(sub, dict):
+                        fix(sub, "grid")
+                        fix(sub.get("file"), "path")
     for k in ("wind", "waves", "water_level", "currents"):
         for key in ("era5", "era5_spectra", "series", "file", "grid"):
             fix(req.get(k), key)

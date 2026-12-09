@@ -54,6 +54,17 @@ Model behaviour (all found in tests; the builder works around each one):
   plus a tide series works.
 - One stationary start of a design storm (s2014082402) only reached 52% of points converged;
   its nest was not run. Check `accuracy` in the report for stationary spin-ups.
+- **`VEGETATION` requires integer `iveg` and integer `nstems`.** SWAN 41.51 raises
+  `Wrong type of data` if `iveg` (`1` Suzuki, `2` Jacobsen) is omitted before floats or if
+  `nstems` is formatted with a decimal point (`100.`); `iveg=2` is single-layer only.
+- **`MUD` reads `[layer]` as its first positional number.** When using `INPGRID MUDLAYER`,
+  writing `MUD 1300. 0.0076` silently sets `layer=1300` and `rhom=0.0076`; `swangen` uses
+  `MUD` alone or keyworded `MUD RHOM ... VISCM ...` when `layer` comes from an input grid.
+- **`ICE` vs `SICE`:** `ICE [aice] [hice]` belongs in input block `(c)` (with `WIND`) and
+  requires both numbers even for `SICE R19` (`swangen` fills `0.` for the unused/gridded
+  component). `SICE` belongs in physics block `(e)`, and partial `R19` coefficients leave
+  SWAN's default `c4=0.023` active unless all 7 coefficients are written (`swangen` pads
+  unspecified `R19` slots with `0.`). `SET ... ICEWIND` must come after `NAUTICAL`/`CARTESIAN`.
 
 Request / YAML gotchas:
 
@@ -150,7 +161,6 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 - **Tide and surge in design storms**: GTSM water levels for the 38 storms and the transfer
   fit, then compare port design Hs with and without (branch `feature/design-water-levels`,
   not merged).
-- **Vegetation, mud, ice**: not in the request format or swangen.
 - **WAVEWATCH III boundary spectra**: `WW3Spectra` provider is a stub. **GEBCO** provider is
   also a stub (use an ESRI ASCII export instead).
 - **Rotated or curvilinear nests**, and plots of unstructured-mesh maps.
@@ -158,7 +168,6 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 - **Frequency-dependent obstacle transmission** (`TRANS1D/2D`).
 - **Port-grid design storm runs** at the fishing port, and real breakwater crest levels.
 - **Measured validation nearshore**: no buoy at Pelabuhan Ratu; only altimetry offshore.
-- swangen can read vegetation and ice input grids but writes no vegetation, mud or ice physics commands.
 - Optional: compare ERA5 2D spectra against parametric (TPAR) boundaries at the nests.
 
 When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
@@ -204,4 +213,10 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Added `currents:` support (constant `{u, v}` or `{speed, dir}` going-towards, uniform time series/CSV, and 2D/3D netCDF grid) to `src/swanagent/providers.py` and `src/swanagent/request.py` (emits `INPGRID CURRENT`/`READINP CURRENT`, appends `VEL` to tables, propagates to nests), with 8 tests including a live SWAN 41.51 run in `tests/test_request_currents.py`.
   - Updated `references/request-schema.md`, `README.md`, and `docs/cheatsheet.md`.
   - **Note for Claude**: `skill/swan-wave-model/SKILL.md` still lists `currents` under `## Limits`; update it there if you want Claude's skill to reflect the new `currents:` key and `boundary.initial` (`HOTSTART`) support.
+- **2026-12-09 (Antigravity — vegetation, mud & sea ice physics)**:
+  - Added `ICE` (block c), `VEGETATION`, `MUD`, `SICE` (block e), `INPGRID`/`READINP MUDLAYER`, `SET ... ICEWIND`, and `TABLE`/`BLOCK` wrapping at 180 chars to `src/swangen/keywords.py` and `src/swangen/generator.py` (verifying SWAN 41.51AB integer `iveg`/`nstems`, keyworded `MUD` with `MUDLAYER`, two-arg `ICE`, and 7-coeff `SICE R19` padding).
+  - Added table header aliases (`SVEG`->`DISVEG`, `SMUD`->`DISMUD`, `SICE`->`DISICE`, `NPLANT`->`NPLANTS`) in `src/swancheck/parsers.py`.
+  - Added reusable `ScalarGridFile`, `GriddedScalarFile` (2D static & 3D time-varying netCDF), and `ZoneScalarField` (box/polygon) in `src/swanagent/providers.py`, and wired top-level + per-nest `vegetation`, `mud`, and `ice` blocks (with nest propagation/override, `resolve_paths`, and automatic `DISVEG`/`NPLANTS`/`DISMUD`/`AICE`/`HICE`/`DISICE` table outputs) in `src/swanagent/request.py`.
+  - Added unit and live SWAN 41.51 smoke tests in `tests/test_swangen_veg_mud_ice.py` and `tests/test_request_veg_mud_ice.py`.
+  - Updated `README.md`, `docs/cheatsheet.md`, `docs/notes.md`, and `.agents/skills/swan-wave-model/` (`SKILL.md`, `references/request-schema.md`, `references/manual-swan.md`).
 
