@@ -315,3 +315,19 @@ def test_canon_matches_cds_echo():
                 area=[-6.3, 105.3, -8.2, 107.4], grid=["0.25", "0.25"])
     assert E5._canon(echo) == E5._canon(r)
     assert E5._canon(dict(echo, date=["2024-03-08"])) != E5._canon(r)
+
+
+def test_fetch_cds_resubmits_deleted_job(tmp_path):
+    bbox = (105.8, -7.7, 106.9, -6.8)
+    reqs = [E5.cds_request(bbox, d, h) for d, h in E5.cds_chunks("2024-03-08T00:00", "2024-03-14T00:00", step_h=3)]
+
+    class Gone(_FakeRemote):
+        @property
+        def status(self):
+            raise RuntimeError("404 Client Error: Not Found (job not found)")
+
+    c = _FakeClient([Gone("gone", reqs[0], ["running"])])
+    c.get_jobs = lambda limit=None, status=None: type("J", (), {"request_ids": ["gone"] if status == "running" else []})()
+    E5.fetch_cds(bbox, "2024-03-08T00:00", "2024-03-14T00:00", tmp_path / "s.grib", step_h=3,
+                 client=c, poll_s=0, log=lambda *a: None)
+    assert c.submitted[0] == "2024-03-08/to/2024-03-10"
