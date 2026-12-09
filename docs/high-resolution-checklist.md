@@ -19,11 +19,11 @@ See also: [README](../README.md) (request format), [cheatsheet](cheatsheet.md) (
 - [ ] **Install needed extras:** `python -m pip install -e ".[plot,era5,tide,validate,extremes]"` (add `spectra` if using ERA5 2D spectra from Copernicus CDS).
 - [ ] **Choose coordinate system & grid type:**
   - `coordinates: spherical` (lon/lat, unrotated) for real coastal sites using GMRT/GEBCO/ERA5/OSM.
-  - Cartesian (metres) if you need **wave setup (`setup: true`)** (SWAN refuses `SETUP` on spherical grids) or rotated grids.
+  - Cartesian (metres) if you need **wave setup (`setup: true`)** (SWAN computes setup wrongly on spherical grids, so the builder refuses it there) or rotated grids.
   - If you need **unstructured/curvilinear meshes**, **custom bottom friction** (`collins`/`madsen`/`ripples`), **alternative `GEN3` formulations**, or **vegetation/mud/ice**, step up from `request` YAML to a `swangen` spec (`swanagent run`) or raw `.swn` (`swanagent swn`).
 - [ ] **Plan compute & parallelism:**
   - OpenMP runs on all cores by default; use `--threads N` if sharing the machine.
-  - Note: `SETUP` works with serial and OpenMP, **not** MPI.
+  - Note: `SETUP` does **not** work with MPI. The manual says OpenMP is unsupported too; this project found an OpenMP build gives the same setup as serial (`docs/coastal.md`).
   - For multi-day fine nests or storm batches, use `swanagent batch` (resumable, keep PC awake) or optional GitHub Actions (`run/<name>` branch).
 - [ ] **Dry-run the spec first:** run `python -m swanagent spec REQUEST.yaml -o tmp/` to inspect generated grids, spectral bins, time step, and `assumption:` lines before starting a long run.
 
@@ -107,7 +107,7 @@ Global grids (GMRT ~61 m, GEBCO 15 arc-sec ≈ 450 m) miss dredged basins, entra
   - Trace crest lines from as-built drawings, high-res imagery, or OSM/Overture Maps.
   - Mark any unverified geometry or crest height with `estimated: true` and a `note:`.
   - Pick an appropriate transmission formulation: fixed `0..1`, `goda` (with `crest`), or `dangremond` (with `crest`, `slope`, `width`), plus physically realistic `reflection` (e.g., `0.30–0.45` for rubble-mound/armour slopes; `diffuse: true` where appropriate).
-  - Verify obstacle corners are not sitting on computational grid lines (`swanagent` automatically nudges corners a quarter-cell off grid lines to avoid double-transmission, e.g., `0.2 -> 0.04`).
+  - Verify obstacle corners are not sitting on computational grid lines (`swanagent` automatically nudges corners a quarter-cell off grid lines; on a grid line a `transmission: 0.2` let through only 0.04).
   - Plan a **crest-height sensitivity test** (e.g., ±1 m) whenever crest elevation is estimated.
 - [ ] **Diffraction (`diffraction: true`):**
   - Enable on the fine harbour/port nest (not needed on 1 km regional grids).

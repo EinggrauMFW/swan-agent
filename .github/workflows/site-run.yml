@@ -5,6 +5,7 @@
 #      CDSAPI_KEY secret, if set, is passed to it for ERA5 2D spectra);
 #   3. runs every request listed in runs/requests.txt as its own parallel job
 #      (`swanagent request <file> -o runs/out/<stem>`);
+#      (an empty requests.txt makes a fetch-only run);
 #   4. runs runs/report.sh if present, then commits runs/results/ and the small run files
 #      (reports, tables under 20 MB, .swn, outcome.json) back to the branch.
 # See docs/site-runs.md. It can also be started by hand (Actions tab, "Run workflow").
@@ -41,6 +42,7 @@ jobs:
         name: List requests
         run: |
           test -f runs/requests.txt || { echo "runs/requests.txt missing" >&2; exit 1; }
+          # no request lines = fetch-only run (fetch.sh writes to runs/results, the report job commits it)
           echo "requests=$(grep -v '^\s*#' runs/requests.txt | grep . | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin]))')" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         id: swan
@@ -73,6 +75,7 @@ jobs:
           bash -euo pipefail runs/fetch.sh 2> >(tee /tmp/fetch.err >&2) || {
             sleep 1; grep -v '^\s*$' /tmp/fetch.err | tail -n 6 | cut -c1-300 | sed 's/^/::error title=fetch::/'; exit 1; }
       - uses: actions/upload-artifact@v4
+        if: always()                    # keep what a failed or timed-out fetch got (report commits runs/results)
         with:
           name: inputs
           path: |
@@ -84,6 +87,8 @@ jobs:
 
   run:
     needs: prepare
+    # a fetch-only run (no requests) goes straight to the report
+    if: needs.prepare.outputs.requests != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     strategy:
@@ -141,6 +146,7 @@ jobs:
           git fetch -q --depth=1 origin "${{ github.ref_name }}"
           git checkout -q -B "${{ github.ref_name }}" FETCH_HEAD
       - uses: actions/download-artifact@v4
+        continue-on-error: true          # none in a fetch-only run
         with:
           pattern: run-*
           path: /tmp/runs

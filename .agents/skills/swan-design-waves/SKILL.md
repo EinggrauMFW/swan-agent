@@ -88,6 +88,22 @@ This writes:
    (`accuracy < 99.5%`, which can cause a storm's nested grid to be skipped).
    Note any skipped or warned storms before fitting the transfer.
 
+### 3b. Optional: Tide and Surge at Each Storm
+Use when the user asks about tide, surge or water level in the design storms
+(method and Pelabuhan Ratu result: `docs/design-waves.md`, last section).
+1. Hourly tide for the harmonic fit (a year, no key):
+   `python -m swanagent.tide --bbox LON0 LAT0 LON1 LAT1 --start 2024-01-01 --end 2024-12-31T23 --kind htp -o tide/htp_2024.nc`
+   (small box around the port; ~15-35 s per day, split by month to run in parallel).
+2. Surge and mean sea level, GTSM daily maxima (needs a CDS key, ~1 h):
+   `python -m swanagent.fetch gtsm --bbox LON0 LAT0 LON1 LAT1 --agg daily_maximum --start 1979 --end 2024 -o gtsm/`.
+   Avoid `--agg hourly` beyond a few months: each hourly month waits ~50 min at the CDS.
+3. Before the storm batch:
+   `python scripts/design_waves.py water-levels runs/ --gtsm gtsm/ --tide-nc tide/htp_2024.nc --lon LON --lat LAT`
+   (writes `runs/wl/<storm>.csv`, adds `water_level: {series}` to every request, `wl` columns to the catalogue, `runs/results/water_levels.md`).
+   If the storms already ran at mean sea level, run them again with the levels in a new folder and keep the old one for the comparison.
+4. In step 4 add `--msl-runs OLD_RUNS/ --baseline OLD_RUNS/results/design.json`: the water level response is then measured on paired runs. Without pairs the regression term can be spurious; say so.
+Report the still-water design levels (`water_levels.md`) next to the Hs: they matter for crest freeboard and shallow basins even where Hs does not change.
+
 ### 4. Nearshore Transfer Fit and Design Values
 Run the transfer fit and nearshore GEV/GPD analysis (matching the command in
 `runs/report.sh`):
@@ -109,6 +125,6 @@ Always report:
   per point, plus any storms that failed or warned during spin-up.
 - Key **assumptions and caveats**:
   - ERA5 is treated as offshore truth.
-  - Mean sea level unless tide/surge is explicitly included.
+  - Mean sea level unless tide/surge is explicitly included (step 3b).
   - Stationary climate (no long-term trend).
   - Return periods beyond ~2-3x the record length are extrapolation.

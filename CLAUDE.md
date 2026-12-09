@@ -2,17 +2,12 @@
 
 @AGENTS.md
 
-## Cross-agent handoff
+Claude Code reads this file; every other assistant reads `AGENTS.md`. Keep the rules in
+`AGENTS.md` (one copy for all agents) and add only Claude-specific notes here.
 
-This repository is maintained with both Claude and Antigravity. Before editing
-skills, workflows, or pipeline behaviour, read [docs/notes.md](docs/notes.md)
-(especially the **Skill & agent handoff log** section) to see recent changes
-made by the other agent.
-
-When you improve skills, scripts, or workflows:
-1. Keep `.agents/skills/` (Antigravity) and `skill/swan-wave-model/SKILL.md`
-   (Claude) aligned where changes apply to both.
-2. Record a short dated entry in `docs/notes.md` under **Skill & agent handoff
-   log** noting what changed, which files were touched, and any follow-ups.
-3. Run `pytest -q` (which includes `tests/test_skills.py`) to verify frontmatter,
-   links, and references.
+- Before editing skills, workflows or pipeline behaviour, read the **Skill & agent handoff
+  log** in `docs/notes.md` for recent changes made in Antigravity, and add a dated entry
+  there for your own changes (see AGENTS.md).
+- Skills live only in `.agents/skills/`. To use them in Claude Code, install copies with
+  `python scripts/install_skills.py claude`; edit the `.agents/skills/` copy, never the
+  installed one.

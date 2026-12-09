@@ -9,8 +9,8 @@ You don't have to type the commands. With the skills from `.agents/skills/` load
 README), asking in plain words is enough: the assistant writes the request file, runs it,
 checks it and shows you the numbers and figures. The commands are here so you can see what happens and repeat a run.
 
-State of the repository: December 2026, after PR 15 and the local-first change. One piece is still in progress (tide
-and surge in the design storms, see the end).
+State of the repository: December 2026, after PR 15, the local-first change and PR 22 (tide
+and surge in the design storms).
 
 ## Where runs happen
 
@@ -233,8 +233,19 @@ Check of the method on synthetic cases: `python scripts/validate_coastal.py -o r
   values and 90% intervals, the storm catalogue, the transfer fit and its scatter.
 - **What we found (Pelabuhan Ratu):** offshore 100-year Hs about 4.7 to 4.8 m; 200 m off the
   fishing-port entrance 2.0 to 2.1 m (90% range 1.84 to 2.31 m).
-- **Assumptions:** ERA5 is the truth offshore, mean sea level (no tide or surge yet), no
-  climate trend; values beyond 2 to 3 times the record are extrapolation.
+- **Assumptions:** ERA5 is the truth offshore, no climate trend; values beyond 2 to 3
+  times the record are extrapolation. Mean sea level unless you add tide and surge (below).
+
+Tide and surge at each storm (ask: "add tide and surge to the design storms"):
+1. `python -m swanagent.tide --bbox 106.45 -7.05 106.6 -6.95 --start 2024-01-01 --end 2024-12-31T23 --kind htp -o tide/htp_2024.nc`
+   (a year of tide for the harmonic fit, no key)
+2. `python -m swanagent.fetch gtsm --bbox 105.8 -7.7 106.9 -6.8 --agg daily_maximum --start 1979 --end 2024 -o gtsm/`
+   (GTSM surge and sea level, CDS key, about 1 h)
+3. `python scripts/design_waves.py water-levels runs/ --gtsm gtsm/ --tide-nc tide/htp_2024.nc --lon 106.54 --lat -6.9885`
+   before the batch; then `nearshore ... --msl-runs old_runs/ --baseline old_runs/results/design.json`.
+- **What we found (Pelabuhan Ratu):** port design Hs unchanged (storm by storm under 1.5 %);
+  100-year still water level at the port +1.07 m (HAT +0.99 m, MSL 1986-2005 datum); surge
+  at most 16 cm.
 - **Runs:** your computer; the storms are the long part, in the background.
 
 Just the statistics on your own record (Python):
@@ -317,13 +328,6 @@ Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent
 breakwater transmission; rotated or curvilinear nests; maps
 of unstructured meshes. Ask Claude or Antigravity for the closest setup (or use a `swangen`
 spec / raw `.swn` via `swanagent run` or `swanagent swn`).
-
-## In progress
-
-- **Tide and surge in the design storms:** adds GTSM reanalysis water levels (tide + surge,
-  1979 to 2024, from the Copernicus CDS) to the 38 design storms and the transfer fit, then
-  compares the port design Hs with and without. Branch `feature/design-water-levels`, not
-  merged yet. Until then, design waves assume mean sea level.
 
 ## Words used here
 
