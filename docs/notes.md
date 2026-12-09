@@ -147,9 +147,6 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 
 ## 5. Open work and known gaps
 
-- **Tide and surge in design storms**: GTSM water levels for the 38 storms and the transfer
-  fit, then compare port design Hs with and without (branch `feature/design-water-levels`,
-  not merged).
 - **Vegetation, mud, ice**: not in the request format or swangen.
 - **WAVEWATCH III boundary spectra**: `WW3Spectra` provider is a stub. **GEBCO** provider is
   also a stub (use an ESRI ASCII export instead).
@@ -167,6 +164,19 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-09 (Claude, PR 22 tide and surge in design storms)**:
+  - New `src/swanagent/gtsm.py` (`fetch gtsm`, GTSM reanalysis from the CDS; hourly months
+    wait ~50 min each at the CDS, daily maxima for 46 years take ~1 h) and
+    `src/swanagent/waterlevel.py` (utide harmonic fit, storm still water level, tide levels).
+  - `scripts/design_waves.py water-levels` (new) and `nearshore --msl-runs/--baseline`;
+    `transfer.level_response` (paired runs). `era5spec.cds_jobs` generalises the PR 15
+    queue handling for any CDS dataset.
+  - Skill `.agents/skills/swan-design-waves/SKILL.md`: new step 3b; cheatsheet section 10
+    and `docs/design-waves.md` updated. Fixed `tests/test_swangen_initial.py` hotstart
+    test to skip without SWAN (`find_swan_exe` raises).
+  - Finding: tide/surge leave Pelabuhan Ratu design Hs unchanged; 100-yr still water level
+    at the port +1.07 m. A regression water-level term was spurious; use paired runs.
 
 - **2026-12-09 (Antigravity)**:
   - Added root `CLAUDE.md` (`@AGENTS.md` + handoff instructions) and added the
