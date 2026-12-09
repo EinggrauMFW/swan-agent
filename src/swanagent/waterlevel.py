@@ -85,29 +85,81 @@ def tide_levels(model: TideModel, start="2006-01-01", end="2025-01-01", msl: flo
 
 class StormLevels:
     """Still water level at a point for any hour, from the GTSM parts (hourly where fetched,
-    else harmonic tide + yearly mean sea level + daily-maximum surge)."""
+    else harmonic tide + yearly mean sea level + daily-maximum surge).
 
-    def __init__(self, gtsm_folder, lon: float, lat: float, log=print, nodal: bool = True):
+    The tide constituents are fitted to ``tide_series`` = (time, level) when given (e.g.
+    a year of STOFS-2D-Global harmonic tide, ``tide_from_grid``), else to the hourly GTSM
+    tide. Mean sea level per year comes from the hourly GTSM parts (total - tide - surge)
+    or, without them, from the daily maxima (median of total max - surge max - predicted
+    tide max of the day)."""
+
+    def __init__(self, gtsm_folder, lon: float, lat: float, log=print, nodal: bool = True, tide_series=None):
         from . import gtsm as G
-        self.t, v, self.station = G.load(gtsm_folder, lon, lat, "hourly")
-        self.total, self.surge, self.tide = v["total"], v.get("surge"), v.get("tide")
-        if self.tide is None or self.surge is None:
-            raise ValueError("the hourly GTSM parts need total_water_level, storm_surge_residual and tidal_elevation")
-        self.model = fit_tide(self.t, self.tide, lat, nodal=nodal)
-        log(f"GTSM station {self.station['station']} at {self.station['lon']:.3f}E {self.station['lat']:.3f}N "
-            f"({self.station['km']:.1f} km from the point); harmonic fit to {np.isfinite(self.tide).sum()} hours: "
-            f"residual {self.model.rms * 100:.1f} cm RMS of a {self.model.std * 100:.0f} cm tide")
-        # mean sea level part (total - tide - surge), per year
-        rest = self.total - self.tide - self.surge
-        yr = self.t.astype("datetime64[Y]").astype(int) + 1970
-        self.msl_year = {int(y): float(np.nanmean(rest[yr == y])) for y in np.unique(yr)}
+        self.t = self.total = self.surge = self.tide = None
+        self.station = None
         try:
-            self.td, vd, _ = G.load(gtsm_folder, lon, lat, "daily_maximum")
+            self.t, v, self.station = G.load(gtsm_folder, lon, lat, "hourly")
+            self.total, self.surge, self.tide = v["total"], v.get("surge"), v.get("tide")
+        except FileNotFoundError:
+            pass
+        try:
+            self.td, vd, st = G.load(gtsm_folder, lon, lat, "daily_maximum")
             self.td = self.td.astype("datetime64[D]")
             self.total_dmax, self.surge_dmax = vd["total"], vd.get("surge")
+            self.station = self.station or st
         except FileNotFoundError:
             self.td = self.total_dmax = self.surge_dmax = None
-        self.hourly_set = set(self.t.astype("datetime64[h]").astype("int64").tolist())
+        if self.station is None:
+            raise FileNotFoundError(f"no GTSM parts in {gtsm_folder}")
+        if tide_series is not None:
+            tt, hh = tide_series
+            self.model = fit_tide(tt, hh, lat, nodal=nodal)
+            self.tide_source = f"{np.isfinite(hh).sum()} hourly values given ({str(np.min(tt))[:10]} to {str(np.max(tt))[:10]})"
+        elif self.tide is not None:
+            self.model = fit_tide(self.t, self.tide, lat, nodal=nodal)
+            self.tide_source = f"{np.isfinite(self.tide).sum()} hourly GTSM tide values"
+        else:
+            raise ValueError("no hourly tide to fit: give tide_series or hourly GTSM parts with tidal_elevation")
+        log(f"GTSM station {self.station['station']} at {self.station['lon']:.3f}E {self.station['lat']:.3f}N "
+            f"({self.station['km']:.1f} km from the point); harmonic fit to {self.tide_source}: "
+            f"residual {self.model.rms * 100:.1f} cm RMS of a {self.model.std * 100:.0f} cm tide")
+        self.msl_year = {}
+        if self.tide is not None and self.surge is not None:
+            rest = self.total - self.tide - self.surge
+            yr = self.t.astype("datetime64[Y]").astype(int) + 1970
+            self.msl_year = {int(y): float(np.nanmean(rest[yr == y])) for y in np.unique(yr)}
+        if self.td is not None and self.surge_dmax is not None:
+            yrd = self.td.astype("datetime64[Y]").astype(int) + 1970
+            hrs = (self.td.astype("datetime64[h]")[:, None] + np.arange(24).astype("timedelta64[h]")).ravel()
+            tmax = self.model.predict(hrs).reshape(-1, 24).max(axis=1)
+            rest = self.total_dmax - self.surge_dmax - tmax
+            for y in np.unique(yrd):
+                self.msl_year.setdefault(int(y), float(np.nanmedian(rest[yrd == y])))
+        if not self.msl_year:
+            self.msl_year = {2000: 0.0}
+        self.hourly_set = set() if self.t is None else set(self.t.astype("datetime64[h]").astype("int64").tolist())
+
+    def check(self) -> dict:
+        """The reconstruction (harmonic tide + yearly MSL + daily-max surge) against the
+        hourly GTSM total water level, where both exist: bias and RMS (m), and the error of
+        the highest level of each day."""
+        if self.t is None or self.td is None:
+            return {}
+        hrs = self.t.astype("datetime64[h]")
+        days = hrs.astype("datetime64[D]")
+        ix = np.searchsorted(self.td, days).clip(0, len(self.td) - 1)
+        ok = self.td[ix] == days
+        if not ok.any():
+            return {}
+        yr = hrs.astype("datetime64[Y]").astype(int) + 1970
+        rec = self.model.predict(hrs) + np.array([self.msl(int(y)) for y in yr]) + self.surge_dmax[ix]
+        e = (rec - self.total)[ok]
+        dmax_rec, dmax_true = {}, {}
+        for d, r, tv in zip(days[ok], rec[ok], self.total[ok]):
+            dmax_rec[d] = max(dmax_rec.get(d, -9), r); dmax_true[d] = max(dmax_true.get(d, -9), tv)
+        de = np.array([dmax_rec[d] - dmax_true[d] for d in dmax_rec])
+        return {"hours": int(ok.sum()), "bias": float(np.mean(e)), "rms": float(np.sqrt(np.mean(e ** 2))),
+                "daily_max_bias": float(np.mean(de)), "daily_max_rms": float(np.sqrt(np.mean(de ** 2)))}
 
     def msl(self, year: int) -> float:
         ys = np.array(sorted(self.msl_year)); vs = np.array([self.msl_year[y] for y in ys])
@@ -147,6 +199,20 @@ class StormLevels:
         k = int(np.argmax(lvl))
         return {"wl": float(lvl[k]), "wl_tide": float(parts["tide"][k]), "wl_surge": float(parts["surge"][k]),
                 "wl_msl": float(parts["msl"][k]), "wl_src": parts["source"], "wl_time": str(hrs[k])}
+
+
+def tide_from_grid(files, lon: float, lat: float, var: str = "wlevel"):
+    """Hourly tide at the cell nearest (lon, lat) of one or more gridded files (time, lat,
+    lon), e.g. STOFS-2D-Global htp from ``python -m swanagent.tide``. Returns (time, level)."""
+    import xarray as xr
+    t, h = [], []
+    for f in sorted(files):
+        with xr.open_dataset(f) as ds:
+            da = ds[var].sel(lon=lon, lat=lat, method="nearest")
+            t.append(ds["time"].values.astype("datetime64[m]")); h.append(da.values.astype(float))
+    t, h = np.concatenate(t), np.concatenate(h)
+    o = np.argsort(t)
+    return t[o], h[o]
 
 
 def write_series(path, hrs, level):

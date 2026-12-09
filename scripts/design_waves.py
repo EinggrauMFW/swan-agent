@@ -278,7 +278,9 @@ def water_levels(a):
     runs = Path(a.runs); res_dir = runs / "results"; res_dir.mkdir(parents=True, exist_ok=True)
     cat_f = runs / "storm_catalogue.csv"
     cat = list(csv.DictReader(open(cat_f)))
-    sl = WL.StormLevels(a.gtsm, a.lon, a.lat)
+    ts = WL.tide_from_grid(a.tide_nc, a.lon, a.lat) if a.tide_nc else None
+    sl = WL.StormLevels(a.gtsm, a.lon, a.lat, tide_series=ts)
+    chk = sl.check()
     # every catalogue storm: the highest still water level near its offshore peak
     for r in cat:
         r.update({k: (round(v, 3) if isinstance(v, float) else v)
@@ -324,7 +326,7 @@ def water_levels(a):
     lines = [f"Still water level for the design storms (GTSM reanalysis v3, station {sl.station['station']} at "
              f"{sl.station['lon']:.3f}E {sl.station['lat']:.3f}N, {sl.station['km']:.1f} km from the port point).",
              "Levels in m relative to mean sea level 1986-2005 (the GTSM datum; the bathymetry is referred to MSL).", "",
-             f"Harmonic fit to {np.isfinite(sl.tide).sum()} hourly GTSM tide values: residual {sl.model.rms * 100:.1f} cm "
+             f"Harmonic fit to {sl.tide_source}: residual {sl.model.rms * 100:.1f} cm "
              f"RMS of a {sl.model.std * 100:.0f} cm (standard deviation) tide. Largest constituents: "
              + ", ".join(f"{k} {amp[k] * 100:.0f} cm" for k in top)
              + f"; form factor {lv['form_factor']:.2f} (0.25-1.5 = mixed, mainly semidiurnal).", "",
@@ -337,6 +339,10 @@ def water_levels(a):
               f"- surge part of the catalogue storms: median {np.median([float(r['wl_surge']) for r in cat]) * 100:.0f} cm, "
               f"max {max(float(r['wl_surge']) for r in cat) * 100:.0f} cm",
               f"- sources: " + ", ".join(f"{k} {sum(1 for r in cat if r['wl_src'] == k)}" for k in sorted({r['wl_src'] for r in cat}))]
+    if chk:
+        lines += ["", f"Check of the reconstruction (harmonic tide + yearly MSL + daily-max surge) against GTSM hourly "
+                  f"total water level, {chk['hours']} hours: bias {chk['bias'] * 100:+.0f} cm, RMS {chk['rms'] * 100:.0f} cm; "
+                  f"daily highest level bias {chk['daily_max_bias'] * 100:+.0f} cm, RMS {chk['daily_max_rms'] * 100:.0f} cm."]
     if far:
         worst = max(far, key=lambda v: v["max_diff"])
         lines += ["", f"Uniform level over the grids: at the SWAN storm peaks the {len(far)} GTSM stations in the box differ "
@@ -353,7 +359,7 @@ def water_levels(a):
               + ", ".join(f"{k} {list(srcs.values()).count(k)}" for k in sorted(set(srcs.values()))) + ")."]
     (res_dir / "water_levels.md").write_text("\n".join(lines) + "\n")
     (res_dir / "water_levels.json").write_text(json.dumps(
-        {"station": sl.station, "tide_levels": lv, "constituents": amp, "fit_rms": sl.model.rms,
+        {"station": sl.station, "tide_source": sl.tide_source, "check": chk, "tide_levels": lv, "constituents": amp, "fit_rms": sl.model.rms,
          "msl_year": sl.msl_year, "half_window_h": a.half_window, "spread": spread,
          "still_water_level": {k: swl[k].to_dict() for k in ("gev", "gpd")} if swl else None,
          "requests": srcs}, indent=1, default=float))
@@ -407,6 +413,8 @@ def main(argv=None):
     p = sub.add_parser("water-levels")
     p.add_argument("runs"); p.add_argument("--gtsm", required=True, help="folder of GTSM parts (fetch gtsm)")
     p.add_argument("--lon", type=float, required=True); p.add_argument("--lat", type=float, required=True)
+    p.add_argument("--tide-nc", nargs="+", help="gridded hourly tide (e.g. STOFS htp from swanagent.tide) for the "
+                   "harmonic fit; default: the hourly GTSM tide")
     p.add_argument("--half-window", type=int, default=3, help="hours around the offshore peak for the storm level")
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
     a = ap.parse_args(argv)

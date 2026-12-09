@@ -22,8 +22,10 @@ def _parts(folder):
         np.savez(folder / f"hourly_{ym.replace('-', '')}.npz", time=t, lon=lon, lat=lat, station=st,
                  total=np.c_[tot, tot + 0.03], surge=np.c_[surge, surge], tide=np.c_[tide, tide])
     td = np.arange(np.datetime64("2005-01-01"), np.datetime64("2006-01-01")).astype("datetime64[m]")
+    th = (td[:, None] + np.arange(0, 1440, 60).astype("timedelta64[m]")).ravel()
+    dm = _tide(th).reshape(-1, 24).max(axis=1) + 0.1 + 0.01
     np.savez(folder / "dmax_2005.npz", time=td, lon=lon, lat=lat, station=st,
-             total=np.full((len(td), 2), 0.6), surge=np.full((len(td), 2), 0.1))
+             total=np.c_[dm, dm], surge=np.full((len(td), 2), 0.1))
 
 
 def test_storm_levels(tmp_path):
@@ -43,6 +45,12 @@ def test_storm_levels(tmp_path):
     assert s["wl_src"] == "harmonic" and s["wl_surge"] == 0.0
     lv = W.tide_levels(sl.model, "2001-01-01", "2002-01-01")
     assert abs(lv["MHWS"] - 0.45) < 0.02 and lv["HAT"] > lv["MHWS"] > lv["MLWS"] > lv["LAT"]
+    assert abs(sl.msl(2005) - 0.01) < 0.01
+    tt = np.arange(np.datetime64("2024-01-01T00", "m"), np.datetime64("2024-07-01T00", "m"), np.timedelta64(60, "m"))
+    sl2 = W.StormLevels(tmp_path / "g", 106.54, -6.99, log=lambda *a: None, nodal=False, tide_series=(tt, _tide(tt)))
+    assert "given" in sl2.tide_source and sl2.model.rms < 0.01
+    chk = sl2.check()
+    assert chk == {}                      # no day with both hourly and daily-max data in this set
     sp = W.station_spread(tmp_path / "g", hrs[:0].tolist() + [np.datetime64("2010-07-05T03", "h")], 7)
     assert abs(sp[9]["max_diff"] - 0.03) < 1e-6
 
