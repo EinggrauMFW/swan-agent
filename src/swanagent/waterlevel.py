@@ -148,6 +148,10 @@ class StormLevels:
             + f"harmonic fit to {self.tide_source}: "
             f"residual {self.model.rms * 100:.1f} cm RMS of a {self.model.std * 100:.0f} cm tide")
         self.msl_year = {}
+        if self.t is not None and self.tide is None:          # hourly parts without tidal_elevation
+            self.tide = self.model.predict(self.t)
+        if self.t is not None and self.surge is None:
+            self.surge = np.zeros(len(self.t))
         if self.tide is not None and self.surge is not None:
             rest = self.total - self.tide - self.surge
             yr = self.t.astype("datetime64[Y]").astype(int) + 1970

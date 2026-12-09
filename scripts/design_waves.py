@@ -147,6 +147,21 @@ def _peaks_from_outcome(o: dict) -> dict:
     return got
 
 
+def _load_sim(runs, cat):
+    sim = {}
+    for r in cat:
+        if r["swan"] != "1":
+            continue
+        f = runs / "out" / r["storm"] / "outcome.json"
+        if not f.exists():
+            print(f"missing run {r['storm']} in {runs}"); continue
+        o = json.loads(f.read_text())
+        if o.get("status") not in ("PASS", "WARN"):
+            print(f"run {r['storm']} in {runs}: status {o.get('status')}, skipped"); continue
+        sim[r["storm"]] = _peaks_from_outcome(o)
+    return sim
+
+
 def nearshore(a):
     runs = Path(a.runs); out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     cat = list(csv.DictReader(open(runs / "storm_catalogue.csv")))
@@ -154,17 +169,8 @@ def nearshore(a):
     hs, tp, dr = (np.array([float(r[k]) for r in cat]) for k in ("hs", "tp", "dir"))
     meta = json.loads((out / "offshore.json").read_text()) if (out / "offshore.json").exists() else {}
     years = meta.get("years") or (t[-1] - t[0]).astype(float) / 8766.0
-    sim = {}
-    for r in cat:
-        if r["swan"] != "1":
-            continue
-        f = runs / "out" / r["storm"] / "outcome.json"
-        if not f.exists():
-            print(f"missing run {r['storm']}"); continue
-        o = json.loads(f.read_text())
-        if o.get("status") not in ("PASS", "WARN"):
-            print(f"run {r['storm']} status {o.get('status')}: skipped"); continue
-        sim[r["storm"]] = _peaks_from_outcome(o)
+    sim = _load_sim(runs, cat)
+    sim_msl = _load_sim(Path(a.msl_runs), cat) if a.msl_runs else {}
     if not sim:
         raise SystemExit("no finished storm runs")
     points = sorted({p for v in sim.values() for p in v}, key=lambda p: list(next(iter(sim.values()))).index(p)
@@ -188,7 +194,16 @@ def nearshore(a):
         names = [s for s in sim if p in sim[s]]
         ii = np.array([idx[s] for s in names])
         near = np.array([sim[s][p][0] for s in names])
-        tr = TR.fit_transfer(p, hs[ii], tp[ii], dr[ii], near, wl=None if wl is None else wl_fit[ii])
+        if sim_msl and has_wl:
+            # transfer from the mean-sea-level runs, water level response from the paired runs
+            nm = [s for s in sim_msl if p in sim_msl[s]]
+            jm = np.array([idx[s] for s in nm])
+            base = TR.fit_transfer(p, hs[jm], tp[jm], dr[jm], np.array([sim_msl[s][p][0] for s in nm]))
+            pr = [s for s in names if s in sim_msl and p in sim_msl[s]]
+            tr = TR.level_response(base, wl_fit[[idx[s] for s in pr]], [sim[s][p][0] for s in pr],
+                                   [sim_msl[s][p][0] for s in pr])
+        else:
+            tr = TR.fit_transfer(p, hs[ii], tp[ii], dr[ii], near, wl=None if wl is None else wl_fit[ii])
         fits[p] = tr
         pred = tr.predict(hs, tp, dr, wl)
         # storm peaks pushed through the transfer, with its scatter (see transfer.nearshore_extremes)
@@ -218,7 +233,11 @@ def nearshore(a):
                 row[f"gev_{key}"] = extra[key][p]["gev"].level(T)
                 row[f"gpd_{key}"] = extra[key][p]["gpd"].level(T)
             table.append(row)
-    _transfer_plot(fits, sim, idx, hs, tp, dr, out / "transfer_fit.png", wl_fit)
+    if sim_msl and has_wl:
+        _transfer_plot({p: f.base for p, f in fits.items()}, sim_msl, idx, hs, tp, dr, out / "transfer_fit.png")
+        _level_plot(fits, sim, sim_msl, idx, wl_fit, out / "water_level_response.png")
+    else:
+        _transfer_plot(fits, sim, idx, hs, tp, dr, out / "transfer_fit.png", wl_fit)
     with open(out / "design_hs.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(table[0])); w.writeheader()
         w.writerows([{k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()} for r in table])
@@ -250,7 +269,8 @@ def nearshore(a):
             ch = [100 * (n[i] / b[i] - 1) for i in range(2)]
             lines.append(f"| {p} | {b[0]:.2f} / {b[1]:.2f} | {n[0]:.2f} / {n[1]:.2f} | {ch[0]:+.0f}% / {ch[1]:+.0f}% |")
     lines += ["", "Transfer fits (log Hs_near = a + b log Hs_off + c log Tp + d cos dir + e sin dir"
-              + (" + f wl" if has_wl else "") + "):",
+              + ((" from the mean-sea-level runs, times exp(k wl) from the paired runs" if sim_msl else " + f wl")
+                 if has_wl else "") + "):",
               "| point | storms | terms | R2 | leave-one-out scatter | offshore Hs range |"
               + (" Hs change per +0.5 m water level |" if has_wl else ""), "|---|---|---|---|---|---|" + ("---|" if has_wl else "")]
     for p, tr in fits.items():
@@ -286,15 +306,20 @@ def water_levels(a):
     chk = sl.check()
     # every catalogue storm: the highest still water level near its offshore peak
     for r in cat:
+        if a.keep_swan_level and r["swan"] == "1" and r.get("wl") not in (None, "") and not r.get("wl_swan"):
+            r["wl_swan"] = r["wl"]                    # the level the SWAN runs already used
         r.update({k: (round(v, 3) if isinstance(v, float) else v)
                   for k, v in sl.at_storm(r["time"][:13], a.half_window).items()})
+    if any(r.get("wl_swan") for r in cat):
+        for r in cat:
+            r.setdefault("wl_swan", "")
     with open(cat_f, "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(cat[0])); w.writeheader(); w.writerows(cat)
     # SWAN requests: hourly water level series over the run window
     n_req, srcs = 0, {}
     for r in cat:
         f = runs / f"{r['storm']}.yaml"
-        if r["swan"] != "1" or not f.exists():
+        if r["swan"] != "1" or not f.exists() or a.keep_swan_level:
             continue
         text = f.read_text()
         head = "".join(l for l in text.splitlines(True) if l.startswith("#"))
@@ -371,6 +396,34 @@ def water_levels(a):
     return 0
 
 
+def _level_plot(fits, sim, sim_msl, idx, wl, path):
+    """Storm-peak Hs with the water level over Hs at mean sea level, against the level."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    n = len(fits)
+    cols = min(4, n); rows = int(np.ceil(n / cols))
+    fig, axs = plt.subplots(rows, cols, figsize=(3.4 * cols, 3.0 * rows), dpi=120, squeeze=False,
+                            layout="constrained", sharex=True)
+    for ax, (p, tr) in zip(axs.flat, fits.items()):
+        pr = [s for s in sim if p in sim[s] and s in sim_msl and p in sim_msl[s]]
+        x = np.array([wl[idx[s]] for s in pr])
+        y = np.array([100 * (sim[s][p][0] / sim_msl[s][p][0] - 1) for s in pr])
+        ax.axhline(0, color="0.7", lw=0.8)
+        ax.scatter(x, y, s=12, color="#2b6cb0")
+        xx = np.linspace(min(x.min(), 0), max(x.max(), 0.9), 20)
+        ax.plot(xx, 100 * (np.exp(tr.k * xx) - 1), color="#c05621", lw=1.2,
+                label=f"{tr.wl_effect():+.1f}% per +0.5 m")
+        ax.set_title(p, fontsize=8); ax.legend(fontsize=7, loc="upper left")
+        ax.set_xlabel("storm-peak water level (m)", fontsize=8); ax.set_ylabel("Hs change vs MSL run (%)", fontsize=8)
+        ax.tick_params(labelsize=7)
+    for ax in list(axs.flat)[n:]:
+        ax.axis("off")
+    fig.suptitle("Storm-peak Hs: run with the tide against the same storm at mean sea level", fontsize=9)
+    fig.savefig(path, bbox_inches="tight")
+    plt.close(fig)
+
+
 def _transfer_plot(fits, sim, idx, hs, tp, dr, path, wl=None):
     import matplotlib
     matplotlib.use("Agg")
@@ -414,11 +467,15 @@ def main(argv=None):
     p.add_argument("runs"); p.add_argument("-o", "--out", required=True)
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
     p.add_argument("--baseline", help="design.json of earlier runs to compare the 100-year values with")
+    p.add_argument("--msl-runs", help="the same storms run at mean sea level (folder with out/<storm>/outcome.json): "
+                   "transfer from those, water level response from the pairs")
     p = sub.add_parser("water-levels")
     p.add_argument("runs"); p.add_argument("--gtsm", help="folder of GTSM parts (fetch gtsm); without it: tide only")
     p.add_argument("--lon", type=float, required=True); p.add_argument("--lat", type=float, required=True)
     p.add_argument("--tide-nc", nargs="+", help="gridded hourly tide (e.g. STOFS htp from swanagent.tide) for the "
                    "harmonic fit; default: the hourly GTSM tide")
+    p.add_argument("--keep-swan-level", action="store_true",
+                   help="the SWAN runs are done: keep their level (column wl_swan) and the requests as they are")
     p.add_argument("--half-window", type=int, default=3, help="hours around the offshore peak for the storm level")
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
     a = ap.parse_args(argv)

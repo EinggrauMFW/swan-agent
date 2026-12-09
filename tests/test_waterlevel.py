@@ -69,3 +69,19 @@ def test_transfer_with_water_level():
     with pytest.raises(ValueError, match="water level"):
         tr.predict(hs, tp, d)
     assert TR.fit_transfer("P", hs, tp, d, near).wl_effect() == 0.0
+
+
+def test_level_response_from_pairs():
+    from swanagent import transfer as TR
+    rng = np.random.default_rng(5)
+    n = 30
+    hs, tp, d = rng.uniform(3, 5, n), rng.uniform(9, 18, n), rng.uniform(160, 280, n)
+    msl = 0.4 * hs ** 0.9 * np.exp(rng.normal(0, 0.1, n))           # storm-to-storm scatter
+    wl = rng.uniform(-0.2, 0.9, n)
+    with_wl = msl * np.exp(0.02 * wl + rng.normal(0, 0.002, n))
+    base = TR.fit_transfer("P", hs, tp, d, msl)
+    lr = TR.level_response(base, wl, with_wl, msl)
+    assert abs(lr.k - 0.02) < 0.01 and lr.n_pairs == n
+    assert np.allclose(lr.predict(hs, tp, d, np.zeros(n)), base.predict(hs, tp, d))
+    assert lr.sigma == base.sigma and "wl (paired)" in lr.terms
+    assert lr.to_dict()["n_pairs"] == n

@@ -201,3 +201,53 @@ def nearshore_extremes(time, pred, sigma: float, years: float, periods, rate: fl
                       pot(pred, years)[1], years, conf, threshold=float(u), rate=float(rate_eff),
                       notes=[note])
     return {"gev": gev, "gpd": gpd}
+
+
+@dataclass
+class LevelResponse:
+    """Transfer fitted to storm runs at mean sea level, times a water level response
+    ``exp(k * wl)`` measured on the same storms run again with their water level (paired
+    runs, so the response is not confounded with the storms' other differences)."""
+    base: Transfer
+    k: float              # log Hs change per m of water level
+    k_se: float
+    n_pairs: int
+    wl_range: tuple
+
+    def __getattr__(self, name):           # point, coef, sigma, r2, n, hs_range ... of the base fit
+        if name == "base":
+            raise AttributeError(name)
+        return getattr(self.base, name)
+
+    @property
+    def terms(self):
+        return tuple(self.base.terms) + ("wl (paired)",)
+
+    def predict(self, hs, tp, dirn, wl=None):
+        p = self.base.predict(hs, tp, dirn)
+        return p if wl is None else p * np.exp(self.k * np.asarray(wl, float))
+
+    def wl_effect(self, dz: float = 0.5) -> float:
+        return float(100 * (np.exp(self.k * dz) - 1))
+
+    def wl_effect_se(self, dz: float = 0.5) -> float:
+        return float(100 * abs(dz) * self.k_se * np.exp(self.k * dz))
+
+    def to_dict(self):
+        return self.base.to_dict() | {"wl_response": "paired runs", "k_per_m": self.k, "k_se": self.k_se,
+                                      "n_pairs": self.n_pairs, "wl_range": list(self.wl_range),
+                                      "pct_per_0.5m": self.wl_effect(), "pct_per_0.5m_se": self.wl_effect_se()}
+
+
+def level_response(base: Transfer, wl, hs_with, hs_msl) -> LevelResponse:
+    """``k`` in Hs_with / Hs_msl = exp(k * wl) by least squares through the origin (no level,
+    no change), from storms run both ways."""
+    wl, a, b = (np.asarray(v, float) for v in (wl, hs_with, hs_msl))
+    ok = np.isfinite(wl) & (a > 0) & (b > 0)
+    x, y = wl[ok], np.log(a[ok] / b[ok])
+    sxx = float(np.sum(x * x))
+    if len(x) < 3 or sxx <= 0:
+        return LevelResponse(base, 0.0, float("nan"), int(len(x)), ())
+    k = float(np.sum(x * y) / sxx)
+    se = float(np.sqrt(np.sum((y - k * x) ** 2) / (len(x) - 1) / sxx))
+    return LevelResponse(base, k, se, int(len(x)), (float(x.min()), float(x.max())))
