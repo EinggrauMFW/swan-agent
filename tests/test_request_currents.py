@@ -165,6 +165,17 @@ def test_gridded_2d_and_3d_netcdf(tmp_path):
         RQ.build_runs(_req(STORM, currents={"grid": str(nc_small)}), tmp_path / "rsmall")
 
 
+def test_gridded_uneven_spacing_refused(tmp_path):
+    xr = pytest.importorskip("xarray")
+    nc = tmp_path / "uneven.nc"
+    x = np.array([-1000.0, 1000.0, 3000.0, 6000.0, 9000.0, 12000.0, 15000.0])
+    y = -1000.0 + 2000.0 * np.arange(6)
+    xr.Dataset({"u": (("y", "x"), np.zeros((6, 7))), "v": (("y", "x"), np.zeros((6, 7)))},
+               coords={"x": x, "y": y}).to_netcdf(nc)
+    with pytest.raises(RQ.RequestError, match="not uniform"):
+        RQ.build_runs(_req(STATIONARY, currents={"grid": str(nc)}), tmp_path / "r")
+
+
 def test_nest_propagation(tmp_path):
     req = _req(
         STORM,
@@ -217,3 +228,43 @@ def test_swan_runs_with_constant_current(tmp_path):
     tab = parse_table(tmp_path / "run" / "curstat_pts.tab")
     assert np.allclose(tab["VEL_X"], 0.5, atol=1e-2)
     assert np.allclose(tab["VEL_Y"], -0.25, atol=1e-2)
+
+
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable")
+def test_swan_slanting_current_matches_analytic(tmp_path):
+    """SWAN test case A33 (slancur): a current along x that grows from 0 at y=0 to 2 m/s at
+    y=4000 m in deep water, waves from the south. Given here as a request with a gridded
+    netCDF current, so it checks the current file, the east/north component order and the
+    sign. Analytic Hs and direction from the a33curs.ana reference (Ris 1997); the same run
+    with the current reversed is ~8% / 8 deg off, so the check tells the two apart."""
+    xr = pytest.importorskip("xarray")
+    nc = tmp_path / "slancur.nc"
+    xr.Dataset({"u": (("y", "x"), [[0.0, 0.0], [2.0, 2.0]]), "v": (("y", "x"), [[0.0, 0.0], [0.0, 0.0]])},
+               coords={"x": [0.0, 16000.0], "y": [0.0, 4000.0]}).to_netcdf(nc)
+    req = {
+        "name": "slancur",
+        "domain": {"origin": [0, 0], "length": [16000, 4000], "resolution": 200},
+        "bathymetry": {"depth": 10000},
+        # a33curs: Cartesian 120 deg going-to = nautical 150 deg coming-from; narrow spectrum
+        "waves": {"hs": 1.0, "tp": 10, "dir": 150, "spread": 2.5, "gamma": 20, "sides": ["S"]},
+        "currents": {"grid": str(nc)},
+        "physics": "propagation",
+        "spectrum": {"mdc": 72, "flow": 0.07, "fhigh": 0.2, "msc": 11},
+        "transects": [{"name": "LINE1", "start": [8000, 0], "end": [8000, 4000], "n": 100}],
+        "map": False,
+    }
+    from swanagent.pipeline import run_request
+    from swancheck.parsers import parse_table
+    out = run_request(req, tmp_path / "run")
+    assert out.status != "FAIL", out.report_text(True)
+    t = parse_table(tmp_path / "run" / "slancur_line1.tab")
+    y, hs, dr = np.array(t["YP"]), np.array(t["HS"]), np.array(t["DIR"])
+    # analytic (y, Hs, Cartesian dir) at a few points of a33curs.ana
+    ana = np.array([[0.0, 1.000000, 120.000000], [1010.1, 1.010977, 118.960739],
+                    [2020.2, 1.022310, 117.979568], [3030.3, 1.033957, 117.051704],
+                    [3798.0, 1.042994, 116.379555]])
+    hs_m = np.interp(ana[:, 0], y, hs)
+    dir_m = np.interp(ana[:, 0], y, dr)
+    assert np.all(np.abs(hs_m / ana[:, 1] - 1) < 0.02), (hs_m, ana[:, 1])
+    assert np.all(np.abs(dir_m - (270 - ana[:, 2])) < 1.5), (dir_m, 270 - ana[:, 2])
+    assert np.allclose(np.array(t["VEL_X"])[[0, -1]], [0.0, 2.0], atol=0.02)

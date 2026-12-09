@@ -210,6 +210,21 @@ def test_unstructured_hotstart_single_warns():
     assert any("SINGLE" in w and "structured" in w for w in warnings)
 
 
+@pytest.mark.parametrize("init, warns", [
+    ("zero", True),
+    ({"par": {"hs": 1.0, "per": 8.0, "dir": 270, "dd": 2}}, True),
+    ({"hotstart": "first_guess.hot"}, False),
+])
+def test_stationary_initial_warns_unless_hotstart(init, warns):
+    """Manual 4.5.3: a stationary run only uses INITIAL HOTSTART (as a first guess)."""
+    spec = _base_spec(mode={"nonstationary": False, "dim": 2}, compute={})
+    spec["boundary"]["initial"] = init
+    _, warnings = generate(spec)
+    assert any("stationary run" in w for w in warnings) is warns
+    _, warnings = generate(_base_spec(boundary={**_base_spec()["boundary"], "initial": init}))
+    assert not any("stationary run" in w for w in warnings)
+
+
 # ------------------------------------------------------------------ validation errors
 
 @pytest.mark.parametrize(
@@ -308,6 +323,9 @@ def test_swan_hotfile_hotstart_roundtrip(tmp_path):
     leg2 = run_spec(_leg_spec("L2", start="20240101.002000", end="20240101.004000", hotstart="state.hot"),
                     tmp_path / "leg2", input_dir=inp2)
     assert leg2.status != "FAIL", leg2.report_text(True)
+    tab1 = parse_table(tmp_path / "leg1" / "pts.tab")
     tab2 = parse_table(tmp_path / "leg2" / "pts.tab")
     assert len(tab2["HS"]) >= 2
-    assert tab2["HS"][0] > 0.5  # hotstarted non-zero wave state at t=00:20
+    # Leg 2 starts from the hotfile: its first output (t=00:20) is leg 1's last state.
+    # Without INIT HOTSTART it would start near zero (about 0.02 m here).
+    assert tab2["HS"][0] == pytest.approx(tab1["HS"][-1], rel=0.01)

@@ -421,7 +421,15 @@ class Generator:
                 self.warnings.append("no BOUND SHAPE given: SWAN uses JONSWAP 3.3, PEAK, "
                                      "DSPR POWER")
         if "initial" in b and b["initial"] is not None:
-            lines += self._initial(b["initial"])
+            init_lines = self._initial(b["initial"])
+            lines += init_lines
+            # manual 4.5.3: INITIAL is for nonstationary runs; a stationary run only uses
+            # INITIAL HOTSTART (as a first guess). SWAN accepts the others and ignores them.
+            nonstat = bool((self.spec.get("mode") or {}).get("nonstationary")
+                           or (self.spec.get("compute") or {}).get("nonstationary"))
+            if not nonstat and not any(" HOTSTART" in ln for ln in init_lines):
+                self.warnings.append("INITIAL DEFAULT/ZERO/PAR has no effect in a stationary run "
+                                     "(only INITIAL HOTSTART is used there)")
         return [lines] if lines else []
 
     # -- (e) physics --------------------------------------------------------

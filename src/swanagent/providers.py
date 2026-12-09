@@ -636,6 +636,12 @@ class GriddedCurrentFile(Current):
             if len(xs) < 2 or len(ys) < 2:
                 raise ValueError(f"{self.path}: current grid needs at least 2x2 points")
             dx, dy = float(xs[1] - xs[0]), float(ys[1] - ys[0])
+            # INPGRID CURRENT REGULAR takes one spacing per axis: an uneven axis would put
+            # every value but the first ones at the wrong place
+            for ax, step, nm in ((xs, dx, xn), (ys, dy, yn)):
+                if not np.allclose(np.diff(ax), step, rtol=1e-4, atol=0):
+                    raise ValueError(f"{self.path}: {nm} spacing is not uniform; "
+                                     f"regrid the currents onto a regular grid first")
             if xs[0] > ox or xs[-1] < ox + sx or ys[0] > oy or ys[-1] < oy + sy:
                 raise ValueError(f"{self.path} ({xs[0]:g}..{xs[-1]:g}, {ys[0]:g}..{ys[-1]:g}) does not "
                                  f"cover the grid ({ox:g}..{ox + sx:g}, {oy:g}..{oy + sy:g})")
