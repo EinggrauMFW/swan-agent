@@ -251,7 +251,11 @@ def test_swan_hotfile_hotstart_roundtrip(tmp_path):
     from swanagent.pipeline import run_spec
     from swancheck.parsers import parse_table
 
-    if find_swan_exe() is None:
+    try:
+        exe = find_swan_exe()
+    except FileNotFoundError:                 # find_swan_exe raises when there is none
+        exe = None
+    if exe is None:
         pytest.skip("no SWAN executable")
 
     inp = tmp_path / "inputs"
