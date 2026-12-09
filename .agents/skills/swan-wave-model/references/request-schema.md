@@ -96,6 +96,7 @@ vegetation:                                                    # VEGE (+ INPGRID
 mud:                                                           # MUD (+ INPGRID MUDLAYER when spatial; Ng 2000)
   layer: 0.5                                                   # m (or thickness); omit when grid/file/zones set
   rhom: 1300                                                   # kg/m3 (default 1300); viscm: 0.0076 m2/s; optional rhow, viscw
+  # max_fraction: 0.5                                          # cap layer at this x depth at lowest level (null = no cap)
   # spatial (at most one): zones: [{box|polygon, layer|thickness}], grid: path.nc (+ optional var), or file: {...}
 
 ice:                                                           # ICE / INPGRID AICE+HICE + SICE

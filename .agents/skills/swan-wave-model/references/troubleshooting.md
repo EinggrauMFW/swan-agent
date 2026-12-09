@@ -31,10 +31,14 @@ Then invoke helper scripts as `python "$SWAN_ROOT/scripts/compare_tide.py" ...` 
 - **Obstacles on grid lines**: SWAN applies transmission twice along a grid line (`0.2 -> 0.04`); the builder nudges corners a quarter-cell off grid lines.
 - **Diffraction instability**: `diffraction: true` automatically adds smoothing (`DIFFRAC 1 0.2 n 1`) and stationary under-relaxation (`NUM STOPC STAT 50 0.01`). Keep cells `L/10` to `L/5` near breakwater tips.
 - **`SETUP` restrictions**: Works with serial and OpenMP on Cartesian grids only (refused on spherical grids and incompatible with MPI).
+- **Hs = 0 everywhere but SWAN "normal end"**: a `nan` in an input (e.g. a TPAR boundary file) or
+  NaN from the mud model. The report now FAILs this as `no_waves`. Causes fixed in the builder:
+  ERA5 cells without a peak period (shallow seas such as the Java Sea; filled from the mean
+  period) and a mud layer much thicker than the water (capped by `mud.max_fraction`).
 - **Defaults changed in 41.51**: Plain `GEN3` is Westhuysen and `TRIAD` is DCTA (41.41 used Komen + LTA), which explains expected `WARN` diffs against legacy 41.41 reference outputs in Haringvliet benchmarks.
 
 ## Copernicus CDS (`era5-spectra`) Operational Limits
 - Requires `pip install -e ".[spectra]"` and the user's own CDS key in `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc`) or `CDSAPI_KEY`. Never ask for the key in chat and never print `~/.cdsapirc`.
 - CDS `era5-complete` allows **only one queued request per account** and queues for hours (tape archive).
 - Always run `python -m swanagent.fetch era5-spectra ...` in the background; it chunks requests, keeps one job queued, and re-attaches on rerun.
-- Compare parametric vs 2D spectral runs with `python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --param-run RUN_A --spectra-run RUN_B -o out/`.
+- Compare parametric vs 2D spectral runs with `python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --bbox LON0 LAT0 LON1 LAT1 --param-run RUN_A --spectra-run RUN_B -o out/`.

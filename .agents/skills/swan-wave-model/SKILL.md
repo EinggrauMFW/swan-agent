@@ -110,7 +110,10 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   `viscm`, or `zones`/`grid`/`file`), and `ice:` (`aice`, `hice`, `method:
   r19|d15|m18|r21b`, `icewind`, or `grid`/`zones`). All propagate to nests (set
   `false` on a nest to disable) and add `DISVEG`/`NPLANTS`, `DISMUD`, and
-  `AICE`/`HICE`/`DISICE` to tables.
+  `AICE`/`HICE`/`DISICE` to tables. Mangrove polygons: `python -m swanagent.fetch landcover
+  --bbox ... --kind mangrove -o data/mangroves.geojson` (see `examples/demak_mangrove.yaml`).
+  Mangroves only act where the grid is wet: global bathymetry usually has them as land, so
+  check `NPLANTS` on wet cells in the report before claiming a mangrove effect.
 - **Breakwaters, diffraction, setup**:
   - Add `obstacles` (transmission `0..1`, `goda` / `dangremond` with `crest`,
     frequency-dependent `TRANS1D` `{freqs|periods, values|table|file}`, or 2D
@@ -206,7 +209,8 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
 
 ### Data Fetchers
 `python -m swanagent.fetch KIND --bbox LON0 LAT0 LON1 LAT1 [--start T0 --end T1] -o FILE`:
-- Open (no key): `gmrt`, `era5`, `era5-record`, `tide`, `altimetry`, `osm-land`.
+- Open (no key): `gmrt`, `era5`, `era5-record`, `tide`, `altimetry`, `osm-land`,
+  `landcover` (`--kind mangrove`: mangrove polygons for `vegetation.zones`).
 - Copernicus CDS (`era5-spectra`): requires `pip install -e ".[spectra]"` and
   the user's own CDS key in `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc`) or
   `CDSAPI_KEY`. Never ask for the key in chat and never print `~/.cdsapirc`.
