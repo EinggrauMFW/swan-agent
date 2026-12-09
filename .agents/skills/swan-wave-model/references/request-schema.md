@@ -1,0 +1,128 @@
+# Site Request YAML Quick Reference
+
+Minimal, self-contained schema for `python -m swanagent request REQUEST.yaml -o RUNDIR`.
+Every choice the builder makes is printed as an `assumption:` line in `report.txt`.
+
+## Conventions
+- **Directions**: nautical, *coming from*, clockwise from north (0 = N, 90 = E, 180 = S, 270 = W).
+- **Depth**: positive below datum, negative on land.
+- **Durations**: bare numbers are **minutes** (`step: 20` = `20 min`).
+- **Paths**: relative paths resolve from the request YAML's folder.
+- **Names**: `name` and nest `name` must be `<= 16` chars (never bare `OFF`, which YAML parses as `false`).
+
+## Core Keys (Stationary Cartesian)
+
+```yaml
+name: beach1
+domain: {origin: [0, 0], length: [4000, 2000], resolution: 50, angle: 0}
+bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15}, {file: {...}}, {esri: grid.asc}
+water_level: 0.3                                      # optional, m above datum
+waves: {hs: 2.0, tp: 10, dir: 250, spread: 25, gamma: 3.3, sides: auto}
+wind: {speed: 12, dir: 260}                           # optional
+physics: coastal                                      # coastal | ocean | swell | propagation | swangen dict
+points: [{name: P1, x: 2000, y: 1000}]
+transects: [{name: T1, start: [0, 1000], end: [4000, 1000], n: 80}]
+map: true
+spectra: 2d                                           # 2d (default) or 1d
+```
+
+## Spherical (Lon/Lat) Real Sites
+
+```yaml
+coordinates: spherical
+domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution_m: 1000}   # or resolution: 0.01 (deg)
+bathymetry: {esri: {path: data/gmrt.asc, stride: 2}}
+points: [{name: PORT, lon: 106.5400, lat: -6.9885}]                       # lon/lat or x/y
+```
+- Spherical grids are unrotated (`angle` is not supported).
+- `resolution_m` converts metres to degrees at the domain's mid-latitude.
+
+## Time-Varying (Non-Stationary) Runs
+
+```yaml
+time:
+  start: 2024-03-08T00:00      # UTC
+  end: 2024-03-14T00:00
+  step: 20 min                 # default 10 min; 10-20 min typical
+  output: 1 hr                 # points and transects
+  map_output: 6 hr             # keep sparse (>= 3 hr) so maps stay small
+  nest_output: 1 hr            # boundary spectra for nests (default = output)
+  spinup: true                 # stationary run at start time first (default)
+
+wind:
+  era5: data/era5.nc           # or {speed: 12, dir: 260}, {series: wind.csv}, {series: [{time, speed, dir}, ...]}
+waves:
+  era5: data/era5.nc           # or {era5_spectra: data/spec.grib, spacing: 0.25, sides: [S, E, W]}
+  spacing: 0.25                # deg along open boundary sides
+  sides: [S, E, W]             # or sides: auto
+```
+- Series CSVs use columns `time,speed,dir` (wind) and `time,hs,tp,dir[,spread]` (waves), and must cover `[time.start, time.end]`.
+
+## Water Level & Tide
+
+```yaml
+water_level: 0.3                                               # constant (SET LEVEL)
+water_level: {series: tide.csv}                                # CSV columns: time,level
+water_level: {grid: data/tide.nc, var: zeta}                   # time+space netCDF
+water_level: {stofs: htp, file: data/stofs_htp.nc, offset: 0}  # NOAA STOFS-2D-Global (>= 2023)
+```
+- `stofs`: `htp` = astronomical tide (safer default), `cwl` = tide + surge (may carry a ~tens-of-cm sea-level offset), `swl` = surge only.
+
+## Ambient Currents
+
+```yaml
+currents: {u: 0.5, v: 0.0}                                     # constant east/north m/s
+currents: {speed: 0.8, dir: 90}                                # constant m/s, going-towards (deg CW from N)
+currents: {series: currents.csv}                               # CSV columns: time,u,v OR time,speed,dir (going-towards)
+currents: {grid: data/currents.nc, u_var: u, v_var: v}         # 2D static or 3D time-varying netCDF
+```
+- `dir` for currents follows the oceanographic **going-towards** convention (unlike wave/wind directions which are coming-from). Tables automatically gain `VEL` (`VEL_X`, `VEL_Y`) when `currents` is set, and currents propagate to nested grids.
+
+## Breakwaters, Diffraction & Wave Setup
+
+```yaml
+obstacles:
+  - name: south_arm
+    line: [[106.5332, -7.0217], [106.5401, -7.0264]]   # x,y or lon,lat corners
+    transmission: 0.0                                  # 0..1, or goda (+ crest), or dangremond (+ crest, slope, width)
+    reflection: 0.3                                    # 0..1; diffuse: true for RDIFF
+    estimated: true                                    # mark map-traced/guessed geometry or crest
+    note: "OpenStreetMap / estimated crest +3 m"
+diffraction: true                                      # DIFFRAC + smoothing (use on L/10..L/5 harbour grid)
+setup: true                                            # wave setup (Cartesian grids ONLY, not spherical)
+```
+
+## Harbour-Scale Bathymetry Edits
+
+Global grids (GMRT ~60-120 m, GEBCO ~450 m) miss dredged basins, channels, and exact shorelines. On a fine nest:
+
+```yaml
+bathymetry:
+  esri: {path: ../data/gmrt.asc}
+  resample: 0.00003                                    # degrees; interpolate onto finer grid
+  edits:                                               # applied in order; each logged in report.txt
+    - {name: spike, polygon: [[lon, lat], ...], mode: fill}
+    - {name: land, land: ../data/land.geojson, min_depth: 0.5, slope: 0.02}
+    - {name: basin, polygon: [[lon, lat], ...], depth: 3.0}
+    - {name: channel, polygon: [[lon, lat], ...], depth: 5.0, mode: min}
+```
+- Fetch coastline polygons with `python -m swanagent.fetch osm-land --bbox LON0 LAT0 LON1 LAT1 -o land.geojson`.
+
+## Nested Grids & Numerics
+
+```yaml
+nests:
+  - name: harbour
+    domain: {origin: [106.48, -7.05], length: [0.09, 0.08], resolution_m: 150}
+    bathymetry: {...}          # optional; inherits parent bathymetry by default
+    physics: coastal           # optional; inherits parent physics by default
+    diffraction: true          # optional; enable on fine harbour/port grid
+    obstacles: [...]           # optional; inherits crossing top-level obstacles + adds these
+    points: [...]
+    transects: [...]
+    map: true
+    nests: [...]               # nests can be nested (bay -> harbour -> port)
+
+numerics:
+  stat: {mxitst: 50}           # increase stationary iteration cap when accuracy < 99.5%
+```

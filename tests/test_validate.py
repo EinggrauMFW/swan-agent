@@ -1,6 +1,7 @@
 """Altimetry validation: tile naming, sampling, colocation rules, statistics and an end-to-end
 run on a small synthetic lon/lat run with a hand-made altimetry CSV (no network)."""
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -147,5 +148,5 @@ def test_validate_run_figures(lonlat_run):
     pytest.importorskip("matplotlib")
     run, csvp = lonlat_run
     res = V.validate_run(run, obs=csvp)
-    names = sorted(p.rsplit("/", 1)[-1] for p in res["figures"])
+    names = sorted(Path(p).name for p in res["figures"])
     assert names == ["altimetry_passes.png", "altimetry_scatter.png", "altimetry_tracks.png"]

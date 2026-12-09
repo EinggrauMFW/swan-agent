@@ -273,7 +273,78 @@ class Generator:
                           [f"{self.kw('WIND')} {R(wind['speed'])} {R(wind['dir'])}"])
         return groups
 
-    # -- (d) boundary -------------------------------------------------------
+    # -- (d) boundary & initial ---------------------------------------------
+    def _initial(self, init) -> list[str]:
+        """INITIAL command (manual 4.5.3, p. 56): DEFAULT, ZERO, PAR, HOTSTART."""
+        if isinstance(init, str):
+            m = init.lower()
+            if m == "default":
+                return [f"{self.kw('INITIAL')} DEFAULT"]
+            if m == "zero":
+                return [f"{self.kw('INITIAL')} ZERO"]
+            raise SpecError(f"boundary.initial: unknown mode {init!r}; "
+                            f"use default, zero, par, or hotstart")
+        if not isinstance(init, dict):
+            raise SpecError(f"boundary.initial: expected a string or mapping, "
+                            f"got {type(init).__name__}")
+        cmts = comments(init)
+        items = [(k, v) for k, v in init.items() if k != "comment"]
+        if len(items) != 1:
+            raise SpecError("boundary.initial: specify exactly one of "
+                            "default, zero, par, hotstart")
+        raw_mode, val = items[0]
+        if not isinstance(raw_mode, str):
+            raise SpecError(f"boundary.initial: unknown mode {raw_mode!r}; "
+                            f"use default, zero, par, or hotstart")
+        mode = raw_mode.lower()
+        if mode == "default":
+            return cmts + [f"{self.kw('INITIAL')} DEFAULT"]
+        if mode == "zero":
+            return cmts + [f"{self.kw('INITIAL')} ZERO"]
+        if mode == "par":
+            if not isinstance(val, dict):
+                raise SpecError("boundary.initial.par must be a mapping with hs, per, dir, dd")
+            req = ("hs", "per", "dir", "dd")
+            bad = set(val) - set(req)
+            if bad:
+                raise SpecError(f"boundary.initial.par: unknown keys {sorted(bad)}")
+            missing = [k for k in req if k not in val or val[k] is None]
+            if missing:
+                raise SpecError(f"boundary.initial.par: missing required keys {missing}")
+            return cmts + [" ".join([self.kw("INITIAL"), "PAR",
+                                     R(val["hs"]), R(val["per"]),
+                                     R(val["dir"]), R(val["dd"])])]
+        if mode == "hotstart":
+            if isinstance(val, str):
+                if not val.strip():
+                    raise SpecError("boundary.initial.hotstart: file name is required")
+                return cmts + [f"{self.kw('INITIAL')} HOTSTART {FNAME(val)}"]
+            if not isinstance(val, dict):
+                raise SpecError("boundary.initial.hotstart must be a file name or mapping")
+            bad = set(val) - {"file", "multiple", "format"}
+            if bad:
+                raise SpecError(f"boundary.initial.hotstart: unknown keys {sorted(bad)}")
+            fname = val.get("file")
+            if not isinstance(fname, str) or not fname.strip():
+                raise SpecError("boundary.initial.hotstart: file name is required")
+            w = [self.kw("INITIAL"), "HOTSTART"]
+            if "multiple" in val and val["multiple"] is not None:
+                if not isinstance(val["multiple"], bool):
+                    raise SpecError("boundary.initial.hotstart.multiple must be a boolean")
+                if not val["multiple"] and self.grid_type == "unstructured":
+                    self.warnings.append("INIT HOTSTART SINGLE is only meant for structured grids")
+                w.append("MULTIPLE" if val["multiple"] else "SINGLE")
+            w.append(FNAME(fname))
+            if "format" in val and val["format"] is not None:
+                fmt = str(val["format"]).upper()
+                if fmt not in ("FREE", "UNFORMATTED"):
+                    raise SpecError(f"boundary.initial.hotstart.format {val['format']!r} "
+                                    f"must be free or unformatted")
+                w.append(fmt)
+            return cmts + [" ".join(w)]
+        raise SpecError(f"boundary.initial: unknown mode {raw_mode!r}; "
+                        f"use default, zero, par, or hotstart")
+
     def boundary(self):
         b = self.spec.get("boundary")
         if not b:
@@ -286,69 +357,71 @@ class Generator:
                 raise SpecError("boundary.nest and boundary.conditions cannot be combined")
             lines.append(" ".join([self.kw("BOUNDNEST1"), "NEST", FNAME(nest["file"]),
                                    "CLOSED" if nest.get("closed", True) else "OPEN"]))
-            return [lines]
-        sh = b.get("shape")
-        if sh:
-            w = [self.kw("BOUND"), "SHAPE"]
-            s = sh.get("spectrum", "jonswap").lower()
-            if s == "jonswap":
-                w += ["JONSWAP", R(sh.get("gamma", 3.3))]
-            elif s == "pm":
-                w.append("PM")
-            elif s == "gauss":
-                w += ["GAUSS", R(sh["sigfr"])]
-            elif s == "bin":
-                w.append("BIN")
-            elif s == "tma":
-                w += ["TMA", R(sh.get("gamma", 3.3)), R(sh["d"])]
-            else:
-                raise SpecError(f"boundary.shape.spectrum {s!r} unknown")
-            w.append(sh.get("period", "peak").upper())
-            w += ["DSPR", sh.get("dspr", "power").upper()]
-            lines.append(" ".join(w))
-        for c in b.get("conditions", []):
-            lines += comments(c)
-            w = [self.kw("BOUNDSPEC")]
-            if "side" in c:
-                side = c["side"]
-                if isinstance(side, int):
-                    if self.grid_type != "unstructured":
-                        raise SpecError("numeric boundary side is for unstructured grids")
-                    w += ["SIDE", I(side)]
+        else:
+            sh = b.get("shape")
+            if sh:
+                w = [self.kw("BOUND"), "SHAPE"]
+                s = sh.get("spectrum", "jonswap").lower()
+                if s == "jonswap":
+                    w += ["JONSWAP", R(sh.get("gamma", 3.3))]
+                elif s == "pm":
+                    w.append("PM")
+                elif s == "gauss":
+                    w += ["GAUSS", R(sh["sigfr"])]
+                elif s == "bin":
+                    w.append("BIN")
+                elif s == "tma":
+                    w += ["TMA", R(sh.get("gamma", 3.3)), R(sh["d"])]
                 else:
-                    if str(side).upper() not in ("N", "NW", "W", "SW", "S", "SE", "E", "NE",
-                                                 "NORTH", "WEST", "SOUTH", "EAST"):
-                        raise SpecError(f"boundary side {side!r} unknown")
-                    w += ["SIDE", str(side).upper()]
-                w.append(c.get("direction", "ccw").upper())
-            elif "segment" in c:
-                seg = c["segment"]
-                w += ["SEGMENT", "XY"] + [f"{R(x)} {R(y)}" for x, y in seg]
-            else:
-                raise SpecError("boundary condition needs side or segment")
-            if "constant" in c:
-                p = c["constant"]
-                if "file" in p:
-                    w += [self.sub("CONSTANT"), "FILE", FNAME(p["file"])]
-                    if "seq" in p:
-                        w.append(I(p["seq"]))
+                    raise SpecError(f"boundary.shape.spectrum {s!r} unknown")
+                w.append(sh.get("period", "peak").upper())
+                w += ["DSPR", sh.get("dspr", "power").upper()]
+                lines.append(" ".join(w))
+            for c in b.get("conditions", []):
+                lines += comments(c)
+                w = [self.kw("BOUNDSPEC")]
+                if "side" in c:
+                    side = c["side"]
+                    if isinstance(side, int):
+                        if self.grid_type != "unstructured":
+                            raise SpecError("numeric boundary side is for unstructured grids")
+                        w += ["SIDE", I(side)]
+                    else:
+                        if str(side).upper() not in ("N", "NW", "W", "SW", "S", "SE", "E", "NE",
+                                                     "NORTH", "WEST", "SOUTH", "EAST"):
+                            raise SpecError(f"boundary side {side!r} unknown")
+                        w += ["SIDE", str(side).upper()]
+                    w.append(c.get("direction", "ccw").upper())
+                elif "segment" in c:
+                    seg = c["segment"]
+                    w += ["SEGMENT", "XY"] + [f"{R(x)} {R(y)}" for x, y in seg]
                 else:
-                    w += [self.sub("CONSTANT"), "PAR", R(p["hs"]), R(p["per"]), R(p["dir"]), R(p["dd"])]
-            elif "variable" in c and c["variable"] and "file" in c["variable"][0]:
-                # VARIABLE FILE len 'fname' seq ... (TPAR or spectral files per point)
-                w += [self.sub("VARIABLE"), "FILE"]
-                for p in c["variable"]:
-                    w += [R(p["len"]), FNAME(p["file"]), I(p.get("seq", 1))]
-            elif "variable" in c:
-                w += [self.sub("VARIABLE"), "PAR"]
-                for p in c["variable"]:
-                    w += [R(p["len"]), R(p["hs"]), R(p["per"]), R(p["dir"]), R(p["dd"])]
-            else:
-                raise SpecError("boundary condition needs constant or variable")
-            lines.append(" ".join(w))
-        if b.get("conditions") and not sh:
-            self.warnings.append("no BOUND SHAPE given: SWAN uses JONSWAP 3.3, PEAK, "
-                                 "DSPR POWER")
+                    raise SpecError("boundary condition needs side or segment")
+                if "constant" in c:
+                    p = c["constant"]
+                    if "file" in p:
+                        w += [self.sub("CONSTANT"), "FILE", FNAME(p["file"])]
+                        if "seq" in p:
+                            w.append(I(p["seq"]))
+                    else:
+                        w += [self.sub("CONSTANT"), "PAR", R(p["hs"]), R(p["per"]), R(p["dir"]), R(p["dd"])]
+                elif "variable" in c and c["variable"] and "file" in c["variable"][0]:
+                    # VARIABLE FILE len 'fname' seq ... (TPAR or spectral files per point)
+                    w += [self.sub("VARIABLE"), "FILE"]
+                    for p in c["variable"]:
+                        w += [R(p["len"]), FNAME(p["file"]), I(p.get("seq", 1))]
+                elif "variable" in c:
+                    w += [self.sub("VARIABLE"), "PAR"]
+                    for p in c["variable"]:
+                        w += [R(p["len"]), R(p["hs"]), R(p["per"]), R(p["dir"]), R(p["dd"])]
+                else:
+                    raise SpecError("boundary condition needs constant or variable")
+                lines.append(" ".join(w))
+            if b.get("conditions") and not sh:
+                self.warnings.append("no BOUND SHAPE given: SWAN uses JONSWAP 3.3, PEAK, "
+                                     "DSPR POWER")
+        if "initial" in b and b["initial"] is not None:
+            lines += self._initial(b["initial"])
         return [lines] if lines else []
 
     # -- (e) physics --------------------------------------------------------

@@ -1,8 +1,9 @@
-# Long site runs on GitHub Actions
+# Optional: long site runs on GitHub Actions
 
-A real-site run (days of time, a nested grid) takes from half an hour to a few hours.
-`.github/workflows/site-run.yml` runs them on GitHub's runners, so nothing has to stay
-switched on.
+Runs normally happen on your own machine: `swanagent batch runs/requests.txt -o runs/out`
+runs a list of requests in the background and resumes after a stop (README, "Long and many
+runs"). This workflow is an alternative for when your machine cannot stay on:
+`.github/workflows/site-run.yml` runs the same `runs/` folder on GitHub's runners.
 
 ## How to start one
 
@@ -39,8 +40,6 @@ same without `water_level`.
 
 A job may run 6 hours (the workflow stops a run after about 5.5). Public repositories get
 free minutes on standard runners (4 cores, 16 GB); private ones use the account's quota.
-The runners can reach SourceForge, Google Cloud, AWS and gmrt.org, which the Claude
-sandbox cannot.
 
 ## ERA5 2D spectra (needs a CDS key)
 

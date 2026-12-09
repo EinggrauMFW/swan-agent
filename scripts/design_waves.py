@@ -6,11 +6,12 @@
                     --template examples/pelabuhanratu_design.yaml -o runs/
      Extreme values at the offshore ERA5 cell, the storm catalogue (every independent storm
      above the 90th percentile, with peak period and direction), and one SWAN request per
-     selected storm, plus requests.txt / fetch.sh / report.sh for the GitHub site-run
-     workflow (docs/site-runs.md).
-  2. SWAN       push runs/ on a run/<name> branch: one ~5 minute job per storm.
+     selected storm, plus requests.txt / fetch.sh / report.sh (plain command lines).
+  2. SWAN       run the lines of runs/fetch.sh, then `swanagent batch runs/requests.txt -o runs/out`
+                on this machine (a few minutes per storm; rerun the same command to resume).
+                Optional: push runs/ on a run/<name> branch for the GitHub workflow instead.
   3. nearshore  scripts/design_waves.py nearshore runs/ -o runs/results
-     (report.sh does this on GitHub) Storm-peak Hs at every output point from the SWAN
+     (runs/report.sh holds this line) Storm-peak Hs at every output point from the SWAN
      runs, a transfer fit per point (swanagent.transfer), every catalogue storm pushed
      through it, and GEV + GPD design values with intervals that include the fit scatter.
 
@@ -86,10 +87,10 @@ def offshore(a):
     sel = TR.select_storms(hs[pk], tp, dr, a.n_top, a.n_dir, a.n_mid)
     tmpl = yaml.safe_load(open(a.template))
     tmpl_dir = Path(a.template).resolve().parent
-    reqs, fetch = [], ["# ERA5 for every storm window (into data/, which the requests read as ../data)",
-                       f'B="{a.bbox}"']
+    # plain command lines (no shell variables), so they run as they are in PowerShell, cmd or bash
+    reqs, fetch = [], ["# ERA5 for every storm window (into data/, which the requests read as ../data)"]
     if a.gmrt:
-        fetch.append(f"python -m swanagent.fetch gmrt --bbox $B -o data/{Path(a.gmrt).name}")
+        fetch.append(f"python -m swanagent.fetch gmrt --bbox {a.bbox} -o data/{Path(a.gmrt).name}")
     rows = []
     for k, i in enumerate(pk):
         name = f"s{str(t[i])[:13].replace('-', '').replace('T', '')}"       # sYYYYMMDDHH
@@ -110,7 +111,7 @@ def offshore(a):
         f.write_text(f"# storm {k}: ERA5 offshore peak {str(t[i])[:13]} UTC, Hs {hs[i]:.2f} m, "
                      f"Tp {tp[k]:.1f} s, dir {dr[k]:.0f}\n" + yaml.safe_dump(r, sort_keys=False))
         reqs.append(f"{out.as_posix()}/{name}.yaml")
-        fetch.append(f"python -m swanagent.fetch era5 --bbox $B --start {t0} --end {t1} -o data/era5_{name}.nc")
+        fetch.append(f"python -m swanagent.fetch era5 --bbox {a.bbox} --start {t0} --end {t1} -o data/era5_{name}.nc")
     with open(out / "storm_catalogue.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
         w.writeheader(); w.writerows(rows)

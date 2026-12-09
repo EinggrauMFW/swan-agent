@@ -8,6 +8,8 @@
   swanagent spec REQUEST.yaml [-o DIR]               only build the spec + inputs (no run)
   swanagent plot RUNDIR [-o FIGDIR]                  (re)draw the figures of a finished run
   swanagent validate RUNDIR [RUNDIR ...] [--era5 FILE|auto]   score Hs against satellite altimetry
+  swanagent doctor [--fix-dlls]                      check that SWAN runs here (Windows: add its DLLs)
+  swanagent batch runs/requests.txt [-o runs/out]    many requests locally; rerun to resume
 
 Runs draw their figures into RUNDIR/figures when matplotlib is installed
 (pip install "swan-agent[plot]"): Hs maps with direction arrows, point time series,
@@ -74,12 +76,31 @@ def main(argv=None) -> int:
     p.add_argument("--title")
     p.add_argument("--no-plot", action="store_true")
     p.add_argument("--no-nested", action="store_true", help="use only the outer grid")
+    p = sub.add_parser("doctor", help="check that SWAN runs here; --fix-dlls adds missing Windows DLLs")
+    p.add_argument("--fix-dlls", action="store_true", help="Windows: copy the MSYS2 runtime DLLs next to swan.exe")
+    p.add_argument("--threads", type=int)
+    p = sub.add_parser("batch", help="run many requests locally, skipping finished ones (resume)")
+    p.add_argument("requests", nargs="+", help="request YAML files and/or lists of them (e.g. runs/requests.txt)")
+    p.add_argument("-o", "--out", default="runs/out", help="one sub-folder per request (default runs/out)")
+    p.add_argument("--jobs", type=int, default=1, help="runs at the same time (threads are split between them)")
+    p.add_argument("--threads", type=int, help="OMP threads per run (default: all, or cores/jobs)")
+    p.add_argument("--timeout", type=float, default=21600, help="seconds per run (default 6 h)")
+    p.add_argument("--redo", action="store_true", help="rerun finished requests too")
+    p.add_argument("--no-plot", action="store_true")
     p = sub.add_parser("summary"); p.add_argument("rundir"); p.add_argument("-v", "--verbose", action="store_true")
     p = sub.add_parser("spec"); p.add_argument("request"); p.add_argument("-o", "--out", default=".")
 
     a = ap.parse_args(argv)
     from . import pipeline as PL
 
+    if a.cmd == "doctor":
+        from .doctor import doctor
+        return doctor(fix=a.fix_dlls, threads=a.threads)
+    if a.cmd == "batch":
+        from .batch import run_batch
+        st = run_batch(a.requests, a.out, jobs=a.jobs, threads=a.threads, timeout=a.timeout,
+                       redo=a.redo, plot=not a.no_plot)
+        return 1 if any(s.startswith("FAIL") for s in st.values()) else 0
     if a.cmd == "bench":
         from .bench import run_benchmarks
         rows = run_benchmarks(a.out, a.case, omp_threads=a.threads,

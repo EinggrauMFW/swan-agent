@@ -32,7 +32,7 @@ print(to_text(res)); return_level_plot(res, "rl.png")
 ## Offshore to nearshore: storm-event transfer
 
 SWAN for 47 years of hours at the Pelabuhan Ratu nested grid would take about 400 000
-runner-minutes. Instead:
+CPU-minutes. Instead:
 
 1. **Record.** `python -m swanagent.fetch era5-record --bbox ... --start 1979 --end 2025 -o rec/`
    reads hourly ERA5 Hs in a small box straight from the ARCO-ERA5 chunks on Google Cloud
@@ -45,10 +45,14 @@ runner-minutes. Instead:
    direction band has at least two, and 4 moderate ones (`swanagent.transfer.select_storms`).
    Each becomes a request from a template (36 h before the offshore peak to 12 h after,
    ERA5 wind and boundary waves, nested harbour grid) plus `requests.txt`, `fetch.sh` and
-   `report.sh` for the GitHub site-run workflow.
-3. **SWAN.** Push the folder as `runs/` on a `run/<name>` branch (docs/site-runs.md).
-4. **Transfer and nearshore statistics.** `scripts/design_waves.py nearshore runs/` (run by
-   `report.sh`) takes the storm-peak Hs at every output point, fits per point
+   `report.sh` (plain command lines that run in PowerShell, cmd or bash).
+3. **SWAN, on your machine.** Run the lines of `runs/fetch.sh` (ERA5 for each storm window),
+   then `python -m swanagent batch runs/requests.txt -o runs/out`, in the background for a
+   long list (README, "Long and many runs"). Rerunning the same command skips the storms
+   that finished. Optional: push the folder as `runs/` on a `run/<name>` branch for the
+   GitHub site-run workflow instead (docs/site-runs.md).
+4. **Transfer and nearshore statistics.** `scripts/design_waves.py nearshore runs/ -o runs/results`
+   (the line in `report.sh`) takes the storm-peak Hs at every output point, fits per point
    `log Hs_near = a + b log Hs_off + c log Tp + d cos(dir) + e sin(dir)` (fewer terms with
    few storms), reports R2 and leave-one-out scatter, pushes every catalogue storm through
    the fit and runs GEV and GPD on the nearshore storm peaks
@@ -75,9 +79,13 @@ Outputs in `runs/results/`: `offshore_return_levels.png`, `offshore.txt/json`,
   lasts longer counts once.
 - No climate trend: the 1979-2025 climate is assumed stationary.
 
-## Cost on GitHub Actions
+## Run time
 
-Each storm run (2 days, bay grid plus harbour nest) is one job of roughly 5 to 10 minutes
+On a desktop with OpenMP (12 threads) a storm on the bay grid with a harbour nest takes a
+few minutes; the 38 Pelabuhan Ratu storms on the 7 m port grid take about 5 hours.
+`--jobs 2` or `3` often finishes a list sooner than one run at a time on all cores.
+
+Optional, on GitHub Actions: each storm run (2 days, bay grid plus harbour nest) is one job of roughly 5 to 10 minutes
 on a 4-core runner, plus a few minutes of shared set-up. 40 storms are about 300 to 400
 runner-minutes. Standard runners are free for public repositories; on a private
 repository that comes out of the account's monthly quota (2000 minutes on GitHub Free).
