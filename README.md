@@ -112,8 +112,9 @@ bathymetry: {esri: {path: data/gmrt.asc, stride: 2}}   # ESRI ASCII elevation (G
 points: [{name: PORT, lon: 106.535, lat: -6.9997}]     # lon/lat or x/y
 ```
 
-`resolution_m` converts metres to degrees at the domain's mid latitude. Spherical grids
-are unrotated.
+`resolution_m` converts metres to degrees at the domain's mid latitude. Spherical regular
+grids are unrotated (Cartesian regular grids may set `angle`, and `type: curvilinear`
+domains work in either coordinate system).
 
 #### Time-varying (non-stationary) runs
 
@@ -201,6 +202,34 @@ currents: {grid: data/currents.nc, u_var: u, v_var: v}  # 2D static or 3D time-v
 For `currents`, `dir` uses the oceanographic **going-towards** convention (unlike waves and
 wind, which are coming-from).
 
+#### Vegetation, mud and sea ice
+
+```yaml
+vegetation:                              # VEGE (+ INPGRID NPLANTS when spatial)
+  height: 0.8                            # m; or layers: [{height, diameter, nstems, drag}, ...]
+  diameter: 0.01                         # m (or diamtr)
+  nstems: 100                            # integer stems/m2 (or multiplier when gridded; default 1)
+  drag: 1.0                              # Cd; method: suzuki (1, default) or jacobsen (2, single layer)
+  # zones: [{box: [400, 0, 1600, 1000], nstems: 100}]    # or polygon: [[x,y],...] / GeoJSON
+  # grid: data/nplants.nc                # 2D/3D netCDF (optional var); or file: {path, origin, cells, spacing}
+
+mud:                                     # MUD (+ INPGRID MUDLAYER when spatial; Ng 2000)
+  layer: 0.5                             # m (or thickness); omit when using grid/file/zones
+  rhom: 1300                             # kg/m3 (default 1300); viscm: 0.0076 m2/s (default 0.0076)
+  # zones: [...]  or  grid: data/mud.nc  or  file: {...}
+
+ice:                                     # ICE / INPGRID AICE+HICE + SICE
+  aice: 0.8                              # 0..1 (or {grid: ..., var: ...} or {file: {...}})
+  hice: 0.5                              # m (required for d15/m18/r21b; optional for r19)
+  method: d15                            # r19 (default Meylan 2014) | d15 | m18 | r21b
+  # chf: 0.1  (d15/m18/r21b), npf: 4.5 (r21b), coeffs: [c0..c6] (r19), icewind: 0|1
+  # or grid: data/seaice.nc  or  zones: [{box: [...], aice: 0.8, hice: 0.5}]
+```
+
+Top-level `vegetation`, `mud`, and `ice` propagate to nested grids (or a nest can override
+them, or pass `false` to disable). Tables automatically gain `DISVEG` (`+ NPLANTS` when
+gridded), `DISMUD`, and `AICE` / `HICE` / `DISICE`.
+
 #### Breakwaters, diffraction and wave setup
 
 ```yaml
@@ -210,7 +239,9 @@ obstacles:                               # lines that block, pass or reflect wav
     transmission: 0.0                    # share of Hs let through (default 0 = blocks all);
                                          # or: transmission: goda, crest: 2.5 (crest m above datum)
                                          # or: transmission: dangremond, crest: 2.5, slope: 30, width: 5
-    reflection: 0.3                      # share of Hs reflected (default 0); diffuse: true for RDIFF
+                                         # or TRANS1D: {freqs|periods: [...], values: [...]} / {file: kt.csv} / [k0..kmsc]
+                                         # or TRANS2D: {dirs: [...], freqs|periods: [...], values: [[...]]} / {file: kt2d.csv}
+    reflection: 0.3                      # share of Hs reflected (default 0; Kr^2 + max(Kt)^2 <= 1); diffuse: true for RDIFF
     estimated: true                      # position not surveyed: marked in the report and dashed on maps
     note: "OpenStreetMap way 705330571"
 diffraction: true                        # DIFFRAC, with smoothing; or a dict {idiffr, smpar, smnum, cgmod}
@@ -232,7 +263,8 @@ serial in our test) but not with MPI.
 
 The checker reports Hs on both sides of every obstacle (`obstacle:<name>`, WARN when the line
 has no visible effect, which happens when it misses the wet grid lines) and the setup range
-(`setup:<table>`). Maps draw the obstacles; `obstacles_zoom.png` is a close-up around them
+(`setup:<table>`). Maps draw the obstacles; `obstacles_zoom.png` is a close-up around them,
+`obstacles_transmission.png` plots `TRANS1D`/`TRANS2D` $K_t(f, \theta)$ curves/heatmaps when used,
 and `setup_map.png` maps the setup. Nests can hold their own `nests` (bay, harbour, port).
 `scripts/compare_obstacles.py` compares runs with and without the obstacles.
 
@@ -275,13 +307,19 @@ nests:
     map: true
 ```
 
-The main (coarse) run writes 2D spectra along each nest's outline (`NGRID` + `NESTOUT`);
-each nested run then reads them on all four sides (`BOUN NEST`), with the same wind, times
-and physics. Nests must lie inside the main grid, be unrotated, and have cells no larger
-than the main grid's. After each nested run the agent compares Hs on the nest's outer ring
-with the coarse run's map at the same times (`nest_boundary` check; WARN above a 10% median
-difference). The report has one section per run; the overall status is the worst of them.
-Example: `examples/storm_nested.yaml` (12-hour synthetic storm, about 2 minutes).
+For regular grids and rectangular-bounded curvilinear nests on a regular parent, the coarse run
+writes 2D spectra along each nest's outline (`NGRID` + `NESTOUT`); for curved/warped curvilinear
+nests (`type: curvilinear` with `corners`, `x`/`y`, or external `.grd` files) or curvilinear
+parents, it writes 2D spectra around the nest perimeter (`POINTS` + `SPECOUT`). Each nested
+run reads those spectra (`BOUN NEST`) with the same wind, times, water levels, currents, and
+physics. Cartesian domains and nests may be rotated (`angle`), and curvilinear domains accept
+`file`/`read` (SWAN `READGRID COOR`), inline `x`/`y`, 4 `corners` (`[SW, SE, NE, NW]`), or
+`origin`/`length` with `stretch: [rx, ry]`. Nests must lie inside the parent grid and have
+cells no larger than the parent's. After each nested run the agent compares Hs on the nest's
+outer ring with the coarse run's map at the same times (`nest_boundary` check via
+`swancheck.checks.nest_consistency`, handling unrotated, rotated, and curvilinear grids; WARN
+above a 10% median difference). The report has one section per run; the overall status is the
+worst of them. Example: `examples/storm_nested.yaml` (12-hour synthetic storm, about 2 minutes).
 
 ### Figures
 
@@ -304,7 +342,11 @@ into `RUNDIR/figures` (nested runs into their own sub-folder) and lists them in 
 | `transect_<name>_time.png` | `transects`, `time` | Hs along the line against time |
 | `bench_analytic.png`, `bench_measured.png` | benchmark run | SWAN vs analytical solution; SWAN vs buoys with 1:1 line, bias, RMSE, scatter index |
 
-"Peak time" is the map (or point) output time with the highest mean Hs.
+"Peak time" is the map (or point) output time with the highest mean Hs. Map figures
+(`hs_map_peak.png`, `hs_map_max.png`, `hs_map_nested.png`, `hs_animation.gif`, `hs_3d.png`)
+render unrotated regular grids, rotated regular grids, curvilinear `COMPGRID` outputs, and
+unstructured triangular meshes (`fort.14`, Triangle `.node`/`.ele`, Easymesh `.n`/`.e`,
+`BLOCK ... .mat`, or nodal tables via Delaunay fallback with spatially thinned arrows).
 
 #### Check against satellite altimetry
 
@@ -417,9 +459,9 @@ defaults; they are within 25% of the buoy measurements.
 
 ## Not covered yet
 
-Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent obstacle transmission (TRANS1D/2D);
-rotated or curvilinear nests; plots of unstructured-mesh maps. A swangen spec (`swanagent run`) can still reach SWAN
-features the request format leaves out (including `INITIAL` / `HOTSTART`, 1D mode, curvilinear/unstructured grids, and alternate `GEN`/`FRICTION` formulations).
+Wave setup on lon/lat grids;
+creating unstructured meshes in the request format. A swangen spec (`swanagent run`) or raw `.swn` (`swanagent swn`) can still reach SWAN
+features the request format leaves out (including `INITIAL` / `HOTSTART`, 1D mode, unstructured computational meshes, and alternate `GEN`/`FRICTION` formulations), and `swanagent plot` plots unstructured outputs automatically.
 
 ## Licence
 

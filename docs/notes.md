@@ -54,6 +54,17 @@ Model behaviour (all found in tests; the builder works around each one):
   plus a tide series works.
 - One stationary start of a design storm (s2014082402) only reached 52% of points converged;
   its nest was not run. Check `accuracy` in the report for stationary spin-ups.
+- **`VEGETATION` requires integer `iveg` and integer `nstems`.** SWAN 41.51 raises
+  `Wrong type of data` if `iveg` (`1` Suzuki, `2` Jacobsen) is omitted before floats or if
+  `nstems` is formatted with a decimal point (`100.`); `iveg=2` is single-layer only.
+- **`MUD` reads `[layer]` as its first positional number.** When using `INPGRID MUDLAYER`,
+  writing `MUD 1300. 0.0076` silently sets `layer=1300` and `rhom=0.0076`; `swangen` uses
+  `MUD` alone or keyworded `MUD RHOM ... VISCM ...` when `layer` comes from an input grid.
+- **`ICE` vs `SICE`:** `ICE [aice] [hice]` belongs in input block `(c)` (with `WIND`) and
+  requires both numbers even for `SICE R19` (`swangen` fills `0.` for the unused/gridded
+  component). `SICE` belongs in physics block `(e)`, and partial `R19` coefficients leave
+  SWAN's default `c4=0.023` active unless all 7 coefficients are written (`swangen` pads
+  unspecified `R19` slots with `0.`). `SET ... ICEWIND` must come after `NAUTICAL`/`CARTESIAN`.
 
 Request / YAML gotchas:
 
@@ -148,13 +159,11 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 
 ## 5. Open work and known gaps
 
-- **Vegetation, mud, ice**: not in the request format or swangen.
-- **Rotated or curvilinear nests**, and plots of unstructured-mesh maps.
+- **Unstructured-mesh creation in request YAML**: `swanagent plot` renders unstructured
+  maps directly, while creating unstructured meshes remains a `swangen` / `swanagent swn` workflow.
 - **Wave setup on lon/lat grids** (SWAN does not allow it).
-- **Frequency-dependent obstacle transmission** (`TRANS1D/2D`).
 - **Port-grid design storm runs** at the fishing port, and real breakwater crest levels.
 - **Measured validation nearshore**: no buoy at Pelabuhan Ratu; only altimetry offshore.
-- swangen can read vegetation and ice input grids but writes no vegetation, mud or ice physics commands.
 - Optional: compare ERA5 2D spectra against parametric (TPAR) boundaries at the nests.
 
 When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
@@ -248,3 +257,36 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
     `bottleneck` package: 3 tests failed on CI and on a clean install. Now plain numpy.
   - GEBCO on a Cartesian (metres) request now says "set coordinates: spherical" instead of
     a confusing "does not cover the domain".
+- **2026-12-09 (Antigravity — vegetation, mud & sea ice physics)**:
+  - Added `ICE` (block c), `VEGETATION`, `MUD`, `SICE` (block e), `INPGRID`/`READINP MUDLAYER`, `SET ... ICEWIND`, and `TABLE`/`BLOCK` wrapping at 180 chars to `src/swangen/keywords.py` and `src/swangen/generator.py` (verifying SWAN 41.51AB integer `iveg`/`nstems`, keyworded `MUD` with `MUDLAYER`, two-arg `ICE`, and 7-coeff `SICE R19` padding).
+  - Added table header aliases (`SVEG`->`DISVEG`, `SMUD`->`DISMUD`, `SICE`->`DISICE`, `NPLANT`->`NPLANTS`) in `src/swancheck/parsers.py`.
+  - Added reusable `ScalarGridFile`, `GriddedScalarFile` (2D static & 3D time-varying netCDF), and `ZoneScalarField` (box/polygon) in `src/swanagent/providers.py`, and wired top-level + per-nest `vegetation`, `mud`, and `ice` blocks (with nest propagation/override, `resolve_paths`, and automatic `DISVEG`/`NPLANTS`/`DISMUD`/`AICE`/`HICE`/`DISICE` table outputs) in `src/swanagent/request.py`.
+  - Added unit and live SWAN 41.51 smoke tests in `tests/test_swangen_veg_mud_ice.py` and `tests/test_request_veg_mud_ice.py`.
+  - Updated `README.md`, `docs/cheatsheet.md`, `docs/notes.md`, and `.agents/skills/swan-wave-model/` (`SKILL.md`, `references/request-schema.md`, `references/manual-swan.md`).
+- **2026-12-09 (Antigravity — OBSTACLE TRANS1D / TRANS2D)**:
+  - Verified SWAN 41.51AB `OBSTACLE TRANS1D` and `TRANS2D` grammar (`TRANS1D|TRANS2D` before `REFL` before `FREEBOARD` before `LINE`, `REFL` requires `CIRCLE`, `Kr^2 + max(Kt)^2 <= 1`, `FREEBOARD` emits a warning with non-constant transmission, `SECTOR` uses `mdc + 1` direction rows while `CIRCLE` uses `mdc`, `TRANS2D` row `j` follows SWAN's internal `cdir` order converted via `180 + nor - cdir` for `NAUTICAL`, omitted `msc` uses `NINT(log(fhigh/flow)/log(1.1))`).
+  - Added `spectral_grid_bins`, `resolve_obstacle_transmission`, validation, and `<= 160`-char `&` line wrapping in `src/swangen/generator.py`.
+  - Wired `TRANS1D`/`TRANS2D` (direct lists/matrices, `{freqs|periods, values|coefs|kt|table}`, `{dirs, freqs|periods, values}`, and 1D/2D CSV files with `resolve_paths` and off-nest grid skip before spectral bin validation) into `obstacles:` in `src/swanagent/request.py`, preserving constant/Goda/d'Angremond modes and quarter-cell nudging.
+  - Updated `src/swancheck/parsers.py` (`cgrid`, `nautical`, `nor`, `trans_mode`, `trans_values`), `src/swancheck/checks.py` (obstacle range reporting and `max(Kt)` `no_effect` threshold), `src/swancheck/coastal.py` (`transmitted_hs_1d`, `transmitted_hs_2d`), and `src/swanagent/plots.py` (`plot_obstacle_transmission` writing `obstacles_transmission.png` in `plot_run`).
+  - Added 11 unit and live SWAN 41.51 verification tests in `tests/test_obstacles_trans.py`, and updated `README.md`, `docs/cheatsheet.md`, `docs/coastal.md`, `docs/notes.md`, and `.agents/skills/swan-wave-model/` (`SKILL.md`, `references/request-schema.md`, `references/manual-swan.md`).
+- **2026-12-09 (Antigravity — rotated/curvilinear nests & unstructured map plotting)**:
+  - Verified against live SWAN 41.51AB: rotated regular nests work natively via `NGRID`/`NESTOUT`; warped curvilinear nests fail silently on `NGRID` (`Hs = 0` on warped boundary edges) and require perimeter `POINTS` + `SPECOUT` -> `BOUN NEST ... CLOSED`; top-level curvilinear grids reject `BOUN SIDE` and must use `BOUN SEGMENT XY`.
+  - Extended `src/swangen/generator.py` (`CGRID CURVILINEAR [EXCEPTION]`, `READGRID COORDINATES [nhedvec]`, `INPGRID ... CURVILINEAR`, `_wrap_cmd` on long `BOUNDSPEC SEGMENT XY`) and `src/swanagent/providers.py` (`Grid` geometry helpers, `CurvilinearGrid`, `read_curvilinear_coords` with `idla` 1..6, `side_boundary_samples`; fixed `_GriddedBathy.field()` to use `coords_2d()`, `_cover_box` using `bbox()`, `ERA5BoundaryTPAR`, `ERA5SpectraBoundary`).
+  - Removed the `angle == 0` nesting restriction in `src/swanagent/request.py` for Cartesian grids and added `type: curvilinear` domains/nests (`file`/`read`, inline `x`/`y`, 4 `corners`, `stretch`), rotated/curvilinear `_point_in`, `_inside`, `_too_coarse`, `resolve_paths`, `COMPGRID` map tables, and auto `NGRID`+`NESTOUT` vs `POINTS`+`SPECOUT` routing in `build_runs`.
+  - Added `SwnInput.cgrid` / `readgrid` / `blocks` parsing in `src/swancheck/parsers.py`; implemented pure-NumPy `nest_consistency` (rotated regular bilinear + curvilinear quad-split barycentric interpolation + `parent_dir` check in `check_run`) in `src/swancheck/checks.py` and delegated `swanagent.pipeline.nest_consistency` to it.
+  - Updated `src/swanagent/plots.py` to load and plot rotated `FRAME`, curvilinear `COMPGRID`, and unstructured triangular meshes (`fort.14`, Triangle `.node`/`.ele`, Easymesh `.n`/`.e`, `.mat`, or nodal tables via Delaunay fallback) with `tripcolor`/`tricontourf`, spatially binned direction arrows (`_arrow_samples`), rotated/polyline nest overlays, animation (`hs_animation.gif`), obstacles zoom, and 3D seabed plots (`plot_trisurf`).
+  - Added synthetic + live SWAN tests in `tests/test_nonstat_nesting.py` and `tests/test_plots.py`, and updated `README.md`, `docs/cheatsheet.md`, `docs/notes.md`, `.agents/skills/swan-wave-model/references/request-schema.md`, and `SKILL.md`.
+- **2026-12-09 (Claude — review of PRs 26, 27, 28)**:
+  - All three branched from before PRs 20-25, so they failed CI on the old HOTSTART test
+    (fixed on main) and conflicted with main and with each other. Merged in order 26, 27, 28
+    on `review/prs-26-28`; conflicts were docs plus `request.py`, `generator.py` and
+    `swancheck/parsers.py` (kept both sides: veg/mud/ice + TRANS1D/2D + curvilinear output,
+    WW3 `notes` and `FileNotFoundError` handling, `SET NOR/NAUT` parsing).
+  - Checked against the 41.51 manual: `VEGETATION [iveg] <height diamtr nstems drag>`, `MUD`,
+    `SICE R19|D15|M18|R21B`, `ICE [aice] [hice]`, `SET .. [icewind]`, `OBSTACLE TRANS1D|TRANS2D`
+    (msc+1 values; one row per direction). Named data without `=` (e.g. `MUD VISCM 0.05`) is
+    accepted by SWAN 41.51: same dissipation as the positional form in a live run.
+  - Known gap, not from these PRs: with a rotated domain the automatic side choice opens only
+    sides facing within 90 deg of the mean direction, so a wave nearly parallel to a side loses
+    directional spread energy (angle 30, dir 250: Hs 1.90 vs 2.00 unrotated). List `sides`
+    explicitly for rotated grids until that is fixed.

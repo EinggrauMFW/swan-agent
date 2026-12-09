@@ -30,6 +30,7 @@ class Grid:
     mx: int          # cells in x
     my: int          # cells in y
     angle: float = 0.0
+    is_curvilinear: bool = field(default=False, init=False, repr=False)
 
     @property
     def dx(self) -> float:
@@ -42,6 +43,302 @@ class Grid:
     def axes(self):
         return (self.x0 + self.dx * np.arange(self.mx + 1),
                 self.y0 + self.dy * np.arange(self.my + 1))
+
+    def coords_2d(self) -> tuple[np.ndarray, np.ndarray]:
+        """2D vertex coordinates (X, Y) of shape (my+1, mx+1), rows south->north."""
+        u = self.dx * np.arange(self.mx + 1)
+        v = self.dy * np.arange(self.my + 1)
+        U, V = np.meshgrid(u, v)
+        if not self.angle:
+            return self.x0 + U, self.y0 + V
+        a = math.radians(self.angle)
+        ca, sa = math.cos(a), math.sin(a)
+        return self.x0 + U * ca - V * sa, self.y0 + U * sa + V * ca
+
+    def corners(self) -> tuple[tuple[float, float], ...]:
+        """Counter-clockwise 4 corner vertices: SW, SE, NE, NW."""
+        a = math.radians(self.angle)
+        ca, sa = math.cos(a), math.sin(a)
+        return tuple(
+            (self.x0 + u * ca - v * sa, self.y0 + u * sa + v * ca)
+            for u, v in ((0.0, 0.0), (self.lx, 0.0), (self.lx, self.ly), (0.0, self.ly))
+        )
+
+    def bbox(self) -> tuple[float, float, float, float]:
+        """Axis-aligned (xmin, ymin, xmax, ymax) bounding box."""
+        cs = self.corners()
+        xs = [c[0] for c in cs]
+        ys = [c[1] for c in cs]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    def center(self) -> tuple[float, float]:
+        a = math.radians(self.angle)
+        hx, hy = self.lx / 2.0, self.ly / 2.0
+        return (self.x0 + hx * math.cos(a) - hy * math.sin(a),
+                self.y0 + hx * math.sin(a) + hy * math.cos(a))
+
+    def to_local(self, x, y):
+        """Transform world (x, y) into local (u, v) along the grid's rotated axes."""
+        a = math.radians(self.angle)
+        ca, sa = math.cos(a), math.sin(a)
+        is_scalar = np.ndim(x) == 0 and np.ndim(y) == 0
+        dx = float(x) - self.x0 if is_scalar else np.asarray(x, float) - self.x0
+        dy = float(y) - self.y0 if is_scalar else np.asarray(y, float) - self.y0
+        return dx * ca + dy * sa, -dx * sa + dy * ca
+
+    def side_polyline(self, side: str) -> list[tuple[float, float]]:
+        """Counter-clockwise polyline along a grid side ('S', 'E', 'N', 'W')."""
+        c = self.corners()   # SW, SE, NE, NW
+        edges = {"S": [c[0], c[1]], "E": [c[1], c[2]], "N": [c[2], c[3]], "W": [c[3], c[0]]}
+        return edges[side.upper()]
+
+    def min_cell_size(self) -> tuple[float, float]:
+        return self.dx, self.dy
+
+
+@dataclass
+class CurvilinearGrid:
+    """Curvilinear structured grid in the run's coordinate system (mx x my cells).
+
+    ``X`` and ``Y`` have shape (my + 1, mx + 1) indexed ``[j, i]`` from SW (0, 0)
+    to NE (my, mx).
+    """
+    X: np.ndarray
+    Y: np.ndarray
+    file: str | None = None
+    fac: float = 1.0
+    idla: int = 3
+    nhedf: int = 0
+    nhedvec: int = 0
+    exception: tuple[float, float] | float | None = None
+    is_curvilinear: bool = field(default=True, init=False, repr=False)
+
+    def __post_init__(self):
+        self.X = np.asarray(self.X, float)
+        self.Y = np.asarray(self.Y, float)
+        if self.X.ndim != 2 or self.X.shape != self.Y.shape or self.X.shape[0] < 2 or self.X.shape[1] < 2:
+            raise ValueError(f"curvilinear coordinates must be 2D arrays of matching shape (>=2x2), "
+                             f"got {self.X.shape} and {self.Y.shape}")
+        if self.exception is not None:
+            if isinstance(self.exception, (list, tuple)):
+                ex, ey = float(self.exception[0]), float(self.exception[1])
+                mask = ((np.abs(self.X - ex) < 1e-6 * max(1.0, abs(ex)))
+                        & (np.abs(self.Y - ey) < 1e-6 * max(1.0, abs(ey))))
+            else:
+                ev = float(self.exception)
+                mask = ((np.abs(self.X - ev) < 1e-6 * max(1.0, abs(ev)))
+                        | (np.abs(self.Y - ev) < 1e-6 * max(1.0, abs(ev))))
+            if np.any(mask):
+                self.X = np.where(mask, np.nan, self.X)
+                self.Y = np.where(mask, np.nan, self.Y)
+
+    @property
+    def mx(self) -> int:
+        return self.X.shape[1] - 1
+
+    @property
+    def my(self) -> int:
+        return self.X.shape[0] - 1
+
+    @property
+    def x0(self) -> float:
+        return float(np.nanmin(self.X))
+
+    @property
+    def y0(self) -> float:
+        return float(np.nanmin(self.Y))
+
+    @property
+    def lx(self) -> float:
+        return float(np.nanmax(self.X) - np.nanmin(self.X))
+
+    @property
+    def ly(self) -> float:
+        return float(np.nanmax(self.Y) - np.nanmin(self.Y))
+
+    @property
+    def angle(self) -> float:
+        return 0.0
+
+    @property
+    def dx(self) -> float:
+        dx_i = np.hypot(np.diff(self.X, axis=1), np.diff(self.Y, axis=1))
+        return float(np.nanmedian(dx_i))
+
+    @property
+    def dy(self) -> float:
+        dy_j = np.hypot(np.diff(self.X, axis=0), np.diff(self.Y, axis=0))
+        return float(np.nanmedian(dy_j))
+
+    def min_cell_size(self) -> tuple[float, float]:
+        dx_i = np.hypot(np.diff(self.X, axis=1), np.diff(self.Y, axis=1))
+        dy_j = np.hypot(np.diff(self.X, axis=0), np.diff(self.Y, axis=0))
+        return float(np.nanmin(dx_i)), float(np.nanmin(dy_j))
+
+    def coords_2d(self) -> tuple[np.ndarray, np.ndarray]:
+        return self.X, self.Y
+
+    def corners(self) -> tuple[tuple[float, float], ...]:
+        """SW (0,0), SE (0,mx), NE (my,mx), NW (my,0) vertices."""
+        return (
+            (float(self.X[0, 0]), float(self.Y[0, 0])),
+            (float(self.X[0, -1]), float(self.Y[0, -1])),
+            (float(self.X[-1, -1]), float(self.Y[-1, -1])),
+            (float(self.X[-1, 0]), float(self.Y[-1, 0])),
+        )
+
+    def bbox(self) -> tuple[float, float, float, float]:
+        return (float(np.nanmin(self.X)), float(np.nanmin(self.Y)),
+                float(np.nanmax(self.X)), float(np.nanmax(self.Y)))
+
+    def center(self) -> tuple[float, float]:
+        return float(np.nanmean(self.X)), float(np.nanmean(self.Y))
+
+    def boundary_points(self) -> list[tuple[float, float]]:
+        """Ordered counter-clockwise perimeter vertices (without closing repeat)."""
+        pts: list[tuple[float, float]] = []
+        for i in range(self.mx + 1):
+            pts.append((float(self.X[0, i]), float(self.Y[0, i])))
+        for j in range(1, self.my + 1):
+            pts.append((float(self.X[j, -1]), float(self.Y[j, -1])))
+        for i in range(self.mx - 1, -1, -1):
+            pts.append((float(self.X[-1, i]), float(self.Y[-1, i])))
+        for j in range(self.my - 1, 0, -1):
+            pts.append((float(self.X[j, 0]), float(self.Y[j, 0])))
+        return [(x, y) for x, y in pts if math.isfinite(x) and math.isfinite(y)]
+
+    def side_polyline(self, side: str, n_seg: int | None = None) -> list[tuple[float, float]]:
+        """Counter-clockwise polyline along one outer boundary side ('S', 'E', 'N', 'W')."""
+        s = side.upper()
+        if s == "S":
+            xs, ys = self.X[0, :], self.Y[0, :]
+        elif s == "E":
+            xs, ys = self.X[:, -1], self.Y[:, -1]
+        elif s == "N":
+            xs, ys = self.X[-1, ::-1], self.Y[-1, ::-1]
+        elif s == "W":
+            xs, ys = self.X[::-1, 0], self.Y[::-1, 0]
+        else:
+            raise ValueError(f"curvilinear boundary supports S/E/N/W, not {side!r}")
+        pts = [(float(x), float(y)) for x, y in zip(xs, ys) if math.isfinite(x) and math.isfinite(y)]
+        if n_seg is not None and len(pts) > n_seg + 1 and n_seg >= 1:
+            idx = np.unique(np.round(np.linspace(0, len(pts) - 1, n_seg + 1)).astype(int))
+            pts = [pts[int(k)] for k in idx]
+        return pts
+
+    def rectangular_bounds(self, tol: float = 1e-6) -> tuple[float, float, float, float, float] | None:
+        """Return ``(x0, y0, angle_deg, lx, ly)`` if the perimeter forms an exact
+        (possibly rotated) rectangle with CCW axes; otherwise ``None``."""
+        if not (np.all(np.isfinite(self.X)) and np.all(np.isfinite(self.Y))):
+            return None
+        p00 = np.array([self.X[0, 0], self.Y[0, 0]], float)
+        p10 = np.array([self.X[0, -1], self.Y[0, -1]], float)
+        p01 = np.array([self.X[-1, 0], self.Y[-1, 0]], float)
+        vx, vy = p10 - p00, p01 - p00
+        lx = float(np.hypot(vx[0], vx[1]))
+        ly = float(np.hypot(vy[0], vy[1]))
+        if lx <= 0 or ly <= 0:
+            return None
+        ex, ey = vx / lx, vy / ly
+        if abs(float(np.dot(ex, ey))) > 1e-4 or float(ex[0] * ey[1] - ex[1] * ey[0]) <= 0:
+            return None
+        ang = math.degrees(math.atan2(ex[1], ex[0]))
+        eps = tol * max(lx, ly)
+        for xs, ys, u_target, v_target in (
+            (self.X[0, :], self.Y[0, :], None, 0.0),
+            (self.X[-1, :], self.Y[-1, :], None, ly),
+            (self.X[:, 0], self.Y[:, 0], 0.0, None),
+            (self.X[:, -1], self.Y[:, -1], lx, None),
+        ):
+            dx, dy = xs - p00[0], ys - p00[1]
+            u = dx * ex[0] + dy * ex[1]
+            v = dx * ey[0] + dy * ey[1]
+            if u_target is not None and np.max(np.abs(u - u_target)) > eps:
+                return None
+            if v_target is not None and np.max(np.abs(v - v_target)) > eps:
+                return None
+            if float(np.min(u)) < -eps or float(np.max(u)) > lx + eps:
+                return None
+            if float(np.min(v)) < -eps or float(np.max(v)) > ly + eps:
+                return None
+        return (round(float(p00[0]), 9), round(float(p00[1]), 9),
+                round(float(ang), 9), round(float(lx), 9), round(float(ly), 9))
+
+    def write_coords(self, folder: Path, stem: str) -> dict:
+        """Write curvilinear coordinates (idla 3, free format) into ``folder`` and return ``grid.read``."""
+        if self.file is not None:
+            src = Path(self.file)
+            if src.exists() and len(src.name) <= 36:
+                dst = Path(folder) / src.name
+                if src.resolve() != dst.resolve():
+                    dst.write_bytes(src.read_bytes())
+                rd = {"fac": self.fac, "file": src.name, "idla": self.idla,
+                      "nhedf": self.nhedf, "format": "free"}
+                if self.nhedvec:
+                    rd["nhedvec"] = self.nhedvec
+                return rd
+        fname = f"{stem}.grd"
+        exc = (self.exception[0] if isinstance(self.exception, (list, tuple))
+               else (self.exception if self.exception is not None else -999.0))
+        ey = self.exception[1] if isinstance(self.exception, (list, tuple)) else exc
+        X = np.where(np.isfinite(self.X), self.X, exc)
+        Y = np.where(np.isfinite(self.Y), self.Y, ey)
+        with open(Path(folder) / fname, "w") as f:
+            for row in X:
+                f.write(" ".join(f"{v:.6f}" for v in row) + "\n")
+            for row in Y:
+                f.write(" ".join(f"{v:.6f}" for v in row) + "\n")
+        return {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "format": "free"}
+
+
+def read_curvilinear_coords(
+    path: str | Path,
+    cells: tuple[int, int],
+    fac: float = 1.0,
+    idla: int = 1,
+    nhedf: int = 0,
+    nhedvec: int = 0,
+    exception: float | tuple[float, float] | list[float] | None = None,
+) -> CurvilinearGrid:
+    """Read SWAN curvilinear coordinates file (all X then all Y values)."""
+    mx, my = int(cells[0]), int(cells[1])
+    if mx < 1 or my < 1:
+        raise ValueError(f"curvilinear cells must be >= 1 in both directions, got {(mx, my)}")
+    npts = (mx + 1) * (my + 1)
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"curvilinear grid file not found: {p}")
+    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    idx = int(nhedf)
+
+    def _read_comp() -> np.ndarray:
+        nonlocal idx
+        idx += int(nhedvec)
+        vals: list[float] = []
+        while idx < len(lines) and len(vals) < npts:
+            toks = lines[idx].replace(",", " ").split()
+            idx += 1
+            for tok in toks:
+                if tok == "/":
+                    break
+                vals.append(float(tok.replace("D", "E").replace("d", "e")))
+                if len(vals) == npts:
+                    break
+        if len(vals) < npts:
+            raise ValueError(f"{p}: expected {npts} coordinates per component (cells=({mx}, {my})), got {len(vals)}")
+        arr = np.array(vals[:npts], float) * float(fac)
+        if idla in (1, 2):
+            return arr.reshape(my + 1, mx + 1)[::-1, :]
+        if idla in (3, 4):
+            return arr.reshape(my + 1, mx + 1)
+        if idla in (5, 6):
+            return arr.reshape(mx + 1, my + 1).T
+        raise ValueError(f"unsupported idla={idla}; expected 1..6")
+
+    X = _read_comp()
+    Y = _read_comp()
+    return CurvilinearGrid(X=X, Y=Y, file=str(p), fac=float(fac), idla=int(idla),
+                           nhedf=int(nhedf), nhedvec=int(nhedvec), exception=exception)
 
 
 # ---------------------------------------------------------------- bathymetry
@@ -56,19 +353,24 @@ class Bathymetry:
 
 class _GriddedBathy(Bathymetry):
     def field(self, grid: Grid) -> np.ndarray:            # shape (my+1, mx+1), rows south->north
-        xs, ys = grid.axes()
-        X, Y = np.meshgrid(xs, ys)
+        X, Y = grid.coords_2d()
         return self.depth_at(X, Y)
 
     def write(self, grid, folder, stem):
         d = self.field(grid)
+        d = np.where(np.isfinite(d), d, -99.0)
         fname = f"{stem}.bot"
         with open(Path(folder) / fname, "w") as f:
             for row in d:                                    # idla 3: start lower-left, row by row
                 f.write(" ".join(f"{v:.3f}" for v in row) + "\n")
-        return {"quantity": "bottom",
-                "grid": {"origin": [grid.x0, grid.y0], "angle": grid.angle,
-                         "cells": [grid.mx, grid.my], "spacing": [grid.dx, grid.dy]},
+        if getattr(grid, "is_curvilinear", False):
+            g_spec: dict = {"type": "curvilinear", "cells": [grid.mx, grid.my]}
+            if np.any(~np.isfinite(grid.coords_2d()[0])):
+                g_spec["exception"] = -99.0
+        else:
+            g_spec = {"origin": [grid.x0, grid.y0], "angle": grid.angle,
+                      "cells": [grid.mx, grid.my], "spacing": [grid.dx, grid.dy]}
+        return {"quantity": "bottom", "grid": g_spec,
                 "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "format": "free"}}
 
 
@@ -282,14 +584,8 @@ class UniformWindSeries(Wind):
                 for comp in (u[k], v[k]):
                     for _ in range(2):
                         f.write(f"{comp:.3f} {comp:.3f}\n")
-        # one input cell over the bounding box of the (possibly rotated) grid, 5% margin
-        g = self.grid
-        a = math.radians(g.angle)
-        cx = [g.x0 + px * math.cos(a) - py * math.sin(a) for px, py in ((0, 0), (g.lx, 0), (0, g.ly), (g.lx, g.ly))]
-        cy = [g.y0 + px * math.sin(a) + py * math.cos(a) for px, py in ((0, 0), (g.lx, 0), (0, g.ly), (g.lx, g.ly))]
-        pad_x, pad_y = 0.05 * (max(cx) - min(cx)), 0.05 * (max(cy) - min(cy))
-        ox, oy = min(cx) - pad_x, min(cy) - pad_y
-        sx, sy = max(cx) - min(cx) + 2 * pad_x, max(cy) - min(cy) + 2 * pad_y
+        # one input cell over the bounding box of the (possibly rotated/curvilinear) grid, 5% margin
+        ox, oy, sx, sy = _cover_box(self.grid, 0.05)
         val, unit = swan_step(step)
         return {"inputs_extra": [{
             "quantity": "wind",
@@ -301,14 +597,11 @@ class UniformWindSeries(Wind):
 
 # ---------------------------------------------------------------- water level
 def _cover_box(g: Grid, pad: float = 0.05):
-    """(origin x, origin y, size x, size y) of an unrotated box around a (possibly rotated)
-    grid, with a margin of ``pad`` times its size."""
-    a = math.radians(g.angle)
-    cs = [(g.x0 + px * math.cos(a) - py * math.sin(a), g.y0 + px * math.sin(a) + py * math.cos(a))
-          for px, py in ((0, 0), (g.lx, 0), (0, g.ly), (g.lx, g.ly))]
-    cx, cy = [c[0] for c in cs], [c[1] for c in cs]
-    px_, py_ = pad * (max(cx) - min(cx)), pad * (max(cy) - min(cy))
-    return min(cx) - px_, min(cy) - py_, max(cx) - min(cx) + 2 * px_, max(cy) - min(cy) + 2 * py_
+    """(origin x, origin y, size x, size y) of an unrotated box around a (possibly rotated
+    or curvilinear) grid, with a margin of ``pad`` times its size."""
+    x0, y0, x1, y1 = g.bbox()
+    px_, py_ = pad * (x1 - x0), pad * (y1 - y0)
+    return x0 - px_, y0 - py_, (x1 - x0) + 2 * px_, (y1 - y0) + 2 * py_
 
 
 class WaterLevel:
@@ -687,7 +980,246 @@ class GriddedCurrentFile(Current):
             "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedvec": 0, "format": "free"}}]}
 
 
+# ---------------------------------------------------------------- vegetation, mud & sea-ice scalar fields
+NPLANTS_NAMES = ("nplants", "nplant", "nstems", "vegetation_density", "plant_density", "density")
+MUD_NAMES = ("mudlayer", "mudlay", "mud_thickness", "mud_layer", "hmud", "thickness", "layer")
+AICE_NAMES = ("aice", "sic", "siconc", "ice_concentration", "sea_ice_area_fraction", "ice_fraction", "icec")
+HICE_NAMES = ("hice", "sit", "sithick", "ice_thickness", "sea_ice_thickness")
+
+
+def netcdf_has_var(path: str | Path, candidates: tuple[str, ...], var: str | None = None) -> bool:
+    """Return True if ``path`` contains ``var`` or any variable in ``candidates``."""
+    import xarray as xr
+    with xr.open_dataset(path) as ds:
+        if var is not None:
+            return var in ds.data_vars
+        return any(v in ds.data_vars for v in candidates)
+
+
+@dataclass
+class ScalarGridFile:
+    """An existing SWAN scalar input file on its own regular grid (passed through as is)."""
+    quantity: str
+    file: str
+    origin: tuple
+    cells: tuple
+    spacing: tuple
+    idla: int = 1
+    nhedf: int = 0
+    exception: float | None = None
+    fac: float = 1.0
+    nonstat: dict | None = None
+    nhedt: int | None = None
+
+    def spec(self, folder: Path, stem: str) -> dict:
+        src = Path(self.file)
+        dst = Path(folder) / src.name
+        if src.resolve() != dst.resolve():
+            dst.write_bytes(src.read_bytes())
+        g = {"origin": list(self.origin), "angle": 0, "cells": list(self.cells), "spacing": list(self.spacing)}
+        if self.exception is not None:
+            g["exception"] = self.exception
+        rd: dict = {"fac": self.fac, "file": src.name, "idla": self.idla, "nhedf": self.nhedf, "format": "free"}
+        if self.nhedt is not None:
+            rd["nhedt"] = self.nhedt
+        item: dict = {"quantity": self.quantity, "grid": g, "read": rd}
+        if self.nonstat:
+            item["nonstat"] = dict(self.nonstat)
+        return {"inputs_extra": [item]}
+
+
+@dataclass
+class GriddedScalarFile:
+    """Scalar field on a regular 2D (y, x) or 3D (time, y, x) netCDF grid.
+    Cropped to the run grid plus one cell and written as INPGRID <QUANTITY> REG."""
+    path: str
+    grid: Grid
+    quantity: str
+    ext: str
+    var_candidates: tuple[str, ...]
+    start: str | None = None
+    end: str | None = None
+    var: str | None = None
+    label: str = ""
+    bounds: tuple[float | None, float | None] = (None, None)
+
+    def _data(self):
+        import xarray as xr
+        lbl = self.label or self.quantity
+        with xr.open_dataset(self.path) as ds:
+            name = self.var or next((v for v in self.var_candidates if v in ds.data_vars), None)
+            if name is None or name not in ds.data_vars:
+                raise ValueError(f"{self.path}: no {lbl} variable (looked for {self.var or self.var_candidates})")
+            da = ds[name]
+            xn = next((d for d in ("lon", "longitude", "x") if d in da.dims), None)
+            yn = next((d for d in ("lat", "latitude", "y") if d in da.dims), None)
+            if xn is None or yn is None:
+                raise ValueError(f"{self.path}:{name} needs dims lon/lat (or x/y), has {da.dims}")
+            has_time = "time" in da.dims
+            if has_time:
+                da = da.transpose("time", yn, xn).sortby(yn).sortby(xn)
+                if da.sizes["time"] == 1 and self.start is None and self.end is None:
+                    da = da.isel(time=0)
+                    has_time = False
+                elif self.start is None and self.end is None:
+                    raise ValueError(f"{self.path}: time-varying {lbl} grid needs a time block (time-varying run)")
+                else:
+                    t0 = np.datetime64(parse_time(self.start)) if self.start else None
+                    t1 = np.datetime64(parse_time(self.end)) if self.end else None
+                    tv = da.time.values
+                    if (t0 is not None and tv[0] > t0) or (t1 is not None and tv[-1] < t1):
+                        raise ValueError(f"{self.path} covers {tv[0]} .. {tv[-1]}, not the run {self.start} .. {self.end}")
+                    i0 = 0 if t0 is None else max(0, int(np.searchsorted(tv, t0, "right")) - 1)
+                    i1 = len(tv) if t1 is None else min(len(tv), int(np.searchsorted(tv, t1, "left")) + 1)
+                    da = da.isel(time=slice(i0, i1))
+            else:
+                da = da.transpose(yn, xn).sortby(yn).sortby(xn)
+            ox, oy, sx, sy = _cover_box(self.grid, 0.0)
+            xs, ys = da[xn].values, da[yn].values
+            if len(xs) < 2 or len(ys) < 2:
+                raise ValueError(f"{self.path}: {lbl} grid needs at least 2x2 points")
+            dx, dy = float(xs[1] - xs[0]), float(ys[1] - ys[0])
+            if xs[0] > ox or xs[-1] < ox + sx or ys[0] > oy or ys[-1] < oy + sy:
+                raise ValueError(f"{self.path} ({xs[0]:g}..{xs[-1]:g}, {ys[0]:g}..{ys[-1]:g}) does not "
+                                 f"cover the grid ({ox:g}..{ox + sx:g}, {oy:g}..{oy + sy:g})")
+            ix = np.nonzero((xs >= ox - dx) & (xs <= ox + sx + dx))[0]
+            iy = np.nonzero((ys >= oy - dy) & (ys <= oy + sy + dy))[0]
+            da = da.isel({xn: slice(ix[0], ix[-1] + 1), yn: slice(iy[0], iy[-1] + 1)}).load()
+        arr = da.values.astype(float)
+        finite = arr[np.isfinite(arr)]
+        lo_b, hi_b = self.bounds
+        if lo_b is not None and finite.size and np.any(finite < lo_b - 1e-9):
+            raise ValueError(f"{self.path}:{name} has values below {lo_b} (min {float(finite.min()):g})")
+        if hi_b is not None and finite.size and np.any(finite > hi_b + 1e-9):
+            raise ValueError(f"{self.path}:{name} has values above {hi_b} (max {float(finite.max()):g})")
+        arr = np.nan_to_num(arr, nan=0.0)
+        if lo_b is not None:
+            arr = np.maximum(arr, lo_b)
+        if hi_b is not None:
+            arr = np.minimum(arr, hi_b)
+        return da, arr, xn, yn, has_time
+
+    def range(self) -> tuple[float, float]:
+        _, arr, _, _, _ = self._data()
+        return float(arr.min()), float(arr.max())
+
+    def spec(self, folder: Path, stem: str) -> dict:
+        da, arr, xn, yn, has_time = self._data()
+        xs, ys = da[xn].values, da[yn].values
+        fname = f"{stem}.{self.ext}"
+        grid_spec = {"origin": [round(float(xs[0]), 6), round(float(ys[0]), 6)], "angle": 0,
+                     "cells": [len(xs) - 1, len(ys) - 1],
+                     "spacing": [float(xs[1] - xs[0]), float(ys[1] - ys[0])]}
+        if has_time:
+            tv = da.time.values
+            steps = np.diff(tv) / np.timedelta64(1, "s")
+            if len(tv) < 2 or np.any(steps != steps[0]):
+                raise ValueError(f"{self.path}: times must be regular (at least two steps)")
+            with open(Path(folder) / fname, "w") as f:
+                for k in range(len(tv)):
+                    f.write(f"{swan_time(tv[k])}\n")
+                    for row in arr[k]:
+                        f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
+            val, unit = swan_step(float(steps[0]))
+            return {"inputs_extra": [{
+                "quantity": self.quantity,
+                "grid": grid_spec,
+                "nonstat": {"start": swan_time(tv[0]), "step": float(val), "unit": unit, "end": swan_time(tv[-1])},
+                "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "format": "free"}}]}
+        with open(Path(folder) / fname, "w") as f:
+            for row in arr:
+                f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
+        return {"inputs_extra": [{
+            "quantity": self.quantity,
+            "grid": grid_spec,
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "format": "free"}}]}
+
+
+@dataclass
+class ZoneScalarField:
+    """Spatially varying scalar field defined by box or polygon zones, rasterized onto ``grid``."""
+    grid: Grid
+    quantity: str
+    ext: str
+    zones: list[dict]
+    value_key: str = "value"
+    default: float = 0.0
+    bounds: tuple[float | None, float | None] = (None, None)
+
+    def _array(self) -> np.ndarray:
+        from . import bathyedit as BE
+        g = self.grid
+        u = g.dx * np.arange(g.mx + 1)
+        v = g.dy * np.arange(g.my + 1)
+        U, V = np.meshgrid(u, v)
+        a = math.radians(g.angle)
+        X = g.x0 + U * math.cos(a) - V * math.sin(a)
+        Y = g.y0 + U * math.sin(a) + V * math.cos(a)
+        arr = np.full(X.shape, float(self.default), float)
+        lo_b, hi_b = self.bounds
+        for i, z in enumerate(self.zones):
+            if self.value_key not in z or z[self.value_key] is None:
+                continue
+            val = float(z[self.value_key])
+            if lo_b is not None and val < lo_b:
+                raise ValueError(f"zone {i + 1}: {self.value_key} must be >= {lo_b}, got {val}")
+            if hi_b is not None and val > hi_b:
+                raise ValueError(f"zone {i + 1}: {self.value_key} must be <= {hi_b}, got {val}")
+            if "box" in z:
+                x0, y0, x1, y1 = [float(c) for c in z["box"]]
+                mask = (X >= min(x0, x1)) & (X <= max(x0, x1)) & (Y >= min(y0, y1)) & (Y <= max(y0, y1))
+            elif "polygon" in z:
+                mask = BE.inside(X, Y, BE.polygons(z["polygon"]))
+            else:
+                raise ValueError(f"zone {i + 1}: give box [x0, y0, x1, y1] or polygon")
+            arr[mask] = val
+        return arr
+
+    def range(self) -> tuple[float, float]:
+        arr = self._array()
+        return float(arr.min()), float(arr.max())
+
+    def spec(self, folder: Path, stem: str) -> dict:
+        arr = self._array()
+        g = self.grid
+        fname = f"{stem}.{self.ext}"
+        with open(Path(folder) / fname, "w") as f:
+            for row in arr:
+                f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
+        return {"inputs_extra": [{
+            "quantity": self.quantity,
+            "grid": {"origin": [g.x0, g.y0], "angle": g.angle, "cells": [g.mx, g.my], "spacing": [g.dx, g.dy]},
+            "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "format": "free"}}]}
+
+
 # ---------------------------------------------------------------- boundary waves
+def side_boundary_samples(g, side: str, spacing: float | None = None) -> tuple[list[tuple[float, float, float]], bool]:
+    """Return ``([(arc_len, x, y), ...], use_segment)`` counter-clockwise along ``side``."""
+    s = side.upper()
+    if getattr(g, "is_curvilinear", False):
+        pts = g.side_polyline(s)
+        d = [0.0]
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            d.append(d[-1] + math.hypot(x1 - x0, y1 - y0))
+        L = d[-1]
+        if spacing is None or L <= 0 or spacing >= L:
+            return [(ln, x, y) for ln, (x, y) in zip(d, pts)], True
+        n = max(1, int(round(L / spacing)))
+        targets = [L * k / n for k in range(n + 1)]
+        xs = np.interp(targets, d, [p[0] for p in pts])
+        ys = np.interp(targets, d, [p[1] for p in pts])
+        ds = [0.0]
+        for k in range(1, len(xs)):
+            ds.append(ds[-1] + math.hypot(float(xs[k] - xs[k - 1]), float(ys[k] - ys[k - 1])))
+        return [(ds[k], float(xs[k]), float(ys[k])) for k in range(len(xs))], True
+    pts = g.side_polyline(s)
+    (x0, y0), (x1, y1) = pts[0], pts[-1]
+    L = math.hypot(x1 - x0, y1 - y0)
+    n = 1 if (spacing is None or spacing <= 0) else max(1, int(round(L / spacing)))
+    ex, ey = (x1 - x0) / L, (y1 - y0) / L
+    return [(L * k / n, x0 + ex * (L * k / n), y0 + ey * (L * k / n)) for k in range(n + 1)], False
+
+
 class Boundary:
     def conditions(self, sides: list[str], folder: Path, stem: str) -> dict:
         """Return a swangen ``boundary`` section for the given grid sides."""
@@ -1695,27 +2227,19 @@ class ERA5BoundaryTPAR(Boundary):
         """Hs^2-weighted mean wave direction at the ERA5 wave cell nearest the domain centre."""
         import xarray as xr
         ds = xr.open_dataset(self.path).sel(time=slice(self.start, self.end))
-        g = self.grid
-        _, hs, _, mwd, _, _ = self._series(ds, g.x0 + g.lx / 2, g.y0 + g.ly / 2)
+        cx, cy = self.grid.center()
+        _, hs, _, mwd, _, _ = self._series(ds, cx, cy)
         return circular_mean(mwd, hs ** 2)
 
     def conditions(self, sides, folder, stem):
         import xarray as xr
         ds = xr.open_dataset(self.path).sel(time=slice(self.start, self.end))
         g = self.grid
-        if g.angle:
-            raise ValueError("ERA5 boundary needs an unrotated grid (angle 0)")
-        corners = {   # counter-clockwise traversal start and direction per side (angle 0 grid)
-            "S": ((g.x0, g.y0), (1, 0), g.lx), "E": ((g.x0 + g.lx, g.y0), (0, 1), g.ly),
-            "N": ((g.x0 + g.lx, g.y0 + g.ly), (-1, 0), g.lx), "W": ((g.x0, g.y0 + g.ly), (0, -1), g.ly)}
         conds, self.points = [], []
         for s in sides:
-            (x0, y0), (ex, ey), L = corners[s]
-            n = max(1, int(round(L / self.spacing)))
+            samples, use_seg = side_boundary_samples(g, s, self.spacing)
             items = []
-            for k in range(n + 1):
-                ln = L * k / n
-                x, y = x0 + ex * ln, y0 + ey * ln
+            for k, (ln, x, y) in enumerate(samples):
                 t, hs, tp, mwd, dspr, sel = self._series(ds, x, y)
                 fname = f"{stem}_{s}{k:02d}.tpar"
                 with open(Path(folder) / fname, "w") as f:
@@ -1724,6 +2248,9 @@ class ERA5BoundaryTPAR(Boundary):
                         f.write(f"{_swan_time(row[0])} {row[1]:.3f} {row[2]:.2f} {row[3]:.1f} {row[4]:.1f}\n")
                 items.append({"len": round(ln, 6), "file": fname, "seq": 1})
                 self.points.append({"side": s, "len": ln, "x": x, "y": y, "era5": {k_: float(v) for k_, v in sel.items()}})
-            conds.append({"side": s, "direction": "ccw", "variable": items})
+            if use_seg:
+                conds.append({"segment": [[round(x, 6), round(y, 6)] for _, x, y in samples], "variable": items})
+            else:
+                conds.append({"side": s, "direction": "ccw", "variable": items})
         return {"shape": {"spectrum": "jonswap", "gamma": 3.3, "period": "peak", "dspr": "degrees"},
                 "conditions": conds}

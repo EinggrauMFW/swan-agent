@@ -53,11 +53,11 @@ Features supported by `swangen` beyond the simplified site `request` YAML:
 | Spec Section | Keys & SWAN 41.51 Capabilities |
 |---|---|
 | `mode` | `dim: 1` or `2` (`ONEDIMENSIONAL` / `TWODIMENSIONAL`), `nonstationary: true\|false`. |
-| `set` | `level`, `nor`, `depmin`, `maxmes`, `maxerr`, `grav`, `rho`, `cdcap`, `inrhog`, `hsrerr`, `convention: nautical\|cartesian`. |
+| `set` | `level`, `nor`, `depmin`, `maxmes`, `maxerr`, `grav`, `rho`, `cdcap`, `inrhog`, `hsrerr`, `convention: nautical\|cartesian`, `icewind: 0\|1`. |
 | `grid` | `type: regular \| curvilinear \| unstructured`. Curvilinear uses `read: {file, fac, idla, nhedf, format}` (`READGRID COORDINATES`). Unstructured uses `read: {format: adcirc\|triangle\|easymesh, file}` (`READGRID UNSTRUCTURED`). `spectrum` supports `circle` or `sector: [d1, d2]`, `mdc`, `flow`, `fhigh`, `msc`. |
-| `inputs` | Quantities: `bottom`, `wlevel`, `current`, `vx`, `vy`, `wind`, `wx`, `wy`, `friction`, `nplants`, `aice`, `hice`. Each takes `grid` (`regular` or `unstructured`, optional `exception`), optional `nonstat: {start, step, unit, end}`, and `read` (`file`, `fac`, `idla`, `nhedf`, `nhedt`, `nhedvec`, `format`). |
+| `inputs` | Quantities: `bottom`, `wlevel`, `current`, `vx`, `vy`, `wind`, `wx`, `wy`, `friction`, `nplants`, `mudlayer`, `aice`, `hice`. Each takes `grid` (`regular` or `unstructured`, optional `exception`), optional `nonstat: {start, step, unit, end}`, and `read` (`file`, `fac`, `idla`, `nhedf`, `nhedt`, `nhedvec`, `format`). Top-level `wind: {speed, dir}` and `ice: {aice, hice}` also live in block `(c)`. |
 | `boundary` | `nest: {file, closed}` (`BOUNDNEST1`), `shape: {spectrum: jonswap\|pm\|gauss\|bin\|tma, gamma, sigfr, d, period, dspr}`, `conditions` (`side` compass or unstructured integer ID, or `segment: [[x, y], ...]`, with `constant` or `variable` `par`/`file`), and `initial` (`INITIAL` including `HOTSTART` restarts). |
-| `physics` | `gen: {generation: 1\|2\|3, formulation: komen\|janssen\|westhuysen\|st6, drag: wu\|fit}`; `breaking: {alpha, gamma}`; `friction: {type: jonswap\|collins\|madsen\|ripples, cfjon\|cfw\|kn}`; `triad: true`; `scattering: {iqcm, rfac, alpha, qmax}` (`SCAT`); `obstacles` with `transmission` (`0..1`, `trans`, `goda`, `dangremond`), `reflection` (`coef`, `diffuse`), and `freeboard: {hgt, gammat, gammar, quay: true\|false}`; `setup: {supcor}`; `diffraction: {idiffr, smpar, smnum, cgmod}`; `switch_off` (`windgrowth`, `quadrupl`, `wcapping`, `breaking`, `refrac`, `fshift`, `bndchk`). |
+| `physics` | `gen: {generation: 1\|2\|3, formulation: komen\|janssen\|westhuysen\|st6, drag: wu\|fit}`; `breaking: {alpha, gamma}`; `friction: {type: jonswap\|collins\|madsen\|ripples, cfjon\|cfw\|kn}`; `triad: true`; `vegetation: {iveg: 1\|2, height, diamtr, nstems, drag}` (or `layers`); `mud: {layer, rhom, viscm, rhow, viscw}` (or `true` with `mudlayer` grid); `sice: {method: r19\|d15\|m18\|r21b, coeffs\|c0..c6\|chf\|npf}`; `scattering: {iqcm, rfac, alpha, qmax}` (`SCAT`); `obstacles` with `transmission` (`0..1`, `trans`, `trans1d`, `trans2d`, `goda`, `dangremond`), `reflection` (`coef`, `diffuse`), and `freeboard: {hgt, gammat, gammar, quay: true\|false}`; `setup: {supcor}`; `diffraction: {idiffr, smpar, smnum, cgmod}`; `switch_off` (`windgrowth`, `quadrupl`, `wcapping`, `breaking`, `refrac`, `fshift`, `bndchk`). |
 | `numerics` | `prop: bsbt`, `stopc: {dabs, drel, curvat, npnts}`, legacy `accur: {drel, dhoval, dtoval, npnts}`, `stat: {mxitst, alfa}`, `nonstat: {mxitns}`. |
 | `outputs` | Locations: `curve`, `points`, `frame`, `ngrid`, `predefined` (`BOTTGRID`/`COMPGRID`). Requests: `table`, `block` (with optional `idla`), `nestout`, `specout` (`1d`/`2d`, `relative`). |
 | `compute` / `test` | `nonstationary`, `stationary_start`, `start`, `step`, `unit`, `end`, `hotfile: 'fname'` (`HOTFILE` after `COMPUTE`); `test: {itest, itrace}`. |
@@ -86,9 +86,9 @@ python -m swanagent swn FILE.swn -o RUNDIR --inputs DIR
 ### When to Drop Down to Raw `.swn`
 - **External spectral nesting**: `BOUNDNEST2` (WAM), `BOUNDNEST3` (WAVEWATCH III).
 - **Specialized dissipation & sources**:
-  - `VEGETATION` (paired with `INPGRID NPLANTS`), `MUD`, `SICE` / `ICE` (with `AICE`/`HICE`), `TURBULENCE`, `BRAGG`, `SURFBEAT` (infragravity / IEM), `SSWELL` (swell dissipation), `NEGATINP` (opposing wind).
+  - `TURBULENCE`, `BRAGG`, `SURFBEAT` (infragravity / IEM), `SSWELL` (swell dissipation), `NEGATINP` (opposing wind).
 - **Source-term & limiter tuning**: explicit `WCAPPING`, `QUADRUPL` (including exact nonlinear `XNL`), and `LIMITER`.
-- **Advanced obstacles**: `OBSTACLE FIG`, frequency-dependent transmission `TRANS1D` / `TRANS2D`.
+- **Advanced obstacles**: `OBSTACLE FIG`.
 - **Propagation schemes beyond `BSBT`**: `PROP SORDUP`, `PROP S&L`, `PROP GSE` (garden-sprinkler alleviation).
 - **Additional output sets & formats**: `GROUP`, `RAY`, `ISOLINE`; `QUANTITY` (custom exception values, units, frequency-band `FMIN`/`FMAX`); `OUTPUT OPTIONS`; `BLOCK` directly to **netCDF (`.nc`)**, **VTK (`.vtk`)**, or **Matlab (`.mat`)** (`.nc` requires a NetCDF-enabled SWAN build).
 

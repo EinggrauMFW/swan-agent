@@ -44,11 +44,13 @@ Choices the builder makes (all written to ``assumptions`` so the user can see th
 """
 from __future__ import annotations
 
+import csv
 import math
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from swangen.generator import SpecError, resolve_obstacle_transmission
 
 from . import providers as PV
 
@@ -61,9 +63,9 @@ PRESETS = {
 }
 REQUEST_KEYS = {"name", "title", "coordinates", "domain", "bathymetry", "water_level", "currents", "waves",
                 "wind", "physics", "points", "transects", "map", "spectrum", "spectra", "numerics", "time", "nests",
-                "obstacles", "setup", "diffraction"}
+                "obstacles", "setup", "diffraction", "vegetation", "mud", "ice"}
 NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum", "spectra",
-             "obstacles", "setup", "diffraction", "nests"}
+             "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "nests"}
 OBSTACLE_KEYS = {"name", "line", "transmission", "crest", "slope", "width", "alpha", "beta", "reflection",
                  "diffuse", "note", "estimated"}
 TIME_KEYS = {"start", "end", "step", "output", "map_output", "nest_output", "spinup"}
@@ -75,7 +77,132 @@ class RequestError(ValueError):
     pass
 
 
-def _grid(dom: dict, spherical: bool = False) -> PV.Grid:
+def _build_curvilinear_grid(dom: dict, spherical: bool = False) -> PV.CurvilinearGrid:
+    """Build a CurvilinearGrid from ``domain``: external file, inline X/Y, 4 corners, or stretched box."""
+    bad = set(dom) - {"type", "cells", "resolution", "resolution_m", "origin", "length", "angle",
+                      "corners", "x", "y", "stretch", "file", "read", "fac", "idla", "nhedf", "nhedvec", "exception"}
+    if bad:
+        raise RequestError(f"curvilinear domain: unknown keys {sorted(bad)}")
+    exc = dom.get("exception")
+    rd = dom.get("read")
+    fpath = dom.get("file") or (rd.get("file") if isinstance(rd, dict) else None)
+    if fpath is not None:
+        if "cells" not in dom:
+            raise RequestError("curvilinear domain with file/read needs cells: [mx, my]")
+        mx, my = [int(v) for v in dom["cells"]]
+        ropts = rd if isinstance(rd, dict) else dom
+        try:
+            g = PV.read_curvilinear_coords(
+                fpath, (mx, my),
+                fac=float(ropts.get("fac", dom.get("fac", 1.0))),
+                idla=int(ropts.get("idla", dom.get("idla", 1))),
+                nhedf=int(ropts.get("nhedf", dom.get("nhedf", 0))),
+                nhedvec=int(ropts.get("nhedvec", dom.get("nhedvec", 0))),
+                exception=exc,
+            )
+        except (ValueError, FileNotFoundError) as e:
+            raise RequestError(f"domain: {e}") from None
+    elif "x" in dom and "y" in dom:
+        X = np.asarray(dom["x"], float)
+        Y = np.asarray(dom["y"], float)
+        if X.ndim != 2 or X.shape != Y.shape or X.shape[0] < 2 or X.shape[1] < 2:
+            raise RequestError("curvilinear domain.x and domain.y must be 2D arrays of matching shape (>=2x2)")
+        if "cells" in dom:
+            mx, my = [int(v) for v in dom["cells"]]
+            if (my + 1, mx + 1) != X.shape:
+                raise RequestError(f"curvilinear domain.cells={[mx, my]} expects shape {(my + 1, mx + 1)}, got {X.shape}")
+        g = PV.CurvilinearGrid(X=X, Y=Y, exception=exc)
+    elif "corners" in dom:
+        pts = dom["corners"]
+        if len(pts) != 4:
+            raise RequestError("curvilinear domain.corners needs 4 [x, y] vertices [SW, SE, NE, NW]")
+        p00, p10, p11, p01 = [np.asarray(p, float) for p in pts]
+        ls = float(np.hypot(*(p10 - p00)))
+        ln = float(np.hypot(*(p11 - p01)))
+        lw = float(np.hypot(*(p01 - p00)))
+        le = float(np.hypot(*(p11 - p10)))
+        lx_nom, ly_nom = max(ls, ln), max(lw, le)
+        if "cells" in dom:
+            mx, my = [int(v) for v in dom["cells"]]
+        elif "resolution" in dom or "resolution_m" in dom:
+            lat = float(np.mean([p[1] for p in (p00, p10, p11, p01)]))
+            rx, ry = _res_steps(dom, spherical, lat)
+            mx, my = max(1, round(lx_nom / rx)), max(1, round(ly_nom / ry))
+        else:
+            raise RequestError("curvilinear domain needs cells, resolution, or resolution_m")
+        s = dom.get("stretch", [1.0, 1.0])
+        sx, sy = (float(s), float(s)) if not isinstance(s, (list, tuple)) else (float(s[0]), float(s[1]))
+        xi = _stretch_1d(mx, sx)[None, :]
+        eta = _stretch_1d(my, sy)[:, None]
+        W00 = (1.0 - xi) * (1.0 - eta)
+        W10 = xi * (1.0 - eta)
+        W11 = xi * eta
+        W01 = (1.0 - xi) * eta
+        X = W00 * p00[0] + W10 * p10[0] + W11 * p11[0] + W01 * p01[0]
+        Y = W00 * p00[1] + W10 * p10[1] + W11 * p11[1] + W01 * p01[1]
+        g = PV.CurvilinearGrid(X=X, Y=Y, exception=exc)
+    elif "length" in dom:
+        x0, y0 = dom.get("origin", [0, 0])
+        lx, ly = dom["length"]
+        ang = float(dom.get("angle", 0.0))
+        if "cells" in dom:
+            mx, my = [int(v) for v in dom["cells"]]
+        elif "resolution" in dom or "resolution_m" in dom:
+            rx, ry = _res_steps(dom, spherical, y0 + ly / 2)
+            mx, my = max(1, round(lx / rx)), max(1, round(ly / ry))
+        else:
+            raise RequestError("curvilinear domain needs cells, resolution, or resolution_m")
+        s = dom.get("stretch", [1.0, 1.0])
+        sx, sy = (float(s), float(s)) if not isinstance(s, (list, tuple)) else (float(s[0]), float(s[1]))
+        U = _stretch_1d(mx, sx)[None, :] * float(lx)
+        V = _stretch_1d(my, sy)[:, None] * float(ly)
+        a = math.radians(ang)
+        ca, sa = math.cos(a), math.sin(a)
+        X = float(x0) + U * ca - V * sa
+        Y = float(y0) + U * sa + V * ca
+        g = PV.CurvilinearGrid(X=X, Y=Y, exception=exc)
+    else:
+        raise RequestError("curvilinear domain needs file/read, x+y, corners, or length")
+
+    # Verify CCW positive cell orientation across valid finite cells (SWAN READGRID COOR rule)
+    dxi_x, dxi_y = np.diff(g.X[:, :-1], axis=0), np.diff(g.Y[:, :-1], axis=0)
+    dxj_x, dxj_y = np.diff(g.X[:-1, :], axis=1), np.diff(g.Y[:-1, :], axis=1)
+    det = dxj_x * dxi_y - dxj_y * dxi_x
+    fin = np.isfinite(det)
+    if not np.any(fin) or float(np.nanmin(det)) <= 0:
+        raise RequestError("curvilinear grid has degenerate or inverted (non-CCW) cells")
+    return g
+
+
+def _stretch_1d(n: int, ratio: float) -> np.ndarray:
+    """Normalized [0..1] positions with cell-size ratio ``r`` per step (r=1 uniform)."""
+    if n < 1 or ratio <= 0:
+        raise RequestError(f"invalid curvilinear cells={n} or stretch={ratio}")
+    if abs(ratio - 1.0) < 1e-6 or n == 1:
+        return np.linspace(0.0, 1.0, n + 1)
+    w = ratio ** np.arange(n, dtype=float)
+    pos = np.concatenate([[0.0], np.cumsum(w)])
+    return pos / pos[-1]
+
+
+def _res_steps(dom: dict, spherical: bool, lat: float) -> tuple[float, float]:
+    if "resolution_m" in dom:
+        r = dom["resolution_m"]
+        rx, ry = (r, r) if not isinstance(r, (list, tuple)) else r
+        if spherical:
+            rx, ry = rx / (M_PER_DEG * math.cos(math.radians(lat))), ry / M_PER_DEG
+    else:
+        r = dom["resolution"]
+        rx, ry = (r, r) if not isinstance(r, (list, tuple)) else r
+    return float(rx), float(ry)
+
+
+def _grid(dom: dict, spherical: bool = False):
+    typ = str(dom.get("type", "regular")).lower()
+    if typ == "curvilinear":
+        return _build_curvilinear_grid(dom, spherical)
+    if typ != "regular":
+        raise RequestError(f"domain.type {dom.get('type')!r} unknown; use regular or curvilinear")
     if "length" not in dom:
         raise RequestError("domain needs length [x, y] (metres; degrees lon/lat when spherical)")
     x0, y0 = dom.get("origin", [0, 0])
@@ -85,27 +212,28 @@ def _grid(dom: dict, spherical: bool = False) -> PV.Grid:
     if "cells" in dom:
         mx, my = dom["cells"]
     elif "resolution" in dom or "resolution_m" in dom:
-        if "resolution_m" in dom:
-            r = dom["resolution_m"]
-            rx, ry = (r, r) if not isinstance(r, (list, tuple)) else r
-            if spherical:      # metres -> degrees at the domain's mid latitude
-                lat = y0 + ly / 2
-                rx, ry = rx / (M_PER_DEG * math.cos(math.radians(lat))), ry / M_PER_DEG
-        else:
-            r = dom["resolution"]
-            rx, ry = (r, r) if not isinstance(r, (list, tuple)) else r
+        rx, ry = _res_steps(dom, spherical, y0 + ly / 2)
         mx, my = max(1, round(lx / rx)), max(1, round(ly / ry))
     else:
         raise RequestError("domain needs resolution, resolution_m or cells")
     return PV.Grid(float(x0), float(y0), float(lx), float(ly), int(mx), int(my), float(dom.get("angle", 0)))
 
 
-def _metres(g: PV.Grid, spherical: bool) -> tuple[float, float]:
-    """Cell size in metres."""
+def _metres(g, spherical: bool) -> tuple[float, float]:
+    """Nominal cell size in metres."""
     if not spherical:
         return g.dx, g.dy
-    lat = g.y0 + g.ly / 2
+    lat = g.center()[1]
     return g.dx * M_PER_DEG * math.cos(math.radians(lat)), g.dy * M_PER_DEG
+
+
+def _min_metres(g, spherical: bool) -> tuple[float, float]:
+    """Smallest cell size in metres (for CFL estimate on stretched grids)."""
+    dx, dy = g.min_cell_size() if hasattr(g, "min_cell_size") else (g.dx, g.dy)
+    if not spherical:
+        return dx, dy
+    lat = g.center()[1]
+    return dx * M_PER_DEG * math.cos(math.radians(lat)), dy * M_PER_DEG
 
 
 def _bathy(b: dict, g: PV.Grid) -> PV.Bathymetry:
@@ -116,8 +244,9 @@ def _bathy(b: dict, g: PV.Grid) -> PV.Bathymetry:
     if "slope" in b:
         s = b["slope"]
         axis = s.get("axis", "x")
-        return PV.LinearSlope(s["start"], s["end"], axis, g.x0 if axis == "x" else g.y0,
-                              g.lx if axis == "x" else g.ly)
+        bx0, by0, bx1, by1 = g.bbox()
+        return PV.LinearSlope(s["start"], s["end"], axis, bx0 if axis == "x" else by0,
+                              (bx1 - bx0) if axis == "x" else (by1 - by0))
     if "file" in b:
         f = b["file"]
         return PV.BottomFile(f["path"], tuple(f["origin"]), tuple(f["cells"]), tuple(f["spacing"]),
@@ -171,10 +300,9 @@ def _edited_elevation(eg: PV.ElevationGrid, b: dict, g: PV.Grid) -> PV.Elevation
     step = float(b.get("resample", min(src, g.dx, g.dy)))
     if not 0 < step <= src * 1.0001:
         raise RequestError(f"bathymetry.resample {step:g}: give a spacing in degrees no coarser than the file's ({src:g})")
-    if g.angle:
-        raise RequestError("bathymetry.resample and edits need an unrotated grid")
     m = 2 * step
-    box = (g.x0 - m, g.y0 - m, g.x0 + g.lx + m, g.y0 + g.ly + m)
+    bx0, by0, bx1, by1 = g.bbox()
+    box = (bx0 - m, by0 - m, bx1 + m, by1 + m)
     try:
         lo, la, el = BE.resample(lon, lat, z, box, step)
         el, notes = BE.apply(lo, la, el, b.get("edits") or [])
@@ -186,7 +314,10 @@ def _edited_elevation(eg: PV.ElevationGrid, b: dict, g: PV.Grid) -> PV.Elevation
     return PV.ElevationGrid(lo, la, el, 1, eg.source, base_notes + notes)
 
 
-def _side_mid(side: str, g: PV.Grid, n: int = 21):
+def _side_mid(side: str, g, n: int = 21):
+    if getattr(g, "is_curvilinear", False):
+        pts = g.side_polyline(side, n_seg=max(1, n - 1))
+        return np.array([p[0] for p in pts], float), np.array([p[1] for p in pts], float)
     t = np.linspace(0, 1, n)
     if side == "W":
         x, y = np.full(n, 0.0), t * g.ly
@@ -200,11 +331,22 @@ def _side_mid(side: str, g: PV.Grid, n: int = 21):
     return g.x0 + x * math.cos(a) - y * math.sin(a), g.y0 + x * math.sin(a) + y * math.cos(a)
 
 
-def pick_sides(wave_dir: float, g: PV.Grid, bathy: PV.Bathymetry, max_angle=75.0, min_depth=0.5):
+def _side_azimuth(side: str, g) -> float:
+    """Outward normal azimuth (nautical deg, clockwise from north) for a grid side."""
+    if getattr(g, "is_curvilinear", False):
+        pts = g.side_polyline(side)
+        x0, y0 = pts[0]
+        x1, y1 = pts[-1]
+        dx, dy = x1 - x0, y1 - y0
+        return math.degrees(math.atan2(dy, -dx)) % 360.0
+    return (SIDES[side] - g.angle) % 360.0
+
+
+def pick_sides(wave_dir: float, g, bathy: PV.Bathymetry, max_angle=75.0, min_depth=0.5):
     """Sides facing the incoming waves (nautical dir) that are mostly wet."""
     chosen, why = [], []
-    for s, az in SIDES.items():
-        az = (az - g.angle) % 360          # grid rotated ccw -> normals rotate clockwise in nautical
+    for s in SIDES:
+        az = _side_azimuth(s, g)
         diff = abs((wave_dir - az + 180) % 360 - 180)
         if diff > max_angle:
             continue
@@ -386,19 +528,55 @@ def _spectrum(waves: dict | None, over: dict | None):
     return sp
 
 
-def _point_in(g: PV.Grid, x, y) -> bool:
-    a = math.radians(g.angle)
-    dx, dy = float(x) - g.x0, float(y) - g.y0
-    u, v = dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
-    eps = 1e-6 * max(g.lx, g.ly)
-    return -eps <= u <= g.lx + eps and -eps <= v <= g.ly + eps
+def _point_in(g, x, y) -> bool:
+    if not getattr(g, "is_curvilinear", False):
+        u, v = g.to_local(float(x), float(y))
+        eps = 1e-6 * max(g.lx, g.ly, 1.0)
+        return -eps <= u <= g.lx + eps and -eps <= v <= g.ly + eps
+    bx0, by0, bx1, by1 = g.bbox()
+    eps = 1e-6 * max(bx1 - bx0, by1 - by0, 1.0)
+    fx, fy = float(x), float(y)
+    if not (bx0 - eps <= fx <= bx1 + eps and by0 - eps <= fy <= by1 + eps):
+        return False
+    X, Y = g.coords_2d()
+    ny, nx = X.shape
+    a_j, a_i = np.meshgrid(np.arange(ny - 1), np.arange(nx - 1), indexing="ij")
+    j0, i0 = a_j.ravel(), a_i.ravel()
+    t1 = np.column_stack([j0 * nx + i0, j0 * nx + i0 + 1, (j0 + 1) * nx + i0 + 1])
+    t2 = np.column_stack([j0 * nx + i0, (j0 + 1) * nx + i0 + 1, (j0 + 1) * nx + i0])
+    tris = np.vstack([t1, t2])
+    xf, yf = X.ravel(), Y.ravel()
+    fin = np.isfinite(xf) & np.isfinite(yf)
+    tris = tris[np.all(fin[tris], axis=1)]
+    if tris.size == 0:
+        return False
+    tx, ty = xf[tris], yf[tris]
+    den = (ty[:, 1] - ty[:, 2]) * (tx[:, 0] - tx[:, 2]) + (tx[:, 2] - tx[:, 1]) * (ty[:, 0] - ty[:, 2])
+    ok = np.abs(den) > 1e-18
+    tx, ty, den = tx[ok], ty[ok], den[ok]
+    if den.size == 0:
+        return False
+    w0 = ((ty[:, 1] - ty[:, 2]) * (fx - tx[:, 2]) + (tx[:, 2] - tx[:, 1]) * (fy - ty[:, 2])) / den
+    w1 = ((ty[:, 2] - ty[:, 0]) * (fx - tx[:, 2]) + (tx[:, 0] - tx[:, 2]) * (fy - ty[:, 2])) / den
+    w2 = 1.0 - w0 - w1
+    return bool(np.any((w0 >= -1e-4) & (w1 >= -1e-4) & (w2 >= -1e-4)))
 
 
-def _inside(child: PV.Grid, parent: PV.Grid) -> bool:
-    eps = 1e-9 + 1e-6 * max(parent.lx, parent.ly)
-    return (child.x0 >= parent.x0 - eps and child.y0 >= parent.y0 - eps
-            and child.x0 + child.lx <= parent.x0 + parent.lx + eps
-            and child.y0 + child.ly <= parent.y0 + parent.ly + eps)
+def _inside(child, parent) -> bool:
+    pts = child.boundary_points() if getattr(child, "is_curvilinear", False) else child.corners()
+    return bool(pts) and all(_point_in(parent, x, y) for x, y in pts)
+
+
+def _too_coarse(child, parent, tol: float = 1.01) -> bool:
+    if not getattr(child, "is_curvilinear", False) and not getattr(parent, "is_curvilinear", False):
+        if abs(child.angle - parent.angle) < 1e-6:
+            return child.dx > parent.dx * tol or child.dy > parent.dy * tol
+        d = math.radians(child.angle - parent.angle)
+        px = math.hypot(math.cos(d) * parent.dx, math.sin(d) * parent.dy)
+        py = math.hypot(math.sin(d) * parent.dx, math.cos(d) * parent.dy)
+        return child.dx > px * tol or child.dy > py * tol
+    p_ref = max(parent.dx, parent.dy) * tol
+    return child.dx > p_ref or child.dy > p_ref
 
 
 WL_KEYS = {"level", "offset", "series", "grid", "var", "stofs", "file", "spacing"}
@@ -448,16 +626,17 @@ def _resolve_stofs(request: dict, g: PV.Grid, tm: dict | None, folder: Path, not
         raise RequestError("water_level.stofs needs a time block (time-varying run)")
     cache = Path(wl.get("file") or folder / f"stofs_{kind}.nc")
     ok = False
+    bx0, by0, bx1, by1 = g.bbox()
     if cache.exists():
         import xarray as xr
         with xr.open_dataset(cache) as ds:
             tv = ds.time.values
             ok = (tv[0] <= np.datetime64(tm["start"]) and tv[-1] >= np.datetime64(tm["end"])
-                  and float(ds.lon.min()) <= g.x0 and float(ds.lon.max()) >= g.x0 + g.lx
-                  and float(ds.lat.min()) <= g.y0 and float(ds.lat.max()) >= g.y0 + g.ly)
+                  and float(ds.lon.min()) <= bx0 and float(ds.lon.max()) >= bx1
+                  and float(ds.lat.min()) <= by0 and float(ds.lat.max()) >= by1)
     if not ok:
         try:
-            tide.fetch_stofs((g.x0, g.y0, g.x0 + g.lx, g.y0 + g.ly), tm["start"], tm["end"], kind, cache,
+            tide.fetch_stofs((bx0, by0, bx1, by1), tm["start"], tm["end"], kind, cache,
                              wl.get("spacing"), log=lambda m: None)
         except Exception as e:      # network, missing days
             raise RequestError(f"water_level.stofs: could not get STOFS-2D-Global {kind}: {e}") from None
@@ -529,6 +708,432 @@ def _currents(cur, g: PV.Grid, tm: dict | None) -> tuple[PV.Current, str]:
             f"gridded current from {Path(cur['grid']).name}")
 
 
+VEG_KEYS = {"iveg", "method", "layers", "height", "diamtr", "diameter", "nstems", "drag", "grid", "var", "file", "zones"}
+MUD_KEYS = {"layer", "thickness", "rhom", "viscm", "rhow", "viscw", "grid", "var", "file", "zones"}
+ICE_KEYS = {"aice", "hice", "method", "coeffs", "c0", "c1", "c2", "c3", "c4", "c5", "c6",
+            "chf", "npf", "icewind", "grid", "aice_var", "hice_var", "zones"}
+
+
+def _num_val(v, what: str, *, min_val: float | None = None, max_val: float | None = None,
+             strict_min: bool = False) -> float:
+    if isinstance(v, bool):
+        raise RequestError(f"{what} must be a number, not boolean")
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise RequestError(f"{what} must be a number, got {v!r}") from None
+    if min_val is not None and (x <= min_val if strict_min else x < min_val):
+        cmp = ">" if strict_min else ">="
+        raise RequestError(f"{what} must be {cmp} {min_val}, got {x:g}")
+    if max_val is not None and x > max_val:
+        raise RequestError(f"{what} must be <= {max_val}, got {x:g}")
+    return x
+
+
+def _int_num(v, what: str, *, min_val: int = 0) -> int:
+    if isinstance(v, bool):
+        raise RequestError(f"{what} must be an integer, not boolean")
+    if isinstance(v, float) and not v.is_integer():
+        raise RequestError(f"{what} must be an integer, got {v}")
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        raise RequestError(f"{what} must be an integer, got {v!r}") from None
+    if n < min_val:
+        raise RequestError(f"{what} must be >= {min_val}, got {n}")
+    return n
+
+
+def _scalar_file_provider(quantity: str, fdict, what: str) -> PV.ScalarGridFile:
+    if not isinstance(fdict, dict):
+        raise RequestError(f"{what} must be a dict with path, origin, cells, spacing")
+    missing = [k for k in ("path", "origin", "cells", "spacing") if k not in fdict]
+    if missing:
+        raise RequestError(f"{what} is missing required keys {missing}")
+    return PV.ScalarGridFile(
+        quantity, str(fdict["path"]), tuple(fdict["origin"]), tuple(fdict["cells"]),
+        tuple(fdict["spacing"]), fdict.get("idla", 1), fdict.get("nhedf", 0),
+        fdict.get("exception"), fdict.get("fac", 1.0), fdict.get("nonstat"), fdict.get("nhedt"),
+    )
+
+
+def _apply_scalar_provider(prov, spec: dict, folder: Path, stem: str, what: str) -> str:
+    try:
+        frag = prov.spec(folder, stem)
+        rng = prov.range() if hasattr(prov, "range") else None
+    except (ValueError, FileNotFoundError, OSError) as e:
+        raise RequestError(f"{what}: {e}") from None
+    spec["inputs"] += frag["inputs_extra"]
+    if rng is not None:
+        return f"{rng[0]:g} to {rng[1]:g}"
+    return Path(prov.file).name
+
+
+def _resolve_vegetation(veg, g: PV.Grid, tm: dict | None, folder: Path, stem: str,
+                        spec: dict, ph, notes: list[str]) -> tuple[bool, bool]:
+    """Attach vegetation physics (+ optional INPGRID NPLANTS). Returns (has_veg, has_nplants_grid)."""
+    if veg in (None, False, {}):
+        return False, False
+    if not isinstance(veg, dict):
+        raise RequestError("vegetation: give a dict with height, diameter (or diamtr), drag, and nstems (or grid/file/zones)")
+    bad = set(veg) - VEG_KEYS
+    if bad:
+        raise RequestError(f"vegetation: unknown keys {sorted(bad)}; allowed {sorted(VEG_KEYS)}")
+    if isinstance(ph, dict) and "vegetation" in ph:
+        raise RequestError("give vegetation either at top level or inside physics, not both")
+    if not isinstance(ph, dict):
+        raise RequestError("vegetation needs a physics preset or dict")
+    if "iveg" in veg and "method" in veg:
+        raise RequestError("vegetation: specify iveg or method, not both")
+
+    spatial_modes = [k for k in ("grid", "file", "zones") if k in veg and veg[k] is not None]
+    if len(spatial_modes) > 1:
+        raise RequestError(f"vegetation: give at most one of grid, file, zones (got {spatial_modes})")
+    if "var" in veg and "grid" not in veg:
+        raise RequestError("vegetation: var is only for vegetation.grid")
+
+    t0, t1 = (tm["start"].isoformat(), tm["end"].isoformat()) if tm else (None, None)
+    prov = None
+    if "grid" in veg and veg["grid"] is not None:
+        prov = PV.GriddedScalarFile(
+            str(veg["grid"]), g, "nplants", "veg", PV.NPLANTS_NAMES, t0, t1,
+            veg.get("var"), label="vegetation density", bounds=(0.0, None),
+        )
+    elif "file" in veg and veg["file"] is not None:
+        prov = _scalar_file_provider("nplants", veg["file"], "vegetation.file")
+    elif "zones" in veg and veg["zones"] is not None:
+        zones = veg["zones"]
+        if not isinstance(zones, list) or not zones:
+            raise RequestError("vegetation.zones must be a non-empty list of {box|polygon, nstems} dicts")
+        for idx, z in enumerate(zones):
+            if not isinstance(z, dict) or "nstems" not in z:
+                raise RequestError(f"vegetation.zones[{idx}] needs box/polygon and nstems")
+            _num_val(z["nstems"], f"vegetation.zones[{idx}].nstems", min_val=0.0)
+        prov = PV.ZoneScalarField(g, "nplants", "veg", zones, value_key="nstems", default=0.0, bounds=(0.0, None))
+
+    raw_m = veg.get("iveg", veg.get("method", 1))
+    if isinstance(raw_m, bool):
+        raise RequestError("vegetation: iveg must be 1 (suzuki) or 2 (jacobsen)")
+    if isinstance(raw_m, str):
+        iveg = {"suzuki": 1, "1": 1, "jacobsen": 2, "2": 2}.get(raw_m.strip().lower())
+        if iveg is None:
+            raise RequestError(f"vegetation: unknown method {raw_m!r}; use 1/suzuki or 2/jacobsen")
+    else:
+        iveg = _int_num(raw_m, "vegetation.iveg", min_val=1)
+        if iveg not in (1, 2):
+            raise RequestError("vegetation: iveg must be 1 (suzuki) or 2 (jacobsen)")
+    single_keys = ("height", "diamtr", "diameter", "nstems", "drag")
+    if "layers" in veg:
+        if any(k in veg for k in single_keys):
+            raise RequestError("vegetation: give either layers or single-layer height/diameter/drag, not both")
+        raw_layers = veg["layers"]
+        if not isinstance(raw_layers, list) or not raw_layers:
+            raise RequestError("vegetation.layers must be a non-empty list")
+        if iveg == 2 and len(raw_layers) > 1:
+            raise RequestError("vegetation: method jacobsen (iveg=2) does not support multiple vertical layers")
+        layers = []
+        for idx, lay in enumerate(raw_layers):
+            if not isinstance(lay, dict):
+                raise RequestError(f"vegetation.layers[{idx}] must be a dict")
+            bad_l = set(lay) - set(single_keys)
+            if bad_l:
+                raise RequestError(f"vegetation.layers[{idx}]: unknown keys {sorted(bad_l)}")
+            if "diamtr" in lay and "diameter" in lay:
+                raise RequestError(f"vegetation.layers[{idx}]: specify diamtr or diameter, not both")
+            h = lay.get("height")
+            d = lay.get("diamtr", lay.get("diameter"))
+            cd = lay.get("drag")
+            if h is None or d is None or cd is None:
+                raise RequestError(f"vegetation.layers[{idx}] needs height, diameter (or diamtr), and drag")
+            if prov is None and "nstems" not in lay:
+                raise RequestError(f"vegetation.layers[{idx}] needs nstems (or spatial grid/file/zones)")
+            layers.append({
+                "height": _num_val(h, f"vegetation.layers[{idx}].height", min_val=0.0, strict_min=True),
+                "diamtr": _num_val(d, f"vegetation.layers[{idx}].diameter", min_val=0.0, strict_min=True),
+                "nstems": _int_num(lay.get("nstems", 1), f"vegetation.layers[{idx}].nstems", min_val=0),
+                "drag": _num_val(cd, f"vegetation.layers[{idx}].drag", min_val=0.0),
+            })
+        veg_phys: dict = {"iveg": iveg, "layers": layers}
+        desc = f"{len(layers)} vertical layer(s)"
+    else:
+        if "diamtr" in veg and "diameter" in veg:
+            raise RequestError("vegetation: specify diamtr or diameter, not both")
+        h = veg.get("height")
+        d = veg.get("diamtr", veg.get("diameter"))
+        cd = veg.get("drag")
+        if h is None or d is None or cd is None:
+            raise RequestError("vegetation: height, diameter (or diamtr), and drag are required")
+        if prov is None and veg.get("nstems") is None:
+            raise RequestError("vegetation: nstems (stems/m2) is required unless grid, file, or zones is given")
+        hv = _num_val(h, "vegetation.height", min_val=0.0, strict_min=True)
+        dv = _num_val(d, "vegetation.diameter", min_val=0.0, strict_min=True)
+        cdv = _num_val(cd, "vegetation.drag", min_val=0.0)
+        nsv = _int_num(veg.get("nstems", 1), "vegetation.nstems", min_val=0)
+        veg_phys = {"iveg": iveg, "height": hv, "diamtr": dv, "nstems": nsv, "drag": cdv}
+        desc = f"height {hv:g} m, diam {dv:g} m, drag {cdv:g}" + (f", {nsv} stems/m2" if prov is None else f" (multiplier {nsv})")
+
+    ph["vegetation"] = veg_phys
+    if prov is not None:
+        rng = _apply_scalar_provider(prov, spec, folder, stem, "vegetation")
+        notes.append(f"vegetation ({desc}, spatially varying NPLANTS: {rng} stems/m2); DISVEG and NPLANTS added to outputs")
+    else:
+        notes.append(f"vegetation ({desc}); DISVEG added to outputs")
+    return True, prov is not None
+
+
+def _resolve_mud(mud, g: PV.Grid, tm: dict | None, folder: Path, stem: str,
+                 spec: dict, ph, notes: list[str]) -> bool:
+    """Attach mud physics (+ optional INPGRID MUDLAYER). Returns has_mud."""
+    if mud in (None, False, {}):
+        return False
+    if not isinstance(mud, dict):
+        raise RequestError("mud: give a dict with layer (or grid/file/zones) and optional rhom, viscm")
+    bad = set(mud) - MUD_KEYS
+    if bad:
+        raise RequestError(f"mud: unknown keys {sorted(bad)}; allowed {sorted(MUD_KEYS)}")
+    if isinstance(ph, dict) and "mud" in ph:
+        raise RequestError("give mud either at top level or inside physics, not both")
+    if not isinstance(ph, dict):
+        raise RequestError("mud needs a physics preset or dict")
+    if "layer" in mud and "thickness" in mud:
+        raise RequestError("mud: specify layer or thickness, not both")
+    if "var" in mud and "grid" not in mud:
+        raise RequestError("mud: var is only for mud.grid")
+
+    spatial_modes = [k for k in ("grid", "file", "zones") if k in mud and mud[k] is not None]
+    if len(spatial_modes) > 1:
+        raise RequestError(f"mud: give at most one of grid, file, zones (got {spatial_modes})")
+
+    layer_val = mud.get("layer", mud.get("thickness"))
+    if spatial_modes and layer_val is not None:
+        raise RequestError("mud: give either constant layer or spatial grid/file/zones, not both")
+    if not spatial_modes and layer_val is None:
+        raise RequestError("mud: give layer (thickness in m) or spatial grid/file/zones")
+
+    t0, t1 = (tm["start"].isoformat(), tm["end"].isoformat()) if tm else (None, None)
+    prov = None
+    if "grid" in mud and mud["grid"] is not None:
+        prov = PV.GriddedScalarFile(
+            str(mud["grid"]), g, "mudlayer", "mud", PV.MUD_NAMES, t0, t1,
+            mud.get("var"), label="mud layer thickness", bounds=(0.0, None),
+        )
+    elif "file" in mud and mud["file"] is not None:
+        prov = _scalar_file_provider("mudlayer", mud["file"], "mud.file")
+    elif "zones" in mud and mud["zones"] is not None:
+        zones = mud["zones"]
+        if not isinstance(zones, list) or not zones:
+            raise RequestError("mud.zones must be a non-empty list of {box|polygon, layer|thickness} dicts")
+        norm_zones = []
+        for idx, z in enumerate(zones):
+            if not isinstance(z, dict):
+                raise RequestError(f"mud.zones[{idx}] must be a dict")
+            if "layer" in z and "thickness" in z:
+                raise RequestError(f"mud.zones[{idx}]: specify layer or thickness, not both")
+            lv = z.get("layer", z.get("thickness"))
+            if lv is None:
+                raise RequestError(f"mud.zones[{idx}] needs layer (or thickness) in metres")
+            nz = dict(z)
+            nz["layer"] = _num_val(lv, f"mud.zones[{idx}].layer", min_val=0.0)
+            norm_zones.append(nz)
+        prov = PV.ZoneScalarField(g, "mudlayer", "mud", norm_zones, value_key="layer", default=0.0, bounds=(0.0, None))
+
+    mud_phys: dict = {}
+    if layer_val is not None:
+        mud_phys["layer"] = _num_val(layer_val, "mud.layer", min_val=0.0)
+    for k in ("rhom", "viscm", "rhow", "viscw"):
+        if mud.get(k) is not None:
+            mud_phys[k] = _num_val(mud[k], f"mud.{k}", min_val=0.0, strict_min=True)
+
+    ph["mud"] = mud_phys if mud_phys else True
+    parts = [f"rhom={mud_phys.get('rhom', 1300):g} kg/m3", f"viscm={mud_phys.get('viscm', 0.0076):g} m2/s"]
+    if prov is not None:
+        rng = _apply_scalar_provider(prov, spec, folder, stem, "mud")
+        notes.append(f"mud dissipation (Ng 2000, spatial MUDLAYER {rng} m, {', '.join(parts)}); DISMUD added to outputs")
+    else:
+        notes.append(f"mud dissipation (Ng 2000, layer={mud_phys['layer']:g} m, {', '.join(parts)}); DISMUD added to outputs")
+    return True
+
+
+def _ice_field(val, what: str, quantity: str, ext: str, candidates: tuple[str, ...],
+               g: PV.Grid, t0: str | None, t1: str | None, bounds: tuple[float | None, float | None]):
+    if isinstance(val, dict):
+        bad = set(val) - {"grid", "var", "file"}
+        if bad:
+            raise RequestError(f"{what}: unknown keys {sorted(bad)}; allowed ['file', 'grid', 'var']")
+        if "grid" in val and "file" in val:
+            raise RequestError(f"{what}: give grid or file, not both")
+        if "var" in val and "grid" not in val:
+            raise RequestError(f"{what}: var is only for {what}.grid")
+        if "grid" in val:
+            return None, PV.GriddedScalarFile(str(val["grid"]), g, quantity, ext, candidates,
+                                              t0, t1, val.get("var"), label=what, bounds=bounds)
+        if "file" in val:
+            return None, _scalar_file_provider(quantity, val["file"], f"{what}.file")
+        raise RequestError(f"{what}: give a number, {{grid}}, or {{file}}")
+    lo, hi = bounds
+    return _num_val(val, what, min_val=lo, max_val=hi), None
+
+
+def _resolve_ice(ice, g: PV.Grid, tm: dict | None, folder: Path, stem: str,
+                 spec: dict, ph, notes: list[str]) -> tuple[bool, bool, bool]:
+    """Attach sea-ice fields (ICE or INPGRID AICE/HICE), SET ICEWIND, and physics.sice.
+    Returns (has_ice, has_hice, has_sice)."""
+    if ice in (None, False, {}):
+        return False, False, False
+    if not isinstance(ice, dict):
+        raise RequestError("ice: give a dict with aice (0..1 or {grid|file}), grid, or zones")
+    bad = set(ice) - ICE_KEYS
+    if bad:
+        raise RequestError(f"ice: unknown keys {sorted(bad)}; allowed {sorted(ICE_KEYS)}")
+    if isinstance(ph, dict) and "sice" in ph:
+        raise RequestError("give ice either at top level or inside physics.sice, not both")
+    if not isinstance(ph, dict):
+        raise RequestError("ice needs a physics preset or dict")
+
+    if "icewind" in ice and ice["icewind"] is not None:
+        iw = _int_num(ice["icewind"], "ice.icewind", min_val=0)
+        if iw not in (0, 1):
+            raise RequestError("ice.icewind must be 0 (wind scaled by 1-aice) or 1 (wind unscaled)")
+        spec["set"]["icewind"] = iw
+
+    raw_method = ice.get("method", "r19")
+    if raw_method in (None, False) or (isinstance(raw_method, str) and raw_method.strip().lower() == "none"):
+        method = None
+    else:
+        method = str(raw_method).strip().lower()
+        if method not in ("r19", "d15", "m18", "r21b"):
+            raise RequestError(f"ice.method {raw_method!r} unknown; use r19, d15, m18, r21b, or none")
+
+    t0, t1 = (tm["start"].isoformat(), tm["end"].isoformat()) if tm else (None, None)
+    aice_const = hice_const = None
+    aice_prov = hice_prov = None
+
+    has_top_grid = "grid" in ice and ice["grid"] is not None
+    has_zones = "zones" in ice and ice["zones"] is not None
+    if has_top_grid and has_zones:
+        raise RequestError("ice: give grid or zones, not both")
+    if (has_top_grid or has_zones) and "aice" in ice:
+        raise RequestError("ice: do not combine aice with top-level grid or zones")
+    if ("aice_var" in ice or "hice_var" in ice) and not has_top_grid:
+        raise RequestError("ice: aice_var and hice_var are only for ice.grid")
+
+    if has_top_grid:
+        path = str(ice["grid"])
+        aice_prov = PV.GriddedScalarFile(
+            path, g, "aice", "aice", PV.AICE_NAMES, t0, t1,
+            ice.get("aice_var"), label="ice concentration", bounds=(0.0, 1.0),
+        )
+        if "hice" in ice and ice["hice"] is not None:
+            if isinstance(ice["hice"], dict):
+                raise RequestError("ice: hice must be a scalar when combined with top-level ice.grid")
+            hice_const = _num_val(ice["hice"], "ice.hice", min_val=0.0)
+        else:
+            try:
+                has_hvar = "hice_var" in ice or PV.netcdf_has_var(path, PV.HICE_NAMES)
+            except (FileNotFoundError, ValueError, OSError) as e:
+                raise RequestError(f"ice.grid: {e}") from None
+            if has_hvar:
+                hice_prov = PV.GriddedScalarFile(
+                    path, g, "hice", "hice", PV.HICE_NAMES, t0, t1,
+                    ice.get("hice_var"), label="ice thickness", bounds=(0.0, None),
+                )
+    elif has_zones:
+        zones = ice["zones"]
+        if not isinstance(zones, list) or not zones:
+            raise RequestError("ice.zones must be a non-empty list of {box|polygon, aice[, hice]} dicts")
+        for idx, z in enumerate(zones):
+            if not isinstance(z, dict) or "aice" not in z:
+                raise RequestError(f"ice.zones[{idx}] needs box/polygon and aice")
+            _num_val(z["aice"], f"ice.zones[{idx}].aice", min_val=0.0, max_val=1.0)
+            if z.get("hice") is not None:
+                _num_val(z["hice"], f"ice.zones[{idx}].hice", min_val=0.0)
+        aice_prov = PV.ZoneScalarField(g, "aice", "aice", zones, value_key="aice", default=0.0, bounds=(0.0, 1.0))
+        bg_h = _num_val(ice["hice"], "ice.hice", min_val=0.0) if ice.get("hice") is not None else None
+        if any(z.get("hice") is not None for z in zones):
+            dflt_h = 0.0 if bg_h is None else bg_h
+            hzones = [dict(z, hice=float(z.get("hice", dflt_h))) for z in zones]
+            hice_prov = PV.ZoneScalarField(g, "hice", "hice", hzones, value_key="hice", default=dflt_h, bounds=(0.0, None))
+        elif bg_h is not None:
+            hice_const = bg_h
+    elif "aice" in ice and ice["aice"] is not None:
+        aice_const, aice_prov = _ice_field(ice["aice"], "ice.aice", "aice", "aice", PV.AICE_NAMES, g, t0, t1, (0.0, 1.0))
+        if ice.get("hice") is not None:
+            hice_const, hice_prov = _ice_field(ice["hice"], "ice.hice", "hice", "hice", PV.HICE_NAMES, g, t0, t1, (0.0, None))
+    else:
+        raise RequestError("ice: give aice (0..1 or {grid|file}), grid, or zones")
+
+    has_hice = hice_const is not None or hice_prov is not None
+    if method in ("d15", "m18", "r21b") and not has_hice:
+        raise RequestError(f"ice: method {method} requires ice thickness hice (constant or gridded)")
+
+    desc_parts = []
+    if aice_prov is not None:
+        rng = _apply_scalar_provider(aice_prov, spec, folder, stem, "ice.aice")
+        desc_parts.append(f"aice grid ({rng})")
+    else:
+        desc_parts.append(f"aice={aice_const:g}")
+
+    if hice_prov is not None:
+        rng = _apply_scalar_provider(hice_prov, spec, folder, stem, "ice.hice")
+        desc_parts.append(f"hice grid ({rng} m)")
+    elif hice_const is not None:
+        desc_parts.append(f"hice={hice_const:g} m")
+
+    if aice_const is not None or hice_const is not None:
+        ice_blk: dict = {}
+        if aice_const is not None:
+            ice_blk["aice"] = aice_const
+        if hice_const is not None:
+            ice_blk["hice"] = hice_const
+        spec["ice"] = ice_blk
+
+    has_sice = False
+    if method is not None:
+        ckeys = [f"c{i}" for i in range(7)]
+        sice_dict: dict = {"method": method}
+        if method == "r19":
+            if ice.get("chf") is not None or ice.get("npf") is not None:
+                raise RequestError("ice: chf and npf are only for methods d15, m18, or r21b")
+            if ice.get("coeffs") is not None and any(ice.get(k) is not None for k in ckeys):
+                raise RequestError("ice: specify either coeffs or c0..c6, not both")
+            if ice.get("coeffs") is not None:
+                arr = ice["coeffs"]
+                if not isinstance(arr, (list, tuple)) or not 1 <= len(arr) <= 7:
+                    raise RequestError("ice.coeffs must be a list of 1 to 7 numbers")
+                sice_dict["coeffs"] = [_num_val(x, f"ice.coeffs[{i}]") for i, x in enumerate(arr)]
+            else:
+                for k in ckeys:
+                    if ice.get(k) is not None:
+                        sice_dict[k] = _num_val(ice[k], f"ice.{k}")
+        elif method in ("d15", "m18"):
+            if ice.get("coeffs") is not None or any(ice.get(k) is not None for k in ckeys) or ice.get("npf") is not None:
+                raise RequestError(f"ice: method {method} only accepts chf")
+            if ice.get("chf") is not None:
+                sice_dict["chf"] = _num_val(ice["chf"], "ice.chf", min_val=0.0)
+        else:  # r21b
+            if ice.get("coeffs") is not None or any(ice.get(k) is not None for k in ckeys):
+                raise RequestError("ice: method r21b only accepts chf and npf")
+            if ice.get("chf") is not None:
+                sice_dict["chf"] = _num_val(ice["chf"], "ice.chf", min_val=0.0)
+            if ice.get("npf") is not None:
+                sice_dict["npf"] = _num_val(ice["npf"], "ice.npf")
+        ph["sice"] = sice_dict
+        has_sice = True
+        desc_parts.append(f"SICE {method.upper()}")
+    else:
+        for k in ("coeffs", "c0", "c1", "c2", "c3", "c4", "c5", "c6", "chf", "npf"):
+            if ice.get(k) is not None:
+                raise RequestError(f"ice: {k} requires a dissipation method (r19, d15, m18, or r21b)")
+        desc_parts.append("no SICE dissipation (wind scaling only)")
+
+    if "icewind" in spec["set"]:
+        desc_parts.append(f"ICEWIND={spec['set']['icewind']}")
+
+    out_cols = ["AICE"] + (["HICE"] if has_hice else []) + (["DISICE"] if has_sice else [])
+    notes.append(f"sea ice ({', '.join(desc_parts)}); {', '.join(out_cols)} added to outputs")
+    return True, has_hice, has_sice
+
+
 
 # ---------------------------------------------------------------- coastal features
 def _crosses(line, g: PV.Grid) -> tuple[bool, bool]:
@@ -547,6 +1152,8 @@ def _off_grid_lines(line, g: PV.Grid) -> tuple[list, int]:
     SWAN 41.51 tests every link between neighbouring grid points for a crossing; an obstacle
     lying along a grid line crosses two links per cell and gets its transmission applied
     twice (0.2 becomes 0.04, found with the synthetic tests)."""
+    if getattr(g, "is_curvilinear", False):
+        return line, 0
     a = math.radians(g.angle)
     ca, sa = math.cos(a), math.sin(a)
     out, moved = [], 0
@@ -573,7 +1180,160 @@ def _line_length_m(line, spherical: bool) -> float:
     return float(np.hypot(d[:, 0], d[:, 1]).sum())
 
 
-def _obstacle(ob: dict, i: int, coords: str) -> tuple[str, dict, list[str]]:
+def _read_transmission_csv(path: str | Path, what: str) -> dict:
+    """Read a 1D (freq/period, kt) or 2D (dir, freq/period, kt) obstacle transmission CSV."""
+    p = Path(path)
+    if not p.is_file():
+        raise RequestError(f"{what}: transmission file not found: {p}")
+    rows = []
+    with p.open("r", encoding="utf-8-sig", newline="") as f:
+        for line in f:
+            st = line.strip()
+            if st and not st.startswith("#"):
+                rows.append(next(csv.reader([line])))
+    if len(rows) < 2:
+        raise RequestError(f"{what}: transmission CSV needs a header row and data rows: {p}")
+
+    hdr = [c.strip().lower() for c in rows[0]]
+    freq_cols = {"freq", "freq_hz", "frequency", "f"}
+    per_cols = {"period", "period_s", "t", "tp"}
+    dir_cols = {"dir", "dir_deg", "direction", "theta"}
+    val_cols = {"kt", "trans", "transmission", "value", "coef", "k_t"}
+
+    ci_dir = next((k for k, h in enumerate(hdr) if h in dir_cols), None)
+    ci_freq = next((k for k, h in enumerate(hdr) if h in freq_cols), None)
+    ci_per = next((k for k, h in enumerate(hdr) if h in per_cols), None)
+    ci_val = next((k for k, h in enumerate(hdr) if h in val_cols), None)
+
+    if (ci_freq is not None) == (ci_per is not None):
+        raise RequestError(f"{what}: transmission CSV must have either a freq or period column (got {rows[0]})")
+    if ci_val is None:
+        raise RequestError(f"{what}: transmission CSV needs a kt/trans/value/coef column (got {rows[0]})")
+    axis = "freq" if ci_freq is not None else "period"
+    ci_x = ci_freq if ci_freq is not None else ci_per
+
+    def _pnum(s: str, col: str, rno: int) -> float:
+        try:
+            v = float(s.strip())
+        except ValueError:
+            raise RequestError(f"{what}: {p.name} row {rno} invalid number for {col}: {s!r}") from None
+        if not math.isfinite(v):
+            raise RequestError(f"{what}: {p.name} row {rno} non-finite value for {col}")
+        return v
+
+    need = max(k for k in (ci_x, ci_val, ci_dir) if k is not None) + 1
+    if ci_dir is None:
+        xs, kts = [], []
+        for rno, r in enumerate(rows[1:], start=2):
+            if len(r) < need:
+                raise RequestError(f"{what}: {p.name} row {rno} has too few columns")
+            xs.append(_pnum(r[ci_x], axis, rno))
+            kts.append(_pnum(r[ci_val], "kt", rno))
+        return {"trans1d": {f"{axis}s": xs, "values": kts}}
+
+    grid: dict[tuple[float, float], float] = {}
+    d_set, x_set = set(), set()
+    for rno, r in enumerate(rows[1:], start=2):
+        if len(r) < need:
+            raise RequestError(f"{what}: {p.name} row {rno} has too few columns")
+        d = _pnum(r[ci_dir], "dir", rno) % 360.0
+        x = _pnum(r[ci_x], axis, rno)
+        kt = _pnum(r[ci_val], "kt", rno)
+        key = (round(d, 9), round(x, 12))
+        if key in grid:
+            raise RequestError(f"{what}: {p.name} duplicate entry at dir={d:g}, {axis}={x:g}")
+        grid[key] = kt
+        d_set.add(key[0])
+        x_set.add(key[1])
+    dirs = sorted(d_set)
+    xs = sorted(x_set)
+    mat = []
+    for d in dirs:
+        row = []
+        for x in xs:
+            if (d, x) not in grid:
+                raise RequestError(f"{what}: {p.name} 2D table missing entry at dir={d:g}, {axis}={x:g}")
+            row.append(grid[(d, x)])
+        mat.append(row)
+    return {"trans2d": {"dirs": dirs, f"{axis}s": xs, "values": mat}}
+
+
+def _prepare_spectral_transmission(tr, ob: dict, name: str, grid_spec: dict | None, set_cfg: dict | None) -> tuple[dict, str, float | None]:
+    """Normalize a non-scalar/non-Goda transmission input and resolve it against the spectral grid."""
+    if {"crest", "slope", "width", "alpha", "beta"} & set(ob):
+        raise RequestError(f"obstacle {name}: cannot combine frequency-dependent transmission with crest/slope/width/alpha/beta")
+
+    def _from_file(path, forced_kind: str | None = None) -> dict:
+        if not isinstance(path, (str, Path)):
+            raise RequestError(f"obstacle {name}: transmission.file must be a file path")
+        parsed = _read_transmission_csv(path, f"obstacle {name}")
+        if forced_kind and forced_kind not in parsed:
+            got = next(iter(parsed))
+            raise RequestError(f"obstacle {name}: transmission.{forced_kind}.file is a {got} table (expected {forced_kind})")
+        return parsed
+
+    if isinstance(tr, (list, tuple)):
+        if not tr:
+            raise RequestError(f"obstacle {name}: transmission list must not be empty")
+        if all(isinstance(el, dict) for el in tr):
+            sw_tr: dict = {"trans1d": {"table": list(tr)}}
+        elif all(isinstance(el, (list, tuple)) for el in tr):
+            sw_tr = {"trans2d": list(tr)}
+        else:
+            sw_tr = {"trans1d": list(tr)}
+    elif isinstance(tr, dict):
+        if "trans" in tr or "trans1d" in tr or "trans2d" in tr:
+            if len(tr) != 1:
+                raise RequestError(f"obstacle {name}: give only one key when using trans, trans1d, or trans2d")
+            (tk, tv), = tr.items()
+            if isinstance(tv, dict) and "file" in tv:
+                if tk == "trans":
+                    raise RequestError(f"obstacle {name}: transmission.trans does not accept file")
+                if set(tv) != {"file"}:
+                    raise RequestError(f"obstacle {name}: transmission.{tk}.file cannot be combined with other keys")
+                sw_tr = _from_file(tv["file"], tk)
+            else:
+                sw_tr = {tk: tv}
+        elif "file" in tr:
+            if set(tr) != {"file"}:
+                raise RequestError(f"obstacle {name}: transmission.file cannot be combined with other keys")
+            sw_tr = _from_file(tr["file"])
+        elif "dirs" in tr or "matrix" in tr:
+            sw_tr = {"trans2d": tr}
+        else:
+            val_key = next((k for k in ("values", "coefs", "kt") if k in tr), None)
+            if val_key and isinstance(tr[val_key], (list, tuple)) and tr[val_key] \
+                    and isinstance(tr[val_key][0], (list, tuple)):
+                sw_tr = {"trans2d": tr}
+            else:
+                sw_tr = {"trans1d": tr}
+    else:
+        raise RequestError(f"obstacle {name}: unsupported transmission {tr!r}")
+
+    if grid_spec is None:
+        raise RequestError(f"obstacle {name}: frequency-dependent transmission needs a computational spectral grid")
+    spec_for_res = {"grid": grid_spec, "set": set_cfg or {"convention": "nautical"}}
+    try:
+        kind, payload, max_kt = resolve_obstacle_transmission(sw_tr, spec_for_res, what=f"obstacle {name}")
+    except SpecError as e:
+        raise RequestError(str(e)) from None
+
+    if kind == "trans":
+        t = float(max_kt)
+        how = "blocks all waves (transmission 0)" if t == 0 else f"lets through {t:g} of the wave height"
+        return t, how, t
+    if kind == "trans1d":
+        vals = [float(v) for v in payload]
+        how = f"frequency-dependent transmission (TRANS1D, Kt {min(vals):g}-{max(vals):g} across {len(vals)} frequencies)"
+        return {"trans1d": payload}, how, max_kt
+    flat = [float(v) for row in payload for v in row]
+    how = (f"frequency- and direction-dependent transmission (TRANS2D, Kt {min(flat):g}-{max(flat):g} "
+           f"across {len(payload)}x{len(payload[0])} bins)")
+    return {"trans2d": payload}, how, max_kt
+
+
+def _obstacle(ob: dict, i: int, coords: str, grid_spec: dict | None = None, set_cfg: dict | None = None,
+              skip_grid: PV.Grid | None = None) -> tuple[str, dict, list[str]]:
     """Request obstacle -> (name, swangen obstacle, notes)."""
     if not isinstance(ob, dict):
         raise RequestError(f"obstacles[{i}] must be a mapping with at least a line")
@@ -592,9 +1352,16 @@ def _obstacle(ob: dict, i: int, coords: str) -> tuple[str, dict, list[str]]:
         raise RequestError(f"obstacle {name}: line needs at least two corner points")
     out: dict = {"line": line, "comment": f"obstacle {name}" + (" (position estimated)" if ob.get("estimated") else "")}
     notes = []
+    if skip_grid is not None and not _crosses(line, skip_grid)[0]:
+        return name, out, notes
     tr = ob.get("transmission", "goda" if "crest" in ob else 0.0)
+    if isinstance(tr, bool):
+        raise RequestError(f"obstacle {name}: transmission must be a number (0..1), formula, or table, not bool")
+    max_tr: float | None = None
     if isinstance(tr, str):
         kind = tr.lower()
+        if kind in ("trans1d", "trans2d"):
+            raise RequestError(f"obstacle {name}: transmission {tr!r} needs coefficients, table, or CSV file")
         if "crest" not in ob:
             raise RequestError(f"obstacle {name}: transmission {tr!r} needs crest (crest elevation above datum, m)")
         if kind == "goda":
@@ -611,20 +1378,24 @@ def _obstacle(ob: dict, i: int, coords: str) -> tuple[str, dict, list[str]]:
             how = (f"d'Angremond/Van der Meer transmission (crest {ob['crest']:g} m above datum, "
                    f"slope {ob['slope']:g} deg, crest width {ob['width']:g} m)")
         else:
-            raise RequestError(f"obstacle {name}: transmission is a number (0..1), goda or dangremond")
+            raise RequestError(f"obstacle {name}: transmission is a number (0..1), goda, dangremond, or trans1d/trans2d")
+    elif isinstance(tr, (dict, list, tuple)):
+        t_val, how, max_tr = _prepare_spectral_transmission(tr, ob, name, grid_spec, set_cfg)
+        out["transmission"] = t_val
     else:
         t = float(tr)
         if not 0 <= t <= 1:
             raise RequestError(f"obstacle {name}: transmission must be within 0..1")
         out["transmission"] = t
+        max_tr = t
         how = "blocks all waves (transmission 0)" if t == 0 else f"lets through {t:g} of the wave height"
         if "transmission" not in ob:
             how += ", the default; give transmission or crest for a low or porous structure"
     r = float(ob.get("reflection", 0.0))
     if not 0 <= r <= 1:
         raise RequestError(f"obstacle {name}: reflection must be within 0..1")
-    if isinstance(out["transmission"], float) and r ** 2 + out["transmission"] ** 2 > 1 + 1e-9:
-        raise RequestError(f"obstacle {name}: reflection^2 + transmission^2 must not exceed 1")
+    if max_tr is not None and r ** 2 + max_tr ** 2 > 1 + 1e-9:
+        raise RequestError(f"obstacle {name}: reflection^2 + max(transmission)^2 must not exceed 1")
     if r:
         out["reflection"] = {"coef": r} | ({"diffuse": ob["diffuse"]} if ob.get("diffuse") else {})
         how += f", reflects {r:g} of the wave height" + (" (diffuse)" if ob.get("diffuse") else " (specular)")
@@ -641,13 +1412,15 @@ def _obstacle(ob: dict, i: int, coords: str) -> tuple[str, dict, list[str]]:
 
 
 def _coastal(req: dict, base: dict, g: PV.Grid, bathy, wv, tm, coords: str, dxm: float, dym: float,
-             notes: list[str], is_nest: bool) -> dict:
+             notes: list[str], is_nest: bool, grid_spec: dict | None = None,
+             set_cfg: dict | None = None) -> dict:
     """Physics additions for obstacles, wave setup and diffraction on one grid."""
     add: dict = {}
     sph = coords == "spherical"
     obs = list(base.get("obstacles") or []) + (list(req.get("obstacles") or []) if is_nest else [])
     for i, ob in enumerate(obs):
-        name, o, onotes = _obstacle(ob, i, coords)
+        name, o, onotes = _obstacle(ob, i, coords, grid_spec=grid_spec, set_cfg=set_cfg,
+                                    skip_grid=g if is_nest else None)
         some, whole = _crosses(o["line"], g)
         if not some:
             continue
@@ -695,14 +1468,16 @@ def _coastal(req: dict, base: dict, g: PV.Grid, bathy, wv, tm, coords: str, dxm:
     return add
 
 
-def _typical_depth(bathy, g: PV.Grid) -> float:
+def _typical_depth(bathy, g) -> float:
     """Median wet depth over a 21 x 21 sample of the grid (10 m if the bathymetry can't tell)."""
     try:
-        u, v = np.meshgrid(np.linspace(0, 1, 21), np.linspace(0, 1, 21))
-        a = math.radians(g.angle)
-        x = g.x0 + u * g.lx * math.cos(a) - v * g.ly * math.sin(a)
-        y = g.y0 + u * g.lx * math.sin(a) + v * g.ly * math.cos(a)
-        d = np.asarray(bathy.depth_at(x.ravel(), y.ravel()), float)
+        X, Y = g.coords_2d()
+        si = max(1, X.shape[1] // 21)
+        sj = max(1, X.shape[0] // 21)
+        xs = X[::sj, ::si].ravel()
+        ys = Y[::sj, ::si].ravel()
+        fin = np.isfinite(xs) & np.isfinite(ys)
+        d = np.asarray(bathy.depth_at(xs[fin], ys[fin]), float)
         d = d[np.isfinite(d) & (d > 0.5)]
         return float(np.median(d)) if d.size else 10.0
     except Exception:      # noqa: BLE001
@@ -727,11 +1502,13 @@ def _spec_dim(req: dict) -> str:
 
 
 def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, has_wind: bool,
-             has_wlev: bool = False, has_setup: bool = False, has_cur: bool = False) -> list:
+             has_wlev: bool = False, has_setup: bool = False, has_cur: bool = False,
+             extra_cols: tuple[str, ...] = ()) -> list:
     outs = []
     tq = ["TIME"] if tm else []
     wq = (["WATLEV"] if has_wlev else []) + (["SETUP"] if has_setup else [])
     cq = ["VEL"] if has_cur else []
+    eq = list(extra_cols)
     pts = req.get("points") or []
     if pts:
         names = [p.get("name", f"P{i + 1}") for i, p in enumerate(pts)]
@@ -748,9 +1525,10 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
                 raise RequestError(f"point {p} needs x,y (or lon,lat)")
             xy.append([x, y])
             if not _point_in(g, x, y):
+                bx0, by0, bx1, by1 = g.bbox()
                 raise RequestError(f"point {p.get('name')} ({x}, {y}) lies outside its grid "
-                                   f"({g.x0}..{g.x0 + g.lx}, {g.y0}..{g.y0 + g.ly})")
-        q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else []) + cq
+                                   f"({bx0}..{bx1}, {by0}..{by1})")
+        q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else []) + cq + eq
         outs.append({"points": {"name": "PTS", "xy": xy},
                      "requests": [{"table": {"header": True, "file": f"{stem}_pts.tab", "quantities": q,
                                              **_out_times(tm, "output")}},
@@ -760,14 +1538,18 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
         nm = str(t.get("name", f"T{i + 1}"))[:8]
         outs.append({"curve": {"name": nm, "start": list(t["start"]), "segments": [[int(t.get("n", 50)), *t["end"]]]},
                      "requests": [{"table": {"header": True, "file": f"{stem}_{nm.lower()}.tab",
-                                             "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq,
+                                             "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq + eq,
                                              **_out_times(tm, "output")}}]})
     if req.get("map", True):
-        outs.append({"frame": {"name": "MAP", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
-                               "cells": [g.mx, g.my]},
-                     "requests": [{"table": {"header": True, "file": f"{stem}_map.tab",
-                                             "quantities": tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq,
-                                             **_out_times(tm, "map_output")}}]})
+        mq = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq + eq
+        mreq = [{"table": {"header": True, "file": f"{stem}_map.tab", "quantities": mq,
+                           **_out_times(tm, "map_output")}}]
+        if getattr(g, "is_curvilinear", False):
+            outs.append({"predefined": "COMPGRID", "requests": mreq})
+        else:
+            outs.append({"frame": {"name": "MAP", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
+                                   "cells": [g.mx, g.my]},
+                         "requests": mreq})
     if not outs:
         raise RequestError("ask for at least one of points, transects or map")
     return outs
@@ -794,11 +1576,20 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     spec["mode"] = {"nonstationary": bool(tm), "dim": 2}
     spec["coordinates"] = coords
     wv = base.get("waves")
-    spec["grid"] = {"type": "regular", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
-                    "cells": [g.mx, g.my], "spectrum": _spectrum(wv, req.get("spectrum", base.get("spectrum")))}
+    sp = _spectrum(wv, req.get("spectrum", base.get("spectrum")))
+    if getattr(g, "is_curvilinear", False):
+        spec["grid"] = {"type": "curvilinear", "cells": [g.mx, g.my],
+                        "read": g.write_coords(folder, stem), "spectrum": sp}
+        if g.exception is not None:
+            spec["grid"]["exception"] = g.exception
+        gkind = "curvilinear grid"
+    else:
+        spec["grid"] = {"type": "regular", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
+                        "cells": [g.mx, g.my], "spectrum": sp}
+        gkind = f"grid (angle {g.angle:g} deg)" if g.angle else "grid"
     dxm, dym = _metres(g, coords == "spherical")
     unit = "deg" if coords == "spherical" else "m"
-    notes.append(f"grid {g.mx}x{g.my} cells of {g.dx:g} x {g.dy:g} {unit}"
+    notes.append(f"{gkind} {g.mx}x{g.my} cells of {g.dx:g} x {g.dy:g} {unit}"
                  + (f" (about {dxm:.0f} x {dym:.0f} m)" if coords == "spherical" else "")
                  + f"; spectrum {spec['grid']['spectrum']}")
     spec["inputs"] = [bathy.write(g, folder, stem)]
@@ -848,10 +1639,21 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         else:
             sides = [s.upper() for s in wv["sides"]]
         try:
-            spec["boundary"] = bp.conditions(sides, folder, stem)
+            b_spec = bp.conditions(sides, folder, stem)
         except (ValueError, FileNotFoundError) as e:
             raise RequestError(f"waves: {e}") from None
         notes += getattr(bp, "notes", None) or []
+        if getattr(g, "is_curvilinear", False) and isinstance(b_spec, dict) and b_spec.get("conditions"):
+            conv = []
+            for c in b_spec["conditions"]:
+                if "side" in c:
+                    c2 = {k: v for k, v in c.items() if k not in ("side", "direction")}
+                    c2["segment"] = [[round(x, 6), round(y, 6)] for x, y in g.side_polyline(c["side"])]
+                    conv.append(c2)
+                else:
+                    conv.append(c)
+            b_spec["conditions"] = conv
+        spec["boundary"] = b_spec
     elif not w:
         raise RequestError("need boundary waves, wind or both")
 
@@ -866,11 +1668,19 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         # SWAN 41.51 stops with "not recommended to use quadruplets in combination with zero wind"
         ph = dict(ph, switch_off=list(ph.get("switch_off", [])) + ["quadrupl"])
         notes.append("no wind: quadruplets switched off (SWAN 41.51 refuses them with zero wind)")
-    coastal = _coastal(req, base, g, bathy, wv, tm, coords, dxm, dym, notes, nest_file is not None)
+    coastal = _coastal(req, base, g, bathy, wv, tm, coords, dxm, dym, notes, nest_file is not None,
+                       grid_spec=spec["grid"], set_cfg=spec["set"])
     if coastal:
         if not isinstance(ph, dict):
             raise RequestError("obstacles, setup and diffraction need a physics preset or dict")
         ph = dict(ph) | coastal
+    is_nest = nest_file is not None
+    veg = req["vegetation"] if (is_nest and "vegetation" in req) else base.get("vegetation")
+    mud = req["mud"] if (is_nest and "mud" in req) else base.get("mud")
+    ice = req["ice"] if (is_nest and "ice" in req) else base.get("ice")
+    has_veg, has_nplants = _resolve_vegetation(veg, g, tm, folder, stem, spec, ph, notes)
+    has_mud = _resolve_mud(mud, g, tm, folder, stem, spec, ph, notes)
+    has_ice, has_hice, has_sice = _resolve_ice(ice, g, tm, folder, stem, spec, ph, notes)
     spec["physics"] = ph
     num = dict(req.get("numerics", base.get("numerics")) or {})
     if ph.get("diffraction") and not tm and "stat" not in num:
@@ -880,16 +1690,33 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     if tm and "prop" not in num:
         # SWAN 41.51 stops on the default higher-order scheme (S&L) at Courant numbers above ~10
         cg = G * _tp_max(wv) / (4 * math.pi)
-        cfl = cg * tm["step"] / min(dxm, dym)
+        min_cell = min(_min_metres(g, coords == "spherical"))
+        cfl = cg * tm["step"] / min_cell
         if cfl > 10:
             num["prop"] = "bsbt"
             notes.append(f"Courant number ~{cfl:.0f} (deep-water group speed {cg:.1f} m/s, step "
-                         f"{tm['step'] / 60:g} min, cell {min(dxm, dym):.0f} m): first-order PROP BSBT, "
+                         f"{tm['step'] / 60:g} min, cell {min_cell:.0f} m): first-order PROP BSBT, "
                          f"which SWAN needs above ~10; use a shorter time.step for the S&L scheme")
     if num:
         spec["numerics"] = num
 
-    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None, bool(ph.get("setup")), has_cur)
+    extra_cols = []
+    if has_veg or (isinstance(ph, dict) and ph.get("vegetation")):
+        extra_cols.append("DISVEG")
+        if has_nplants:
+            extra_cols.append("NPLANTS")
+    if has_mud or (isinstance(ph, dict) and ph.get("mud")):
+        extra_cols.append("DISMUD")
+    if has_ice:
+        extra_cols.append("AICE")
+        if has_hice:
+            extra_cols.append("HICE")
+        if has_sice:
+            extra_cols.append("DISICE")
+    elif isinstance(ph, dict) and ph.get("sice"):
+        extra_cols.append("DISICE")
+    spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None,
+                               bool(ph.get("setup")), has_cur, tuple(extra_cols))
     if tm:
         v, u = PV.swan_step(tm["step"])
         spec["compute"] = {"nonstationary": True, "start": PV.swan_time(tm["start"]), "step": v, "unit": u,
@@ -931,6 +1758,10 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
             yield from parts(n)
 
     for part in parts(req):
+        dom = part.get("domain")
+        if isinstance(dom, dict):
+            fix(dom, "file")
+            fix(dom.get("read"), "file")
         b = part.get("bathymetry")
         if isinstance(b, dict):
             if isinstance(b.get("esri"), str):
@@ -952,6 +1783,18 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
                     fix(tr, "file")
                     for tk in ("trans1d", "trans2d"):
                         fix(tr.get(tk), "file")
+        for k in ("vegetation", "mud", "ice"):
+            blk = part.get(k)
+            if isinstance(blk, dict):
+                fix(blk, "grid")
+                fix(blk.get("file"), "path")
+                for z in blk.get("zones") or ():
+                    fix(z, "polygon")
+                for subk in ("aice", "hice"):
+                    sub = blk.get(subk)
+                    if isinstance(sub, dict):
+                        fix(sub, "grid")
+                        fix(sub.get("file"), "path")
     for k in ("wind", "waves", "water_level", "currents"):
         for key in ("era5", "era5_spectra", "ww3", "ww3_spectra", "series", "file", "grid"):
             fix(req.get(k), key)
@@ -994,7 +1837,21 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
     runs = [PlannedRun(name, spec, notes, main_dir)]
     seen = {stem}
 
-    def add_nests(nests, pspec, pg, pbathy, pname, pstem):
+    def _perimeter_samples(ng, pg) -> list[tuple[float, float]]:
+        if getattr(ng, "is_curvilinear", False):
+            return ng.boundary_points()
+        c = ng.corners()
+        step = max(min(pg.dx, pg.dy), min(ng.dx, ng.dy), 1e-9)
+        pts: list[tuple[float, float]] = []
+        for p0, p1 in ((c[0], c[1]), (c[1], c[2]), (c[2], c[3]), (c[3], c[0])):
+            L = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            k = max(1, int(math.ceil(L / step)))
+            for j in range(k):
+                t = j / k
+                pts.append((p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1])))
+        return pts
+
+    def add_nests(nests, pspec, pg, pbathy, pname, pstem, pdir: Path):
         for i, n in enumerate(nests):
             bad = set(n) - NEST_KEYS
             if bad:
@@ -1009,29 +1866,43 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
             ng = _grid(n["domain"], sph)
             if not _inside(ng, pg):
                 raise RequestError(f"nest {nname}: domain must lie inside the {pname} domain")
-            if ng.angle or pg.angle:
-                raise RequestError("nesting is supported for unrotated grids only (angle 0)")
-            if ng.dx > pg.dx * 1.01 or ng.dy > pg.dy * 1.01:
+            if _too_coarse(ng, pg):
                 raise RequestError(f"nest {nname}: cells must be no larger than {pname}'s")
             nb = _bathy(n["bathymetry"], ng) if n.get("bathymetry") else pbathy
             sname = f"NEST{len(runs)}"
             nfile = f"{pstem}_{nstem}.nst"[:36]
-            pspec["outputs"].append({"ngrid": {"name": sname, "origin": [ng.x0, ng.y0], "angle": 0,
-                                               "length": [ng.lx, ng.ly]},
-                                     "requests": [{"nestout": {"file": nfile, **_out_times(tm, "nest_output")}}]})
+            rect = ng.rectangular_bounds() if getattr(ng, "is_curvilinear", False) else (
+                ng.x0, ng.y0, ng.angle, ng.lx, ng.ly)
+            use_ngrid = (not getattr(pg, "is_curvilinear", False)) and (rect is not None)
+            if use_ngrid:
+                nx0, ny0, nang, nlx, nly = rect
+                pspec["outputs"].append({"ngrid": {"name": sname, "origin": [nx0, ny0], "angle": nang,
+                                                   "length": [nlx, nly]},
+                                         "requests": [{"nestout": {"file": nfile, **_out_times(tm, "nest_output")}}]})
+            else:
+                pts_file = f"{pstem}_{nstem}.loc"[:36]
+                ppts = _perimeter_samples(ng, pg)
+                (pdir / pts_file).write_text("".join(f"{x:.6f} {y:.6f}\n" for x, y in ppts))
+                pspec["outputs"].append({"points": {"name": sname, "file": pts_file},
+                                         "requests": [{"specout": {"dim": "2d", "file": nfile,
+                                                                   **_out_times(tm, "nest_output")}}]})
+            how_out = "NGRID + NESTOUT" if use_ngrid else "POINTS + SPECOUT"
             runs[[r.name for r in runs].index(pname)].notes.append(
-                f"nest '{nname}': boundary spectra written to {nfile}" + (f" every {tm['nest_output'] / 3600:g} h" if tm else ""))
+                f"nest '{nname}': boundary spectra written to {nfile} ({how_out})"
+                + (f" every {tm['nest_output'] / 3600:g} h" if tm else ""))
             nd = folder / nstem
             nd.mkdir(parents=True, exist_ok=True)
             nnotes: list[str] = [f"nested in '{pname}' (cells {pg.dx / ng.dx:.1f}x finer)"]
+            if not use_ngrid:
+                nnotes.append(f"curved/curvilinear nest boundary written via POINTS + SPECOUT ({nfile})")
             if tm:
                 nnotes.append(f"time-varying run, same times as '{name}'")
             nspec = _one_grid(n, request, ng, nb, nd, nstem, nname, tm, nnotes, nest_file=nfile)
             runs.append(PlannedRun(nname, nspec, nnotes, nd, parent=pname, nest_file=nfile))
             if n.get("nests"):
-                add_nests(n["nests"], nspec, ng, nb, nname, nstem)
+                add_nests(n["nests"], nspec, ng, nb, nname, nstem, nd)
 
-    add_nests(nests, spec, g, bathy, name, stem)
+    add_nests(nests, spec, g, bathy, name, stem, main_dir)
     return runs
 
 

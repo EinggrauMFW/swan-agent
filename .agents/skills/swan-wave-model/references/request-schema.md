@@ -36,7 +36,7 @@ bathymetry: {esri: {path: data/gmrt.asc, stride: 2}}
 bathymetry: {gebco: {path: data/gebco.nc, stride: 1, tid: data/gebco_tid.nc, tid_var: tid}}
 points: [{name: PORT, lon: 106.5400, lat: -6.9885}]                       # lon/lat or x/y
 ```
-- Spherical grids are unrotated (`angle` is not supported).
+- Spherical regular grids are unrotated (`angle` is not supported); `type: curvilinear` works in either Cartesian or spherical coordinates.
 - `resolution_m` converts metres to degrees at the domain's mid-latitude.
 - Both `esri` and `gebco` support `resample` and `edits`. `tid` (separate NetCDF file) and/or `tid_var` (variable name in the GEBCO or TID file) logs a source-type summary to `report.txt`.
 
@@ -83,19 +83,54 @@ currents: {grid: data/currents.nc, u_var: u, v_var: v}         # 2D static or 3D
 ```
 - `dir` for currents follows the oceanographic **going-towards** convention (unlike wave/wind directions which are coming-from). Tables automatically gain `VEL` (`VEL_X`, `VEL_Y`) when `currents` is set, and currents propagate to nested grids.
 
+## Vegetation, Mud & Sea Ice
+
+```yaml
+vegetation:                                                    # VEGE (+ INPGRID NPLANTS when spatial)
+  height: 0.8                                                  # m; or layers: [{height, diameter, nstems, drag}, ...]
+  diameter: 0.01                                               # m (or diamtr)
+  nstems: 100                                                  # integer stems/m2 (default 1 when grid/file/zones set)
+  drag: 1.0                                                    # Cd; method: suzuki (1, default) or jacobsen (2, single layer)
+  # spatial (at most one): zones: [{box|polygon, nstems}], grid: path.nc (+ optional var), or file: {path, origin, cells, spacing}
+
+mud:                                                           # MUD (+ INPGRID MUDLAYER when spatial; Ng 2000)
+  layer: 0.5                                                   # m (or thickness); omit when grid/file/zones set
+  rhom: 1300                                                   # kg/m3 (default 1300); viscm: 0.0076 m2/s; optional rhow, viscw
+  # spatial (at most one): zones: [{box|polygon, layer|thickness}], grid: path.nc (+ optional var), or file: {...}
+
+ice:                                                           # ICE / INPGRID AICE+HICE + SICE
+  aice: 0.8                                                    # 0..1, or {grid: path.nc, var}, or {file: {...}}
+  hice: 0.5                                                    # m (required for d15/m18/r21b; optional for r19), or {grid}/{file}
+  method: d15                                                  # r19 (default Meylan 2014) | d15 | m18 | r21b | none
+  # optional: chf, npf (r21b), coeffs: [c0..c6] or c0..c6 (r19), icewind: 0|1 (0 scales wind by 1-aice; 1 unscaled)
+  # or top-level spatial: grid: seaice.nc (+ aice_var, hice_var)  OR  zones: [{box|polygon, aice[, hice]}]
+```
+- Top-level `vegetation`, `mud`, and `ice` propagate to nested grids (a nest can also specify its own block, or `false` to opt out).
+- Tables gain `DISVEG` (`+ NPLANTS` when `nplants` is spatially varying), `DISMUD`, and `AICE` / `HICE` / `DISICE`.
+- `grid` accepts 2D static `(y, x)` or 3D time-varying `(time, y, x)` NetCDF files (3D requires a `time` block). `zones` accept `box: [x0, y0, x1, y1]` or `polygon: [[x, y], ...]` / GeoJSON path.
+
 ## Breakwaters, Diffraction & Wave Setup
 
 ```yaml
 obstacles:
   - name: south_arm
     line: [[106.5332, -7.0217], [106.5401, -7.0264]]   # x,y or lon,lat corners
-    transmission: 0.0                                  # 0..1, or goda (+ crest), or dangremond (+ crest, slope, width)
-    reflection: 0.3                                    # 0..1; diffuse: true for RDIFF
+    transmission: 0.0                                  # 0..1, goda/dangremond (+ crest[, slope, width]),
+                                                       # or spectral TRANS1D / TRANS2D (see forms below)
+    reflection: 0.3                                    # 0..1; diffuse: true for RDIFF; Kr^2 + max(Kt)^2 <= 1
     estimated: true                                    # mark map-traced/guessed geometry or crest
     note: "OpenStreetMap / estimated crest +3 m"
 diffraction: true                                      # DIFFRAC + smoothing (use on L/10..L/5 harbour grid)
 setup: true                                            # wave setup (Cartesian grids ONLY, not spherical)
 ```
+
+- **Frequency-dependent (`TRANS1D`) and 2D (`TRANS2D`) transmission forms** (all coefficients in `0..1`, paths relative to the request file are resolved cleanly):
+  - 1D table: `transmission: {freqs: [0.05, 0.25], values: [0.9, 0.1]}` (or `periods:` in s, `kt:`/`coefs:`, or `table: [[freq, kt], ...]`) — sorted and linearly interpolated onto SWAN's `(flow..fhigh, msc + 1)` bins (clamped at ends).
+  - Direct 1D bin list: `transmission: [k0, ..., k_msc]` or `{trans1d: [k0, ..., k_msc]}` (exact `msc + 1` length).
+  - 2D table: `transmission: {dirs: [240, 270, 300], freqs: [0.05, 0.25], values: [[...], ...]}` (or `periods:`) — interpolated onto SWAN's internal spectral `(dir, freq)` grid (`mdc` circular bins or `mdc + 1` sector bins; nautical coming-from by default).
+  - Direct 2D matrix/flat list: `transmission: {trans2d: [[...]]}` (`n_dir x n_freq` or flat `n_dir * n_freq`).
+  - CSV file: `transmission: {file: "breakwater_kt.csv"}` (header `freq`/`period` + `kt`/`trans`/`value`/`coef` for 1D, or long-format `dir, freq|period, kt` rectangular table for 2D).
+- `reflection > 0` requires a full `CIRCLE` directional grid and `reflection^2 + max(Kt)^2 <= 1`; combine carefully with `freeboard` (SWAN ignores freeboard factors on non-constant transmission).
 
 ## Harbour-Scale Bathymetry Edits
 
@@ -131,3 +166,11 @@ nests:
 numerics:
   stat: {mxitst: 50}           # increase stationary iteration cap when accuracy < 99.5%
 ```
+- **Rotated & curvilinear domains/nests**:
+  - Cartesian grids and nests accept non-zero `angle` (CCW degrees); parent/child orientation mismatch is checked automatically.
+  - Set `domain: {type: curvilinear, cells: [mx, my], ...}` using any of:
+    - external SWAN grid file: `file: grid.grd` (or `read: {file, fac, idla, nhedf, nhedvec}`), optional `exception`
+    - inline 2D coordinate arrays: `x: [[...]], y: [[...]]` (shape `(my+1, mx+1)`)
+    - 4 quad corners: `corners: [[x_sw, y_sw], [x_se, y_se], [x_ne, y_ne], [x_nw, y_nw]]` (+ optional `stretch: [rx, ry]`)
+    - graded rectangular box: `origin: [...], length: [...], angle?: 0, stretch: [rx, ry]`
+  - Regular and exact-rectangle curvilinear nests inside a regular parent write `NGRID` + `NESTOUT`; warped curvilinear nests or nests inside a curvilinear parent write perimeter `POINTS` + `SPECOUT` (read by `BOUN NEST`). Top-level curvilinear grids emit `BOUN SEGMENT XY`, `INPGRID ... CURVILINEAR`, and `TABLE 'COMPGRID'`.

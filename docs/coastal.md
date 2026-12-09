@@ -35,6 +35,22 @@ What the tests showed, and what the request builder now does about it:
   serial one on this case, so GitHub site runs (OpenMP) can use it.
 - **Setup is not computed on lon/lat grids** (manual; SWAN warns but runs), so the builder
   refuses `setup` with `coordinates: spherical`.
+- **Frequency- and direction-dependent transmission (`TRANS1D` / `TRANS2D`).** Live SWAN 41.51
+  probes (`tests/test_obstacles_trans.py`) confirmed four rules baked into `swangen`, `request.py`,
+  and `swancheck`:
+  1. `OBSTACLE` options must appear in the exact order `TRANS1D|TRANS2D` -> `REFL` ->
+     `FREEBOARD` -> `LINE` (putting `REFL` before `TRANS1D` fails in SWAN 41.51AB).
+  2. `TRANS1D` expects `msc + 1` frequency coefficients; `TRANS2D` expects direction as the outer
+     loop and frequency as the inner loop (`mdc` rows on `CIRCLE`, `mdc + 1` rows on `SECTOR`),
+     matching SWAN's internal spectral bin order (`cdir[j] = alpc + (j + 0.5) * 360 / mdc`,
+     converted via `180 + nor - cdir` for `NAUTICAL`).
+  3. `Kr^2 + max(Kt)^2 <= 1` and `Kt` in `[0, 1]` apply per bin; `FREEBOARD` combined with
+     `TRANS1D`/`TRANS2D` emits a SWAN warning because freeboard modifiers only act on constant
+     coefficients.
+  4. On a uniform deep-water propagation test (`physics: "propagation"`), live SWAN 41.51 runs
+     with `TRANS1D` low-pass attenuation and `TRANS2D` directional filtering matched the
+     reference spectral energy integrals (`swancheck.coastal.transmitted_hs_1d` and
+     `transmitted_hs_2d`) and increased behind-breakwater `TM01` as short waves were blocked.
 
 ## PPN Palabuhanratu fishing port
 

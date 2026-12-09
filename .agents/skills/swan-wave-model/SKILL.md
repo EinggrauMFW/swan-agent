@@ -105,10 +105,17 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   tide + surge); otherwise use a constant, `series`, or `grid`.
 - **Ambient currents**: use `currents:` (constant `{u, v}` or `{speed, dir}`,
   `series`, or 2D/3D netCDF `grid`); tables gain `VEL` and nests inherit it.
+- **Vegetation, mud, and sea ice**: use `vegetation:` (`height`, `diameter`, `nstems`,
+  `drag`, or `layers`, plus optional `zones`/`grid`/`file`), `mud:` (`layer`, `rhom`,
+  `viscm`, or `zones`/`grid`/`file`), and `ice:` (`aice`, `hice`, `method:
+  r19|d15|m18|r21b`, `icewind`, or `grid`/`zones`). All propagate to nests (set
+  `false` on a nest to disable) and add `DISVEG`/`NPLANTS`, `DISMUD`, and
+  `AICE`/`HICE`/`DISICE` to tables.
 - **Breakwaters, diffraction, setup**:
-  - Add `obstacles` (transmission `0..1`, `goda`, or `dangremond` with `crest`
-    and `reflection`) and `diffraction: true` on the harbour-resolving grid
-    (cells `L/10` to `L/5`).
+  - Add `obstacles` (transmission `0..1`, `goda` / `dangremond` with `crest`,
+    frequency-dependent `TRANS1D` `{freqs|periods, values|table|file}`, or 2D
+    `TRANS2D` `{dirs, freqs|periods, values|file}`, plus `reflection`) and
+    `diffraction: true` on the harbour-resolving grid (cells `L/10` to `L/5`).
   - Mark any map-traced or guessed obstacle geometry/crest with
     `estimated: true` and a `note`, and state it clearly to the user.
   - Wave setup (`setup: true`) works on Cartesian grids only (not spherical).
@@ -151,7 +158,8 @@ Inspect every image you plan to reference before replying:
   `hs_animation.gif`).
 - Swell vs wind sea / sheltering: `spectra_polar.png`, `spectrogram.png`.
 - Beach profile / breaking / setup: `transect_<name>.png`, `setup_map.png`.
-- Breakwaters: `obstacles_zoom.png` and `obstacle:<name>` lines in `report.txt`.
+- Breakwaters: `obstacles_zoom.png`, `obstacles_transmission.png` (for `TRANS1D/2D`),
+  and `obstacle:<name>` lines in `report.txt`.
 
 Redraw figures anytime with `python -m swanagent plot RUNDIR` (or re-print a
 report with `python -m swanagent summary RUNDIR`). For accuracy scoring against
@@ -217,8 +225,8 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
   `python -m swangen ...`) to generate a `.swn` directly, and
   `swancheck check RUN_DIR --case NAME [--ref REF_DIR]` (or
   `python -m swancheck ...`) to verify a run against SWAN test-bench references.
-- **Not supported by the request format**: vegetation, mud, ice, wave setup on
-  lon/lat grids, frequency-dependent obstacle transmission (`TRANS1D/2D`),
-  rotated/curvilinear nests, and maps
-  of unstructured meshes. If asked for one, state the limit and offer the
-  closest supported alternative, a direct `swangen` spec, or a raw `.swn` file.
+- **Not supported by the request format**: wave setup on
+  lon/lat grids, and creating unstructured meshes (use `swangen`
+  / `swanagent swn` to run an unstructured mesh; `swanagent plot` plots unstructured
+  Hs maps directly). If asked for an unsupported option, state the limit and offer
+  the closest supported alternative, a direct `swangen` spec, or a raw `.swn` file.

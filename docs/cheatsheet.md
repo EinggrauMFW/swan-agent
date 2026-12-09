@@ -89,7 +89,10 @@ That is `swanagent spec REQUEST.yaml -o tmp/`, which prints the spec and every a
 - **Command:** same `swanagent request ...`, the request has a `nests:` list. Example:
   `swanagent request examples/storm_nested.yaml -o runs/storm` (about 2 min).
 - **Needs:** for each nest a name and a smaller domain inside the main one, cells 3 to 10
-  times finer. Nests can hold nests (bay, harbour, port).
+  times finer. Cartesian grids/nests may set `angle`, and `type: curvilinear` accepts external
+  SWAN `.grd` (`file`/`read`), inline `x`/`y`, 4 `corners`, or graded `stretch` (`NGRID`+`NESTOUT`
+  when rectangular on a regular parent; `POINTS`+`SPECOUT` for warped/curvilinear bounds).
+  Nests can hold nests (bay, harbour, port).
 - **Gives:** one section per grid in the report, a `nest_boundary` check (WARN when the nest
   edge differs more than 10% from the coarse run), `hs_map_nested.png` with the fine grid
   drawn over the coarse one.
@@ -121,6 +124,19 @@ or `{speed, dir}` (going-towards, deg CW from N), a `series` (inline or CSV with
 `time,speed,dir`), or a 2D/3D netCDF `grid` (`u_var`, `v_var`). Tables get `VEL` and nests
 inherit the current field.
 
+### Vegetation, mud and sea ice
+
+Add `vegetation:`, `mud:`, or `ice:` to any request (top-level or per nest; nests inherit
+top-level settings unless overridden or set to `false`):
+- `vegetation:` `{height, diameter, nstems, drag}` (optional `layers` or `method: suzuki|jacobsen`),
+  plus optional spatial `zones` (`box`/`polygon`), 2D/3D netCDF `grid`, or SWAN `file` (`INPGRID NPLANTS`).
+  Tables gain `DISVEG` (`+ NPLANTS` when gridded).
+- `mud:` `{layer, rhom, viscm}` (`Ng 2000`), or spatial `zones`, `grid`, `file` (`INPGRID MUDLAYER`).
+  Tables gain `DISMUD`.
+- `ice:` `{aice, hice, method: r19|d15|m18|r21b}` (plus `coeffs`/`chf`/`npf`, `icewind: 0|1`),
+  or spatial `grid` (2D/3D netCDF), per-field `{grid}`/`{file}`, or `zones` (`INPGRID AICE`/`HICE`).
+  Tables gain `AICE`, `HICE`, `DISICE`.
+
 ## 6. 2D spectra at the boundary (ERA5 or WAVEWATCH III)
 
 - **Ask:** "Use the full ERA5 (or WAVEWATCH III) spectra at the boundary instead of Hs/Tp/direction, and show
@@ -150,14 +166,16 @@ inherit the current field.
   the same without obstacles, then
   `python scripts/compare_obstacles.py runs/noobst/<grid> runs/port/<grid> -o out/`
 - **Needs:**
-  - `obstacles:` lines (x,y or lon,lat corners) with `transmission` (0 to 1, or `goda` /
-    `dangremond` with `crest` height), `reflection`, and `estimated: true` + a `note` when
-    the position or crest is a guess;
+  - `obstacles:` lines (x,y or lon,lat corners) with `transmission` (0 to 1, `goda` /
+    `dangremond` with `crest` height, frequency-dependent `TRANS1D` via
+    `{freqs|periods, values}` / `{table}` / CSV `file` or coefficient list, or 2D
+    `TRANS2D` via `{dirs, freqs|periods, values}` / CSV / matrix), `reflection`, and
+    `estimated: true` + a `note` when the position or crest is a guess;
   - `diffraction: true` on the grid that resolves the harbour (cells L/10 to L/5);
   - `setup: true` for wave setup on a beach (metre grids only, not lon/lat).
 - **Gives:** Hs on both sides of every breakwater in the report (`obstacle:<name>`),
-  `obstacles_zoom.png`, `setup_map.png`; from the compare script a with/without table and
-  ratio map.
+  `obstacles_zoom.png`, `obstacles_transmission.png` (for `TRANS1D`/`TRANS2D`), `setup_map.png`;
+  from the compare script a with/without table and ratio map.
 - **What we found (PPN Palabuhanratu, 11 Mar 2024 peak):** about 1.9 m outside, 0.17 m in
   the west basin with a +3 m crest (0.34 m at +2 m, 0.10 m at +4 m).
 - **Runs:** your computer, about 2.5 min per port case on 12 threads.
@@ -191,10 +209,12 @@ Check of the method on synthetic cases: `python scripts/validate_coastal.py -o r
   | `timeseries.png`, `spectrogram.png` | points + time |
   | `spectra_polar.png`, `spectra_1d.png` | points |
   | `transect_<name>.png` (`_time.png`) | transects |
-  | `obstacles_zoom.png`, `setup_map.png` | breakwaters, setup |
+  | `obstacles_zoom.png`, `obstacles_transmission.png`, `setup_map.png` | breakwaters (`TRANS1D`/`2D`), setup |
   | `bench_analytic.png`, `bench_measured.png` | benchmarks |
 
-- **Runs:** your computer; seconds to a minute.
+- **Runs:** your computer; seconds to a minute. Works on regular, rotated, curvilinear
+  (`COMPGRID`), and unstructured triangular (`fort.14`, `.node`/`.ele`, `.n`/`.e`, `.mat`,
+  or nodal tables via Delaunay fallback with spatially thinned arrows) map outputs.
 
 ## 9. Check a run against satellites
 
@@ -324,10 +344,9 @@ Just the statistics on your own record (Python):
 
 ## Not covered yet
 
-Vegetation, mud and ice; wave setup on lon/lat grids; frequency-dependent
-breakwater transmission; rotated or curvilinear nests; maps
-of unstructured meshes. Ask Claude or Antigravity for the closest setup (or use a `swangen`
-spec / raw `.swn` via `swanagent run` or `swanagent swn`).
+Wave setup on lon/lat grids; creating unstructured meshes in
+the request format (use a `swangen` spec via `swanagent run` or raw `.swn` via `swanagent swn`;
+`swanagent plot` plots unstructured map outputs automatically).
 
 ## Words used here
 
