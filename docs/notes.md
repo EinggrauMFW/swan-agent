@@ -8,13 +8,14 @@ changing the request builder, the checker or the data providers.
 Other docs: [README](../README.md) (install, request format), [cheatsheet](cheatsheet.md)
 (every workflow), [benchmarks](benchmarks.md), [coastal](coastal.md),
 [validation](validation.md), [design-waves](design-waves.md), [site-runs](site-runs.md),
-and the Claude skill in [skill/swan-wave-model/SKILL.md](../skill/swan-wave-model/SKILL.md).
+and the assistant skills in [.agents/skills/](../.agents/skills/).
 
 ## 1. Decisions
 
 | Decision | Why / consequence |
 |---|---|
 | The agent is used through an AI assistant (CLI + skill), not as a standalone API app. | All features are CLI commands plus a skill file; there is no server or web UI. |
+| One set of skills for every assistant, in `.agents/skills/` (Dec 2026, when Antigravity was added next to Claude). | `swan-wave-model`, `swan-design-waves`, `swan-validate`. Antigravity reads `.agents/skills/` in the workspace; Claude and others get copies via `scripts/install_skills.py`. The former `skill/swan-wave-model/` (Claude) was merged into `.agents/skills/swan-wave-model/` so the two could not drift apart. |
 | Everything runs on the user's own computer (Windows, Linux, macOS) by default. | Supersedes the earlier "long runs on GitHub Actions" choice. Code must stay portable: no user-specific paths, SWAN found via `SWAN_EXE`, `PATH`, `~/.local/share/swanagent/bin` or `%LOCALAPPDATA%\Programs\swan`. Long runs use `swanagent batch` (resumable). GitHub Actions (`site-run.yml`) is optional, only when asked. |
 | Field benchmark cases are judged on buoy data, not on the old reference outputs. | Reference outputs come from SWAN 41.10/41.41; 41.51 changed defaults (see 2). `swancheck` uses `strict_reference=False`: a reference difference is a WARN for cases with measured data; `--strict-reference` makes it a FAIL. Bench result: 10 PASS, 2 WARN, 0 FAIL. |
 | Repository is public. Licence GPL-3.0-or-later (assumed to match SWAN's GPL; not yet confirmed by the owner). | No SWAN binary, source tarball, test-case tarballs or site data are committed. |

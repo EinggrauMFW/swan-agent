@@ -2,8 +2,8 @@
 
 Run the [SWAN](https://swanmodel.sourceforge.io/) spectral wave model from a short YAML
 request and get back a checked run and a plain wave summary (Hs, period, direction) at the
-points you care about. Built to be driven by Claude through the included skill, but it is an
-ordinary Python package and CLI.
+points you care about. Built to be driven by an AI assistant (Claude, Antigravity) through the
+included skills, but it is an ordinary Python package and CLI.
 
 ```
 site request (YAML) --swanagent.request--> swangen spec --swangen--> .swn --swan_runner--> SWAN 41.51
@@ -343,25 +343,32 @@ era5-record`), runs SWAN only for a selection of its storms (`swanagent batch`),
 offshore-to-nearshore transfer per point and gives design values at every output point;
 see [docs/design-waves.md](docs/design-waves.md).
 
-## Use it from Antigravity or Claude
+## Use it from an AI assistant (Antigravity, Claude and others)
 
-- **Antigravity (and `.agents/skills/` agents):** opening this repository automatically
-  discovers the skills in `.agents/skills/`:
-  - `.agents/skills/swan-wave-model/SKILL.md`: run SWAN from a plain-language request,
-    check outputs, inspect figures, and manage long batch runs.
-  - `.agents/skills/swan-design-waves/SKILL.md`: 1-, 10-, 50-, and 100-year offshore and
-    nearshore design wave heights (ERA5 record + GEV/GPD + SWAN storm transfer).
-  - `.agents/skills/swan-validate/SKILL.md`: satellite altimetry validation, coastal
-    physics checks, and SWAN test-bench benchmarks.
+Three skills tell an assistant how to turn a plain-language ask ("what are the waves at the
+harbour mouth for a 3 m swell from the south-west?") into a run and report the result with
+its assumptions. They live in one place, `.agents/skills/`, in the open `SKILL.md` format
+that Antigravity and Claude both read:
 
-  To use them across all workspaces on your machine, copy the folders under `.agents/skills/`
-  to `~/.gemini/config/skills/` (or `~/.agents/skills/`) after installing the package with
-  `python -m pip install -e ...`.
+| Skill | Use it for |
+|---|---|
+| `.agents/skills/swan-wave-model/` | Run SWAN from a plain-language request, check the run, show figures, long batch runs, data downloads. |
+| `.agents/skills/swan-design-waves/` | 1-, 10-, 50- and 100-year design wave heights offshore and nearshore (ERA5 record, GEV/GPD, SWAN storm transfer). |
+| `.agents/skills/swan-validate/` | Satellite altimetry validation, coastal-physics checks, SWAN test-bench benchmarks. |
 
-- **Claude:** `skill/swan-wave-model/SKILL.md` is the Claude skill: copy the folder to
-  `~/.claude/skills/` (Claude Code) or upload it as a skill in Claude. The assistant then
-  turns a plain-language ask ("what are the waves at the harbour mouth for a 3 m swell from
-  the south-west?") into a request, runs it and reports the result with its assumptions.
+- **Antigravity:** open this repository as the workspace; it finds `.agents/skills/` by
+  itself. For every workspace on your machine: `python scripts/install_skills.py antigravity`
+  (copies them to `~/.gemini/config/skills/`).
+- **Claude Code:** `python scripts/install_skills.py claude` (copies them to
+  `~/.claude/skills/`).
+- **Claude (claude.ai or the desktop app):** `python scripts/install_skills.py zip -o dist/skills`
+  writes one zip per skill; upload each under Settings > Capabilities > Skills.
+- **Other tools:** `python scripts/install_skills.py PATH/TO/skills`.
+
+Install the package from a clone first (see Install): the skills run `python -m swanagent`
+and cite `docs/`, `examples/` and `scripts/` from the clone. Edit a skill only in
+`.agents/skills/` and re-run the install command; `tests/test_skills.py` fails if a second
+copy appears in the repo or a skill names a file that does not exist.
 
 ## Tests and benchmarks
 

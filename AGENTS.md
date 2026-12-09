@@ -8,10 +8,10 @@ repository. Read these first:
    inputs, outputs and where it runs.
 3. [docs/notes.md](docs/notes.md): decisions already made, SWAN 41.51 quirks the code works
    around, data sources and their limits, Pelabuhan Ratu results and caveats, open work.
-4. [skill/swan-wave-model/SKILL.md](skill/swan-wave-model/SKILL.md) (Claude) and
-   [.agents/skills/](.agents/skills/) (`swan-wave-model`, `swan-design-waves`,
-   `swan-validate` for Antigravity and `.agents/skills/`-compatible agents): how an
-   assistant should turn a plain-language ask into a run and report it.
+4. [.agents/skills/](.agents/skills/): the assistant skills (`swan-wave-model`,
+   `swan-design-waves`, `swan-validate`): how to turn a plain-language ask into a run and
+   report it. Antigravity loads them from here; other assistants get copies with
+   `scripts/install_skills.py` (see the README).
 
 Topic docs: `docs/benchmarks.md`, `docs/coastal.md`, `docs/validation.md`,
 `docs/design-waves.md`, `docs/site-runs.md`.
@@ -30,4 +30,10 @@ Topic docs: `docs/benchmarks.md`, `docs/coastal.md`, `docs/validation.md`,
 - Never commit SWAN binaries or sources, test-case tarballs, downloaded data, run folders
   (`runs/` is gitignored) or keys (CDS keys live in `~/.cdsapirc` or `CDSAPI_KEY`).
 - Directions are nautical, coming-from. Durations without a unit are minutes.
-- When you add a workflow, update `docs/cheatsheet.md`, the README and `docs/notes.md`.
+- When you add a workflow, update `docs/cheatsheet.md`, the README, `docs/notes.md` and the
+  skill in `.agents/skills/` that covers it.
+- Skills: `.agents/skills/<name>/SKILL.md` is the only copy. Do not add a second one (a
+  `skill/` or `.claude/skills/` folder): install copies with `scripts/install_skills.py`.
+  Keep them tool-neutral (tool-specific tips go in a short "Tool notes" list), cite repo
+  files as plain paths such as `docs/notes.md` (relative links break once copied), and
+  keep each SKILL.md under 500 lines. `tests/test_skills.py` checks this.
