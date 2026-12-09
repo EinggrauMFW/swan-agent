@@ -343,12 +343,25 @@ era5-record`), runs SWAN only for a selection of its storms (`swanagent batch`),
 offshore-to-nearshore transfer per point and gives design values at every output point;
 see [docs/design-waves.md](docs/design-waves.md).
 
-## Use it from Claude
+## Use it from Antigravity or Claude
 
-`skill/swan-wave-model/SKILL.md` is a Claude skill: copy the folder to `~/.claude/skills/`
-(Claude Code) or upload it as a skill in Claude. Claude then turns a plain-language ask
-("what are the waves at the harbour mouth for a 3 m swell from the south-west?") into a
-request, runs it and reports the result with its assumptions.
+- **Antigravity (and `.agents/skills/` agents):** opening this repository automatically
+  discovers the skills in `.agents/skills/`:
+  - `.agents/skills/swan-wave-model/SKILL.md`: run SWAN from a plain-language request,
+    check outputs, inspect figures, and manage long batch runs.
+  - `.agents/skills/swan-design-waves/SKILL.md`: 1-, 10-, 50-, and 100-year offshore and
+    nearshore design wave heights (ERA5 record + GEV/GPD + SWAN storm transfer).
+  - `.agents/skills/swan-validate/SKILL.md`: satellite altimetry validation, coastal
+    physics checks, and SWAN test-bench benchmarks.
+
+  To use them across all workspaces on your machine, copy the folders under `.agents/skills/`
+  to `~/.gemini/config/skills/` (or `~/.agents/skills/`) after installing the package with
+  `python -m pip install -e ...`.
+
+- **Claude:** `skill/swan-wave-model/SKILL.md` is the Claude skill: copy the folder to
+  `~/.claude/skills/` (Claude Code) or upload it as a skill in Claude. The assistant then
+  turns a plain-language ask ("what are the waves at the harbour mouth for a 3 m swell from
+  the south-west?") into a request, runs it and reports the result with its assumptions.
 
 ## Tests and benchmarks
 

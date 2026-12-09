@@ -8,8 +8,10 @@ repository. Read these first:
    inputs, outputs and where it runs.
 3. [docs/notes.md](docs/notes.md): decisions already made, SWAN 41.51 quirks the code works
    around, data sources and their limits, Pelabuhan Ratu results and caveats, open work.
-4. [skill/swan-wave-model/SKILL.md](skill/swan-wave-model/SKILL.md): how an assistant should
-   turn a plain-language ask into a run and report it.
+4. [skill/swan-wave-model/SKILL.md](skill/swan-wave-model/SKILL.md) (Claude) and
+   [.agents/skills/](.agents/skills/) (`swan-wave-model`, `swan-design-waves`,
+   `swan-validate` for Antigravity and `.agents/skills/`-compatible agents): how an
+   assistant should turn a plain-language ask into a run and report it.
 
 Topic docs: `docs/benchmarks.md`, `docs/coastal.md`, `docs/validation.md`,
 `docs/design-waves.md`, `docs/site-runs.md`.
