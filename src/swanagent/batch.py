@@ -24,7 +24,7 @@ def read_list(paths) -> list[Path]:
         if p.suffix.lower() in (".yaml", ".yml"):
             out.append(p)
             continue
-        for line in p.read_text().splitlines():
+        for line in p.read_text(encoding="utf-8-sig").splitlines():
             line = line.split("#", 1)[0].strip()
             if line:
                 out.append(Path(line))

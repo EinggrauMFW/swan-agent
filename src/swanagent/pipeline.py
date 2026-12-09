@@ -89,7 +89,9 @@ class RunOutcome:
 def load_spec(spec) -> dict:
     if isinstance(spec, dict):
         return spec
-    with open(spec) as f:
+    # utf-8-sig: Windows tools (PowerShell 5.1 Set-Content -Encoding utf8, Notepad) write a BOM,
+    # which otherwise becomes part of the first key; also avoids the cp1252 default on Windows
+    with open(spec, encoding="utf-8-sig") as f:
         return yaml.safe_load(f)
 
 

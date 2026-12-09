@@ -50,6 +50,42 @@ def _times(var) -> np.ndarray:
     return t0 + var[:].astype("int64").astype("timedelta64[s]")
 
 
+def _parallel_read(fs, key, ds, sl0: int, sl1: int, rows=(None,)) -> list[np.ndarray] | None:
+    """ds[row, sl0:sl1] (or ds[sl0:sl1] for 1-D) for each row, fetching every needed chunk in
+    one concurrent batch (s3fs cat_ranges) and decoding gzip + shuffle here. h5py alone reads
+    chunk by chunk, one request at a time: on a long, slow link (Indonesia to us-east-1) that
+    was ~5 min per STOFS day. Returns None when the layout is not the expected one, and the
+    caller falls back to h5py."""
+    import zlib
+    if ds.compression != "gzip" or ds.scaleoffset or ds.fletcher32 or ds.chunks is None:
+        return None
+    one_d = ds.ndim == 1
+    ch = ds.chunks[-1]
+    if (not one_d and ds.chunks[0] != 1) or ds.ndim > 2:
+        return None
+    cidx = range(sl0 // ch, (sl1 - 1) // ch + 1)
+    coords = [((c * ch,) if one_d else (int(r), c * ch)) for r in rows for c in cidx]
+    infos = [ds.id.get_chunk_info_by_coord(c) for c in coords]
+    if any(i.byte_offset is None or i.filter_mask for i in infos):
+        return None
+    raw = fs.cat_ranges([key] * len(infos), [i.byte_offset for i in infos],
+                        [i.byte_offset + i.size for i in infos], batch_size=16)
+    item = ds.dtype.itemsize
+    out, j = [], 0
+    for _ in rows:
+        parts = []
+        for c in cidx:
+            b = zlib.decompress(raw[j])
+            j += 1
+            if ds.shuffle:
+                b = np.frombuffer(b, np.uint8).reshape(item, -1).T.tobytes()
+            parts.append(np.frombuffer(b, ds.dtype))
+        full = np.concatenate(parts)
+        base = cidx[0] * ch
+        out.append(full[sl0 - base:sl1 - base])
+    return out
+
+
 def _mesh_cache_path(out, n_nodes: int, box) -> Path | None:
     """Sidecar file next to ``out`` with the box's mesh nodes, so a rerun skips the mesh."""
     if out is None:
@@ -110,8 +146,8 @@ def fetch_stofs(bbox, start, end, kind: str = "htp", out: str | Path | None = No
                     log(f"  mesh nodes from {mesh_cache.name} (skips the 146 MB mesh download)")
                 else:
                     log(f"  reading the mesh coordinates ({n_nodes} nodes, ~150 MB, once per box)")
-                    x = h["x"][:]
-                    y = h["y"][:]
+                    xy = [_parallel_read(fs, key, h[v], 0, n_nodes) for v in ("x", "y")]
+                    x, y = (r[0] if r else h[v][:] for r, v in zip(xy, ("x", "y")))
                     x = np.where(x > 180, x - 360, x)
                     inbox = np.nonzero((x >= lo0 - 0.2) & (x <= lo1 + 0.2) & (y >= la0 - 0.2) & (y <= la1 + 0.2))[0]
                     if inbox.size < 3:
@@ -126,10 +162,12 @@ def fetch_stofs(bbox, start, end, kind: str = "htp", out: str | Path | None = No
             tt = _times(h["time"])
             fill = h["zeta"].attrs.get("_FillValue", -99999.0)
             day_end = np.datetime64(day + timedelta(days=1), "s")
-            for k in np.nonzero((tt >= np.datetime64(day, "s")) & (tt < day_end) &
-                                (tt >= want[0]) & (tt <= want[-1]))[0]:
-                z = h["zeta"][int(k), i0:i1][rel]
-                got[tt[k].astype("datetime64[h]")] = z
+            ks = np.nonzero((tt >= np.datetime64(day, "s")) & (tt < day_end) &
+                            (tt >= want[0]) & (tt <= want[-1]))[0]
+            rows = _parallel_read(fs, key, h["zeta"], i0, i1, [int(k) for k in ks])
+            for n, k in enumerate(ks):
+                z = rows[n] if rows is not None else h["zeta"][int(k), i0:i1]
+                got[tt[k].astype("datetime64[h]")] = z[rel]
         day += timedelta(days=1)
 
     missing = [t for t in want if t not in got]
