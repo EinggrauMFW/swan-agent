@@ -629,6 +629,12 @@ class GriddedCurrentFile(Current):
             if len(xs) < 2 or len(ys) < 2:
                 raise ValueError(f"{self.path}: current grid needs at least 2x2 points")
             dx, dy = float(xs[1] - xs[0]), float(ys[1] - ys[0])
+            # INPGRID CURRENT REGULAR takes one spacing per axis: an uneven axis would put
+            # every value but the first ones at the wrong place
+            for ax, step, nm in ((xs, dx, xn), (ys, dy, yn)):
+                if not np.allclose(np.diff(ax), step, rtol=1e-4, atol=0):
+                    raise ValueError(f"{self.path}: {nm} spacing is not uniform; "
+                                     f"regrid the currents onto a regular grid first")
             if xs[0] > ox or xs[-1] < ox + sx or ys[0] > oy or ys[-1] < oy + sy:
                 raise ValueError(f"{self.path} ({xs[0]:g}..{xs[-1]:g}, {ys[0]:g}..{ys[-1]:g}) does not "
                                  f"cover the grid ({ox:g}..{ox + sx:g}, {oy:g}..{oy + sy:g})")
@@ -830,6 +836,16 @@ def write_sp2(path, times, x: float, y: float, freqs, dirs, efth,
 
 WW3_SPEC_NAMES = ("efth", "Efth", "spec", "spectrum", "wave_spectrum", "variance_density")
 _WW3_NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?")
+
+
+def _first_valid_along(da, dim: str):
+    """First non-NaN value along ``dim`` (station positions repeated per time in ww3_ounp
+    files). Plain numpy, so it needs no bottleneck (xarray's ffill does)."""
+    vals = np.moveaxis(np.asarray(da.values, float), da.get_axis_num(dim), 0)
+    ok = np.isfinite(vals)
+    first = np.where(ok.any(axis=0), ok.argmax(axis=0), 0)
+    out = np.take_along_axis(vals, first[None, ...], axis=0)[0]
+    return da.isel({dim: 0}).copy(data=out)
 
 
 def _dir_widths(dirs: np.ndarray) -> np.ndarray:
@@ -1129,9 +1145,9 @@ class WW3Spectra(Boundary):
                 if xda is None or yda is None:
                     raise ValueError(f"{path}: station WW3 file needs longitude/latitude (or x/y) coordinates")
                 if tn and tn in xda.dims:
-                    xda = xda.ffill(tn).bfill(tn).isel({tn: 0})
+                    xda = _first_valid_along(xda, tn)
                 if tn and tn in yda.dims:
-                    yda = yda.ffill(tn).bfill(tn).isel({tn: 0})
+                    yda = _first_valid_along(yda, tn)
                 lons = np.asarray(xda.values, float).reshape(-1)
                 lats = np.asarray(yda.values, float).reshape(-1)
                 is_sph = _is_deg(xname, xda) or _is_deg(yname, yda)

@@ -362,7 +362,9 @@ bootstrap intervals and draws a return-level plot (`pip install -e ".[extremes,p
 `scripts/design_waves.py` takes a 40+ year ERA5 record (`python -m swanagent.fetch
 era5-record`), runs SWAN only for a selection of its storms (`swanagent batch`), fits an
 offshore-to-nearshore transfer per point and gives design values at every output point;
-see [docs/design-waves.md](docs/design-waves.md).
+see [docs/design-waves.md](docs/design-waves.md). `scripts/design_waves.py water-levels` adds
+tide (harmonic fit to STOFS) and surge (GTSM reanalysis, `python -m swanagent.fetch gtsm`, CDS
+key) to every storm and reports extreme still water levels.
 
 ## Use it from an AI assistant (Antigravity, Claude and others)
 

@@ -148,9 +148,6 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 
 ## 5. Open work and known gaps
 
-- **Tide and surge in design storms**: GTSM water levels for the 38 storms and the transfer
-  fit, then compare port design Hs with and without (branch `feature/design-water-levels`,
-  not merged).
 - **Vegetation, mud, ice**: not in the request format or swangen.
 - **Rotated or curvilinear nests**, and plots of unstructured-mesh maps.
 - **Wave setup on lon/lat grids** (SWAN does not allow it).
@@ -166,6 +163,19 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-09 (Claude, PR 22 tide and surge in design storms)**:
+  - New `src/swanagent/gtsm.py` (`fetch gtsm`, GTSM reanalysis from the CDS; hourly months
+    wait ~50 min each at the CDS, daily maxima for 46 years take ~1 h) and
+    `src/swanagent/waterlevel.py` (utide harmonic fit, storm still water level, tide levels).
+  - `scripts/design_waves.py water-levels` (new) and `nearshore --msl-runs/--baseline`;
+    `transfer.level_response` (paired runs). `era5spec.cds_jobs` generalises the PR 15
+    queue handling for any CDS dataset.
+  - Skill `.agents/skills/swan-design-waves/SKILL.md`: new step 3b; cheatsheet section 10
+    and `docs/design-waves.md` updated. Fixed `tests/test_swangen_initial.py` hotstart
+    test to skip without SWAN (`find_swan_exe` raises).
+  - Finding: tide/surge leave Pelabuhan Ratu design Hs unchanged; 100-yr still water level
+    at the port +1.07 m. A regression water-level term was spurious; use paired runs.
 
 - **2026-12-09 (Antigravity)**:
   - Added root `CLAUDE.md` (`@AGENTS.md` + handoff instructions) and added the
@@ -192,19 +202,49 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Added `tests/test_skills.py` to validate YAML frontmatter, relative links
     (enforcing self-containment for `.agents/skills/`), referenced `scripts/`,
     and bundled example YAMLs.
-  - **Note for Claude**: `skill/swan-wave-model/SKILL.md` (Claude's monolithic
-    skill) was left untouched except being covered by `tests/test_skills.py`;
-    feel free to mirror the 1-storm smoke test, harbour `edits`, or Windows
-    `fetch.sh` guidance there if you want them in Claude's skill too.
+  - ~~Note for Claude about `skill/swan-wave-model/SKILL.md`~~: resolved by PR 18,
+    which merged that skill into `.agents/skills/` and removed the `skill/` folder.
 - **2026-12-09 (Antigravity — SWAN 41.51 manual gap pass)**:
   - Audited `.agents/skills/` and `swangen`/`swanagent` against `swanuse.pdf` and `swanimp.pdf` (SWAN 41.51).
   - Added `.agents/skills/swan-wave-model/references/manual-swan.md` (Ch. 2–3 modeling rules of thumb, full `swangen` spec capabilities, raw `.swn` playbook, and `swanimp.pdf` MPI/`swaninit`/`swanhcat`/CMake notes) and linked it from `.agents/skills/swan-wave-model/SKILL.md`.
   - Added `INITIAL` (`DEFAULT`, `ZERO`, `PAR`, `HOTSTART [SINGLE|MULTIPLE] 'fname' [FREE|UNFORMATTED]`) to `src/swangen/keywords.py` and `src/swangen/generator.py` (`boundary.initial`, combinable with `boundary.nest` or `boundary.conditions`), with 38 unit tests in `tests/test_swangen_initial.py`.
   - Added `currents:` support (constant `{u, v}` or `{speed, dir}` going-towards, uniform time series/CSV, and 2D/3D netCDF grid) to `src/swanagent/providers.py` and `src/swanagent/request.py` (emits `INPGRID CURRENT`/`READINP CURRENT`, appends `VEL` to tables, propagates to nests), with 8 tests including a live SWAN 41.51 run in `tests/test_request_currents.py`.
   - Updated `references/request-schema.md`, `README.md`, and `docs/cheatsheet.md`.
-  - **Note for Claude**: `skill/swan-wave-model/SKILL.md` still lists `currents` under `## Limits`; update it there if you want Claude's skill to reflect the new `currents:` key and `boundary.initial` (`HOTSTART`) support.
+  - ~~Note for Claude about `skill/swan-wave-model/SKILL.md`~~: resolved; there is only
+    `.agents/skills/` now and it already lists `currents:` and `boundary.initial`.
+- **2026-12-09 (Claude — review of the Antigravity commits 5a7b650, c3543ae, 573b47a)**:
+  - Checked `currents`, `INITIAL` and `HOTSTART` against the 41.51 user manual (READINP
+    CURRENT: x = east, y = north, all x then all y; INITIAL syntax and its stationary-run
+    rule; HOTSTART SINGLE/MULTIPLE, FREE/UNFORMATTED). The code matches.
+  - Real SWAN check: SWAN test A33 (slanting current) run as a request with a gridded
+    netCDF current reproduces the analytic solution (Hs within 0.9%, direction within
+    0.4 deg); with the current reversed it is 8% / 8 deg off. Now a live test,
+    `tests/test_request_currents.py::test_swan_slanting_current_matches_analytic`.
+  - `swangen` now warns when a stationary run gets `INITIAL DEFAULT/ZERO/PAR` (SWAN takes
+    it without complaint but ignores it; only HOTSTART is used in stationary mode).
+  - `currents.grid` refuses netCDF axes with uneven spacing (INPGRID REGULAR has one
+    spacing per axis).
+  - HOTSTART live test now checks that leg 2 starts at leg 1's last Hs (it starts near zero
+    without the hotfile), not just above 0.5 m.
+  - `CLAUDE.md` no longer asks to keep a `skill/swan-wave-model/` copy aligned (that folder
+    was removed in PR 18; `.agents/skills/` is the only copy, as AGENTS.md says).
+  - `references/manual-swan.md` and `docs/high-resolution-checklist.md`: corrected the CMake
+    options (`-DNETCDF=ON`, `-DMPI=ON`, `-DOPENMP=ON`, `-DMETIS=ON`; `NetCDF_ROOT` is an
+    environment variable), the hotfile-merge tool (`hcat.exe`, built from `swanhcat.ftn`;
+    `HOTFILE` has no MULTIPLE option, MPI runs write one hotfile per process), and the
+    SETUP notes (manual: not supported with MPI or OpenMP; this project found OpenMP gives
+    the same setup, see `docs/coastal.md`; on lon/lat grids SWAN runs but setup is wrong, so
+    the builder refuses it).
 - **2026-12-09 (Antigravity — GEBCO & WW3Spectra providers)**:
   - Implemented `GEBCO` NetCDF bathymetry provider in `src/swanagent/providers.py` (subclassing `ElevationGrid`, lazy domain bbox cropping, descending/0..360 coordinate handling, `depth = -elevation`, optional TID source-type summary when `tid`/`tid_var` is given) and wired `bathymetry.gebco` (including `stride`, `var`, `tid`, `tid_var`, `resample`, `edits`, and `resolve_paths`) into `src/swanagent/request.py`.
   - Implemented `WW3Spectra` boundary provider in `src/swanagent/providers.py` (reading `ww3_ounp` / gridded WW3 NetCDF including packed `log10` and `'WAVEWATCH III SPECTRA'` ASCII transfer files, normalizing frequency/direction/density conventions to ascending Hz, nautical coming-from deg, and `m2/Hz/deg`, writing per-point `.sp2` files for stationary or non-stationary runs) and wired `waves.ww3` (`ww3_spectra` alias) into `src/swanagent/request.py`.
   - Added synthetic NetCDF/ASCII + live SWAN tests in `tests/test_gebco_ww3.py`, updated `tests/test_swanagent.py`, and updated `README.md`, `docs/cheatsheet.md`, `docs/notes.md`, `.agents/skills/swan-wave-model/references/request-schema.md`, and `.agents/skills/swan-wave-model/SKILL.md`.
-
+- **2026-12-09 (Claude — review of PR 24, GEBCO & WW3Spectra)**:
+  - Checked against the 41.51 manual (standard spectral file: TIME/LONLAT/AFREQ/NDIR/QUANT
+    VaDens m2/Hz/degr, FACTOR blocks; BOUNDSPEC SIDE .. CCW VARIABLE FILE) and WW3 conventions
+    (ww3_ounp directions are nautical going-to, `m2 s rad-1`; ww3_outp transfer file writes
+    lat before lon and E(f, theta) with f fastest). The code matches.
+  - Station positions per time were filled with xarray `ffill`, which needs the optional
+    `bottleneck` package: 3 tests failed on CI and on a clean install. Now plain numpy.
+  - GEBCO on a Cartesian (metres) request now says "set coordinates: spherical" instead of
+    a confusing "does not cover the domain".

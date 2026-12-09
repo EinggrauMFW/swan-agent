@@ -983,6 +983,8 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
     if "domain" not in request:
         raise RequestError("domain is required")
     g = _grid(request["domain"], sph)
+    if not sph and isinstance(request.get("bathymetry"), dict) and "gebco" in request["bathymetry"]:
+        raise RequestError("bathymetry.gebco is a lon/lat grid; set coordinates: spherical")
     bathy = _bathy(request.get("bathymetry"), g)
     request = _resolve_stofs(request, g, tm, folder, notes)
     main_dir = folder / stem if nests else folder
