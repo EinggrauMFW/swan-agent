@@ -210,9 +210,37 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
         out.notes.append(f"summary failed: {type(e).__name__}: {e}")
     if not out.summary:
         out.notes.append("no table output with HS: add a TABLE request on points or a curve to get a wave summary")
+    elif out.run and _all_hs_zero(out.summary):
+        # Seen at Demak: one 'nan' in an ERA5 TPAR file and SWAN ends normally with Hs = 0 everywhere.
+        out.checks.append({"name": "no_waves", "status": "FAIL", "metrics": {},
+                           "detail": "Hs is 0 at every output point and map cell for the whole run; check the "
+                                     "boundary files (SWAN reads 'nan' without an error and then zeroes the run) "
+                                     "and the wind input"})
+        out.check_status = "FAIL"
     out.stage = "done"
     _finish(out)
     return out
+
+
+def _all_hs_zero(summary) -> bool:
+    """True when every table in the summary has Hs 0 (or none) at every row and map cell."""
+    seen = False
+    for t in summary or []:
+        vals = [r.get("hs") for r in t.get("rows", [])] + [(r.get("peak") or {}).get("hs") for r in t.get("rows", [])]
+        st = t.get("stats") or {}
+        vals += [st.get("hs_max"), st.get("run_hs_max")]
+        for v in vals:
+            if v is None:
+                continue
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                continue
+            if v == v:
+                seen = True
+                if v > 0:
+                    return False
+    return seen
 
 
 def _finish(out: RunOutcome) -> None:

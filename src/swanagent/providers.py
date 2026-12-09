@@ -2199,6 +2199,21 @@ class ERA5WindFile(Wind):
             "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "nhedvec": 0, "format": "free"}}]}
 
 
+def _ffill(a: np.ndarray, first: float) -> np.ndarray:
+    """Forward-fill NaNs in a 1-D series; leading NaNs take the first finite value (or first)."""
+    a = np.array(a, float)
+    good = np.isfinite(a)
+    if good.all():
+        return a
+    if not good.any():
+        return np.full_like(a, first)
+    idx = np.where(good, np.arange(len(a)), 0)
+    np.maximum.accumulate(idx, out=idx)
+    out = a[idx]
+    out[: int(np.argmax(good))] = a[int(np.argmax(good))]
+    return out
+
+
 @dataclass
 class ERA5BoundaryTPAR(Boundary):
     """ERA5 integrated wave parameters along the open sides -> one TPAR file per boundary point
@@ -2212,16 +2227,39 @@ class ERA5BoundaryTPAR(Boundary):
     min_dspr: float = 10.0
 
     def _series(self, ds, x, y):
-        hs = ds["significant_height_of_combined_wind_waves_and_swell"]
-        ok = np.isfinite(hs.isel(time=0).values)
+        # Nearest ERA5 cell with wave data. In shallow, enclosed seas (Java Sea, found at Demak)
+        # ARCO-ERA5 has cells with Hs but no peak period (pp1d missing for every hour), so
+        # prefer cells where both are present, and fill any remaining Tp gaps from the mean
+        # period (mwp) times the median Tp/mwp ratio at that cell (1.15 if none).
+        hs_all = ds["significant_height_of_combined_wind_waves_and_swell"].values
+        tp_all = ds["peak_wave_period"].values
+        ok = np.isfinite(hs_all[0])
+        both = ok & (np.isfinite(tp_all).mean(axis=0) >= 0.5)
+        if both.any():
+            ok = both
         LON, LAT = np.meshgrid(ds.longitude.values, ds.latitude.values)
         d2 = np.where(ok, (LON - x) ** 2 + (LAT - y) ** 2, np.inf)
         i, j = np.unravel_index(np.argmin(d2), d2.shape)
         sel = dict(latitude=ds.latitude.values[i], longitude=ds.longitude.values[j])
         p = ds.sel(**sel)
-        return (p.time.values, p["significant_height_of_combined_wind_waves_and_swell"].values,
-                p["peak_wave_period"].values, p["mean_wave_direction"].values,
-                np.maximum(np.degrees(p["wave_spectral_directional_width"].values), self.min_dspr), sel)
+        hs = p["significant_height_of_combined_wind_waves_and_swell"].values.astype(float)
+        tp = p["peak_wave_period"].values.astype(float)
+        mwd = p["mean_wave_direction"].values.astype(float)
+        dspr = np.degrees(p["wave_spectral_directional_width"].values.astype(float))
+        gap = ~np.isfinite(tp)
+        if gap.any():
+            tm = p["mean_wave_period"].values.astype(float) if "mean_wave_period" in p else np.full_like(tp, np.nan)
+            ratio = tp / tm
+            r = float(np.nanmedian(ratio)) if np.isfinite(ratio).any() else 1.15
+            tp = np.where(gap, r * tm, tp)
+            self.tp_filled = getattr(self, "tp_filled", 0) + int(gap.sum())
+        # SWAN reads 'nan' in a TPAR file without complaint and then computes Hs = 0 everywhere,
+        # so never write one: hold the last good value (or a calm sea before the first one).
+        hs = _ffill(hs, 0.0)
+        tp = _ffill(tp, 2.0)
+        mwd = _ffill(mwd, 0.0)
+        dspr = _ffill(dspr, 30.0)
+        return p.time.values, hs, tp, mwd, np.maximum(dspr, self.min_dspr), sel
 
     def mean_dir(self) -> float:
         """Hs^2-weighted mean wave direction at the ERA5 wave cell nearest the domain centre."""
@@ -2236,6 +2274,7 @@ class ERA5BoundaryTPAR(Boundary):
         ds = xr.open_dataset(self.path).sel(time=slice(self.start, self.end))
         g = self.grid
         conds, self.points = [], []
+        self.tp_filled, self.notes = 0, []
         for s in sides:
             samples, use_seg = side_boundary_samples(g, s, self.spacing)
             items = []
@@ -2252,5 +2291,9 @@ class ERA5BoundaryTPAR(Boundary):
                 conds.append({"segment": [[round(x, 6), round(y, 6)] for _, x, y in samples], "variable": items})
             else:
                 conds.append({"side": s, "direction": "ccw", "variable": items})
+        if self.tp_filled:
+            self.notes.append(f"ERA5 boundary: peak period missing for {self.tp_filled} point-hours (no pp1d in "
+                              "this ERA5 cell, common in shallow seas); filled from the mean period x the "
+                              "Tp/mwp ratio at that cell")
         return {"shape": {"spectrum": "jonswap", "gamma": 3.3, "period": "peak", "dspr": "degrees"},
                 "conditions": conds}
