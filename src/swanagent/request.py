@@ -636,8 +636,13 @@ def _resolve_stofs(request: dict, g: PV.Grid, tm: dict | None, folder: Path, not
                   and float(ds.lat.min()) <= by0 and float(ds.lat.max()) >= by1)
     if not ok:
         try:
-            tide.fetch_stofs((bx0, by0, bx1, by1), tm["start"], tm["end"], kind, cache,
-                             wl.get("spacing"), log=lambda m: None)
+            import sys
+            ndays = (tm["end"] - tm["start"]).days + 1
+            print(f"water_level.stofs: downloading STOFS-2D-Global {kind} for {ndays} day(s) into {cache} "
+                  "(one file per day; ~20 s a day on a fast link, minutes a day on a slow one)",
+                  file=sys.stderr, flush=True)
+            tide.fetch_stofs((bx0, by0, bx1, by1), tm["start"], tm["end"], kind, cache, wl.get("spacing"),
+                             log=lambda m: print(f"water_level.stofs: {m.strip()}", file=sys.stderr, flush=True))
         except Exception as e:      # network, missing days
             raise RequestError(f"water_level.stofs: could not get STOFS-2D-Global {kind}: {e}") from None
         notes.append(f"water level: STOFS-2D-Global {kind} ({tide.KINDS[kind]}) downloaded to {cache}")
