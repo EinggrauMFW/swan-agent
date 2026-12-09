@@ -375,6 +375,90 @@ class StillQueued(RuntimeError):
     """The CDS has not finished every request before the deadline; rerun later to resume."""
 
 
+def cds_jobs(dataset: str, reqs: list, parts: list, labels: list, *, canon, client=None, log=print,
+             max_wait_min: float = 320, max_queued: int = 1, poll_s: int = 120, finish=None):
+    """Resumable CDS download of ``reqs``, one file per request into ``parts`` (the same
+    queue handling as fetch_cds, for any dataset). ``canon`` makes requests comparable,
+    ``finish(tmp, part)`` turns a download into its part (default: rename)."""
+    import time
+    client = client or _cds_client()
+    finish = finish or (lambda tmp, part: Path(tmp).rename(part))
+    want = {canon(r): k for k, r in enumerate(reqs)}
+    t0 = time.time()
+
+    remotes, others = {}, set()
+    for st in ("successful", "running", "accepted"):           # attach to earlier jobs
+        try:
+            ids = client.get_jobs(limit=100, status=st).request_ids
+        except Exception as e:                                   # noqa: BLE001
+            log(f"  could not list CDS jobs ({e}); submitting afresh")
+            ids = []
+        for rid in ids:
+            try:
+                r = client.get_remote(rid)
+                if r.collection_id != dataset:
+                    continue
+                k = want.get(canon(r.request))
+            except Exception:                                    # noqa: BLE001
+                continue
+            if k is not None and k not in remotes:
+                remotes[k] = r
+                log(f"  {labels[k]}: found CDS job {rid[:8]} ({st})")
+            elif st != "successful":
+                others.add(rid)              # someone else's request of this dataset holds a queue slot
+    if others:
+        log(f"  {len(others)} other {dataset} request(s) of this account are queued or running and "
+            f"hold queue slots: {', '.join(sorted(r[:8] for r in others))} (delete them on the CDS requests "
+            "page if they are not needed)")
+
+    while True:
+        pending, rejected = 0, False
+        for k, (req, part) in enumerate(zip(reqs, parts)):
+            if part.exists() and part.stat().st_size > 0:
+                continue
+            r = remotes.get(k)
+            if r is None:
+                continue
+            st = r.status
+            if st == "successful":
+                tmp = part.with_suffix(".tmp")
+                r.download(str(tmp))
+                finish(tmp, part)
+                log(f"  {labels[k]}: {part.stat().st_size / 1e6:.1f} MB after {(time.time() - t0) / 60:.0f} min")
+            elif st in ("failed", "rejected", "dismissed", "deleted"):
+                # a rejection is usually the per-dataset queue limit: wait a round before submitting again
+                log(f"  {labels[k]}: CDS job {r.request_id[:8]} {st}; will submit again when the queue has room")
+                rejected = rejected or st == "rejected"
+                del remotes[k]
+            else:
+                pending += 1
+        others = {rid for rid in others if _still_queued(client, rid)}
+        for k, req in enumerate(reqs):                           # submit while the queue has room
+            if rejected or pending + len(others) >= max_queued:
+                break
+            if k in remotes or (parts[k].exists() and parts[k].stat().st_size > 0):
+                continue
+            try:
+                remotes[k] = client.submit(dataset, req)
+            except Exception as e:                               # noqa: BLE001
+                resp = getattr(e, "response", None)
+                if "queued requests" in str(e) + (getattr(resp, "text", "") or ""):
+                    log("  CDS queue full (other requests of this account still waiting)")
+                    break
+                raise
+            pending += 1
+            log(f"  {labels[k]}: submitted CDS job {remotes[k].request_id[:8]}")
+        if all(p.exists() and p.stat().st_size > 0 for p in parts):
+            break
+        if (time.time() - t0) / 60 > max_wait_min:
+            left = [labels[k] for k, p in enumerate(parts) if not p.exists()]
+            held = (f"; {len(others)} other {dataset} request(s) of this account hold the queue "
+                    f"({', '.join(sorted(r[:8] for r in others))}): delete them if not needed") if others else ""
+            raise StillQueued(f"CDS still working on {', '.join(left)} after {max_wait_min:.0f} min; "
+                              f"the jobs stay queued at the CDS: run again later to pick them up{held}")
+        time.sleep(poll_s)
+
+
 def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=print,
               max_wait_min: float = 320, max_queued: int = 1, poll_s: int = 120, client=None):
     """Download ERA5 2D spectra from the Copernicus Climate Data Store into one GRIB file.
@@ -432,7 +516,12 @@ def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=pr
             r = remotes.get(k)
             if r is None:
                 continue
-            st = r.status
+            try:
+                st = r.status
+            except Exception as e:                               # noqa: BLE001
+                if "404" not in str(e) and "not found" not in str(e).lower():
+                    raise
+                st = "deleted"                                   # deleted on the CDS requests page
             if st == "successful":
                 tmp = part.with_suffix(".tmp")
                 r.download(str(tmp))

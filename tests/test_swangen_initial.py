@@ -4,8 +4,6 @@ import pytest
 
 from swangen import generate, SpecError
 
-from test_nonstat_nesting import SKIP_SWAN
-
 
 def _base_spec(**overrides):
     spec = {
@@ -262,11 +260,18 @@ def test_initial_invalid_specs(bad_initial, pattern):
         generate(spec)
 
 
-@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
 def test_swan_hotfile_hotstart_roundtrip(tmp_path):
     """Live SWAN 41.51 round-trip: Leg 1 writes HOTFILE, Leg 2 resumes via INIT HOTSTART."""
+    from swan_runner import find_swan_exe
     from swanagent.pipeline import run_spec
     from swancheck.parsers import parse_table
+
+    try:
+        exe = find_swan_exe()
+    except FileNotFoundError:                 # find_swan_exe raises when there is none
+        exe = None
+    if exe is None:
+        pytest.skip("no SWAN executable")
 
     inp = tmp_path / "inputs"
     inp.mkdir()
