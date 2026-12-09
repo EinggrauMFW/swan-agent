@@ -331,47 +331,127 @@ def cds_chunks(start, end, step_h: int = 1, max_fields: int = 17_280):
     return out
 
 
-def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=print,
-              retries: int = 24, wait_s: int = 300):
-    """Download ERA5 2D spectra from the Copernicus Climate Data Store into one GRIB file.
-    Needs the cdsapi package and a CDS key, in ~/.cdsapirc or in the CDSAPI_KEY environment
-    variable (CDSAPI_URL defaults to the current CDS). The key is never printed or written.
-    Requests go one at a time (the CDS rejects more than a few queued requests per user and
-    dataset); a rejection for a full queue is retried every ``wait_s`` seconds. Parts are
-    kept, so a rerun resumes. GRIB files concatenate byte for byte."""
+def _canon(req: dict) -> tuple:
+    """Comparable form of a CDS request (the CDS stores values as lists or strings)."""
+    out = []
+    for k in ("param", "stream", "type", "date", "time", "area", "grid", "direction", "frequency"):
+        v = req.get(k, "")
+        if isinstance(v, (list, tuple)):
+            v = "/".join(str(x) for x in v)
+        v = str(v).replace(":00:00", "").replace(" ", "")
+        parts = v.split("/")
+        if k == "time":
+            parts = sorted(f"{int(p.split(':')[0]):02d}" for p in parts if p)
+        elif k == "date":                    # "a/to/b" or the dates themselves, any spelling
+            import pandas as pd
+            if len(parts) == 3 and parts[1].lower() == "to":
+                parts = [str(d.date()) for d in pd.date_range(parts[0], parts[2])]
+            parts = sorted(str(pd.Timestamp(p).date()) for p in parts if p)
+        elif k == "area":
+            parts = [f"{float(p):g}" for p in parts if p]
+        out.append((k, tuple(parts)))
+    return tuple(out)
+
+
+def _cds_client():
+    """An ecmwf-datastores client from CDSAPI_URL/CDSAPI_KEY or ~/.cdsapirc."""
     import os
+    from ecmwf.datastores import Client
+    url, key = os.environ.get("CDSAPI_URL"), os.environ.get("CDSAPI_KEY")
+    if not key:
+        from cdsapi.api import get_url_key_verify
+        url, key, _ = get_url_key_verify(url, None, None)
+    return Client(url=url or "https://cds.climate.copernicus.eu/api", key=key, progress=False)
+
+
+class StillQueued(RuntimeError):
+    """The CDS has not finished every request before the deadline; rerun later to resume."""
+
+
+def fetch_cds(bbox, start, end, out, step_h: int = 1, grid: float = 0.25, log=print,
+              max_wait_min: float = 320, max_queued: int = 2, poll_s: int = 120, client=None):
+    """Download ERA5 2D spectra from the Copernicus Climate Data Store into one GRIB file.
+
+    Needs a CDS key in ~/.cdsapirc or the CDSAPI_KEY environment variable; it is never
+    printed or written. Spectra come from tape and can wait hours in the CDS queue, longer
+    than a GitHub job may run, so this function is resumable: it first looks for CDS jobs of
+    the same account with the same request (queued, running or finished, also from an
+    earlier, killed run) and attaches to them; it submits the missing ones, at most
+    ``max_queued`` waiting at a time (the CDS rejects more); it downloads what is ready. If
+    anything is still queued after ``max_wait_min`` it raises StillQueued: run it again
+    later and it picks up where it stopped. GRIB parts concatenate byte for byte."""
     import time
-    import cdsapi
-    kw = {}
-    if os.environ.get("CDSAPI_KEY"):
-        kw = {"url": os.environ.get("CDSAPI_URL", "https://cds.climate.copernicus.eu/api"),
-              "key": os.environ["CDSAPI_KEY"]}
+    client = client or _cds_client()
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     chunks = cds_chunks(start, end, step_h)
+    reqs = [cds_request(bbox, days, hours, grid) for days, hours in chunks]
     parts = [out.with_name(f"{out.stem}.{d0:%Y%m%d}-{d1:%Y%m%d}.part") for (d0, d1), _ in chunks]
+    want = {_canon(r): k for k, r in enumerate(reqs)}
     t0 = time.time()
-    log(f"CDS {CDS_DATASET}: {len(chunks)} request(s), {start} .. {end} every {step_h} h, grid {grid} deg "
-        "(spectra are on tape: each request can queue for an hour or more)")
-    client = cdsapi.Client(quiet=True, **kw)
-    for (days, hours), part in zip(chunks, parts):
-        if part.exists() and part.stat().st_size > 0:
-            continue
-        req = cds_request(bbox, days, hours, grid)
-        tmp = part.with_suffix(".tmp")
-        for attempt in range(retries + 1):
+    log(f"CDS {CDS_DATASET}: {len(reqs)} request(s), {start} .. {end} every {step_h} h, grid {grid} deg")
+
+    remotes = {}
+    for st in ("successful", "running", "accepted"):           # attach to earlier jobs
+        try:
+            ids = client.get_jobs(limit=100, status=st).request_ids
+        except Exception as e:                                   # noqa: BLE001
+            log(f"  could not list CDS jobs ({e}); submitting afresh")
+            ids = []
+        for rid in ids:
             try:
-                client.retrieve(CDS_DATASET, req, str(tmp))
+                r = client.get_remote(rid)
+                if r.collection_id != CDS_DATASET:
+                    continue
+                k = want.get(_canon(r.request))
+            except Exception:                                    # noqa: BLE001
+                continue
+            if k is not None and k not in remotes:
+                remotes[k] = r
+                log(f"  {reqs[k]['date']}: found CDS job {rid[:8]} ({st})")
+
+    while True:
+        pending = 0
+        for k, (req, part) in enumerate(zip(reqs, parts)):
+            if part.exists() and part.stat().st_size > 0:
+                continue
+            r = remotes.get(k)
+            if r is None:
+                continue
+            st = r.status
+            if st == "successful":
+                tmp = part.with_suffix(".tmp")
+                r.download(str(tmp))
+                tmp.rename(part)
+                log(f"  {req['date']}: {part.stat().st_size / 1e6:.1f} MB after {(time.time() - t0) / 60:.0f} min")
+            elif st in ("failed", "rejected", "dismissed", "deleted"):
+                log(f"  {req['date']}: CDS job {r.request_id[:8]} {st}; submitting again")
+                del remotes[k]
+            else:
+                pending += 1
+        for k, req in enumerate(reqs):                           # submit while the queue has room
+            if pending >= max_queued:
                 break
-            except Exception as e:                       # noqa: BLE001 - CDS raises plain HTTPError
+            if k in remotes or (parts[k].exists() and parts[k].stat().st_size > 0):
+                continue
+            try:
+                remotes[k] = client.submit(CDS_DATASET, req)
+            except Exception as e:                               # noqa: BLE001
                 resp = getattr(e, "response", None)
-                msg = str(e) + (getattr(resp, "text", "") or "")
-                if "queued requests" not in msg or attempt == retries:
-                    raise
-                log(f"  CDS queue full (earlier requests still waiting); retry in {wait_s // 60} min")
-                time.sleep(wait_s)
-        tmp.rename(part)
-        log(f"  {req['date']}: {part.stat().st_size / 1e6:.1f} MB after {(time.time() - t0) / 60:.0f} min")
+                if "queued requests" in str(e) + (getattr(resp, "text", "") or ""):
+                    log("  CDS queue full (other requests of this account still waiting)")
+                    break
+                raise
+            pending += 1
+            log(f"  {req['date']}: submitted CDS job {remotes[k].request_id[:8]}")
+        if all(p.exists() and p.stat().st_size > 0 for p in parts):
+            break
+        if (time.time() - t0) / 60 > max_wait_min:
+            left = [reqs[k]["date"] for k, p in enumerate(parts) if not p.exists()]
+            raise StillQueued(f"CDS still working on {', '.join(left)} after {max_wait_min:.0f} min; "
+                              "the jobs stay queued at the CDS: run again later to pick them up")
+        time.sleep(poll_s)
+
     with open(out, "wb") as f:
         for p in parts:
             f.write(p.read_bytes())

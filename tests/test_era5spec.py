@@ -226,3 +226,76 @@ def test_cds_requests_grouped_by_month():
     assert len(r["direction"].split("/")) == 24 and len(r["frequency"].split("/")) == 30
     ch = E5.cds_chunks("2024-02-27T00:00", "2024-03-02T18:00", step_h=6)  # month edge
     assert [(a.month, a.day, b.day) for (a, b), _ in ch] == [(2, 27, 29), (3, 1, 2)]
+
+
+class _FakeRemote:
+    def __init__(self, rid, req, states):
+        self.request_id, self.collection_id, self._req, self._states = rid, E5.CDS_DATASET, req, list(states)
+
+    @property
+    def request(self):          # as the CDS echoes it: lists, times with :00
+        r = dict(self._req)
+        r["time"] = [f"{t}" for t in r["time"].split("/")]
+        r["area"] = [float(v) for v in r["area"].split("/")]
+        return r
+
+    @property
+    def status(self):
+        return self._states.pop(0) if len(self._states) > 1 else self._states[0]
+
+    def download(self, target):
+        open(target, "wb").write(f"GRIB{self._req['date']}".encode())
+
+
+class _FakeClient:
+    def __init__(self, existing):
+        self.remotes = {r.request_id: r for r in existing}
+        self.submitted = []
+
+    def get_jobs(self, limit=None, status=None):
+        class J: pass
+        j = J()
+        j.request_ids = [rid for rid, r in self.remotes.items()
+                         if (r._states[0] == "successful") == (status == "successful") and status != "accepted"]
+        return j
+
+    def get_remote(self, rid):
+        return self.remotes[rid]
+
+    def submit(self, coll, req):
+        r = _FakeRemote(f"new{len(self.submitted)}", req, ["accepted", "running", "successful"])
+        self.submitted.append(req["date"])
+        self.remotes[r.request_id] = r
+        return r
+
+
+def test_fetch_cds_resumes_earlier_jobs(tmp_path):
+    bbox = (105.8, -7.7, 106.9, -6.8)
+    ch = E5.cds_chunks("2024-03-08T00:00", "2024-03-14T00:00", step_h=3)
+    reqs = [E5.cds_request(bbox, d, h) for d, h in ch]
+    done = _FakeRemote("old-done", reqs[0], ["successful"])          # finished while no one waited
+    busy = _FakeRemote("old-busy", reqs[1], ["running", "successful"])
+    c = _FakeClient([done, busy])
+    out = E5.fetch_cds(bbox, "2024-03-08T00:00", "2024-03-14T00:00", tmp_path / "s.grib", step_h=3,
+                       client=c, poll_s=0, log=lambda *a: None)
+    assert c.submitted == ["2024-03-14"]                             # only the missing request
+    assert out.read_bytes() == b"GRIB2024-03-08/to/2024-03-10GRIB2024-03-11/to/2024-03-13GRIB2024-03-14"
+    assert not list(tmp_path.glob("*.part"))
+
+
+def test_fetch_cds_gives_up_but_keeps_jobs(tmp_path):
+    bbox = (105.8, -7.7, 106.9, -6.8)
+    c = _FakeClient([])
+    c.submit = lambda coll, req, c=c: c.remotes.setdefault(req["date"], _FakeRemote(req["date"], req, ["accepted"]))
+    with pytest.raises(E5.StillQueued, match="run again later"):
+        E5.fetch_cds(bbox, "2024-03-08T00:00", "2024-03-14T00:00", tmp_path / "s.grib", step_h=3,
+                     client=c, poll_s=0, max_wait_min=0, max_queued=2, log=lambda *a: None)
+    assert len(c.remotes) == 2                                       # never more than 2 waiting
+
+
+def test_canon_matches_cds_echo():
+    r = E5.cds_request((105.8, -7.7, 106.9, -6.8), *E5.cds_chunks("2024-03-08", "2024-03-10T21:00", step_h=3)[0])
+    echo = dict(r, date=["2024-03-08", "2024-03-09", "2024-03-10"], time=[f"{h:02d}:00" for h in range(0, 24, 3)],
+                area=[-6.3, 105.3, -8.2, 107.4], grid=["0.25", "0.25"])
+    assert E5._canon(echo) == E5._canon(r)
+    assert E5._canon(dict(echo, date=["2024-03-08"])) != E5._canon(r)

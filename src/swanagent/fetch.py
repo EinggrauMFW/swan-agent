@@ -163,6 +163,8 @@ def main(argv=None) -> int:
     ap.add_argument("--vars", default="hs", help="era5-record: comma list (hs,tp,dir,u10,v10)")
     ap.add_argument("--step", type=int, default=1, help="era5-spectra: hours between spectra")
     ap.add_argument("--grid", type=float, default=0.25, help="era5-spectra: lon/lat grid step, degrees")
+    ap.add_argument("--max-wait", type=float, default=320,
+                    help="era5-spectra: minutes to wait for the CDS before giving up (rerun to resume)")
     ap.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
     if a.what in ("era5", "tide", "era5-spectra", "altimetry", "era5-record") and not (a.start and a.end):
@@ -173,7 +175,7 @@ def main(argv=None) -> int:
         era5_record(a.bbox, a.start, a.end, a.out, variables=a.vars.split(","), every=a.every)
     elif a.what == "era5-spectra":
         from .era5spec import fetch_cds
-        fetch_cds(a.bbox, a.start, a.end, a.out, step_h=a.step, grid=a.grid)
+        fetch_cds(a.bbox, a.start, a.end, a.out, step_h=a.step, grid=a.grid, max_wait_min=a.max_wait)
     elif a.what == "gmrt":
         gmrt(a.bbox, a.out)
     elif a.what == "osm-land":
