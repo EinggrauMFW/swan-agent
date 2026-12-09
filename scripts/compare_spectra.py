@@ -153,7 +153,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--era5", required=True, help="ERA5 wave/wind parameters netCDF (swanagent.fetch era5)")
     ap.add_argument("--spectra", required=True, help="ERA5 2D spectra GRIB (swanagent.fetch era5-spectra)")
-    ap.add_argument("--bbox", nargs=4, type=float, default=[105.8, -7.7, 106.9, -6.8])
+    ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("LON0", "LAT0", "LON1", "LAT1"),
+                    help="the coarse grid's lon/lat box (its S, E and W sides are checked)")
     ap.add_argument("--param-run")
     ap.add_argument("--spectra-run")
     ap.add_argument("--grid", action="append", help="nested grid folder(s) to compare, '.' = main grid")

@@ -709,7 +709,12 @@ def _currents(cur, g: PV.Grid, tm: dict | None) -> tuple[PV.Current, str]:
 
 
 VEG_KEYS = {"iveg", "method", "layers", "height", "diamtr", "diameter", "nstems", "drag", "grid", "var", "file", "zones"}
-MUD_KEYS = {"layer", "thickness", "rhom", "viscm", "rhow", "viscw", "grid", "var", "file", "zones"}
+MUD_KEYS = {"layer", "thickness", "rhom", "viscm", "rhow", "viscw", "grid", "var", "file", "zones", "max_fraction"}
+# Ng (2000) in SWAN 41.51 (KSCIP2/NG) gives a negative wave number once the mud layer is a few
+# times thicker than the water (k_mud ~ k (1 - (rho_w/rho_m) d_m / 2h) for long waves); SWAN then
+# carries NaN, ends "normally" and writes Hs = 0 on the whole grid (found at Demak, Dec 2026).
+# The builder caps the layer at this fraction of the water depth at the lowest water level.
+MUD_MAX_FRACTION = 0.5
 ICE_KEYS = {"aice", "hice", "method", "coeffs", "c0", "c1", "c2", "c3", "c4", "c5", "c6",
             "chf", "npf", "icewind", "grid", "aice_var", "hice_var", "zones"}
 
@@ -881,8 +886,34 @@ def _resolve_vegetation(veg, g: PV.Grid, tm: dict | None, folder: Path, stem: st
     return True, prov is not None
 
 
+class _ArrayField(PV.ZoneScalarField):
+    """A ready-made (my+1, mx+1) array written like a zone field (INPGRID on the computational grid)."""
+
+    def __init__(self, grid, quantity, ext, arr):
+        super().__init__(grid, quantity, ext, [], "value", 0.0, (0.0, None))
+        self.arr = np.asarray(arr, float)
+
+    def _array(self):
+        return self.arr
+
+
+def _cap_mud(arr, g: PV.Grid, bathy, wl_min: float, frac: float):
+    """Cap a mud-layer array at frac x water depth at the lowest level; returns (arr, n_capped) or None."""
+    try:
+        X, Y = g.coords_2d()
+        depth = np.asarray(bathy.depth_at(X, Y), float)
+    except Exception:  # noqa: BLE001  (bathymetry without a vectorised depth_at: leave the layer alone)
+        return None
+    if depth.shape != X.shape:
+        return None
+    h = np.nan_to_num(depth, nan=-99.0) + float(wl_min)
+    cap = frac * np.clip(h, 0.0, None)
+    capped = arr > cap + 1e-9
+    return np.minimum(arr, cap), int((capped & (arr > 0) & (h > 0)).sum())
+
+
 def _resolve_mud(mud, g: PV.Grid, tm: dict | None, folder: Path, stem: str,
-                 spec: dict, ph, notes: list[str]) -> bool:
+                 spec: dict, ph, notes: list[str], bathy=None, wl_min: float = 0.0) -> bool:
     """Attach mud physics (+ optional INPGRID MUDLAYER). Returns has_mud."""
     if mud in (None, False, {}):
         return False
@@ -936,6 +967,25 @@ def _resolve_mud(mud, g: PV.Grid, tm: dict | None, folder: Path, stem: str,
             nz["layer"] = _num_val(lv, f"mud.zones[{idx}].layer", min_val=0.0)
             norm_zones.append(nz)
         prov = PV.ZoneScalarField(g, "mudlayer", "mud", norm_zones, value_key="layer", default=0.0, bounds=(0.0, None))
+
+    frac = mud.get("max_fraction", MUD_MAX_FRACTION)
+    if frac is not None and bathy is not None and (prov is None or isinstance(prov, PV.ZoneScalarField)):
+        frac = _num_val(frac, "mud.max_fraction", min_val=0.0, strict_min=True)
+        if prov is None:
+            base_arr = np.full((g.my + 1, g.mx + 1), _num_val(layer_val, "mud.layer", min_val=0.0))
+        else:
+            try:
+                base_arr = prov._array()
+            except ValueError as e:
+                raise RequestError(f"mud: {e}") from None
+        res = _cap_mud(base_arr, g, bathy, wl_min, frac)
+        if res is not None and res[1]:
+            arr, n = res
+            notes.append(f"mud layer capped at {frac:g} x water depth (at the lowest water level, "
+                         f"{wl_min:+.2f} m) in {n} wet grid points: Ng (2000) in SWAN gives "
+                         "negative wave numbers and Hs = 0 everywhere when the mud is much thicker than "
+                         "the water (mud.max_fraction: null switches this off)")
+            prov, layer_val = _ArrayField(g, "mudlayer", "mud", arr), None
 
     mud_phys: dict = {}
     if layer_val is not None:
@@ -1679,7 +1729,13 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     mud = req["mud"] if (is_nest and "mud" in req) else base.get("mud")
     ice = req["ice"] if (is_nest and "ice" in req) else base.get("ice")
     has_veg, has_nplants = _resolve_vegetation(veg, g, tm, folder, stem, spec, ph, notes)
-    has_mud = _resolve_mud(mud, g, tm, folder, stem, spec, ph, notes)
+    wl_min = float(st.get("level", 0.0) or 0.0)
+    if wlp is not None and hasattr(wlp, "range"):
+        try:
+            wl_min += float(min(wlp.range()))
+        except Exception:  # noqa: BLE001
+            pass
+    has_mud = _resolve_mud(mud, g, tm, folder, stem, spec, ph, notes, bathy=bathy, wl_min=wl_min)
     has_ice, has_hice, has_sice = _resolve_ice(ice, g, tm, folder, stem, spec, ph, notes)
     spec["physics"] = ph
     num = dict(req.get("numerics", base.get("numerics")) or {})

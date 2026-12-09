@@ -73,7 +73,7 @@ between two completed runs (inspect generated tables and plots before replying):
   ```
 - **Parametric ERA5 vs. ERA5 2D boundary spectra**:
   ```bash
-  python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --param-run RUN_A --spectra-run RUN_B -o runs/spectra_compare
+  python scripts/compare_spectra.py --era5 data/era5.nc --spectra data/spec.grib --bbox LON0 LAT0 LON1 LAT1 --param-run RUN_A --spectra-run RUN_B -o runs/spectra_compare
   ```
 
 ## 3. Synthetic Coastal Physics Verification

@@ -21,8 +21,9 @@ Topic docs: `docs/benchmarks.md`, `docs/coastal.md`, `docs/validation.md`,
 - Layout: `src/swanagent` (pipeline, CLI, providers, plots, fetch, extremes),
   `src/swangen` (.swn writer), `src/swan_runner` (runs SWAN, parses output),
   `src/swancheck` (checks runs), `examples/`, `scripts/`, `tests/`.
-- Setup: `python -m pip install -e ".[plot,era5,tide,validate,extremes,test]"`, then
-  `python -m swanagent doctor` to find SWAN.
+- Setup: `python scripts/setup.py` (pip install with extras, then `python -m swanagent
+  setup`: installs SWAN if missing, runs a test case and a benchmark, checks the CDS key).
+  `python -m swanagent doctor` re-checks SWAN later.
 - Tests: `pytest -q`. SWAN runs and test-bench tests skip themselves without a SWAN
   executable or `SWAN_REPO`.
 - Everything must run on the user's own machine (Windows, Linux, macOS): no hard-coded

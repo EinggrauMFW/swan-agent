@@ -18,6 +18,7 @@ plot = ["matplotlib>=3.7", "pillow"]
 spectra = ["xarray", "pandas", "netCDF4", "scipy", "cfgrib", "eccodes", "cdsapi>=0.7.2", "ecmwf-datastores-client"]
 tide = ["xarray", "netCDF4", "h5py", "fsspec", "s3fs", "scipy", "utide"]
 extremes = ["scipy"]
+landcover = ["pyarrow", "shapely>=2"]
 validate = ["xarray", "netCDF4"]
 test = ["pytest"]
 

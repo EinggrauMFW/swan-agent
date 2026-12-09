@@ -3,6 +3,7 @@
   python -m swanagent.fetch era5 --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o era5.nc
   python -m swanagent.fetch gmrt --bbox LON0 LAT0 LON1 LAT1 -o gmrt.asc
   python -m swanagent.fetch osm-land --bbox LON0 LAT0 LON1 LAT1 -o land.geojson
+  python -m swanagent.fetch landcover --bbox LON0 LAT0 LON1 LAT1 [--kind mangrove] -o mangroves.geojson
   python -m swanagent.fetch tide --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 [--kind htp] -o tide.nc
   python -m swanagent.fetch era5-record --bbox LON0 LAT0 LON1 LAT1 --start 1979 --end 2025 [--every 1] -o rec/
   python -m swanagent.fetch era5-spectra --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o spec.grib
@@ -16,6 +17,11 @@ gmrt  GMRT topography/bathymetry (Lamont-Doherty, CC BY 4.0) as an ESRI ASCII gr
       format ``bathymetry: {esri}`` reads, at the highest resolution GMRT serves.
 osm-land  land polygons (GeoJSON) from the OpenStreetMap coastline in a small box (harbour
       scale), for ``bathymetry: {edits: [{land: FILE}]}`` (see swanagent.bathyedit).
+landcover  land-cover polygons (GeoJSON) from Overture Maps (base theme, land_cover: ESA
+      WorldCover 10 m, generalised) on AWS S3, anonymous. ``--kind mangrove`` (default) gives
+      the polygons for ``vegetation: {zones: [{polygon: FILE, nstems: N}]}``; other kinds:
+      wetland, forest, shrub, grass, crop, barren, urban, moss, snow (comma list). Needs
+      pyarrow and shapely (extra ``landcover``).
 era5-record  decades of hourly ERA5 Hs (or any ARCO variable) in a small box, for
       extreme-value statistics. ARCO stores one global field per hour, so this reads the
       chunks directly in parallel (~130 hours/s) and keeps only the box; one .npz per
@@ -44,6 +50,7 @@ ERA5_VARS = ["10m_u_component_of_wind", "10m_v_component_of_wind",
              "significant_height_of_combined_wind_waves_and_swell", "peak_wave_period",
              "mean_wave_direction", "wave_spectral_directional_width", "mean_wave_period"]
 GMRT_URL = "https://www.gmrt.org/services/GridServer"
+OVERTURE_BUCKET = "overturemaps-us-west-2"
 
 
 def era5(bbox, start, end, out, pad: float = 0.6, log=print):
@@ -162,14 +169,58 @@ def gmrt(bbox, out, resolution: str = "max", log=print):
     return out
 
 
+def landcover(bbox, out, kinds=("mangrove",), release: str | None = None, log=print):
+    """Overture Maps land_cover polygons of the given subtypes that touch bbox -> GeoJSON.
+
+    Reads only the row groups whose bbox overlaps (pyarrow filter on the bbox struct), so a
+    coastal box takes seconds. Polygons are written whole (not clipped). Data: Overture Maps
+    Foundation, land_cover from ESA WorldCover (CC BY 4.0).
+    """
+    import json
+    import pyarrow.compute as pc
+    import pyarrow.dataset as ds
+    import pyarrow.fs as pfs
+    import shapely
+    import shapely.geometry
+    s3 = pfs.S3FileSystem(anonymous=True, region="us-west-2")
+    if release is None:
+        infos = s3.get_file_info(pfs.FileSelector(f"{OVERTURE_BUCKET}/release"))
+        release = sorted(i.base_name for i in infos if i.type == pfs.FileType.Directory)[-1]
+    lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
+    d = ds.dataset(f"{OVERTURE_BUCKET}/release/{release}/theme=base/type=land_cover",
+                   filesystem=s3, format="parquet")
+    box = ((pc.field("bbox", "xmin") < lon1) & (pc.field("bbox", "xmax") > lon0)
+           & (pc.field("bbox", "ymin") < lat1) & (pc.field("bbox", "ymax") > lat0))
+    kinds = [k.strip() for k in kinds if k.strip()]
+    tb = d.to_table(columns=["id", "subtype", "geometry"], filter=box & pc.field("subtype").isin(kinds))
+    feats, area = [], 0.0
+    for r in tb.to_pylist():
+        g = shapely.from_wkb(r["geometry"])
+        if g.is_empty or g.geom_type not in ("Polygon", "MultiPolygon"):
+            continue
+        area += g.area
+        geom = json.loads(json.dumps(shapely.geometry.mapping(shapely.set_precision(g, 1e-7))))
+        feats.append({"type": "Feature", "geometry": geom,
+                      "properties": {"subtype": r["subtype"], "id": r["id"],
+                                     "source": f"Overture Maps {release} land_cover (ESA WorldCover, CC BY 4.0)"}})
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    km2 = area * 111.32 ** 2 * __import__("math").cos(__import__("math").radians((lat0 + lat1) / 2))
+    log(f"wrote {out}: {len(feats)} {'/'.join(kinds)} polygon(s), {km2:.1f} km2 (Overture {release})")
+    if not feats:
+        log("  none found: WorldCover may map this coast as another class; try --kind mangrove,wetland")
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m swanagent.fetch", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "osm-land", "tide", "era5-spectra", "altimetry", "gtsm"])
+    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "osm-land", "landcover", "tide", "era5-spectra", "altimetry", "gtsm"])
     ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("LON0", "LAT0", "LON1", "LAT1"))
     ap.add_argument("--start")
     ap.add_argument("--end")
-    ap.add_argument("--kind", default="htp", help="tide: htp (tide), cwl (tide + surge), swl (surge)")
+    ap.add_argument("--kind", default=None, help="tide: htp (tide), cwl (tide + surge), swl (surge); "
+                    "landcover: comma list of classes (default mangrove)")
     ap.add_argument("--every", type=int, default=1, help="era5-record: hours between samples")
     ap.add_argument("--vars", default="hs", help="era5-record: comma list (hs,tp,dir,u10,v10)")
     ap.add_argument("--step", type=int, default=1, help="era5-spectra: hours between spectra")
@@ -200,6 +251,8 @@ def main(argv=None) -> int:
         fetch_cds(a.bbox, a.start, a.end, a.out, step_h=a.step, grid=a.grid, max_wait_min=a.max_wait)
     elif a.what == "gmrt":
         gmrt(a.bbox, a.out)
+    elif a.what == "landcover":
+        landcover(a.bbox, a.out, kinds=(a.kind or "mangrove").split(","))
     elif a.what == "osm-land":
         from .bathyedit import osm_land
         osm_land(a.bbox, a.out)
@@ -210,7 +263,7 @@ def main(argv=None) -> int:
         print(f"wrote {a.out}: {len(rows)} altimeter points")
     else:
         from .tide import fetch_stofs
-        fetch_stofs(a.bbox, a.start, a.end, a.kind, a.out)
+        fetch_stofs(a.bbox, a.start, a.end, a.kind or "htp", a.out)
     return 0
 
 
