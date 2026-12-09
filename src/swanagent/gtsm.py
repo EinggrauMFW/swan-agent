@@ -156,7 +156,7 @@ def extract(download, bbox, part, log=print):
 
 def fetch_gtsm(bbox, out, agg: str = "hourly", start=None, end=None, months=None,
                variables=("total_water_level", "storm_surge_residual"), log=print,
-               max_wait_min: float = 320, max_queued: int = 2, poll_s: int = 60, client=None):
+               max_wait_min: float = 320, max_queued: int = 1, poll_s: int = 60, client=None):
     """Download GTSM reanalysis water levels for the stations inside ``bbox`` into the
     folder ``out`` (one ``<agg>_<year>[<month>].npz`` per request). Resumable."""
     from .era5spec import cds_jobs
