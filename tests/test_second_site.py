@@ -100,3 +100,10 @@ def test_all_hs_zero_accepts_table_summaries():
     row = PointRow(**{k: (0.0 if k == "hs" else None) for k in fields if k not in ("extra", "peak")})
     t = TableSummary("a.tab", "PTS", "points", None, None, rows=[row])
     assert PL._all_hs_zero([t])
+
+
+def test_stofs_mesh_cache_path(tmp_path):
+    from swanagent.tide import _mesh_cache_path
+    assert _mesh_cache_path(None, 10, (1, 2, 3, 4)) is None
+    p = _mesh_cache_path(tmp_path / "data" / "stofs.nc", 12785004, (110.0, -7.1, 110.9, -6.3))
+    assert p.parent == tmp_path / "data" and p.name.startswith(".stofs_nodes_12785004_110.00_-7.10")

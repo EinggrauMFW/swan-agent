@@ -125,7 +125,7 @@ Building and running:
 | ERA5 2D spectra | Copernicus CDS (`era5-complete`, param 251.140), needs a free key | Log10 of m2/Hz/rad, missing = 0, land all missing; 30 freqs from 0.03453 Hz x1.1, 24 dirs 7.5+15k going-to. **CDS limits (Dec 2026): one queued era5-complete request per account** (a second is rejected), ~17,280 fields per request (one day hourly) is accepted, 6 days hourly is "cost limits exceeded". Requests queue for hours. The fetcher chunks, keeps one job queued, and re-attaches to an existing job with the same request. |
 | Bathymetry | GMRT GridServer (`format=esriascii`) or GEBCO NetCDF | GMRT "max" resolution 0.00055 deg (~61 m); GMRT's coast near Pelabuhan Ratu is 100-200 m east of OSM. GEBCO NetCDF (`bathymetry: {gebco: ...}`) lazily crops to the domain bbox, converts elevation to positive-down depth, handles descending/wrapped coordinates, and summarizes TID source codes when `tid`/`tid_var` is given. GEBCO ESRI ASCII exports also work. |
 | WAVEWATCH III 2D spectra | User-supplied WW3 NetCDF (`ww3_ounp` / gridded) or ASCII (`'WAVEWATCH III SPECTRA'`) | `waves: {ww3: ...}` converts frequencies (rad/s -> Hz, ascending), directions (`going-to` / `cartesian` -> nautical `coming-from`), and variance density (`m2/Hz/rad` / packed `log10` -> `m2/Hz/deg`) into per-point SWAN `.sp2` files (`BOUNDSPEC SIDE ... VARIABLE FILE`). |
-| Tide / water level | NOAA STOFS-2D-Global on public S3 `noaa-gestofs-pds` (anonymous) | Daily t00z `fields.{htp,cwl,swl}.nc`, ADCIRC mesh 12.8M nodes; a 1 deg box reads ~1 chunk per hour, ~20 s per day. Data from 2023 only; use another tide model for earlier dates. |
+| Tide / water level | NOAA STOFS-2D-Global on public S3 `noaa-gestofs-pds` (anonymous) | Daily t00z `fields.{htp,cwl,swl}.nc` (~12 GB each), ADCIRC mesh 12.8M nodes; a 1 deg box reads 1-2 gzip chunks (3.2 MB each) per hour = ~76 MB and 37 requests per day, plus the mesh x/y once (146 MB, then cached next to the output as `.stofs_nodes_*.npz`). Read with exact byte ranges (`cache_type="none"`): the earlier 8 MB read-ahead pulled ~385 MB per day and took over an hour for 7 days on a home link (Demak, Dec 2026). Data from 2023 only; use another tide model for earlier dates. |
 | Satellite Hs | IMOS Wave-Wind-Altimetry DM00 (Ribal & Young) on S3 `imos-data` (ap-southeast-2, anonymous) | One netCDF per mission per 1x1 deg tile, ~0.3 MB. Path `<MISSION>/<20deg block e.g. 020S_100E>/IMOS_SRS-Surface-Waves_MW_<MISSION>_FV02_008S-106E-DM00.nc` (tile = SW corner, lon 0-360 E). Vars `SWH_KU_CAL`, `SWH_KU_quality_control`, `DIST2COAST`. Delayed mode, data to ~mid-2026. |
 | Breakwaters, piers | Overture Maps on S3 `overturemaps-us-west-2`, `base/infrastructure`, class breakwater/pier (= OSM) | pyarrow anonymous with a bbox filter, ~2 s. |
 | Coastline / land | OpenStreetMap coastline (`fetch osm-land`) | |
@@ -191,6 +191,9 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-09 (Claude, STOFS download size)**: `tide.fetch_stofs` reads exact byte ranges
+  (5x less data per day) and caches the box's mesh nodes next to the output file.
 
 - **2026-12-09 (Claude, second site: Demak, PRs 32 + follow-up)**:
   - Ran the agent at Demak (Central Java, mangrove/mud coast, NW-monsoon storm 26 Jan - 1 Feb
