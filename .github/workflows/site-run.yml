@@ -75,6 +75,7 @@ jobs:
           bash -euo pipefail runs/fetch.sh 2> >(tee /tmp/fetch.err >&2) || {
             sleep 1; grep -v '^\s*$' /tmp/fetch.err | tail -n 6 | cut -c1-300 | sed 's/^/::error title=fetch::/'; exit 1; }
       - uses: actions/upload-artifact@v4
+        if: always()                    # keep what a failed or timed-out fetch got (report commits runs/results)
         with:
           name: inputs
           path: |
