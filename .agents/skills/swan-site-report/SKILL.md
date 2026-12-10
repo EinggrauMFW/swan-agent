@@ -4,7 +4,8 @@ description: >-
   Write a short, traceable site report (Markdown plus PDF) from finished swan-agent
   results: an event hindcast, satellite validation, design waves and water levels. Every
   number is tagged with the file it came from. Use when the user asks for a site report,
-  a summary of a site's wave climate, design conditions or wave energy resource, or a write-up of SWAN results
+  a summary of a site's wave climate, design conditions, wave energy resource or coastal impact
+  (sediment transport, run-up, overtopping), or a write-up of SWAN results
   for an engineer or client.
 ---
 
@@ -13,7 +14,7 @@ description: >-
 Turns the outputs of the other swan-agent workflows into a two-page report with figures,
 on the user's own computer. It writes no new model results: if a section's workflow has
 not been run, either run it first (skills `swan-wave-model`, `swan-validate`,
-`swan-design-waves`, `swan-wave-energy`) or leave the section out and say so under Limitations.
+`swan-design-waves`, `swan-wave-energy`, `swan-coastal-impact`) or leave the section out and say so under Limitations.
 
 - **Template:** [report-template.md](./references/report-template.md)
 - **Worked example** (paths relative to the `swan-agent` clone):
@@ -40,6 +41,7 @@ List the result files before writing a word. Typical inputs, per workflow:
 | Water levels | `water_levels.md`, `water_levels.json`, `still_water_level_return_levels.png` |
 | Structures | the coastal run's point table and `obstacles_zoom.png`; `docs/coastal.md` |
 | Wave energy | `energy/offshore/energy.txt`, `energy.md`, `energy.json`, `occurrence_hs_te.png`, `monthly_power.png`; `energy/results/energy_points.md`, `energy_maps.json`, `power_map_seasons_*.png` (skill `swan-wave-energy`) |
+| Coastal impact | `coast/stations.json`, `stations.png`; `coast/longshore/longshore.md`, `longshore.json`, `longshore_map.png`, `longshore_profile.png`; `coast/overtopping/overtopping.md`, `overtopping.json`, `overtopping_<structure>.png`, `runup_<beach>.png` (skill `swan-coastal-impact`). Copy the "Guessed" lists into the text. |
 
 Give each file an ID (S1, S2, ...) in the section 7 table. Read the numbers from these files
 (open JSON with Python when a value is not printed in a Markdown table). Do not take numbers

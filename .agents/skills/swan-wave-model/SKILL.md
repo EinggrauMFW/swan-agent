@@ -135,6 +135,8 @@ keys (and `examples/sloping_beach.yaml` as a starter):
 - **Wave power**: `energy: true` adds `TMM10` (energy period) and `TRANSP` to the tables;
   `swanagent.energy.power_from_table` turns them into kW/m. For a resource assessment over
   years, use the `swan-wave-energy` skill.
+- **Sediment transport, shoreline change, run-up, overtopping**: use the
+  `swan-coastal-impact` skill (shore stations + sea states, EurOtop / Stockdon).
 - **Breakwaters, diffraction, setup**:
   - Add `obstacles` (transmission `0..1`, `goda` / `dangremond` with `crest`,
     frequency-dependent `TRANS1D` `{freqs|periods, values|table|file}`, or 2D

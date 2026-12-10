@@ -5,7 +5,7 @@ something you can say to Claude, the command Claude runs for you, what it needs,
 get back, and where it runs.
 
 You don't have to type the commands. With the skills from `.agents/skills/` loaded
-(`swan-wave-model`, `swan-design-waves`, `swan-validate`, `swan-site-report`, `swan-wave-energy`; Claude or Antigravity, see the
+(`swan-wave-model`, `swan-design-waves`, `swan-validate`, `swan-site-report`, `swan-wave-energy`, `swan-coastal-impact`; Claude or Antigravity, see the
 README), asking in plain words is enough: the assistant writes the request file, runs it,
 checks it and shows you the numbers and figures. The commands are here so you can see what happens and repeat a run.
 
@@ -399,6 +399,35 @@ Just the statistics on your own record (Python):
 
 ---
 
+## 17. Coastal impact: sediment transport, run-up and overtopping
+
+- **Ask:** "Which way does the sand move along the Pelabuhan Ratu coast, and where is the
+  beach eroding?" or "Does the 100-year storm overtop the port breakwater?"
+- **Commands, longshore transport, in order:**
+  1. `python scripts/coastal_impact.py stations --template examples/pelabuhanratu_coast.yaml --nest pratu_harb --box 106.385 -7.125 106.595 -6.945 --spacing 1000 -o coast/`
+     (a station every 1 km on the 10 m contour, added as output points to the harbour nest)
+  2. `python scripts/wave_energy.py offshore rec/ rec_energy/ --lon 106.25 --lat -7.5 --site "Pelabuhan Ratu" --template coast/template.yaml -o coast/states`
+  3. `python -m swanagent batch coast/states/requests.txt -o coast/states/out --jobs 2 --threads 2`
+     in the background (77 states, about 45 min on 4 cores)
+  4. `python scripts/coastal_impact.py longshore coast/states --stations coast/stations.json --d50 0.3 --slope 0.05 -o coast/longshore`
+- **Command, run-up and overtopping:**
+  `python scripts/coastal_impact.py overtopping examples/pelabuhanratu_structures.yaml -o coast/overtopping`
+  (edit a copy: water levels, structures with crest, toe, slope, armour, limits, and the
+  design waves at the nearest point)
+- **Needs:** the ERA5 record of section 16 (hs, te, dir); design waves and water levels of
+  sections 9-10 for overtopping; grain size, beach slope and structure geometry from the
+  site (otherwise guesses, marked in every output). No key.
+- **Gives:** `longshore.md` (per station: net and gross CERC and Kamphuis, each side,
+  year-to-year spread, closure depth; shoreline change hotspots), profile, map and monthly
+  figures; `overtopping.md` (toe waves, freeboard, Ru2%, q mean and design against the
+  EurOtop limits, crest sensitivity; beach run-up and total water level) and figures.
+- **Assumptions:** potential transport (sand everywhere); straight-contour refraction from
+  the station to breaking; no wind or tide in the sea states; EurOtop and Stockdon are
+  empirical. Details and limits: `docs/coastal-impact.md`.
+- **Runs:** your computer.
+
+---
+
 ## Not covered yet
 
 Wave setup on lon/lat grids; creating unstructured meshes in
@@ -414,6 +443,10 @@ the request format (use a `swangen` spec via `swanagent run` or raw `.swn` via `
 - **Nest**: a finer grid inside a coarser one that takes its edges from it.
 - **Wave power**: energy carried past one metre of wave crest each second, kW/m.
   **Te**: energy period, the period that, with Hs, gives the right wave power.
+- **Longshore transport**: sand moved along the beach by breaking waves, m3 per year. **Net**:
+  one direction minus the other; **gross**: both added.
+- **Overtopping**: water that comes over the crest of a structure, litres per second per metre.
+  **Run-up**: how high the waves run up a slope or beach above the still water level.
 - **Return period**: average time between two exceedances (100-year Hs is exceeded on
   average once a century).
 - **PASS / WARN / FAIL**: the checker's verdict on a run; the report says which check and why.
