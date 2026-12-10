@@ -65,6 +65,26 @@ Model behaviour (all found in tests; the builder works around each one):
   component). `SICE` belongs in physics block `(e)`, and partial `R19` coefficients leave
   SWAN's default `c4=0.023` active unless all 7 coefficients are written (`swangen` pads
   unspecified `R19` slots with `0.`). `SET ... ICEWIND` must come after `NAUTICAL`/`CARTESIAN`.
+- **A `nan` in an input file zeroes the run without an error.** SWAN reads `nan` in a TPAR
+  file, ends "normally" and writes Hs = 0 on every point (found at Demak). The ERA5 TPAR
+  writer never writes one, and the report FAILs any run with Hs = 0 everywhere (`no_waves`).
+- **`MUD` (Ng 2000) breaks when the mud is thicker than the water.** For long waves
+  k_mud ~ k (1 - (rho_w/rho_m) d_m / 2h): a 0.3 m layer turns k negative below ~0.1 m depth,
+  NaN spreads and the grid ends with Hs = 0 (Demak nest). The builder caps a constant or
+  zoned layer at `mud.max_fraction` (0.5) x the depth at the lowest water level. That depth
+  must be the one SWAN can see: SWAN interpolates the bottom grid bilinearly, so a node can
+  be as shallow as the shallowest of the four source pixels around it
+  (`Bathymetry.min_depth_around`), not the nearest pixel. The cap takes that minimum within
+  one cell of each node. Demak test hour: mud 0.3 m takes 70-75% of Hs at the 2 m points,
+  so the layer and viscosity matter a lot.
+  **Time-varying runs (solved 2026-12-09):** the 6-day Demak nest went NaN at 26 Jan
+  10:40 UTC on the rising tide. A debug SWAN build (NaN check after each grid point) showed
+  the first NaN at node (59, 46): a one-pixel GMRT island (+4.6 m) between 2 m pixels, dry
+  at low water, that flooded to 5 cm under an uncapped 0.3 m layer. Ng's k went negative
+  for every frequency, and the NaN spread over all wet cells within one time step. The old
+  cap sampled GMRT at the next pixel up (`depth_at` uses `searchsorted`), one computational
+  cell apart, so pixels between the samples were missed (7 such nodes at Demak). The
+  stationary test hour probably passed because that node was dry at its water level.
 
 Request / YAML gotchas:
 
@@ -118,10 +138,12 @@ Building and running:
 | ERA5 2D spectra | Copernicus CDS (`era5-complete`, param 251.140), needs a free key | Log10 of m2/Hz/rad, missing = 0, land all missing; 30 freqs from 0.03453 Hz x1.1, 24 dirs 7.5+15k going-to. **CDS limits (Dec 2026): one queued era5-complete request per account** (a second is rejected), ~17,280 fields per request (one day hourly) is accepted, 6 days hourly is "cost limits exceeded". Requests queue for hours. The fetcher chunks, keeps one job queued, and re-attaches to an existing job with the same request. |
 | Bathymetry | GMRT GridServer (`format=esriascii`) or GEBCO NetCDF | GMRT "max" resolution 0.00055 deg (~61 m); GMRT's coast near Pelabuhan Ratu is 100-200 m east of OSM. GEBCO NetCDF (`bathymetry: {gebco: ...}`) lazily crops to the domain bbox, converts elevation to positive-down depth, handles descending/wrapped coordinates, and summarizes TID source codes when `tid`/`tid_var` is given. GEBCO ESRI ASCII exports also work. |
 | WAVEWATCH III 2D spectra | User-supplied WW3 NetCDF (`ww3_ounp` / gridded) or ASCII (`'WAVEWATCH III SPECTRA'`) | `waves: {ww3: ...}` converts frequencies (rad/s -> Hz, ascending), directions (`going-to` / `cartesian` -> nautical `coming-from`), and variance density (`m2/Hz/rad` / packed `log10` -> `m2/Hz/deg`) into per-point SWAN `.sp2` files (`BOUNDSPEC SIDE ... VARIABLE FILE`). |
-| Tide / water level | NOAA STOFS-2D-Global on public S3 `noaa-gestofs-pds` (anonymous) | Daily t00z `fields.{htp,cwl,swl}.nc`, ADCIRC mesh 12.8M nodes; a 1 deg box reads ~1 chunk per hour, ~20 s per day. Data from 2023 only; use another tide model for earlier dates. |
+| Tide / water level | NOAA STOFS-2D-Global on public S3 `noaa-gestofs-pds` (anonymous) | Daily t00z `fields.{htp,cwl,swl}.nc` (~12 GB each), ADCIRC mesh 12.8M nodes; a 1 deg box reads 1-2 gzip chunks (3.2 MB each) per hour = ~76 MB and 37 requests per day, plus the mesh x/y once (146 MB, then cached next to the output as `.stofs_nodes_*.npz`). Read with exact byte ranges (`cache_type="none"`): the earlier 8 MB read-ahead pulled ~385 MB per day and took over an hour for 7 days on a home link (Demak, Dec 2026). On Faris's link in Indonesia (to S3 us-east-1) it was still 9 min for the mesh and ~5 min per day, one request at a time; chunks are now fetched in one concurrent batch (16 at a time) and decoded here (gzip + shuffle), with h5py as fallback. Data from 2023 only; use another tide model for earlier dates. |
 | Satellite Hs | IMOS Wave-Wind-Altimetry DM00 (Ribal & Young) on S3 `imos-data` (ap-southeast-2, anonymous) | One netCDF per mission per 1x1 deg tile, ~0.3 MB. Path `<MISSION>/<20deg block e.g. 020S_100E>/IMOS_SRS-Surface-Waves_MW_<MISSION>_FV02_008S-106E-DM00.nc` (tile = SW corner, lon 0-360 E). Vars `SWH_KU_CAL`, `SWH_KU_quality_control`, `DIST2COAST`. Delayed mode, data to ~mid-2026. |
 | Breakwaters, piers | Overture Maps on S3 `overturemaps-us-west-2`, `base/infrastructure`, class breakwater/pier (= OSM) | pyarrow anonymous with a bbox filter, ~2 s. |
 | Coastline / land | OpenStreetMap coastline (`fetch osm-land`) | |
+| Mangroves (land cover) | Overture Maps `base/land_cover` (ESA WorldCover) on S3 `overturemaps-us-west-2`, anonymous (`fetch landcover --kind mangrove`) | 128 files, ~100 GB: the fetcher prunes row groups by their bbox statistics itself (pyarrow's struct filter did not prune on a Windows install and never finished); a coastal box reads ~3 row groups in 1-2 min. Polygons are generalised 10 m WorldCover; Overture `base/bathymetry` is only coarse depth bands. |
+| ERA5 peak period | ARCO-ERA5 `peak_wave_period` | In shallow enclosed seas (Java Sea off Demak) some cells have Hs but never a peak period; the boundary uses the nearest cell that has one, else mwp x the cell's Tp/mwp ratio. |
 | Tide + surge reanalysis | GTSM on the CDS (1979-2024) | Being added for design storms (branch `feature/design-water-levels`); same one-queued-request CDS limit. |
 
 ## 4. Pelabuhan Ratu results and caveats
@@ -169,6 +191,10 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 
 ## 5. Open work and known gaps
 
+- Mangrove fringes are land on GMRT/GEBCO (Demak: 93% of WorldCover mangrove cells dry), so
+  `vegetation.zones` from `fetch landcover` mostly act on dry cells. Needs a local DEM or an
+  edit that lowers mangrove cells to intertidal level (e.g. `bathymetry.edits` depth inside the polygons).
+
 - **Unstructured-mesh creation in request YAML**: `swanagent plot` renders unstructured
   maps directly, while creating unstructured meshes remains a `swangen` / `swanagent swn` workflow.
 - **Wave setup on lon/lat grids** (SWAN does not allow it).
@@ -182,6 +208,37 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-09 (Claude, mud in time-varying runs)**: root cause of the Demak NaN found
+  with an instrumented SWAN build: a dry node next to a one-pixel island flooded under an
+  uncapped mud layer (k < 0). New `Bathymetry.min_depth_around` (ElevationGrid/GEBCO,
+  BottomFile: min of the 4 source pixels SWAN interpolates from); `_cap_mud` uses it.
+  Tests in `tests/test_mud_nonstat.py` (one-pixel island, Ng k < 0 vs the 0.5 cap).
+
+- **2026-12-09 (Claude, mud cap from neighbours)**: mud cap uses the shallowest depth within
+  one cell; `no_waves` judges maps at the last output time; `nest_boundary` median diff >= 90%
+  is a FAIL. `swanagent summary` only reprints the stored report (checks are not rerun).
+  New `nan_output` FAIL check: any `nan` in the output tables (a run that blew up mid-way
+  still has waves outside the bad cells, so `no_waves` misses it). `swanagent swn`
+  `--timeout` default is now 6 h like `batch` (1 h killed the Demak nest rerun).
+
+- **2026-12-09 (Claude, Demak on a Windows PC)**: request YAML read as `utf-8-sig` (a BOM
+  from PowerShell 5.1 / Notepad broke the first key); STOFS chunks fetched concurrently;
+  Demak WEDUNG point moved to 110.551 E (110.56 is land on GMRT). Finding: 93% of the
+  Overture mangrove cells are land on GMRT (142 of 1,961 wet), so vegetation barely acts;
+  coarse global bathymetry does not resolve mangrove fringes.
+
+- **2026-12-09 (Claude, STOFS download size)**: `tide.fetch_stofs` reads exact byte ranges
+  (5x less data per day) and caches the box's mesh nodes next to the output file.
+
+- **2026-12-09 (Claude, second site: Demak, PRs 32 + follow-up)**:
+  - Ran the agent at Demak (Central Java, mangrove/mud coast, NW-monsoon storm 26 Jan - 1 Feb
+    2025; `examples/demak_mangrove.yaml`). Two silent Hs = 0 failures fixed (ERA5 `nan` peak
+    period in TPAR; mud thicker than water), `no_waves` FAIL check, `fetch landcover`
+    (mangroves, extra `landcover`), `design_waves.py offshore` box/GMRT now from the template,
+    `compare_spectra.py --bbox` required. Follow-up: landcover prunes row groups by hand,
+    STOFS download in `spec`/`request` prints progress (it was silent for an hour on a home
+    link). Skill `swan-wave-model`: landcover fetcher, mangroves only act on wet cells.
 
 - **2026-12-09 (Claude, site report example)**:
   - New skill `.agents/skills/swan-site-report/` with a bundled template

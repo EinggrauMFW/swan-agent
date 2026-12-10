@@ -50,6 +50,50 @@ def _times(var) -> np.ndarray:
     return t0 + var[:].astype("int64").astype("timedelta64[s]")
 
 
+def _parallel_read(fs, key, ds, sl0: int, sl1: int, rows=(None,)) -> list[np.ndarray] | None:
+    """ds[row, sl0:sl1] (or ds[sl0:sl1] for 1-D) for each row, fetching every needed chunk in
+    one concurrent batch (s3fs cat_ranges) and decoding gzip + shuffle here. h5py alone reads
+    chunk by chunk, one request at a time: on a long, slow link (Indonesia to us-east-1) that
+    was ~5 min per STOFS day. Returns None when the layout is not the expected one, and the
+    caller falls back to h5py."""
+    import zlib
+    if ds.compression != "gzip" or ds.scaleoffset or ds.fletcher32 or ds.chunks is None:
+        return None
+    one_d = ds.ndim == 1
+    ch = ds.chunks[-1]
+    if (not one_d and ds.chunks[0] != 1) or ds.ndim > 2:
+        return None
+    cidx = range(sl0 // ch, (sl1 - 1) // ch + 1)
+    coords = [((c * ch,) if one_d else (int(r), c * ch)) for r in rows for c in cidx]
+    infos = [ds.id.get_chunk_info_by_coord(c) for c in coords]
+    if any(i.byte_offset is None or i.filter_mask for i in infos):
+        return None
+    raw = fs.cat_ranges([key] * len(infos), [i.byte_offset for i in infos],
+                        [i.byte_offset + i.size for i in infos], batch_size=16)
+    item = ds.dtype.itemsize
+    out, j = [], 0
+    for _ in rows:
+        parts = []
+        for c in cidx:
+            b = zlib.decompress(raw[j])
+            j += 1
+            if ds.shuffle:
+                b = np.frombuffer(b, np.uint8).reshape(item, -1).T.tobytes()
+            parts.append(np.frombuffer(b, ds.dtype))
+        full = np.concatenate(parts)
+        base = cidx[0] * ch
+        out.append(full[sl0 - base:sl1 - base])
+    return out
+
+
+def _mesh_cache_path(out, n_nodes: int, box) -> Path | None:
+    """Sidecar file next to ``out`` with the box's mesh nodes, so a rerun skips the mesh."""
+    if out is None:
+        return None
+    tag = "_".join(f"{v:.2f}" for v in box)
+    return Path(out).parent / f".stofs_nodes_{n_nodes}_{tag}.npz"
+
+
 def fetch_stofs(bbox, start, end, kind: str = "htp", out: str | Path | None = None,
                 spacing: float | None = None, pad: float = 0.1, log=print):
     """Water level on a regular lon/lat grid covering ``bbox`` = (lon0, lat0, lon1, lat1),
@@ -89,25 +133,41 @@ def fetch_stofs(bbox, start, end, kind: str = "htp", out: str | Path | None = No
             raise FileNotFoundError(f"no STOFS-2D-Global {kind} file for {day:%Y-%m-%d} "
                                     f"(s3://{BUCKET}, data start in 2023)")
         log(f"  reading s3://{key}")
-        with fs.open(key, block_size=8 * 2**20) as fh, h5py.File(fh, "r") as h:
+        # cache_type "none": fetch exactly the byte ranges h5py asks for. The former 8 MB
+        # read-ahead blocks pulled ~385 MB per day for ~76 MB of zeta chunks (probe, Demak,
+        # Dec 2026): an hour-long download on a home connection.
+        with fs.open(key, cache_type="none") as fh, h5py.File(fh, "r") as h:
             if sel is None:          # same mesh in every file: find the box's nodes once
-                x = h["x"][:]
-                y = h["y"][:]
-                x = np.where(x > 180, x - 360, x)
-                inbox = np.nonzero((x >= lo0 - 0.2) & (x <= lo1 + 0.2) & (y >= la0 - 0.2) & (y <= la1 + 0.2))[0]
-                if inbox.size < 3:
-                    raise ValueError("no STOFS mesh nodes in the box")
-                i0, i1 = int(inbox.min()), int(inbox.max()) + 1
-                sel = (i0, i1, inbox - i0, x[inbox], y[inbox])
-                log(f"  {inbox.size} mesh nodes in the box (node range {i0}..{i1})")
+                n_nodes = int(h["x"].shape[0])
+                mesh_cache = _mesh_cache_path(out, n_nodes, (lo0, la0, lo1, la1))
+                if mesh_cache is not None and mesh_cache.exists():
+                    m = np.load(mesh_cache)
+                    sel = (int(m["i0"]), int(m["i1"]), m["rel"], m["x"], m["y"])
+                    log(f"  mesh nodes from {mesh_cache.name} (skips the 146 MB mesh download)")
+                else:
+                    log(f"  reading the mesh coordinates ({n_nodes} nodes, ~150 MB, once per box)")
+                    xy = [_parallel_read(fs, key, h[v], 0, n_nodes) for v in ("x", "y")]
+                    x, y = (r[0] if r else h[v][:] for r, v in zip(xy, ("x", "y")))
+                    x = np.where(x > 180, x - 360, x)
+                    inbox = np.nonzero((x >= lo0 - 0.2) & (x <= lo1 + 0.2) & (y >= la0 - 0.2) & (y <= la1 + 0.2))[0]
+                    if inbox.size < 3:
+                        raise ValueError("no STOFS mesh nodes in the box")
+                    i0, i1 = int(inbox.min()), int(inbox.max()) + 1
+                    sel = (i0, i1, inbox - i0, x[inbox], y[inbox])
+                    if mesh_cache is not None:
+                        mesh_cache.parent.mkdir(parents=True, exist_ok=True)
+                        np.savez(mesh_cache, i0=i0, i1=i1, rel=sel[2], x=sel[3], y=sel[4])
+                log(f"  {sel[2].size} mesh nodes in the box (node range {sel[0]}..{sel[1]})")
             i0, i1, rel, nx, ny = sel
             tt = _times(h["time"])
             fill = h["zeta"].attrs.get("_FillValue", -99999.0)
             day_end = np.datetime64(day + timedelta(days=1), "s")
-            for k in np.nonzero((tt >= np.datetime64(day, "s")) & (tt < day_end) &
-                                (tt >= want[0]) & (tt <= want[-1]))[0]:
-                z = h["zeta"][int(k), i0:i1][rel]
-                got[tt[k].astype("datetime64[h]")] = z
+            ks = np.nonzero((tt >= np.datetime64(day, "s")) & (tt < day_end) &
+                            (tt >= want[0]) & (tt <= want[-1]))[0]
+            rows = _parallel_read(fs, key, h["zeta"], i0, i1, [int(k) for k in ks])
+            for n, k in enumerate(ks):
+                z = rows[n] if rows is not None else h["zeta"][int(k), i0:i1]
+                got[tt[k].astype("datetime64[h]")] = z[rel]
         day += timedelta(days=1)
 
     missing = [t for t in want if t not in got]

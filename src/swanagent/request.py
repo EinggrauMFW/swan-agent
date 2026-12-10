@@ -636,8 +636,13 @@ def _resolve_stofs(request: dict, g: PV.Grid, tm: dict | None, folder: Path, not
                   and float(ds.lat.min()) <= by0 and float(ds.lat.max()) >= by1)
     if not ok:
         try:
-            tide.fetch_stofs((bx0, by0, bx1, by1), tm["start"], tm["end"], kind, cache,
-                             wl.get("spacing"), log=lambda m: None)
+            import sys
+            ndays = (tm["end"] - tm["start"]).days + 1
+            print(f"water_level.stofs: downloading STOFS-2D-Global {kind} for {ndays} day(s) into {cache} "
+                  "(one file per day; ~20 s a day on a fast link, minutes a day on a slow one)",
+                  file=sys.stderr, flush=True)
+            tide.fetch_stofs((bx0, by0, bx1, by1), tm["start"], tm["end"], kind, cache, wl.get("spacing"),
+                             log=lambda m: print(f"water_level.stofs: {m.strip()}", file=sys.stderr, flush=True))
         except Exception as e:      # network, missing days
             raise RequestError(f"water_level.stofs: could not get STOFS-2D-Global {kind}: {e}") from None
         notes.append(f"water level: STOFS-2D-Global {kind} ({tide.KINDS[kind]}) downloaded to {cache}")
@@ -899,12 +904,24 @@ class _ArrayField(PV.ZoneScalarField):
 
 def _cap_mud(arr, g: PV.Grid, bathy, wl_min: float, frac: float):
     """Cap a mud-layer array at frac x water depth at the lowest level; returns (arr, n_capped) or None."""
+    # SWAN interpolates the bottom grid bilinearly onto its own nodes, so the depth it uses can be
+    # as shallow as the shallowest of the four source nodes around a node (min_depth_around), not
+    # the nearest source value. Demak: a one-pixel GMRT island between deeper pixels was missed by
+    # sampling, its node flooded on the rising tide under an uncapped 0.3 m layer (5 cm of water),
+    # Ng's wave number went negative and NaN spread over the whole nest. The shallowest depth
+    # within one cell around each node is kept as an extra margin.
+    depth_fn = getattr(bathy, "min_depth_around", None) or bathy.depth_at
     try:
         X, Y = g.coords_2d()
-        depth = np.asarray(bathy.depth_at(X, Y), float)
+        depth = None
+        for fx in (-1.0, 0.0, 1.0):
+            for fy in (-1.0, 0.0, 1.0):
+                d = np.asarray(depth_fn(X + fx * g.dx, Y + fy * g.dy), float)
+                if d.shape != X.shape:
+                    return None
+                d = np.nan_to_num(d, nan=-99.0)
+                depth = d if depth is None else np.minimum(depth, d)
     except Exception:  # noqa: BLE001  (bathymetry without a vectorised depth_at: leave the layer alone)
-        return None
-    if depth.shape != X.shape:
         return None
     h = np.nan_to_num(depth, nan=-99.0) + float(wl_min)
     cap = frac * np.clip(h, 0.0, None)

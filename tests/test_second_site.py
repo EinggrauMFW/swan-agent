@@ -67,7 +67,9 @@ def test_all_hs_zero_flags_dead_runs():
             {"rows": [], "stats": {"hs_max": 0.0, "run_hs_max": 0.0}}]
     assert PL._all_hs_zero(dead)
     live = json.loads(json.dumps(dead))
-    live[1]["stats"]["run_hs_max"] = 0.4
+    live[1]["stats"]["run_hs_max"] = 0.4          # waves only at the start, then gone: still dead
+    assert PL._all_hs_zero(live)
+    live[1]["stats"]["hs_max"] = 0.4
     assert not PL._all_hs_zero(live)
     assert not PL._all_hs_zero([{"rows": [{"hs": None}], "stats": {}}])
 
@@ -100,3 +102,51 @@ def test_all_hs_zero_accepts_table_summaries():
     row = PointRow(**{k: (0.0 if k == "hs" else None) for k in fields if k not in ("extra", "peak")})
     t = TableSummary("a.tab", "PTS", "points", None, None, rows=[row])
     assert PL._all_hs_zero([t])
+
+
+def test_stofs_mesh_cache_path(tmp_path):
+    from swanagent.tide import _mesh_cache_path
+    assert _mesh_cache_path(None, 10, (1, 2, 3, 4)) is None
+    p = _mesh_cache_path(tmp_path / "data" / "stofs.nc", 12785004, (110.0, -7.1, 110.9, -6.3))
+    assert p.parent == tmp_path / "data" and p.name.startswith(".stofs_nodes_12785004_110.00_-7.10")
+
+
+def test_request_yaml_with_bom(tmp_path):
+    f = tmp_path / "r.yaml"
+    f.write_bytes("\ufeff# comment\nname: bom\n".encode("utf-8"))
+    assert PL.load_spec(f) == {"name": "bom"}
+
+
+def test_stofs_parallel_chunk_read_matches_h5py(tmp_path):
+    h5py = pytest.importorskip("h5py")
+    fsspec = pytest.importorskip("fsspec")
+    from swanagent.tide import _parallel_read
+    f = tmp_path / "z.nc"
+    rng = np.random.default_rng(1)
+    z = rng.normal(size=(5, 1000))
+    with h5py.File(f, "w") as h:
+        h.create_dataset("zeta", data=z, chunks=(1, 128), compression="gzip", shuffle=True)
+        h.create_dataset("x", data=z[0], chunks=(128,), compression="gzip", shuffle=True)
+    fs = fsspec.filesystem("file")
+    with h5py.File(f, "r") as h:
+        rows = _parallel_read(fs, str(f), h["zeta"], 300, 777, [1, 4])
+        assert np.array_equal(rows[0], z[1, 300:777]) and np.array_equal(rows[1], z[4, 300:777])
+        assert np.array_equal(_parallel_read(fs, str(f), h["x"], 0, 1000)[0], z[0])
+
+
+def test_mud_cap_uses_shallowest_neighbour():
+    from swanagent import request as R
+    g = PV.Grid(0.0, 0.0, 1000.0, 1000.0, 10, 10)
+    bathy = PV.LinearSlope(0.1, 5.0, "x", 0.0, 1000.0)
+    arr, _ = R._cap_mud(np.full((11, 11), 0.3), g, bathy, 0.0, 0.5)
+    X, _ = g.coords_2d()
+    h_left = 0.1 + 4.9 * np.clip(X - 100.0, 0, None) / 1000.0   # depth one cell shoreward
+    assert np.all(arr <= 0.5 * h_left + 1e-9)
+
+
+def test_nan_in_tables(tmp_path):
+    (tmp_path / "a.tab").write_text("% header nan\n20250126.000000 1.0 0.5\n20250126.110000 0.0 NaN\n")
+    (tmp_path / "b.tab").write_text("% ok\n20250126.000000 1.0 0.5\n")
+    assert PL._nan_in_tables(tmp_path, [{"file": "b.tab"}]) is None
+    n, first = PL._nan_in_tables(tmp_path, [{"file": "a.tab"}, {"file": "b.tab"}])
+    assert n == 1 and first == "a.tab 20250126.110000"

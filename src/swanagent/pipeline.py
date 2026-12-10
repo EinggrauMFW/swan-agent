@@ -89,7 +89,9 @@ class RunOutcome:
 def load_spec(spec) -> dict:
     if isinstance(spec, dict):
         return spec
-    with open(spec) as f:
+    # utf-8-sig: Windows tools (PowerShell 5.1 Set-Content -Encoding utf8, Notepad) write a BOM,
+    # which otherwise becomes part of the first key; also avoids the cp1252 default on Windows
+    with open(spec, encoding="utf-8-sig") as f:
         return yaml.safe_load(f)
 
 
@@ -210,6 +212,16 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
         out.notes.append(f"summary failed: {type(e).__name__}: {e}")
     if not out.summary:
         out.notes.append("no table output with HS: add a TABLE request on points or a curve to get a wave summary")
+    nan_hit = _nan_in_tables(workdir, out.summary) if out.summary else None
+    if nan_hit:
+        # Seen at Demak: the mud model went NaN mid-run, SWAN carried on and wrote Hs = 0 with NaN
+        # in the other columns on every cell it reached. A healthy run writes no NaN at all.
+        n, first = nan_hit
+        out.checks.append({"name": "nan_output", "status": "FAIL", "metrics": {"nan_values": n},
+                           "detail": f"{n} NaN values in the output tables, first at {first}: the computation "
+                                     "blew up (Hs = 0 from there on); see the troubleshooting notes on mud and "
+                                     "input files"})
+        out.check_status = "FAIL"
     elif out.run and _all_hs_zero(out.summary):
         # Seen at Demak: one 'nan' in an ERA5 TPAR file and SWAN ends normally with Hs = 0 everywhere.
         out.checks.append({"name": "no_waves", "status": "FAIL", "metrics": {},
@@ -222,6 +234,30 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
     return out
 
 
+def _nan_in_tables(workdir, summary):
+    """(count, first time or row) of NaN values in the summary's table files, or None."""
+    import dataclasses
+    import re
+    pat = re.compile(r"(?<![A-Za-z])nan(?![A-Za-z])", re.I)
+    total, first = 0, None
+    for t in summary or []:
+        if dataclasses.is_dataclass(t):
+            t = dataclasses.asdict(t)
+        f = Path(workdir) / str(t.get("file", ""))
+        if not f.is_file():
+            continue
+        with open(f, errors="replace") as fh:
+            for line in fh:
+                if line.startswith("%"):
+                    continue
+                k = len(pat.findall(line))
+                if k:
+                    total += k
+                    if first is None:
+                        first = f"{f.name} {line.split()[0]}"
+    return (total, first) if total else None
+
+
 def _all_hs_zero(summary) -> bool:
     """True when every table in the summary has Hs 0 (or none) at every row and map cell."""
     import dataclasses
@@ -231,7 +267,9 @@ def _all_hs_zero(summary) -> bool:
             t = dataclasses.asdict(t)
         vals = [r.get("hs") for r in t.get("rows", [])] + [(r.get("peak") or {}).get("hs") for r in t.get("rows", [])]
         st = t.get("stats") or {}
-        vals += [st.get("hs_max"), st.get("run_hs_max")]
+        # the last output time only for maps and curves: a nest whose waves die after the
+        # stationary start (Demak, NaN from the mud model) still shows Hs > 0 at the first time
+        vals += [st.get("hs_max")]
         for v in vals:
             if v is None:
                 continue

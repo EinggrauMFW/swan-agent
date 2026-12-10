@@ -8,7 +8,7 @@
 #   python -m swanagent.fetch era5 --bbox 110.1 -7.0 110.8 -6.4 --start 2025-01-26 --end 2025-02-01 -o ../data/era5_demak_202501.nc
 #   python -m swanagent.fetch landcover --bbox 110.4 -6.98 110.65 -6.7 --kind mangrove -o ../data/mangroves_demak.geojson
 # (the STOFS tide file is downloaded on the first run and kept in ../data)
-#   python -m swanagent request demak_mangrove.yaml -o ../runs/demak
+#   python -m swanagent request demak_mangrove.yaml -o ../run
 # Guessed values (no local survey): mangrove height/diameter/density, mud layer thickness and
 # viscosity (Ng 2000 with the commonly used rhom 1300 kg/m3, viscm 0.0076 m2/s).
 name: demak
@@ -38,6 +38,6 @@ nests:
       - {name: SAYUNG, lon: 110.465, lat: -6.915}
       - {name: TIMBULSLOKO, lon: 110.49, lat: -6.885}
       - {name: MORODEMAK, lon: 110.53, lat: -6.83}
-      - {name: WEDUNG, lon: 110.56, lat: -6.78}
+      - {name: WEDUNG, lon: 110.551, lat: -6.78}        # 110.56 is land on GMRT; ~1.9 m here
     transects:
-      - {name: SAYUNGX, start: [110.40, -6.86], end: [110.48, -6.92], n: 60}
+      - {name: SAYUNGX, start: [110.425, -6.875], end: [110.48, -6.92], n: 50}

@@ -14,7 +14,7 @@ def main(argv=None):
     ap.add_argument("-o", "--output")
     ap.add_argument("--check", help="reference .swn to compare against")
     a = ap.parse_args(argv)
-    with open(a.spec) as f:
+    with open(a.spec, encoding="utf-8-sig") as f:
         spec = yaml.safe_load(f)
     try:
         text, warnings = generate(spec)
