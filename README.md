@@ -448,7 +448,7 @@ key) to every storm and reports extreme still water levels.
 
 ## Use it from an AI assistant (Antigravity, Claude and others)
 
-Three skills tell an assistant how to turn a plain-language ask ("what are the waves at the
+Four skills tell an assistant how to turn a plain-language ask ("what are the waves at the
 harbour mouth for a 3 m swell from the south-west?") into a run and report the result with
 its assumptions. They live in one place, `.agents/skills/`, in the open `SKILL.md` format
 that Antigravity and Claude both read:
@@ -458,6 +458,7 @@ that Antigravity and Claude both read:
 | `.agents/skills/swan-wave-model/` | Run SWAN from a plain-language request, check the run, show figures, long batch runs, data downloads. |
 | `.agents/skills/swan-design-waves/` | 1-, 10-, 50- and 100-year design wave heights offshore and nearshore (ERA5 record, GEV/GPD, SWAN storm transfer). |
 | `.agents/skills/swan-validate/` | Satellite altimetry validation, coastal-physics checks, SWAN test-bench benchmarks. |
+| `.agents/skills/swan-site-report/` | Two-page site report (Markdown, HTML, PDF) from finished results, every number traced to its file. Example: `docs/examples/pelabuhanratu/`. |
 
 - **Antigravity:** open this repository as the workspace; it finds `.agents/skills/` by
   itself. For every workspace on your machine: `python scripts/install_skills.py antigravity`

@@ -240,6 +240,14 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
     STOFS download in `spec`/`request` prints progress (it was silent for an hour on a home
     link). Skill `swan-wave-model`: landcover fetcher, mangroves only act on wet cells.
 
+- **2026-12-09 (Claude, site report example)**:
+  - New skill `.agents/skills/swan-site-report/` with a bundled template
+    (`references/report-template.md`); worked example `docs/examples/pelabuhanratu/`
+    (report.md, report.pdf, four figures); `scripts/render_report.py` (pandoc to
+    self-contained HTML, then headless Chrome/Chromium/Edge to PDF). Cheatsheet section 15.
+  - The report cites run outputs by file (S1-S11); those outputs are not in the repo.
+    Figure 1 of the example still shows the old `PRATU_PORT` position (March 2024 run).
+
 - **2026-12-09 (Claude, one-command setup)**:
   - New `src/swanagent/setup.py` (`python -m swanagent setup [--yes] [--check]
     [--swan-from FILE|conda] [--bench full]`) and `scripts/setup.py` (pip install with
