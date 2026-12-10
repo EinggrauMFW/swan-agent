@@ -330,6 +330,8 @@ Just the statistics on your own record (Python):
   `swanagent run SPEC.yaml -o runs/x --inputs DIR` (full swangen spec),
   `swangen spec.yaml -o out.swn` (only write the command file),
   `swanagent summary RUNDIR` (re-print a report).
+- **Note:** `-o` is cleared before the run, so it must be a new folder, not the one with the
+  .swn or the inputs (the run stops with "nothing was deleted" if it is).
 - **Gives:** the same check, report and figures as any run.
 
 ## 14. Setting up on a new computer

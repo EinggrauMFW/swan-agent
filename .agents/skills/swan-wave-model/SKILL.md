@@ -243,6 +243,7 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
   curvilinear/unstructured meshes, ST6/Janssen/Komen, freeboard obstacles, and
   more; see [references/manual-swan.md](./references/manual-swan.md)).
 - **Existing `.swn` file**: `python -m swanagent swn FILE.swn -o RUNDIR --inputs DIR`
+  (RUNDIR is cleared first: use a new folder, never DIR or the .swn's folder).
 - **Standalone CLI tools**: `swangen spec.yaml -o out.swn` (or
   `python -m swangen ...`) to generate a `.swn` directly, and
   `swancheck check RUN_DIR --case NAME [--ref REF_DIR]` (or
