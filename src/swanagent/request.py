@@ -63,9 +63,9 @@ PRESETS = {
 }
 REQUEST_KEYS = {"name", "title", "coordinates", "domain", "bathymetry", "water_level", "currents", "waves",
                 "wind", "physics", "points", "transects", "map", "spectrum", "spectra", "numerics", "time", "nests",
-                "obstacles", "setup", "diffraction", "vegetation", "mud", "ice"}
+                "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "energy"}
 NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum", "spectra",
-             "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "nests"}
+             "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "nests", "energy"}
 OBSTACLE_KEYS = {"name", "line", "transmission", "crest", "slope", "width", "alpha", "beta", "reflection",
                  "diffuse", "note", "estimated"}
 TIME_KEYS = {"start", "end", "step", "output", "map_output", "nest_output", "spinup"}
@@ -1788,6 +1788,9 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
             extra_cols.append("DISICE")
     elif isinstance(ph, dict) and ph.get("sice"):
         extra_cols.append("DISICE")
+    if req.get("energy", base.get("energy", False)):
+        # wave power: energy period Tm-1,0 and the energy transport vector (W/m), see swanagent.energy
+        extra_cols += ["TMM10", "TRANSP"]
     spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None,
                                bool(ph.get("setup")), has_cur, tuple(extra_cols))
     if tm:

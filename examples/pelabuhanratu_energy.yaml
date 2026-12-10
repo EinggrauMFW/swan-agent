@@ -1,0 +1,22 @@
+# Template for the wave energy sea-state runs at Pelabuhan Ratu (scripts/wave_energy.py).
+# Every representative offshore sea state becomes one stationary request: this file with
+# its own name and parametric boundary waves (Hs, Tp from Te, direction, spread); `time`
+# and `wind` are dropped unless --wind is given. Bay grid of pelabuhanratu_design.yaml
+# (~1.1 km); no harbour nest, since a resource map does not need 165 m cells (the port
+# entrance point is dry on this grid, so it is left out).
+name: energy
+title: "Pelabuhan Ratu wave energy state"
+coordinates: spherical
+domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution: 0.01}
+bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 2}}
+waves: {hs: 2.0, tp: 12, dir: 200, spread: 25, sides: [S, E, W]}
+physics: coastal
+energy: true
+map: true
+spectra: 1d
+points:
+  - {name: OFFSHORE, lon: 106.2504, lat: -7.5501}     # ~1,000 m deep, near the ERA5 cell
+  - {name: BAYCENTRE, lon: 106.3295, lat: -7.1502}
+  - {name: UJUNGGENT, lon: 106.3878, lat: -7.3765}    # off Ujung Genteng, open to the S swell
+  - {name: CIMAJA, lon: 106.48, lat: -6.9777}         # ~21 m
+  - {name: CISOLOK, lon: 106.4504, lat: -6.9613}      # ~13 m

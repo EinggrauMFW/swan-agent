@@ -5,7 +5,7 @@ something you can say to Claude, the command Claude runs for you, what it needs,
 get back, and where it runs.
 
 You don't have to type the commands. With the skills from `.agents/skills/` loaded
-(`swan-wave-model`, `swan-design-waves`, `swan-validate`, `swan-site-report`; Claude or Antigravity, see the
+(`swan-wave-model`, `swan-design-waves`, `swan-validate`, `swan-site-report`, `swan-wave-energy`; Claude or Antigravity, see the
 README), asking in plain words is enough: the assistant writes the request file, runs it,
 checks it and shows you the numbers and figures. The commands are here so you can see what happens and repeat a run.
 
@@ -372,6 +372,31 @@ Just the statistics on your own record (Python):
 - **Example:** `docs/examples/pelabuhanratu/report.md` (and `report.pdf`).
 - **Runs:** your computer, seconds.
 
+## 16. Wave energy resource
+
+- **Ask:** "How much wave power is there off Pelabuhan Ratu, and in which months?" or "Map
+  the mean wave power in the bay."
+- **Commands, in order:**
+  1. `python -m swanagent.fetch era5-record --bbox 105.5 -8.5 107 -7 --start 1979 --end 2025 --every 3 --vars hs,te,tp,dir -o rec_energy/`
+     (3-hourly Hs, energy period, peak period and direction; split the years over several
+     processes; resumes if stopped. With an hourly Hs record already there, fetch only
+     `te,tp,dir` and pass both folders below.)
+  2. `python scripts/wave_energy.py offshore rec_energy/ --lon 106.25 --lat -7.5 --site "Pelabuhan Ratu" --template examples/pelabuhanratu_energy.yaml -o energy/`
+     (offshore statistics, figures, and one stationary SWAN request per sea state)
+  3. `python -m swanagent batch energy/requests.txt -o energy/out` in the background
+     (about 15 s per state on the Pelabuhan Ratu bay grid)
+  4. `python scripts/wave_energy.py maps energy/ -o energy/results`
+- **Needs:** a site template request with the grid, bathymetry and output points; no key.
+- **Gives:** offshore `energy.txt` / `energy.md` (mean, P10-P90, annual MWh/m, monthly and
+  seasonal means, Hs-Te and Hs-Tp tables), occurrence, monthly, exceedance and direction
+  figures; nearshore `energy_points.md`, the same statistics per output point, and maps of
+  the yearly, seasonal and monthly mean power.
+- **Just the numbers on your own record (Python):**
+  `from swanagent.energy import analyse; analyse(time, hs, te=te, direction=mwd)`.
+- **Assumptions:** ERA5 is the truth offshore; nearshore states run without local wind
+  or tide. Details and limits: `docs/wave-energy.md`.
+- **Runs:** your computer.
+
 ---
 
 ## Not covered yet
@@ -387,6 +412,8 @@ the request format (use a `swangen` spec via `swanagent run` or raw `.swn` via `
 - **Direction**: where waves come from, degrees clockwise from north.
 - **Stationary run**: one moment in time. **Time-varying**: a storm or a period.
 - **Nest**: a finer grid inside a coarser one that takes its edges from it.
+- **Wave power**: energy carried past one metre of wave crest each second, kW/m.
+  **Te**: energy period, the period that, with Hs, gives the right wave power.
 - **Return period**: average time between two exceedances (100-year Hs is exceeded on
   average once a century).
 - **PASS / WARN / FAIL**: the checker's verdict on a run; the report says which check and why.
