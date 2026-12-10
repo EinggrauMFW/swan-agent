@@ -209,6 +209,11 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-10 (Claude, run folder safety)**: `run_spec` (so `swanagent run`/`swn`) refuses
+  to clear `-o` when it holds the .swn, the spec, `--inputs`, an input file or the reference
+  folder (FAIL at stage `setup`, nothing deleted). Before, `-o X --inputs X` deleted the
+  inputs. `tests/test_swn_inputs_folder.py`.
+
 - **2026-12-09 (Claude, mud in time-varying runs)**: root cause of the Demak NaN found
   with an instrumented SWAN build: a dry node next to a one-pixel island flooded under an
   uncapped mud layer (k < 0). New `Bathymetry.min_depth_around` (ElevationGrid/GEBCO,

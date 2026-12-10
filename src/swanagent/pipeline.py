@@ -127,6 +127,23 @@ def _bench_runspec(case: str | None, swn_name: str) -> RunSpec | None:
     return next((r for r in CASES[case].runs if r.swn.lower() == swn_name.lower()), None)
 
 
+def _inputs_inside(workdir: Path, *, swn=None, spec=None, input_dir=None, input_files=(),
+                   ref_dir=None) -> str | None:
+    """Describe the first input that lies in ``workdir`` (so clearing it would delete it), or None."""
+    def inside(p) -> bool:
+        if p is None or isinstance(p, dict):
+            return False
+        p = Path(p).resolve()
+        return p == workdir or workdir in p.parents
+    checks = [("the command file", swn), ("the spec", spec), ("the --inputs folder", input_dir),
+              ("the reference folder", ref_dir)]
+    checks += [("an input file", f) for f in (input_files or ())]
+    for what, p in checks:
+        if inside(p):
+            return f"{what} {Path(p)}"
+    return None
+
+
 def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir=None, input_files=(),
              case: str | None = None, ref_dir=None, data_dirs: dict | None = None,
              check_opts: C.Options | None = None, timeout: float | None = 3600,
@@ -145,6 +162,19 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
     """
     workdir = Path(workdir).resolve()
     if clean and workdir.exists():
+        # The run folder is wiped first, so it must not hold anything the run reads (the .swn,
+        # --inputs, extra input files, the reference run). Pointing -o and --inputs at the same
+        # folder used to delete the inputs before they were read (Demak, Dec 2026).
+        clash = _inputs_inside(workdir, swn=swn, spec=spec, input_dir=input_dir,
+                               input_files=input_files, ref_dir=ref_dir)
+        if clash:
+            stem = Path(swn).stem if swn is not None else (name or "swanrun")
+            out = RunOutcome(name=stem, workdir=workdir, stage="setup",
+                             swn_source="given" if swn is not None else "generated",
+                             error=(f"the run folder {workdir} would be cleared before the run, but it "
+                                    f"holds {clash}; give -o a new folder (nothing was deleted)"))
+            out.status = "FAIL"
+            return out
         shutil.rmtree(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
 
