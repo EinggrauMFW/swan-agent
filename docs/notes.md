@@ -189,6 +189,14 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 - PLTU harbour design swell: basin Hs 0.5-0.8 m with breakwaters vs 1.65-2.0 m without.
 - Design runs assume mean sea level, no tide and no surge (see 5).
 
+**Wave energy (Dec 2026).** ERA5 1979-2025, 3-hourly, cell 7.50S 106.25E (Te = mwp):
+mean 19.0 kW/m, median 16.4, P90 33.0, 167 MWh/m per year; July 27.9, December 12.7 kW/m;
+CoV of annual means 0.09; 77% of the energy from 169-214 deg. 77 stationary SWAN states
+(99% of the energy, no wind, bay grid, 15-20 s each): Ujung Genteng (29 m) 16.4 kW/m,
+BAYCENTRE 9.8 (sheltered from the S swell, flat seasons), Cimaja 3.7, Cisolok 2.8.
+Results kept outside the repo (project files `swan-energy/pelabuhanratu/`).
+Fetching te,tp,dir 3-hourly for 47 years took ~65 min with 8 processes from the cloud.
+
 ## 5. Open work and known gaps
 
 - Mangrove fringes are land on GMRT/GEBCO (Demak: 93% of WorldCover mangrove cells dry), so
