@@ -1,0 +1,248 @@
+"""Wave energy resource: power formulas, occurrence tables, statistics, SWAN states and maps."""
+import copy
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from swanagent import energy as EN
+from swanagent import request as RQ
+from swangen import generate
+
+from test_nonstat_nesting import SKIP_SWAN
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def jonswap(f, hs, tp, gamma=3.3):
+    fp = 1 / tp
+    s = np.where(f <= fp, 0.07, 0.09)
+    e = f ** -5 * np.exp(-1.25 * (fp / f) ** 4) * gamma ** np.exp(-((f - fp) ** 2) / (2 * s ** 2 * fp ** 2))
+    return e * (hs / 4) ** 2 / np.trapezoid(e, f)
+
+
+def record(years=4, seed=1):
+    t = np.arange(np.datetime64("2001-01-01T00", "h"), np.datetime64(f"{2001 + years}-01-01T00", "h"),
+                  np.timedelta64(3, "h"))
+    rng = np.random.default_rng(seed)
+    mon = (t.astype("datetime64[M]").astype(int) % 12) + 1
+    season = 1 + 0.4 * np.cos(2 * np.pi * (mon - 7) / 12)          # July most energetic
+    hs = np.clip(season * (1.6 + 0.5 * rng.standard_normal(len(t))), 0.2, None)
+    te = np.clip(9 + 1.5 * rng.standard_normal(len(t)), 4, None)
+    dr = np.where(rng.random(len(t)) < 0.7, 200, 270) + 10 * rng.standard_normal(len(t))
+    return t, hs, te, dr % 360
+
+
+# ------------------------------------------------------------------ physics
+
+def test_deep_water_power_coefficient():
+    assert EN.DEEP_COEF == pytest.approx(0.4906, abs=1e-4)
+    assert EN.power(2.0, 10.0) == pytest.approx(19.62, abs=0.01)
+    # finite depth tends to deep water, and to the shallow-water celerity in shallow water
+    assert EN.power(2.0, 10.0, 2000.0) == pytest.approx(EN.power(2.0, 10.0), rel=1e-6)
+    assert EN.group_velocity(40.0, 2.0) == pytest.approx(np.sqrt(9.81 * 2.0), rel=0.01)
+
+
+def test_wavenumber_solves_dispersion():
+    T = np.array([4.0, 8.0, 14.0]); h = np.array([3.0, 15.0, 60.0])
+    k = EN.wavenumber(T, h)
+    assert np.allclose(9.81 * k * np.tanh(k * h), (2 * np.pi / T) ** 2, rtol=1e-10)
+
+
+def test_spectrum_power_equals_hs_te_formula_in_deep_water():
+    f = np.linspace(0.03, 1.0, 400)
+    e = jonswap(f, 2.5, 12.0)
+    r = EN.spectrum_power(f, e)
+    assert r["hs"] == pytest.approx(2.5, rel=1e-3)
+    assert r["omni"] == pytest.approx(EN.power(r["hs"], r["te"]), rel=1e-6)
+    assert r["te"] == pytest.approx(0.90 * 12.0, rel=0.03)            # IEC alpha for gamma 3.3
+
+
+def test_spectrum_power_2d_net_flux_and_direction():
+    f = np.linspace(0.04, 0.6, 120)
+    dirs = np.arange(0, 360, 10.0)
+    spread = np.exp(-0.5 * (((dirs - 220 + 180) % 360 - 180) / 20.0) ** 2)
+    spread /= spread.sum() * 10.0                                     # per degree
+    e2 = jonswap(f, 2.0, 10.0)[:, None] * spread[None, :]
+    r = EN.spectrum_power(f, e2, depth=None, dirs=dirs)
+    assert r["dir"] == pytest.approx(220, abs=0.5)
+    assert 0.9 * r["omni"] < r["net"] < r["omni"]                    # spreading lowers the net flux
+
+
+def test_power_from_table_names():
+    tab = {"Hsig": [2.0, 0.0], "Tm_10": [10.0, -9.0], "Depth": [5000.0, -1.0],
+           "X-Transp": [1.5, -9.0], "Y-Transp": [0.0, -9.0]}
+    p = EN.power_from_table(tab)
+    assert p[0] == pytest.approx(19.62, abs=0.01) and np.isnan(p[1])
+    net = EN.power_from_table(tab, "net")
+    assert net[0] == pytest.approx(1025 * 9.81 * 1.5 / 1000) and np.isnan(net[1])
+    var = {"HS": np.array([[2.0]]), "TMM10": np.array([[10.0]]), "DEP": np.array([[5000.0]])}
+    assert EN.power_from_table(var)[0, 0] == pytest.approx(19.62, abs=0.01)
+
+
+# ------------------------------------------------------------------ statistics
+
+def test_analyse_record_consistency():
+    t, hs, te, dr = record()
+    res = EN.analyse(t, hs, te=te, direction=dr, site="test")
+    p = EN.power(hs, te)
+    assert res["mean_power_kw"] == pytest.approx(p.mean())
+    occ = res["occurrence"]
+    assert np.sum(occ["hours_per_year"]) == pytest.approx(8766, rel=0.01)
+    assert np.sum(occ["energy_mwh_per_m_year"]) == pytest.approx(res["annual_energy_mwh_per_m"], rel=0.01)
+    assert occ["outside_percent"] == 0
+    months = [m["mean_kw"] for m in res["monthly"]]
+    assert int(np.argmax(months)) == 6 and res["seasonal_mean_kw"]["JJA"] > res["seasonal_mean_kw"]["DJF"]
+    assert res["directional"]["power_weighted_dir"] == pytest.approx(220, abs=25)
+    assert sum(res["directional"]["energy_percent"]) == pytest.approx(100)
+    ex = res["exceedance_power"]
+    assert ex["percent"][0] == pytest.approx(100) and ex["percent"][-1] == pytest.approx(0)
+    assert len(res["annual_mean_kw"]) == 4 and "trend_kw_per_decade" in res
+    assert "mean wave power" in EN.to_text(res)
+
+
+def test_analyse_from_tp_says_so():
+    t, hs, te, _ = record(1)
+    res = EN.analyse(t, hs, tp=te / 0.9)
+    assert "0.90 x Tp" in res["te_source"]
+    assert res["mean_power_kw"] == pytest.approx(EN.power(hs, te).mean(), rel=1e-9)
+
+
+def test_device_yield_from_power_matrix():
+    t, hs, te, _ = record(2)
+    occ = EN.occurrence_table(hs, te, years=2 * 8760 / 8766)
+    m = np.ones(np.shape(occ["hours_per_year"]))                    # 1 kW in every bin
+    y = EN.device_yield(occ, m)
+    assert y["mean_power_kw"] == pytest.approx(1.0, rel=0.01)
+    # same matrix on its own bin centres, cut at Hs 2 m: only part of the time
+    hc = 0.5 * (np.array(occ["hs_edges"][1:]) + occ["hs_edges"][:-1])
+    tc = 0.5 * (np.array(occ["te_edges"][1:]) + occ["te_edges"][:-1])
+    m2 = np.where(hc[:, None] < 2.0, 1.0, 0.0) * np.ones((1, len(tc)))
+    y2 = EN.device_yield(occ, m2, matrix_hs=hc, matrix_te=tc)
+    assert y2["mean_power_kw"] == pytest.approx(np.mean(hs < 2.0), abs=0.01)
+
+
+def test_write_outputs(tmp_path):
+    pytest.importorskip("matplotlib")
+    t, hs, te, dr = record(2)
+    res = EN.analyse(t, hs, te=te, tp=te / 0.9, direction=dr, site="test")
+    files = {p.name for p in EN.write_outputs(res, tmp_path)}
+    assert {"energy.json", "energy.md", "occurrence_hs_te.csv", "occurrence_hs_tp.csv",
+            "occurrence_hs_te.png", "monthly_power.png", "exceedance.png", "power_rose.png"} <= files
+    assert json.loads((tmp_path / "energy.json").read_text())["site"] == "test"
+
+
+def test_load_record_joins_hourly_and_3hourly(tmp_path):
+    lat = np.array([-7.0, -7.25]); lon = np.array([106.0, 106.25])
+    for y in (2001, 2002):
+        th = np.arange(np.datetime64(f"{y}-01-01T00", "h"), np.datetime64(f"{y + 1}-01-01T00", "h"))
+        hs = np.full((len(th), 2, 2), 1.5, np.float32); hs[:, 0, 0] = np.nan    # land cell
+        (tmp_path / "a").mkdir(exist_ok=True); (tmp_path / "b").mkdir(exist_ok=True)
+        np.savez(tmp_path / "a" / f"era5_{y}.npz", time=th, lat=lat, lon=lon, hs=hs)
+        t3 = th[::3]
+        np.savez(tmp_path / "b" / f"era5_{y}.npz", time=t3, lat=lat, lon=lon,
+                 te=np.full((len(t3), 2, 2), 8.0, np.float32))
+    t, x, cell = EN.load_record([tmp_path / "a", tmp_path / "b"], 106.0, -7.0, ("hs", "te"))
+    assert len(t) == (8760 + 8760) // 3
+    assert cell != (-7.0, 106.0) and np.all(x["hs"] == 1.5) and np.all(x["te"] == 8.0)
+
+
+# ------------------------------------------------------------------ SWAN states and maps
+
+def test_select_states_cover_energy_and_assign_everything():
+    t, hs, te, dr = record()
+    sel = EN.select_states(hs, te, dr, coverage=0.95, max_states=200)
+    assert sel["coverage"] >= 0.95
+    assert sel["assign"].min() >= 0 and sel["assign"].max() < len(sel["states"])
+    assert sum(s["energy_share"] for s in sel["states"]) == pytest.approx(sel["coverage"])
+    capped = EN.select_states(hs, te, dr, coverage=1.0, max_states=10)
+    assert len(capped["states"]) == 10
+
+
+def test_weighted_maps_reproduce_offshore_record():
+    t, hs, te, dr = record()
+    p = EN.power(hs, te)
+    sel = EN.select_states(hs, te, dr, p)
+    sp_off = np.array([EN.power(s["hs"], s["te"]) for s in sel["states"]])
+    # a 'map' of 3 cells: unit transfer, half, and dry
+    fields = np.stack([sp_off, 0.5 * sp_off, np.full_like(sp_off, np.nan)], axis=1)
+    wm = EN.weighted_maps(fields, p, sel["assign"], sp_off, t)
+    assert wm["year"][0] == pytest.approx(p.mean())
+    assert wm["year"][1] == pytest.approx(0.5 * p.mean())
+    assert np.isnan(wm["year"][2])
+    mon = (t.astype("datetime64[M]").astype(int) % 12) + 1
+    assert wm["Jul"][0] == pytest.approx(p[mon == 7].mean())
+    assert wm["DJF"][0] == pytest.approx(p[np.isin(mon, (12, 1, 2))].mean())
+
+
+def test_request_energy_adds_tmm10_and_transp(tmp_path):
+    req = {"name": "e", "domain": {"origin": [0, 0], "length": [2000, 1000], "resolution": 100},
+           "bathymetry": {"depth": 10.0}, "waves": {"hs": 1.0, "tp": 8.0, "dir": 270.0},
+           "points": [{"name": "P", "x": 1000, "y": 500}], "map": True, "energy": True}
+    spec, _ = RQ.build(copy.deepcopy(req), tmp_path / "a")
+    qs = [r["table"]["quantities"] for o in spec["outputs"] for r in o["requests"] if "table" in r]
+    assert qs and all("TMM10" in q and "TRANSP" in q for q in qs)
+    swn, _ = generate(spec)
+    assert "TRANSP" in swn.upper()
+    req.pop("energy")
+    spec, _ = RQ.build(req, tmp_path / "b")
+    qs = [r["table"]["quantities"] for o in spec["outputs"] for r in o["requests"] if "table" in r]
+    assert not any("TRANSP" in q for q in qs)
+
+
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_swan_transp_matches_spectrum_power(tmp_path):
+    """SWAN's TRANSP (times rho g) equals the net flux integrated from its own spectrum."""
+    from swan_runner import parse_spec
+    from swanagent.pipeline import run_request
+    from swanagent.plots import load_run
+    req = {"name": "en", "domain": {"origin": [0, 0], "length": [4000, 2000], "resolution": 100},
+           "bathymetry": {"slope": {"start": 20, "end": 5, "axis": "x"}},
+           "waves": {"hs": 2.0, "tp": 10.0, "dir": 250.0, "spread": 25.0},
+           "physics": "propagation", "points": [{"name": "P1", "x": 2000, "y": 1000}],
+           "map": False, "energy": True, "spectra": "2d"}
+    f = tmp_path / "en.yaml"; f.write_text(yaml.safe_dump(req))
+    out = run_request(f, tmp_path / "run")
+    assert out.status in ("PASS", "WARN")
+    run = load_run(tmp_path / "run")
+    pt = run.points[0]
+    spc = parse_spec(next((tmp_path / "run").glob("*_pts.spc")))
+    dens = np.asarray(spc["spectra"][0][0]["density"])
+    r = EN.spectrum_power(spc["freq"], dens, float(pt.var["DEP"][0, 0]), spc["dirs"])
+    assert EN.power_from_table(pt.var, "net")[0, 0] == pytest.approx(r["net"], rel=0.01)
+    assert EN.power_from_table(pt.var)[0, 0] == pytest.approx(r["omni"], rel=0.08)
+
+
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_wave_energy_script_end_to_end(tmp_path):
+    """offshore -> SWAN states -> maps on a small cartesian beach."""
+    pytest.importorskip("matplotlib")
+    t, hs, te, dr = record(2)
+    rec = tmp_path / "rec"; rec.mkdir()
+    for y in (2001, 2002):
+        sel = t.astype("datetime64[Y]").astype(int) + 1970 == y
+        np.savez(rec / f"era5_{y}.npz", time=t[sel], lat=np.array([0.0]), lon=np.array([0.0]),
+                 hs=hs[sel, None, None], te=te[sel, None, None], dir=dr[sel, None, None])
+    tmpl = {"name": "beach", "domain": {"origin": [0, 0], "length": [3000, 1500], "resolution": 100},
+            "bathymetry": {"slope": {"start": 30, "end": 2, "axis": "x"}},
+            "waves": {"hs": 1, "tp": 10, "dir": 270, "sides": "auto"}, "physics": "propagation",
+            "points": [{"name": "OFF", "x": 300, "y": 750}, {"name": "NEAR", "x": 2600, "y": 750}],
+            "map": True}
+    (tmp_path / "t.yaml").write_text(yaml.safe_dump(tmpl))
+    work = tmp_path / "energy"
+    script = str(ROOT / "scripts" / "wave_energy.py")
+    subprocess.run([sys.executable, script, "offshore", str(rec), "--lon", "0", "--lat", "0",
+                    "--template", str(tmp_path / "t.yaml"), "--max-states", "4", "-o", str(work)], check=True)
+    reqs = [l for l in (work / "requests.txt").read_text().splitlines() if l and not l.startswith("#")]
+    assert len(reqs) == 4
+    subprocess.run([sys.executable, "-m", "swanagent", "batch", str(work / "requests.txt"),
+                    "-o", str(work / "out")], check=True)
+    subprocess.run([sys.executable, script, "maps", str(work), "-o", str(work / "results")], check=True)
+    s = json.loads((work / "results" / "energy_maps.json").read_text())
+    assert s["states_run"] == 4 and set(s["points"]) == {"OFF", "NEAR"}
+    assert s["points"]["NEAR"]["mean_power_kw"] < s["points"]["OFF"]["mean_power_kw"]
+    assert (work / "results" / "power_map_year_main_map.png").exists()

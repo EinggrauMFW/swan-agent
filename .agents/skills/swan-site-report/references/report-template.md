@@ -1,5 +1,5 @@
 ---
-title: "<Site>, <region>: waves, design storms and water levels"
+title: "<Site>, <region>: waves, design storms, water levels <and wave energy>"
 subtitle: "Site report from swan-agent (model results, <checked / not yet checked> against local measurements)"
 date: "<day month year>"
 ---
@@ -28,6 +28,8 @@ a source tag such as [S1]; the list in section 7 gives the file each tag points 
 | Extreme still water level, 100-yr | <+m> above <datum> | [S] `water_levels.md` |
 | Tide levels (same datum) | HAT, MHWS, MSL, LAT | [S] `water_levels.md` |
 | Model skill, altimetry (<n> points, <period>) | bias, RMSE, SI, r | [S] `validation/altimetry.md` |
+| Mean wave power offshore (ERA5 cell, <years>) | <kW/m>; <MWh/m> per year; months <min>-<max> kW/m | [S] `energy/offshore/energy.txt` |
+| Mean wave power at <main point> | <kW/m> (<ratio> of offshore) | [S] `energy/results/energy_points.md` |
 
 *Table 1. Key numbers. Hs is significant wave height; return periods are mean times between exceedances.*
 
@@ -70,6 +72,19 @@ values differ [S].*
 **Water levels.** Tide type and main constituents; storm-peak still water level (median,
 max) and surge share; 100-yr level; effect of water level on design Hs from paired runs [S].
 
+**Wave energy resource.** Mean, median and P90 power offshore; annual energy; most and
+least energetic months and the year-to-year range (CoV of annual means); the Hs-Te bins
+that carry most of the energy; the main direction. Nearshore: mean power at the points and
+how much of the offshore power reaches them; where the maps show the highest power in
+shallow water [S]. Then Table 3.
+
+| Point | Depth (m) | Mean P (kW/m) | DJF | MAM | JJA | SON | MWh/m/yr |
+|---|---|---|---|---|---|---|---|
+| <POINT> | | | | | | | |
+
+*Table 3. Mean omnidirectional wave power, ERA5 <years> transferred with <n> stationary
+SWAN sea states (no local wind) [S].*
+
 **<Structure / harbour>.** Basin or lee Hs with and without the structure, and against the
 unknown inputs (crest height, depth) [S].
 
@@ -79,7 +94,8 @@ unknown inputs (crest height, depth) [S].
 unknown structure data (crest, as-built depths); bathymetry source and its coastline error;
 disagreement between data sources (tide models, ERA5 vs altimetry in big swell); boundary
 type (parametric vs 2D spectra); extrapolation (return period vs record length, no climate
-trend); what is not modelled (setup, currents, resonance).>
+trend); what is not modelled (setup, currents, resonance). Wave energy: stationary states
+without local wind or tide, ERA5 bias in the swell band, omnidirectional vs net power.>
 
 ## 6. Figures
 
@@ -90,6 +106,10 @@ trend); what is not modelled (setup, currents, resonance).>
 ![Figure 3. Return levels of Hs at <main point> with 90% intervals [S].](figures/fig3_return_levels.png)
 
 ![Figure 4. Extreme still water level at <main point> [S].](figures/fig4_still_water_level.png)
+
+![Figure 5. Hs-Te occurrence and energy, offshore ERA5 [S].](figures/fig5_energy_scatter.png)
+
+![Figure 6. Mean wave power by season [S].](figures/fig6_power_seasons.png)
 
 ## 7. Sources and how to reproduce
 

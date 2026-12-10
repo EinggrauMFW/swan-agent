@@ -1,7 +1,7 @@
 ---
-title: "Pelabuhan Ratu, West Java: waves, design storms and water levels"
+title: "Pelabuhan Ratu, West Java: waves, design storms, water levels and wave energy"
 subtitle: "Example site report from swan-agent (model results, not yet checked against local measurements)"
-date: "9 December 2026"
+date: "10 December 2026"
 ---
 
 **Status.** Draft model study. No wave buoy or tide gauge record at the site was used, and
@@ -21,6 +21,8 @@ the list in section 7 gives the file each tag points to.
 | Tide levels (same datum) | HAT +0.99, MHWS +0.62, MSL 2024 +0.14, LAT -0.56 m | [S6] |
 | Largest daily surge, GTSM 1979-2024 | 0.16 m (15.5 cm, 2007) | [S7] |
 | Model skill offshore, Jan-Mar 2024 altimetry (274 points) | bias +0.03 m, RMSE 0.24 m, SI 0.14, r 0.91 | [S2] |
+| Mean wave power offshore (ERA5 cell 7.50S 106.25E, 1979-2025) | 19.0 kW/m; 167 MWh/m per year; monthly means 12.7 (Dec) to 27.9 (Jul) kW/m | [S12] |
+| Mean wave power off Ujung Genteng (29 m deep) / at Cimaja (26 m) | 16.4 kW/m (0.86 of offshore) / 3.7 kW/m (0.20) | [S13] |
 
 *Table 1. Key numbers. Hs is significant wave height; return periods are mean times between exceedances.*
 
@@ -91,6 +93,29 @@ The port entrance is about 11 m deep, and the waves there are not depth-limited.
 basin (3 m deep) received 0.34, 0.17 and 0.10 m for breakwater crests at +2, +3 and +4 m;
 without the breakwater it would receive 1.60 m. The east basin stayed near 0.09 m [S8].
 
+**Wave energy resource.** Offshore, the mean wave power over 47 years of 3-hourly ERA5 is
+19.0 kW/m (median 16.4, P90 33.0 kW/m), 167 MWh/m per year [S12]. It peaks in the
+south-east monsoon: July averages 27.9 kW/m and December 12.7 kW/m, and single years range
+from 19 to 43 kW/m in July [S12]. Annual means vary little (coefficient of variation 0.09,
+15.8 kW/m in 1986 to 22.2 kW/m in 2000) [S12]. Sea states of Hs 1.5-3 m and Te 8-12 s
+carry 70% of the energy, and 77% comes from 169-214 deg, the south swell [S12] (Figure 5).
+Run through 77 stationary SWAN sea states that hold 99% of the offshore energy, the power
+stays high on the open coast and falls inside the bay (Table 3, Figure 6) [S13]. The bay
+is sheltered from the south swell: even at 960 m depth BAYCENTRE gets half the offshore
+power, and its seasons are flat because the west monsoon waves of December to February
+enter the bay directly [S13].
+
+| Point | Depth (m) | Mean P (kW/m) | DJF | MAM | JJA | SON | MWh/m/yr |
+|---|---|---|---|---|---|---|---|
+| OFFSHORE | 1026 | 19.1 | 13.2 | 16.8 | 26.8 | 19.3 | 167 |
+| UJUNGGENT | 29 | 16.4 | 12.4 | 15.0 | 21.8 | 16.2 | 144 |
+| BAYCENTRE | 960 | 9.8 | 10.0 | 9.4 | 10.8 | 8.9 | 86 |
+| CIMAJA | 26 | 3.7 | 4.3 | 3.8 | 3.7 | 3.2 | 33 |
+| CISOLOK | 10 | 2.8 | 2.9 | 2.7 | 2.9 | 2.6 | 24 |
+
+*Table 3. Mean omnidirectional wave power, ERA5 1979-2025 transferred with 77 stationary
+SWAN sea states on the ~1.1 km bay grid, no local wind [S13].*
+
 ## 5. Limitations
 
 1. No local measurements. The satellite check covers open water at least 15 km offshore
@@ -108,6 +133,10 @@ without the breakwater it would receive 1.60 m. The east basin stayed near 0.09 
 7. Wave setup is not in the still water levels; add it for run-up or overtopping.
 8. SWAN is phase-averaged and does not resolve harbour resonance or diffraction through the
    30 m port mouth in detail [S8].
+9. The wave energy maps come from stationary sea states without local wind, tide or
+   currents, on a ~1.1 km grid; they miss wind sea grown inside the bay, so bay values are
+   a lower bound, and cells next to the coast are coarse [S13]. Wave power is the resource,
+   not a device yield.
 
 ## 6. Figures
 
@@ -118,6 +147,10 @@ without the breakwater it would receive 1.60 m. The east basin stayed near 0.09 
 ![Figure 3. Return levels of Hs at the port entrance, tide and surge included, with 90% intervals [S4].](figures/fig3_port_return_levels.png)
 
 ![Figure 4. Extreme still water level at the port, GTSM daily maxima 1979-2024, datum MSL 1986-2005 [S6].](figures/fig4_still_water_level.png)
+
+![Figure 5. Hs-Te occurrence (hours per year) and wave energy (MWh/m per year) at the offshore ERA5 cell, 1979-2025, with lines of equal deep-water power [S12].](figures/fig5_energy_scatter.png)
+
+![Figure 6. Seasonal mean wave power from 77 SWAN sea states weighted by the ERA5 record, 1979-2025 [S13].](figures/fig6_power_seasons.png)
 
 ## 7. Sources and how to reproduce
 
@@ -137,8 +170,10 @@ repository (the repository holds no data); `docs/` and `examples/` paths are in 
 | S9 | `docs/design-waves.md`, "Pelabuhan Ratu result" | paired-run effect of tide, tide-model caveat |
 | S10 | `docs/notes.md`, section 4 | port point correction, bathymetry offset |
 | S11 | `examples/pelabuhanratu_design.yaml` | design-storm grids and output points |
+| S12 | `swan-energy/pelabuhanratu/offshore/energy.txt`, `energy.md`, `energy.json` | offshore wave power statistics, occurrence tables |
+| S13 | `swan-energy/pelabuhanratu/results/energy_points.md`, `energy_maps.json`, `power_map_seasons_main_map.png` | nearshore wave power and maps; grid in `examples/pelabuhanratu_energy.yaml` |
 
-Commands, in the order used (see `docs/cheatsheet.md`, sections 2, 9 and 10):
+Commands, in the order used (see `docs/cheatsheet.md`, sections 2, 9, 10 and 16):
 
 ```
 swanagent request examples/pelabuhanratu_nested.yaml -o runs/march2024   # March 2024 event, nested
@@ -150,8 +185,12 @@ python -m swanagent.fetch gtsm --bbox 105.8 -7.7 106.9 -6.8 --agg daily_maximum 
 python scripts/design_waves.py water-levels runs/ --gtsm gtsm/ --tide-nc tide/htp_2024.nc --lon 106.54 --lat -6.9885
 python -m swanagent batch runs/requests.txt -o runs/out
 python scripts/design_waves.py nearshore runs/ -o runs/results --msl-runs old_runs/ --baseline old_runs/results/design.json
+python -m swanagent.fetch era5-record --bbox 105.5 -8.5 107 -7 --start 1979 --end 2025 --every 3 --vars te,tp,dir -o rec_energy/
+python scripts/wave_energy.py offshore rec_energy/ rec/ --lon 106.25 --lat -7.5 --site "Pelabuhan Ratu" --template examples/pelabuhanratu_energy.yaml -o energy/
+python -m swanagent batch energy/requests.txt -o energy/out
+python scripts/wave_energy.py maps energy/ -o energy/results
 ```
 
-*Prepared with swan-agent (commit 865cf97) and drafted with an AI assistant (Claude); the
+*Prepared with swan-agent (commit 865cf97; wave energy section from the feature/wave-energy branch) and drafted with an AI assistant (Claude); the
 numbers were copied from the source files listed above and need checking by the
 responsible engineer before use.*

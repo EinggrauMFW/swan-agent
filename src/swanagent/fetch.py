@@ -77,6 +77,8 @@ def era5(bbox, start, end, out, pad: float = 0.6, log=print):
 
 ERA5_REC_VARS = {"hs": "significant_height_of_combined_wind_waves_and_swell",
                  "tp": "peak_wave_period", "dir": "mean_wave_direction",
+                 "te": "mean_wave_period",          # ERA5 mwp is Tm-1,0, the energy period
+                 "spread": "wave_spectral_directional_width",
                  "u10": "10m_u_component_of_wind", "v10": "10m_v_component_of_wind"}
 _ARCO_T0 = "1900-01-01T00"           # ARCO time axis: hours since 1900-01-01, one chunk per hour
 
@@ -249,7 +251,7 @@ def main(argv=None) -> int:
     ap.add_argument("--kind", default=None, help="tide: htp (tide), cwl (tide + surge), swl (surge); "
                     "landcover: comma list of classes (default mangrove)")
     ap.add_argument("--every", type=int, default=1, help="era5-record: hours between samples")
-    ap.add_argument("--vars", default="hs", help="era5-record: comma list (hs,tp,dir,u10,v10)")
+    ap.add_argument("--vars", default="hs", help="era5-record: comma list (hs,tp,te,dir,spread,u10,v10)")
     ap.add_argument("--step", type=int, default=1, help="era5-spectra: hours between spectra")
     ap.add_argument("--grid", type=float, default=0.25, help="era5-spectra: lon/lat grid step, degrees")
     ap.add_argument("--max-wait", type=float, default=320,

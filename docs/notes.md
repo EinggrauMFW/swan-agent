@@ -189,6 +189,14 @@ entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
 - PLTU harbour design swell: basin Hs 0.5-0.8 m with breakwaters vs 1.65-2.0 m without.
 - Design runs assume mean sea level, no tide and no surge (see 5).
 
+**Wave energy (Dec 2026).** ERA5 1979-2025, 3-hourly, cell 7.50S 106.25E (Te = mwp):
+mean 19.0 kW/m, median 16.4, P90 33.0, 167 MWh/m per year; July 27.9, December 12.7 kW/m;
+CoV of annual means 0.09; 77% of the energy from 169-214 deg. 77 stationary SWAN states
+(99% of the energy, no wind, bay grid, 15-20 s each): Ujung Genteng (29 m) 16.4 kW/m,
+BAYCENTRE 9.8 (sheltered from the S swell, flat seasons), Cimaja 3.7, Cisolok 2.8.
+Results kept outside the repo (project files `swan-energy/pelabuhanratu/`).
+Fetching te,tp,dir 3-hourly for 47 years took ~65 min with 8 processes from the cloud.
+
 ## 5. Open work and known gaps
 
 - Mangrove fringes are land on GMRT/GEBCO (Demak: 93% of WorldCover mangrove cells dry), so
@@ -208,6 +216,14 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-10 (Claude, wave energy resource)**: new `swanagent.energy` (power from Hs/Te,
+  spectra or TRANSP; occurrence/energy tables on IEC 0.5 m x 1 s bins; monthly, seasonal,
+  exceedance, direction, trend; `select_states` + `weighted_maps`; `device_yield` hook for
+  WEC power matrices), `scripts/wave_energy.py offshore|maps`, request key `energy: true`
+  (adds TMM10 + TRANSP; SWAN writes TRANSP in m3/s, multiply by rho g), `era5-record --vars
+  te` (= ERA5 mwp = Tm-1,0) and `spread`. New skill `swan-wave-energy`; site-report
+  template has a wave energy section. Method: `docs/wave-energy.md`.
 
 - **2026-12-10 (Claude, run folder safety)**: `run_spec` (so `swanagent run`/`swn`) refuses
   to clear `-o` when it holds the .swn, the spec, `--inputs`, an input file or the reference

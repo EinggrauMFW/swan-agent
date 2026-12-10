@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Wave energy resource at a site: offshore statistics from ERA5, power maps from SWAN.
+
+  1. offshore  python -m swanagent.fetch era5-record --bbox ... --start 1979 --end 2025 --every 3 --vars hs,te,tp,dir -o rec/
+               python scripts/wave_energy.py offshore rec/ --lon 106.25 --lat -7.5 --site "Pelabuhan Ratu" \\
+                   --template examples/pelabuhanratu_energy.yaml -o energy/
+     Wave power statistics at the ERA5 cell nearest (lon, lat): mean, percentiles,
+     annual energy, monthly and seasonal means with their year-to-year range, the Hs-Te
+     (and Hs-Tp) occurrence and energy tables, exceedance curves, the directional
+     distribution and the trend of the annual means (energy/offshore/). With --template:
+     the record is reduced to representative sea states (Hs x Te x direction bins that
+     hold 99 % of the energy) and one stationary SWAN request per state is written, plus
+     energy/requests.txt and energy/report.sh.
+  2. SWAN      python -m swanagent batch energy/requests.txt -o energy/out   (rerun to resume)
+  3. maps      python scripts/wave_energy.py maps energy/ -o energy/results
+     Mean power maps (year, DJF/MAM/JJA/SON, every month) on every grid, from each state's
+     SWAN power field scaled by the offshore power of every record sample assigned to it,
+     and at each output point the full statistics (monthly, exceedance, occurrence) of the
+     transferred series.
+
+Several record folders can be given (e.g. hourly Hs from the design-wave fetch plus a
+3-hourly te,tp,dir fetch): the series are joined on the hours they share. See
+swanagent.energy for the formulas and docs/wave-energy.md for the method and its limits.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from swanagent import energy as EN            # noqa: E402
+
+SPREAD_DEFAULT = 25.0
+
+
+def _load(folders, lon, lat):
+    for vs in (("hs", "te", "tp", "dir"), ("hs", "te", "dir"), ("hs", "tp", "dir"), ("hs", "te"), ("hs", "tp")):
+        try:
+            t, x, cell = EN.load_record(folders, lon, lat, vs)
+            return t, x, cell
+        except SystemExit:
+            continue
+    raise SystemExit(f"no usable record (need hs and te or tp) in {folders}")
+
+
+def offshore(a):
+    out = Path(a.out); res_dir = out / "offshore"
+    t, x, (clat, clon) = _load(a.record, a.lon, a.lat)
+    print(f"ERA5 cell {clat:.2f}N {clon:.2f}E: {len(t)} samples {str(t[0])[:10]} to {str(t[-1])[:10]}, "
+          f"variables {', '.join(x)}")
+    site = a.site or f"ERA5 {clat:.2f}, {clon:.2f}"
+    res = EN.analyse(t, x["hs"], te=x.get("te"), tp=x.get("tp"), direction=x.get("dir"), site=site)
+    res["era5_cell"] = {"lat": clat, "lon": clon}
+    EN.write_outputs(res, res_dir)
+    print(EN.to_text(res))
+    print(f"-> {res_dir}")
+    if not a.template:
+        return 0
+    if "dir" not in x:
+        raise SystemExit("SWAN states need the wave direction: fetch it with --vars ...,dir")
+    te = x["te"] if "te" in x else EN.te_from_tp(x["tp"])
+    ok = np.isfinite(x["hs"]) & np.isfinite(te) & np.isfinite(x["dir"])
+    t, hs, te, dr = t[ok], x["hs"][ok], te[ok], x["dir"][ok]
+    p = EN.power(hs, te)
+    sel = EN.select_states(hs, te, dr, p, coverage=a.coverage, max_states=a.max_states)
+    states = sel["states"]
+    tmpl = yaml.safe_load(open(a.template))
+    sides = (tmpl.get("waves") or {}).get("sides", "auto")
+    reqs = []
+    for k, s in enumerate(states):
+        name = f"e{k:03d}"
+        r = json.loads(json.dumps(tmpl, default=str))
+        r.pop("time", None)
+        if not a.wind:
+            r.pop("wind", None)
+        r["name"] = name
+        r["title"] = (f"{tmpl.get('title', 'wave energy state')}: Hs {s['hs']:.2f} m, Te {s['te']:.1f} s, "
+                      f"dir {s['dir']:.0f} deg ({100 * s['energy_share']:.1f}% of energy)")
+        r["waves"] = {"hs": round(s["hs"], 3), "tp": round(s["te"] / EN.TE_OVER_TP["jonswap"], 2),
+                      "dir": round(s["dir"], 1), "spread": a.spread, "gamma": 3.3, "sides": sides}
+        r["energy"] = True
+        r["map"] = True
+        s["name"] = name
+        s["tp"] = r["waves"]["tp"]
+        s["p_off"] = float(EN.power(s["hs"], s["te"]))
+        f = out / f"{name}.yaml"
+        f.write_text(f"# wave energy state {k}: Hs {s['hs']:.2f} m, Te {s['te']:.2f} s (Tp {s['tp']:.2f}), "
+                     f"dir {s['dir']:.0f}, {s['n']} samples, {100 * s['energy_share']:.2f}% of the energy\n"
+                     + yaml.safe_dump(r, sort_keys=False))
+        reqs.append(f"{out.as_posix()}/{name}.yaml")
+    np.savez_compressed(out / "states.npz", time=t, hs=hs, te=te, dir=dr, p=p, assign=sel["assign"])
+    meta = {"site": site, "era5_cell": {"lat": clat, "lon": clon}, "record": [str(t[0]), str(t[-1])],
+            "coverage": sel["coverage"], "spread": a.spread, "wind": bool(a.wind),
+            "template": Path(a.template).as_posix(), "states": states}
+    (out / "states.json").write_text(json.dumps(meta, indent=1, default=float))
+    (out / "requests.txt").write_text("# one stationary SWAN run per wave energy state\n" + "\n".join(reqs) + "\n")
+    (out / "report.sh").write_text("# power maps and nearshore statistics from the state runs\n"
+                                   f"python scripts/wave_energy.py maps {out.as_posix()} -o {out.as_posix()}/results\n")
+    print(f"{len(states)} sea states hold {100 * sel['coverage']:.1f}% of the energy -> {out}/requests.txt")
+    return 0
+
+
+# --------------------------------------------------------------------------- maps
+
+def _grids(run_dir: Path):
+    """(label, Run) for the run and its nests (nest folders inside the run folder)."""
+    from swanagent.plots import load_run
+    out = [("main", load_run(run_dir))]
+    for sub in sorted(p.parent for p in run_dir.glob("*/*.swn")):
+        try:
+            out.append((sub.name, load_run(sub)))
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def maps(a):
+    runs = Path(a.runs); out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    meta = json.loads((runs / "states.json").read_text())
+    rec = np.load(runs / "states.npz")
+    states = meta["states"]
+    ok_states, fields, pts = [], {}, {}
+    for k, s in enumerate(states):
+        rd = Path(a.out_runs or runs / "out") / s["name"]
+        oc = rd / "outcome.json"
+        if not oc.exists():
+            print(f"missing run {s['name']}"); continue
+        status = json.loads(oc.read_text()).get("status")
+        if status not in ("PASS", "WARN"):
+            print(f"run {s['name']}: status {status}, skipped"); continue
+        for label, run in _grids(rd):
+            for m in run.maps:
+                key = f"{label}:{m.name}"
+                f = fields.setdefault(key, {"map": m, "run": run, "p": {}, "net": {}})
+                f["p"][k] = EN.power_from_table(m.var)[0]
+                try:
+                    f["net"][k] = EN.power_from_table(m.var, "net")[0]
+                except KeyError:
+                    pass
+            for pdat in run.points:
+                pw = EN.power_from_table(pdat.var)[0]
+                for j, nm in enumerate(pdat.names):
+                    d = pts.setdefault(nm, {"xy": pdat.xy[j].tolist(), "depth": float(pdat.var["DEP"][0, j]),
+                                            "p": {}, "hs": {}, "te": {}})
+                    d["p"][k] = float(pw[j]); d["hs"][k] = float(pdat.var["HS"][0, j])
+                    d["te"][k] = float(pdat.var["TMM10"][0, j])
+        ok_states.append(k)
+    if not ok_states:
+        raise SystemExit("no finished state runs")
+    missing = [s["name"] for k, s in enumerate(states) if k not in ok_states]
+    # samples of a missing state go to the nearest finished one
+    assign = rec["assign"].copy()
+    if missing:
+        sh = np.array([states[k]["hs"] for k in ok_states]); st = np.array([states[k]["te"] for k in ok_states])
+        sd = np.array([states[k]["dir"] for k in ok_states])
+        for k in set(range(len(states))) - set(ok_states):
+            dd = np.abs(((states[k]["dir"] - sd) + 180) % 360 - 180)
+            j = int(np.argmin(((states[k]["hs"] - sh) / 0.5) ** 2 + ((states[k]["te"] - st) / 2) ** 2 + (dd / 22.5) ** 2))
+            assign[assign == k] = ok_states[j]
+    p_off_state = np.array([s["p_off"] for s in states])
+    t, p_off = rec["time"], rec["p"]
+    summary = {"site": meta.get("site"), "states_run": len(ok_states), "states": len(states),
+               "missing": missing, "coverage": meta["coverage"], "grids": {}, "points": {}}
+    for key, f in fields.items():
+        sp = np.full((len(states),) + f["map"]["HS"].shape[1:], np.nan)
+        for k, v in f["p"].items():
+            sp[k] = v
+        wm = EN.weighted_maps(sp, p_off, assign, p_off_state, t)
+        tag = key.replace(":", "_").lower()
+        np.savez_compressed(out / f"power_maps_{tag}.npz", x=f["map"].x, y=f["map"].y,
+                            **{k: v for k, v in wm.items()})
+        summary["grids"][key] = {"max_mean_kw": float(np.nanmax(wm["year"])),
+                                 "file": f"power_maps_{tag}.npz"}
+        if f["net"]:
+            sn = np.full_like(sp, np.nan)
+            for k, v in f["net"].items():
+                sn[k] = v
+            wn = EN.weighted_maps(sn, p_off, assign, p_off_state, t, groups=("year",))
+            np.savez_compressed(out / f"net_power_map_{tag}.npz", x=f["map"].x, y=f["map"].y, year=wn["year"])
+        _plot_maps(f["run"], f["map"], wm, out, tag, meta.get("site") or "")
+    # points: transferred series -> full statistics
+    lines = ["| Point | depth (m) | mean P (kW/m) | P / offshore | DJF | MAM | JJA | SON | annual energy (MWh/m) |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    off_mean = float(np.mean(p_off))
+    for nm, d in pts.items():
+        ks = np.array(sorted(d["p"]))
+        if not set(np.unique(assign)) <= set(ks.tolist()):
+            print(f"point {nm}: not in every state run, skipped"); continue
+        kp = np.zeros(len(states)); kh = np.zeros(len(states)); kt = np.zeros(len(states))
+        for k in ks:
+            kp[k] = d["p"][k] / p_off_state[k] if np.isfinite(d["p"][k]) else 0.0
+            kh[k] = d["hs"][k] / states[k]["hs"] if d["hs"][k] > 0 else 0.0
+            kt[k] = d["te"][k] / states[k]["te"] if d["te"][k] > 0 else 0.0
+        pp = kp[assign] * p_off
+        hh = kh[assign] * rec["hs"]; tt = kt[assign] * rec["te"]
+        dry = (hh <= 0) | (tt <= 0)
+        tt = np.where(dry, np.nan, tt)
+        res = EN.analyse(t, hh, te=tt, depth=d["depth"], site=nm, p=np.where(dry, 0.0, pp))
+        res["xy"] = d["xy"]
+        EN.write_outputs(res, out / "points" / nm, plots=not a.no_plot)
+        summary["points"][nm] = {k: res[k] for k in ("mean_power_kw", "median_power_kw", "p90_kw",
+                                                    "annual_energy_mwh_per_m", "seasonal_mean_kw",
+                                                    "mean_hs", "mean_te", "cov_annual")}
+        summary["points"][nm]["depth_m"] = d["depth"]; summary["points"][nm]["xy"] = d["xy"]
+        sm = res["seasonal_mean_kw"]
+        lines.append(f"| {nm} | {d['depth']:.0f} | {res['mean_power_kw']:.1f} | {res['mean_power_kw'] / off_mean:.2f} | "
+                     f"{sm['DJF']:.1f} | {sm['MAM']:.1f} | {sm['JJA']:.1f} | {sm['SON']:.1f} | "
+                     f"{res['annual_energy_mwh_per_m']:.0f} |")
+    summary["offshore_mean_kw"] = off_mean
+    (out / "energy_maps.json").write_text(json.dumps(summary, indent=1, default=float))
+    md = [f"# Wave power at the output points, {meta.get('site') or ''}", "",
+          f"{len(ok_states)} of {len(states)} SWAN sea states run ({100 * meta['coverage']:.1f}% of the offshore "
+          f"energy in the kept bins; every record sample is mapped to its nearest state). Offshore ERA5 mean "
+          f"{off_mean:.1f} kW/m over {meta['record'][0][:10]} to {meta['record'][1][:10]}.", "", *lines]
+    if missing:
+        md += ["", f"Missing state runs (their samples went to the nearest state): {', '.join(missing)}"]
+    (out / "energy_points.md").write_text("\n".join(md) + "\n")
+    print("\n".join(md))
+    return 0
+
+
+def _plot_maps(run, m, wm, out: Path, tag: str, site: str):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import Normalize
+
+    from swanagent import plots as PL
+    vmax = float(np.nanpercentile(wm["year"], 99.5)) if np.isfinite(wm["year"]).any() else 1.0
+    vmax = max(vmax, max(float(np.nanpercentile(wm[s], 99.5)) for s in EN.SEASONS))
+    norm = Normalize(0, vmax)
+
+    def panel(ax, v, title):
+        pc = PL._draw_scalar_map(ax, m, v, "viridis", norm)
+        PL._draw_land_and_depth(ax, run, m, contours=False)
+        PL._draw_points(ax, run, m)
+        x = m.x if m.x.ndim == 1 else m.x[0]; y = m.y if m.y.ndim == 1 else m.y[:, 0]
+        PL._setup_xy_axes(ax, run, x, y)
+        ax.set_title(title, fontsize=9)
+        return pc
+
+    fig, ax = plt.subplots(figsize=(7, 6), constrained_layout=True)
+    pc = panel(ax, wm["year"], f"Mean wave power, {site} ({tag})")
+    fig.colorbar(pc, ax=ax, label="kW/m", shrink=0.8)
+    fig.savefig(out / f"power_map_year_{tag}.png", dpi=130); plt.close(fig)
+
+    fig, axs = plt.subplots(2, 2, figsize=(10, 8.5), constrained_layout=True)
+    for a_, s in zip(axs.ravel(), EN.SEASONS):
+        pc = panel(a_, wm[s], f"{s} mean wave power")
+    fig.colorbar(pc, ax=axs, label="kW/m", shrink=0.7)
+    fig.savefig(out / f"power_map_seasons_{tag}.png", dpi=110); plt.close(fig)
+
+    fig, axs = plt.subplots(3, 4, figsize=(14, 9.5), constrained_layout=True)
+    for a_, s in zip(axs.ravel(), EN.MONTHS):
+        pc = panel(a_, wm[s], s)
+        a_.set_xlabel(""); a_.set_ylabel("")
+    fig.colorbar(pc, ax=axs, label="kW/m", shrink=0.6)
+    fig.suptitle(f"Monthly mean wave power, {site} ({tag})")
+    fig.savefig(out / f"power_map_months_{tag}.png", dpi=100); plt.close(fig)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    o = sub.add_parser("offshore", help="ERA5 statistics and SWAN state requests")
+    o.add_argument("record", nargs="+", help="era5-record folder(s)")
+    o.add_argument("--lon", type=float, required=True)
+    o.add_argument("--lat", type=float, required=True)
+    o.add_argument("--site", default="")
+    o.add_argument("--template", help="site request (grids, bathymetry, points) for the SWAN states")
+    o.add_argument("--coverage", type=float, default=0.99, help="share of the energy the kept states hold")
+    o.add_argument("--max-states", type=int, default=80)
+    o.add_argument("--spread", type=float, default=SPREAD_DEFAULT, help="directional spread of the states (deg)")
+    o.add_argument("--wind", action="store_true", help="keep the template's wind (default: no local wind)")
+    o.add_argument("-o", "--out", required=True)
+    m = sub.add_parser("maps", help="power maps and point statistics from the state runs")
+    m.add_argument("runs", help="the folder `offshore` wrote")
+    m.add_argument("--out-runs", help="batch output folder (default RUNS/out)")
+    m.add_argument("--no-plot", action="store_true")
+    m.add_argument("-o", "--out", required=True)
+    a = ap.parse_args(argv)
+    if a.cmd == "offshore":
+        Path(a.out).mkdir(parents=True, exist_ok=True)
+        return offshore(a)
+    return maps(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

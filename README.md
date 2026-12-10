@@ -133,6 +133,7 @@ points: [{name: P1, x: 2000, y: 1000}]
 transects: [{name: T1, start: [0, 1000], end: [4000, 1000], n: 80}]
 map: true                          # whole-grid table, for the maps
 spectra: 2d                        # point spectra: 2d (default, for polar plots) or 1d
+energy: true                       # optional: add Te (TMM10) and TRANSP for wave power
 ```
 
 Directions are nautical, *coming from*, clockwise from north. Depth is positive below
@@ -446,9 +447,21 @@ see [docs/design-waves.md](docs/design-waves.md). `scripts/design_waves.py water
 tide (harmonic fit to STOFS) and surge (GTSM reanalysis, `python -m swanagent.fetch gtsm`, CDS
 key) to every storm and reports extreme still water levels.
 
+#### Wave energy resource
+
+`swanagent.energy` computes wave power (kW/m) from Hs and the energy period Te, from a SWAN
+or ERA5 spectrum, or from SWAN's TRANSP output, and the resource statistics: Hs-Te and
+Hs-Tp occurrence and energy tables (IEC bins), monthly and seasonal means with their
+year-to-year range, exceedance curves, the directional distribution and the trend of the
+annual means. `scripts/wave_energy.py` runs it on an ERA5 record (`python -m swanagent.fetch
+era5-record --every 3 --vars hs,te,tp,dir`) and turns the record into a set of stationary
+SWAN sea states whose runs give mean power maps (year, season, month) and nearshore
+statistics at every output point. `energy: true` in a request adds TMM10 and TRANSP to the
+outputs. See [docs/wave-energy.md](docs/wave-energy.md).
+
 ## Use it from an AI assistant (Antigravity, Claude and others)
 
-Four skills tell an assistant how to turn a plain-language ask ("what are the waves at the
+Five skills tell an assistant how to turn a plain-language ask ("what are the waves at the
 harbour mouth for a 3 m swell from the south-west?") into a run and report the result with
 its assumptions. They live in one place, `.agents/skills/`, in the open `SKILL.md` format
 that Antigravity and Claude both read:
@@ -457,6 +470,7 @@ that Antigravity and Claude both read:
 |---|---|
 | `.agents/skills/swan-wave-model/` | Run SWAN from a plain-language request, check the run, show figures, long batch runs, data downloads. |
 | `.agents/skills/swan-design-waves/` | 1-, 10-, 50- and 100-year design wave heights offshore and nearshore (ERA5 record, GEV/GPD, SWAN storm transfer). |
+| `.agents/skills/swan-wave-energy/` | Wave energy resource: wave power statistics, occurrence tables, monthly and seasonal means, exceedance, SWAN power maps. |
 | `.agents/skills/swan-validate/` | Satellite altimetry validation, coastal-physics checks, SWAN test-bench benchmarks. |
 | `.agents/skills/swan-site-report/` | Two-page site report (Markdown, HTML, PDF) from finished results, every number traced to its file. Example: `docs/examples/pelabuhanratu/`. |
 

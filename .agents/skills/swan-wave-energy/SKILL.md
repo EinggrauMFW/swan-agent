@@ -1,0 +1,117 @@
+---
+name: swan-wave-energy
+description: >-
+  Assess the wave energy resource at a coastal site: wave power (kW/m) from a long
+  ERA5 record and SWAN, Hs-Te / Hs-Tp occurrence and energy tables, monthly and
+  seasonal means, exceedance curves, directional distribution, and mean power maps
+  from SWAN sea-state runs. Use when the user asks about wave power, wave energy
+  potential or resource, kW/m, scatter or occurrence tables, or where to put a
+  wave energy converter.
+---
+
+# SWAN Wave Energy Resource
+
+Offshore wave power statistics from ERA5 and nearshore power maps from SWAN, with
+`swanagent.energy` and `scripts/wave_energy.py`. Method, formulas and limits:
+`docs/wave-energy.md`. Everything runs on the user's own computer.
+
+Requires a set-up machine (`python -m swanagent setup --check` without FAIL / MISSING;
+otherwise follow setup in the `swan-wave-model` skill). No key is needed.
+
+From outside the `swan-agent` clone, find `scripts/` first:
+- Bash: `SWAN_ROOT=$(python3 -c "import swanagent, pathlib; print(pathlib.Path(swanagent.__file__).resolve().parents[2])")`
+- PowerShell: `$SWAN_ROOT = python -c "import swanagent, pathlib; print(pathlib.Path(swanagent.__file__).resolve().parents[2])"`
+
+## Fast path: statistics on a record the user already has
+
+```python
+from swanagent.energy import analyse, write_outputs, to_text
+res = analyse(time, hs, te=te, direction=mwd, site="NAME")   # te = energy period Tm-1,0
+write_outputs(res, "energy/offshore")                          # json, md tables, csv, figures
+print(to_text(res))
+```
+
+Only Tp? Pass `tp=` instead of `te=`: Te = 0.9 Tp (JONSWAP, IEC TS 62600-101), and the
+result says so in `te_source`. Buoy or model at a known depth: pass `depth=` (finite-depth
+group velocity); otherwise deep water is assumed.
+
+## Full workflow (offshore statistics + SWAN power maps)
+
+Before a long fetch or batch, confirm with the user: the box, the ERA5 reference point,
+the output points in the site template, and the run time.
+
+### 1. ERA5 record with the energy period
+
+```bash
+python -m swanagent.fetch era5-record --bbox LON0 LAT0 LON1 LAT1 --start 1979 --end 2025 --every 3 --vars hs,te,tp,dir -o rec_energy/
+```
+
+- `te` is ERA5's mean wave period (mwp), which is Tm-1,0, the energy period.
+- 3-hourly is enough for resource statistics and needs a third of the downloads. Split the
+  years over 4 to 8 processes (one command per year range, same `-o`); finished years
+  are skipped on rerun. Tell the user the time: on a fast link about 1 h for 47 years
+  and 4 variables.
+- An existing hourly Hs record (from `swan-design-waves`) can be reused: fetch only
+  `--vars te,tp,dir` and give both folders to the next step.
+
+### 2. Offshore statistics and SWAN sea states
+
+```bash
+python scripts/wave_energy.py offshore rec_energy/ [rec/] --lon LON --lat LAT --site "NAME" --template TEMPLATE.yaml -o energy/
+```
+
+Gives `energy/offshore/`: `energy.txt` (mean, median, P10/P90/P99, annual energy, CoV,
+seasonal index, trend), `energy.md` (Hs-Te hours and MWh/m tables, Hs-Tp table),
+`occurrence_hs_te.csv`, `energy.json`, and figures `occurrence_hs_te.png`,
+`monthly_power.png`, `exceedance.png`, `power_rose.png`.
+
+With `--template` (a site request with grid, bathymetry and output points; example
+`examples/pelabuhanratu_energy.yaml`): one stationary request per representative sea state
+(Hs x Te x direction bins holding 99 % of the energy, at most 80; `--coverage`,
+`--max-states`), plus `requests.txt` and `report.sh`. The template's `time` and `wind` are
+dropped (swell transfer, no local wind) unless `--wind`.
+
+### 3. Run the states
+
+```bash
+python -m swanagent batch energy/requests.txt -o energy/out
+```
+
+In the background (see `docs/cheatsheet.md` section 11). Each stationary state on a
+~110 x 90 grid takes 15 to 60 s; rerun the same command to resume.
+
+### 4. Power maps and nearshore statistics
+
+```bash
+python scripts/wave_energy.py maps energy/ -o energy/results
+```
+
+Gives `energy_points.md` (mean power, ratio to offshore, seasonal means and annual energy
+per output point), `points/<NAME>/` (the full statistics of the transferred series at each
+point), `power_map_year_*.png`, `power_map_seasons_*.png`, `power_map_months_*.png` and the
+maps as `power_maps_*.npz` (keys `year`, `DJF`..`SON`, `Jan`..`Dec`).
+
+## Reporting
+
+- Give mean power in kW/m with the record years and the ERA5 cell; give annual energy in
+  MWh/m per year; quote the seasonal range (most and least energetic month), since a
+  steady resource is worth more than a peaky one with the same mean.
+- Say which power: omnidirectional (default, from Hs, Te and depth; IEC) or net flux
+  (TRANSP magnitude; smaller by the directional spreading).
+- Nearshore numbers come from stationary SWAN runs without local wind, scaled per sample:
+  they miss wind growth inside the domain and tide. Say so.
+- For a site report, add the "Wave energy resource" section of the `swan-site-report`
+  template.
+
+## Wave energy converter yield (later)
+
+`swanagent.energy.device_yield(table, power_matrix)` multiplies an occurrence table (hours per
+year in Hs x Te bins) with a device power matrix (kW) on the same bins, or on its own bin
+centres with `matrix_hs`/`matrix_te`. Use the occurrence table of a nearshore point
+(`points/<NAME>/energy.json`, key `occurrence`) for a device placed there.
+
+## Tool notes
+
+- **Claude:** look at `occurrence_hs_te.png` and the power maps with the Read tool before
+  describing them.
+- **Antigravity:** open images with `read_file`.

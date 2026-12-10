@@ -24,6 +24,7 @@ points: [{name: P1, x: 2000, y: 1000}]
 transects: [{name: T1, start: [0, 1000], end: [4000, 1000], n: 80}]
 map: true
 spectra: 2d                                           # 2d (default) or 1d
+energy: true                                          # optional: add TMM10 + TRANSP (wave power, swan-wave-energy)
 ```
 
 ## Spherical (Lon/Lat) Real Sites

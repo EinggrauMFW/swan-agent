@@ -132,6 +132,9 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   --bbox ... --kind mangrove -o data/mangroves.geojson` (see `examples/demak_mangrove.yaml`).
   Mangroves only act where the grid is wet: global bathymetry usually has them as land, so
   check `NPLANTS` on wet cells in the report before claiming a mangrove effect.
+- **Wave power**: `energy: true` adds `TMM10` (energy period) and `TRANSP` to the tables;
+  `swanagent.energy.power_from_table` turns them into kW/m. For a resource assessment over
+  years, use the `swan-wave-energy` skill.
 - **Breakwaters, diffraction, setup**:
   - Add `obstacles` (transmission `0..1`, `goda` / `dangremond` with `crest`,
     frequency-dependent `TRANS1D` `{freqs|periods, values|table|file}`, or 2D
