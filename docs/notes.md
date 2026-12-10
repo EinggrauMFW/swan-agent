@@ -209,6 +209,14 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-10 (Claude, wave energy resource)**: new `swanagent.energy` (power from Hs/Te,
+  spectra or TRANSP; occurrence/energy tables on IEC 0.5 m x 1 s bins; monthly, seasonal,
+  exceedance, direction, trend; `select_states` + `weighted_maps`; `device_yield` hook for
+  WEC power matrices), `scripts/wave_energy.py offshore|maps`, request key `energy: true`
+  (adds TMM10 + TRANSP; SWAN writes TRANSP in m3/s, multiply by rho g), `era5-record --vars
+  te` (= ERA5 mwp = Tm-1,0) and `spread`. New skill `swan-wave-energy`; site-report
+  template has a wave energy section. Method: `docs/wave-energy.md`.
+
 - **2026-12-10 (Claude, run folder safety)**: `run_spec` (so `swanagent run`/`swn`) refuses
   to clear `-o` when it holds the .swn, the spec, `--inputs`, an input file or the reference
   folder (FAIL at stage `setup`, nothing deleted). Before, `-o X --inputs X` deleted the
