@@ -459,9 +459,23 @@ SWAN sea states whose runs give mean power maps (year, season, month) and nearsh
 statistics at every output point. `energy: true` in a request adds TMM10 and TRANSP to the
 outputs. See [docs/wave-energy.md](docs/wave-energy.md).
 
+#### Coastal impact: sediment transport, run-up, overtopping
+
+`scripts/coastal_impact.py stations` puts shore stations along a coast (0 m contour or your
+polyline) on the 10 m contour and adds them as output points to a site template; the wave
+energy sea states (`scripts/wave_energy.py offshore --template`) then carry a 47-year ERA5
+record to every station. `coastal_impact.py longshore` gives potential longshore transport
+(CERC and Kamphuis; net, gross, monthly, year to year), the closure depth and one-line
+shoreline change hotspots (`swanagent.sediment`). `coastal_impact.py overtopping
+structures.yaml` gives EurOtop (2018) run-up and mean overtopping of breakwaters, slopes and
+vertical walls, and Stockdon run-up on beaches, for design waves and water levels, with the
+tolerable limits and a crest-level sensitivity (`swanagent.overtopping`). Inputs the user did
+not give (grain size, beach slope, crest level, armour) are marked as guessed in every
+output. See [docs/coastal-impact.md](docs/coastal-impact.md).
+
 ## Use it from an AI assistant (Antigravity, Claude and others)
 
-Five skills tell an assistant how to turn a plain-language ask ("what are the waves at the
+Six skills tell an assistant how to turn a plain-language ask ("what are the waves at the
 harbour mouth for a 3 m swell from the south-west?") into a run and report the result with
 its assumptions. They live in one place, `.agents/skills/`, in the open `SKILL.md` format
 that Antigravity and Claude both read:
@@ -471,6 +485,7 @@ that Antigravity and Claude both read:
 | `.agents/skills/swan-wave-model/` | Run SWAN from a plain-language request, check the run, show figures, long batch runs, data downloads. |
 | `.agents/skills/swan-design-waves/` | 1-, 10-, 50- and 100-year design wave heights offshore and nearshore (ERA5 record, GEV/GPD, SWAN storm transfer). |
 | `.agents/skills/swan-wave-energy/` | Wave energy resource: wave power statistics, occurrence tables, monthly and seasonal means, exceedance, SWAN power maps. |
+| `.agents/skills/swan-coastal-impact/` | Longshore sediment transport and shoreline change hotspots; run-up and overtopping of breakwaters, seawalls and beaches (EurOtop 2018, Stockdon). |
 | `.agents/skills/swan-validate/` | Satellite altimetry validation, coastal-physics checks, SWAN test-bench benchmarks. |
 | `.agents/skills/swan-site-report/` | Two-page site report (Markdown, HTML, PDF) from finished results, every number traced to its file. Example: `docs/examples/pelabuhanratu/`. |
 

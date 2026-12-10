@@ -1,0 +1,62 @@
+# Run-up and overtopping at Pelabuhan Ratu (scripts/coastal_impact.py overtopping).
+#   python scripts/coastal_impact.py overtopping examples/pelabuhanratu_structures.yaml -o coast/overtopping
+#
+# Waves: return-period Hs (GEV, storms with their tide + surge) from the design-wave work
+# (scripts/design_waves.py nearshore, water_levels/design_hs.md). Tp and direction are the
+# medians of the 5 largest SWAN storm peaks at each point. To read them straight from a
+# design.json instead, give
+#   waves: {design_json: PATH/design.json, point: PRATU_PORT, method: gev, depth: 12}
+# Water levels (m above mean sea level 1986-2005, the GTSM datum; the bathymetry is MSL):
+# MHWS from the harmonic tide at GTSM station 13029, and the 100-year extreme still water
+# level (tide + surge + sea-level trend). Taking the 100-year Hs at the 100-year water level
+# is conservative: the swell storms and the spring tides are not linked (surge < 0.16 m).
+#
+# GUESSED inputs (listed under `estimated`, shown in every output): no as-built drawings or
+# beach surveys were available. Replace them with survey or design data.
+site: Pelabuhan Ratu
+datum: m above MSL (GTSM 1986-2005)
+water_levels: {MHWS: 0.62, SWL 100-yr: 1.07}
+structures:
+  - name: PPN west breakwater
+    type: rubble_mound
+    note: >-
+      Concrete A-Jack armour (KKP registry, 2005), the outer (west) arm of the PPN Palabuhanratu
+      fishing port at 106.541E 6.990S; line traced from OpenStreetMap/imagery
+      (examples/pelabuhanratu_port.yaml). Fishing boats moor in the basin behind it.
+    crest: 3.0            # m above MSL: estimate, as in examples/pelabuhanratu_port.yaml
+    toe: -5.0             # bed level at the toe (m): estimate, entrance channel is 5 m deep (KKP)
+    slope: 1.5            # cot(alpha): A-Jack slope 1:1.5-1:2
+    crest_width: 3.0      # armour crest width Gc (m): estimate
+    gamma_f: 0.45         # A-Jack is not in EurOtop table 6.2; taken like Xbloc/Accropode (0.45-0.46)
+    faces: 287            # seaward normal bearing from the traced crest line
+    estimated: [crest, toe, slope, crest_width, gamma_f]
+    limits: [breakwater_no_damage, small_boats, people]
+    waves:
+      point: PRATU_PORT   # 200 m off the port entrance, ~12 m deep (GMRT)
+      depth: 12
+      hs: {1: 1.30, 10: 1.75, 50: 1.94, 100: 1.99}
+      tp: 9.8
+      dir: 239
+  - name: Pelabuhan Ratu town beach
+    type: beach
+    note: Sandy beach east of the port (PORT_SHORE, ~11.5 m deep on GMRT).
+    beach_slope: 0.06     # foreshore slope tan(beta_f): estimate
+    dune_toe: 2.5         # m above MSL, top of the beach berm / toe of the promenade: estimate
+    dune_crest: 3.5       # m above MSL, promenade / road level: estimate
+    estimated: [beach_slope, dune_toe, dune_crest]
+    waves: {point: PORT_SHORE, depth: 11.5, hs: {1: 1.44, 10: 1.91, 50: 2.11, 100: 2.17}, tp: 9.8}
+  - name: Cimaja beach
+    type: beach
+    note: Cobble and sand beach at the Cimaja surf break (CIMAJA_SHORE, ~7.5 m deep on GMRT), long south swell.
+    beach_slope: 0.10     # estimate: steep cobble/coarse-sand foreshore
+    dune_toe: 3.0         # estimate
+    dune_crest: 4.0       # estimate
+    estimated: [beach_slope, dune_toe, dune_crest]
+    waves: {point: CIMAJA_SHORE, depth: 7.5, hs: {1: 1.63, 10: 1.96, 50: 2.13, 100: 2.18}, tp: 17.1}
+notes:
+  - Overtopping from the design/assessment approach (one standard deviation above the mean) is
+    the value to compare with the tolerable limits; the mean value approach is the best estimate.
+  - Waves at the toe are carried from the design point by linear shoaling and capped at 0.55 x
+    the toe depth (depth-limited irregular waves); no refraction or diffraction at the head.
+  - Beach run-up uses Stockdon et al. (2006), which was fitted on sandy beaches with slopes up to
+    about 1:10; on cobble or very steep beaches it is a rough guide.

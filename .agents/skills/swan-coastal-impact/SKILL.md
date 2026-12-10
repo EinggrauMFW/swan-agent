@@ -1,0 +1,121 @@
+---
+name: swan-coastal-impact
+description: >-
+  Coastal impact from SWAN and ERA5: longshore sediment transport (CERC and Kamphuis) along
+  shore stations with net and gross annual rates, drift divergence and shoreline erosion or
+  accretion hotspots; wave run-up and overtopping of breakwaters, revetments and seawalls
+  (EurOtop 2018) and beach run-up (Stockdon) for design waves and water levels. Use when the
+  user asks about littoral drift, sediment budget, beach erosion, shoreline change,
+  run-up, overtopping, crest level or whether a structure or beach floods.
+---
+
+# SWAN Coastal Impact
+
+Longshore transport and shoreline change from a long wave record transferred to the coast
+with SWAN, and run-up / overtopping for the design waves, with `swanagent.sediment`,
+`swanagent.overtopping` and `scripts/coastal_impact.py`. Method, formulas and limits:
+`docs/coastal-impact.md`. Everything runs on the user's own computer; no key is needed.
+
+Requires a set-up machine (`python -m swanagent setup --check` without FAIL / MISSING;
+otherwise follow setup in the `swan-wave-model` skill).
+
+From outside the `swan-agent` clone, find `scripts/` first:
+- Bash: `SWAN_ROOT=$(python3 -c "import swanagent, pathlib; print(pathlib.Path(swanagent.__file__).resolve().parents[2])")`
+- PowerShell: `$SWAN_ROOT = python -c "import swanagent, pathlib; print(pathlib.Path(swanagent.__file__).resolve().parents[2])"`
+
+## Ask before running
+
+Site inputs decide the answer more than the model does. Ask the user for these, and use the
+defaults only when they have nothing; every default is written to the outputs as GUESSED:
+
+| Input | Used for | Default (guess) |
+|---|---|---|
+| Median grain size D50 | Kamphuis | 0.3 mm |
+| Beach slope, breaker line to shoreline | Kamphuis | 1:20 |
+| Berm height | shoreline change | +2 m |
+| Which stretches are sandy (not rock, mangrove, seawall) | which stations count | all |
+| Structure type, crest level, toe level, front slope, armour, crest width | overtopping | none: must be given or marked `estimated` |
+| Beach foreshore slope, berm / dune toe and crest levels | beach run-up | none: same |
+
+## A. Longshore transport and shoreline change
+
+Before a long batch, confirm with the user: the stretch of coast (box or polyline), station
+spacing, the grid that holds the stations, and the run time.
+
+1. **Stations** on the coast, each an output point on the reference depth contour:
+
+   ```bash
+   python scripts/coastal_impact.py stations --template SITE_TEMPLATE.yaml --nest NEST --box LON0 LAT0 LON1 LAT1 --spacing 1000 --depth 10 -o coast/
+   ```
+
+   The template is a site request with grids and bathymetry (example
+   `examples/pelabuhanratu_coast.yaml`: bay grid + 165 m harbour nest). The shoreline is
+   the longest 0 m contour in the box (or `--coast FILE` with lon lat per line). Stations
+   stay at least two cells of the grid from the shore (`--min-distance`), else SWAN returns
+   exception values. Gives `coast/stations.json`, `stations.png` (look at it: every normal
+   should point straight out to sea) and `coast/template.yaml`.
+
+2. **Sea states**: the same ERA5 record and state selection as `swan-wave-energy`:
+
+   ```bash
+   python scripts/wave_energy.py offshore REC_HS/ REC_TE_TP_DIR/ --lon LON --lat LAT --site "NAME" --template coast/template.yaml -o coast/states
+   python -m swanagent batch coast/states/requests.txt -o coast/states/out --jobs 2 --threads 2
+   ```
+
+   The record needs `hs`, `te` (or `tp`) and `dir` (`python -m swanagent.fetch era5-record
+   ... --vars hs,te,tp,dir`, see `swan-wave-energy`). About 0.5-1 min per state with a
+   165 m nest; 77 states at Pelabuhan Ratu took about 45 min on 4 cores. Rerun the batch
+   to resume.
+
+3. **Transport and shoreline change**:
+
+   ```bash
+   python scripts/coastal_impact.py longshore coast/states --stations coast/stations.json --d50 0.3 --slope 0.05 -o coast/longshore
+   ```
+
+   `--only S010,S011,...` keeps the sandy stations; `--formula cerc` bases the shoreline
+   rates on CERC (default Kamphuis); `--threshold` sets the hotspot rate (m/yr).
+   Gives `longshore.md` (per station: coast bearing, mean Hs, closure depth, CERC and
+   Kamphuis net / gross / each side, year-to-year spread; hotspots), `longshore.json`
+   (with monthly and yearly series), `longshore_profile.png`, `longshore_map.png`,
+   `longshore_monthly.png`.
+
+## B. Run-up and overtopping
+
+Write a structures file (copy `examples/pelabuhanratu_structures.yaml`): water levels
+(for example MHWS and the 100-yr still water level from `swan-design-waves` /
+`water_levels.md`), then per structure `type` (`rubble_mound`, `slope` for dikes and
+revetments, `vertical`, `beach`), geometry, `estimated: [...]`, tolerable `limits`
+(keys in `swanagent.overtopping.LIMITS`, e.g. `breakwater_no_damage`, `people`,
+`small_boats`), and `waves`: return-period Hs at the nearest design point with Tp,
+direction and point depth, or `design_json: PATH, point: NAME` to read them from
+`design.json` of `scripts/design_waves.py`.
+
+```bash
+python scripts/coastal_impact.py overtopping structures.yaml -o coast/overtopping
+```
+
+Gives `overtopping.md` / `.json` (per return period and water level: toe Hm0, freeboard,
+Ru2%, mean overtopping for the mean-value and design approaches, limit checks; crest
+sensitivity; beach R2, total water level and Sallenger regime) and figures
+`overtopping_<name>.png`, `runup_<name>.png`.
+
+## Reporting
+
+- Quote transport as potential rates in 1000 m3/yr with the direction in words (towards
+  the port, eastwards). Give Kamphuis as the main value and CERC as the upper estimate; say
+  the formulas differ by a factor 2-5 and that without measured volumes neither is
+  calibrated.
+- Name every GUESSED input next to the numbers it drives.
+- Hotspots come from one-line theory: they show where the drift gradient would move the
+  shoreline, not a forecast. Rocky or armoured stretches, river mouths and harbour moles
+  break the potential-transport assumption: say which stations they affect.
+- Overtopping: compare the design-approach q with the limits; give the crest level that
+  meets the limit from the crest sensitivity; say that EurOtop q scatters by a factor 2-3.
+- For a site report, add the "Coastal impact" section of the `swan-site-report` template.
+
+## Tool notes
+
+- **Claude:** look at `stations.png`, `longshore_map.png` and the overtopping figures with
+  the Read tool before describing them.
+- **Antigravity:** open images with `read_file`.

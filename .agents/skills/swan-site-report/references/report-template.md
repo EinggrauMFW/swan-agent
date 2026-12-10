@@ -1,5 +1,5 @@
 ---
-title: "<Site>, <region>: waves, design storms, water levels <and wave energy>"
+title: "<Site>, <region>: waves, design storms, water levels <, wave energy and coastal impact>"
 subtitle: "Site report from swan-agent (model results, <checked / not yet checked> against local measurements)"
 date: "<day month year>"
 ---
@@ -30,6 +30,10 @@ a source tag such as [S1]; the list in section 7 gives the file each tag points 
 | Model skill, altimetry (<n> points, <period>) | bias, RMSE, SI, r | [S] `validation/altimetry.md` |
 | Mean wave power offshore (ERA5 cell, <years>) | <kW/m>; <MWh/m> per year; months <min>-<max> kW/m | [S] `energy/offshore/energy.txt` |
 | Mean wave power at <main point> | <kW/m> (<ratio> of offshore) | [S] `energy/results/energy_points.md` |
+| Net longshore transport, <stretch> | <Kamphuis> (<CERC>) 1000 m3/yr towards <direction>; gross <..> | [S] `coast/longshore/longshore.md` |
+| Shoreline change hotspots (one-line) | <segment>: <m/yr> erosion; <segment>: <m/yr> accretion | [S] `coast/longshore/longshore.md` |
+| Overtopping at <structure>, 100-yr Hs at <SWL> | <q> l/s per m (design approach); limit <..> | [S] `coast/overtopping/overtopping.md` |
+| Beach run-up, 100-yr, <beach> | R2 <m>; total water level <+m> vs <dune toe / berm> | [S] `coast/overtopping/overtopping.md` |
 
 *Table 1. Key numbers. Hs is significant wave height; return periods are mean times between exceedances.*
 
@@ -88,6 +92,31 @@ SWAN sea states (no local wind) [S].*
 **<Structure / harbour>.** Basin or lee Hs with and without the structure, and against the
 unknown inputs (crest height, depth) [S].
 
+**Coastal impact.** *Longshore transport:* the stretch of coast and the station spacing and
+depth; which inputs were measured and which were GUESSED (grain size, beach slope, berm
+height); net and gross annual rates (Kamphuis, with CERC as the upper estimate), the
+dominant drift direction and the months that carry it; where the drift converges and
+diverges, and the one-line shoreline change hotspots. Say which stretches are rocky,
+armoured or interrupted by river mouths or harbour moles, where the potential rates do not
+apply [S]. Then Table 4. *Run-up and overtopping:* for each structure its type, geometry and
+which parts were GUESSED (crest, toe, slope, armour); the toe waves; mean overtopping for the
+design/assessment approach against the EurOtop tolerable limits, and how much it changes
+over the crest-level range; beach run-up (Stockdon) and total water level against the berm
+or dune toe [S]. Then Table 5.
+
+| Station | Coast faces (deg) | Net Kamphuis | Net CERC | Gross Kamphuis | Shoreline change (m/yr) |
+|---|---|---|---|---|---|
+| <S0nn> | | | | | |
+
+*Table 4. Potential longshore transport (1000 m3/yr, + = <direction>), ERA5 <years>
+transferred with <n> SWAN sea states; one-line shoreline change between stations [S].*
+
+| Structure / beach | Return period | SWL (m) | Hm0 toe (m) | Freeboard (m) | q design (l/s/m) | Limit |
+|---|---|---|---|---|---|---|
+| <name> | | | | | | |
+
+*Table 5. EurOtop (2018) overtopping and Stockdon run-up. GUESSED geometry: <list> [S].*
+
 ## 5. Limitations
 
 <Numbered, concrete, one line each. Always cover: local measurements (or their absence);
@@ -95,7 +124,11 @@ unknown structure data (crest, as-built depths); bathymetry source and its coast
 disagreement between data sources (tide models, ERA5 vs altimetry in big swell); boundary
 type (parametric vs 2D spectra); extrapolation (return period vs record length, no climate
 trend); what is not modelled (setup, currents, resonance). Wave energy: stationary states
-without local wind or tide, ERA5 bias in the swell band, omnidirectional vs net power.>
+without local wind or tide, ERA5 bias in the swell band, omnidirectional vs net power.
+Coastal impact: potential transport assumes sand everywhere; bulk formulas differ by a factor
+2-5; straight-contour refraction from the station depth; one-line theory ignores
+cross-shore storm erosion, river supply and sea-level rise; EurOtop formulas are
+empirical (about a factor 2-3 scatter on q) and the geometry is guessed unless surveyed.>
 
 ## 6. Figures
 
@@ -110,6 +143,10 @@ without local wind or tide, ERA5 bias in the swell band, omnidirectional vs net 
 ![Figure 5. Hs-Te occurrence and energy, offshore ERA5 [S].](figures/fig5_energy_scatter.png)
 
 ![Figure 6. Mean wave power by season [S].](figures/fig6_power_seasons.png)
+
+![Figure 7. Net longshore transport and one-line shoreline change along the coast [S].](figures/fig7_longshore.png)
+
+![Figure 8. Overtopping of <structure> against return period and crest level [S].](figures/fig8_overtopping.png)
 
 ## 7. Sources and how to reproduce
 

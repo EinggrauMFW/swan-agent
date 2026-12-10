@@ -197,6 +197,18 @@ BAYCENTRE 9.8 (sheltered from the S swell, flat seasons), Cimaja 3.7, Cisolok 2.
 Results kept outside the repo (project files `swan-energy/pelabuhanratu/`).
 Fetching te,tp,dir 3-hourly for 47 years took ~65 min with 8 processes from the cloud.
 
+**Coastal impact (Dec 2026).** 45 shore stations, 1 km apart on the 10 m contour of the
+165 m harbour nest, kept two cells (330 m) off the GMRT shoreline (closer points get SWAN
+exception values); the 77 energy sea states rerun with them (~0.7 min each, 45 min with 2
+jobs x 2 threads). Potential drift (Kamphuis, D50 0.3 mm, 1:20, both GUESSED): eastwards
+along the north shore, mostly 0.9-1.5 million m3/yr (up to 3 west of Cisolok); northwards
+along the east shore, 0.5-1.1; the two meet at the PPN fishing port corner (S022), which
+fits the basin siltation. One-line rates are tens of m/yr: potential, read for the pattern.
+PPN west breakwater (crest +3.0, toe -5, 1:1.5, A-Jack gf 0.45, all GUESSED): 100-yr Hs at
++1.07 m gives 1.6 l/s/m (design approach), at MHWS 0.34; crest ~+3.1 m meets 1 l/s/m.
+Cimaja beach run-up (Tp 17 s, guessed 1:10) reaches +3.2-3.7 m at 100 yr. Results in
+project files `swan-coastal-impact/pelabuhanratu/`.
+
 ## 5. Open work and known gaps
 
 - Mangrove fringes are land on GMRT/GEBCO (Demak: 93% of WorldCover mangrove cells dry), so
@@ -207,6 +219,9 @@ Fetching te,tp,dir 3-hourly for 47 years took ~65 min with 8 processes from the 
   maps directly, while creating unstructured meshes remains a `swangen` / `swanagent swn` workflow.
 - **Wave setup on lon/lat grids** (SWAN does not allow it).
 - **Port-grid design storm runs** at the fishing port, and real breakwater crest levels.
+- **Coastal impact inputs**: grain size, beach slopes, berm and dune levels and the PPN
+  breakwater geometry are guesses; measured volumes (port dredging, shoreline surveys)
+  would calibrate the transport formulas.
 - **Measured validation nearshore**: no buoy at Pelabuhan Ratu; only altimetry offshore.
 - Optional: compare ERA5 2D spectra against parametric (TPAR) boundaries at the nests.
 
@@ -216,6 +231,19 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-10 (Claude, coastal impact)**: new `swanagent.sediment` (shore stations from the
+  0 m contour with seaward normals and a minimum offshore distance of two grid cells,
+  linear shoaling + Snell refraction to breaking, CERC and Kamphuis, annual net/gross,
+  Hallermeier closure depth, one-line shoreline change and hotspots) and
+  `swanagent.overtopping` (EurOtop 2018 run-up and overtopping for rubble mounds, slopes,
+  vertical walls, mean and design approach, tolerable limits, crest sensitivity; Stockdon
+  2006 beach run-up with Sallenger regimes). `scripts/coastal_impact.py
+  stations|longshore|overtopping`; the longshore step reuses the wave-energy sea states
+  (`wave_energy.py offshore --template coast/template.yaml`). New skill
+  `swan-coastal-impact`, site-report template section "Coastal impact", cheatsheet 17,
+  `docs/coastal-impact.md`, examples `pelabuhanratu_coast.yaml`,
+  `pelabuhanratu_structures.yaml`. Guessed inputs are listed in every output.
 
 - **2026-12-10 (Claude, wave energy resource)**: new `swanagent.energy` (power from Hs/Te,
   spectra or TRANSP; occurrence/energy tables on IEC 0.5 m x 1 s bins; monthly, seasonal,

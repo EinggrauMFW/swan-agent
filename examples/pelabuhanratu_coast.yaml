@@ -1,0 +1,25 @@
+# Template for the coastal impact sea-state runs at Pelabuhan Ratu (scripts/coastal_impact.py).
+# The wave energy template (bay grid, ~1.1 km) plus the harbour nest (~165 m) of
+# pelabuhanratu_design.yaml, so that the shore stations sit on a grid that resolves the
+# 10 m contour. `coastal_impact.py stations --template this --nest pratu_harb` adds one
+# output point per shore station to the nest and writes the template the sea states use.
+# Every representative offshore sea state then becomes one stationary request
+# (scripts/wave_energy.py offshore --template), about 1 minute each with the nest.
+name: coast
+title: "Pelabuhan Ratu coastal impact state"
+coordinates: spherical
+domain: {origin: [105.8, -7.7], length: [1.1, 0.9], resolution: 0.01}
+bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 2}}
+waves: {hs: 2.0, tp: 12, dir: 200, spread: 25, sides: [S, E, W]}
+physics: coastal
+energy: true
+points:
+  - {name: OFFSHORE, lon: 106.2504, lat: -7.5501}     # ~1,000 m deep, near the ERA5 cell
+  - {name: BAYCENTRE, lon: 106.3295, lat: -7.1502}
+nests:
+  - name: pratu_harb
+    domain: {origin: [106.38, -7.13], length: [0.22, 0.19], resolution: 0.0015}
+    bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 1}}
+    energy: true
+    points:
+      - {name: PORT_OFF, lon: 106.525, lat: -7.025}     # off the PLTU harbour, ~34 m (reference point)
