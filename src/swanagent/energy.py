@@ -289,12 +289,15 @@ def directional(p, direction, sectors: int = 16):
 
 
 def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: str = "jonswap",
-            hs_edges=None, te_edges=None, site: str = "", p=None) -> dict:
+            hs_edges=None, te_edges=None, site: str = "", p=None,
+            iec_class: str | None = "Class 1 (Reconnaissance)") -> dict:
     """Full resource statistics for one location's record.
 
     ``te`` (energy period) is used when given; else ``te = alpha * tp``. ``depth`` (m) for
     a finite-depth group velocity (None = deep water). ``p`` (kW/m) overrides the power
     computed from Hs and Te (e.g. a SWAN-transferred nearshore series). Returns a JSON-ready dict.
+    ``iec_class`` labels ``standards_meta`` (IEC TS 62600-101 class); pass a higher class only
+    when the record is validated against site measurements.
     """
     if te is None and tp is None:
         raise ValueError("need te (energy period) or tp (peak period)")
@@ -357,9 +360,10 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
     from .standards import standards_meta
     res["standards_meta"] = standards_meta(
         workflow="wave_energy_offshore",
-        standards=["IEC TS 62600-101 Cl. 5, 8, 9, 10"],
+        standards=["IEC TS 62600-101 Cl. 5, 9, 10"],
         datum="bathymetry MSL" if depth is not None else "deep water",
-        iec_class="Class 1 (Reconnaissance)",
+        iec_class=iec_class,
+        # device_yield() is a separate call; analyse() itself never computes a WEC AEP
         not_assessed=["directionally_resolved_power_J_theta_max", "wec_aep"],
         caveats=["Omnidirectional wave power evaluated; linear trend is descriptive only"],
     )

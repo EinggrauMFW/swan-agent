@@ -91,7 +91,7 @@ def test_standards_checklist_portable_and_complete():
         "BS 6349-1-1",
         "USACE EM 1110-2-1100",
         "EurOtop",
-        "PUPR",
+        "SE Dirjen SDA",
         "[unverified",
         "standards_meta",
     ):
@@ -145,3 +145,18 @@ def test_standards_meta_helper_and_workflow_emitters():
     assert sm["datum"] == "MSL 1986-2005"
     assert "bw:crest" in sm["guessed_inputs"]
     assert "armour_unit_stability_hudson_vandermeer" in sm["not_assessed"]
+
+
+def test_check_report_separates_whole_and_partial_not_assessed():
+    text = "\n".join(
+        f"## {h}\n\nText for this section.\n" for h in render_report.CANONICAL_HEADINGS)
+    text = text.replace("## 9. Wave Energy Resource\n\nText for this section.",
+                        "## 9. Wave Energy Resource\n\n> **Status: Not assessed.** Workflow not run.")
+    text = text.replace("## 10. Coastal Impact\n\nText for this section.",
+                        "## 10. Coastal Impact\n\nLongshore drift done.\n\n### 10.3 Cross-shore\n\n"
+                        "> **Status: Not assessed.** Not computed.")
+    text = text.replace("## 8. Water Levels\n\nText for this section.",
+                        "## 8. Water Levels\n\nTide done; wave setup is Not assessed.")
+    res = render_report.check_report(text)
+    assert res["not_assessed"] == ["9. Wave Energy Resource"]
+    assert res["partly_assessed"] == ["8. Water Levels", "10. Coastal Impact"]

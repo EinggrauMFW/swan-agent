@@ -43,6 +43,9 @@ _H2_RE = re.compile(r"^##\s+(.+?)\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _NOT_ASSESSED_RE = re.compile(r"\bnot\s+assessed\b", re.IGNORECASE)
+# Whole-section status: a "Status: Not assessed" line, or a body that opens with "Not assessed".
+_SECTION_NOT_ASSESSED_RE = re.compile(
+    r"(status\W*\s*not\s+assessed\b)|(\A[\s>*_]*not\s+assessed\b)", re.IGNORECASE)
 
 CSS = """
 @page {
@@ -226,6 +229,7 @@ def check_report(md_text: str) -> dict:
     empty: list[str] = []
     out_of_order: list[str] = []
     not_assessed: list[str] = []
+    partly_assessed: list[str] = []
     duplicates: list[str] = []
 
     last_idx = -1
@@ -244,8 +248,10 @@ def check_report(md_text: str) -> dict:
         cleaned = _clean_body(body)
         if not cleaned:
             empty.append(canonical)
-        elif _NOT_ASSESSED_RE.search(cleaned):
+        elif _SECTION_NOT_ASSESSED_RE.search(re.split(r"^###\s", cleaned, maxsplit=1, flags=re.M)[0]):
             not_assessed.append(canonical)
+        elif _NOT_ASSESSED_RE.search(cleaned):
+            partly_assessed.append(canonical)
 
     ok = not missing and not out_of_order and not empty and not duplicates
     return {
@@ -256,6 +262,7 @@ def check_report(md_text: str) -> dict:
         "empty": empty,
         "duplicates": duplicates,
         "not_assessed": not_assessed,
+        "partly_assessed": partly_assessed,
         "found_headings": [h for h, _ in parsed],
     }
 
@@ -395,7 +402,9 @@ def _format_check_report(res: dict) -> str:
     if res["duplicates"]:
         lines.append("Duplicate sections: " + ", ".join(res["duplicates"]))
     if res["not_assessed"]:
-        lines.append("Marked Not assessed: " + ", ".join(res["not_assessed"]))
+        lines.append("Whole section Not assessed: " + ", ".join(res["not_assessed"]))
+    if res.get("partly_assessed"):
+        lines.append("Some items Not assessed: " + ", ".join(res["partly_assessed"]))
     if res["ok"]:
         lines.append("Structure check: OK")
     else:

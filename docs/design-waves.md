@@ -43,6 +43,11 @@ CPU-minutes. Instead:
    lists every independent storm above the 90th percentile with its ERA5 peak period,
    direction and wind, and selects storms for SWAN: the 30 largest, up to 8 more so every
    direction band has at least two, and 4 moderate ones (`swanagent.transfer.select_storms`).
+   The direction bands are 5 bins with about equal storm counts, taken from this record's
+   storm directions (`--n-bins`; unwrapped at the largest empty arc, so a sector across north
+   works). `--dir-bins 150,195,215,235,255,300` gives fixed edges instead (these were the
+   hard-coded Pelabuhan Ratu bins before 2026-12-11). The bins used are printed and saved in
+   `results/offshore.json`.
    Each becomes a request from a template (36 h before the offshore peak to 12 h after,
    ERA5 wind and boundary waves, nested harbour grid) plus `requests.txt`, `fetch.sh` and
    `report.sh` (plain command lines that run in PowerShell, cmd or bash).

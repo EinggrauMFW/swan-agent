@@ -113,6 +113,27 @@ def test_select_storms_covers_top_and_directions():
     assert 24 <= len(sel) <= 32 and len(set(sel)) == len(sel)
     bins = np.digitize(d[sel], [150, 195, 215, 235, 255, 300])
     assert len(set(bins)) >= 5
+    # the old Pelabuhan Ratu bins still work when given
+    sel2 = TR.select_storms(hs, tp, d, n_top=20, n_dir=8, n_mid=4, dir_bins=(150, 195, 215, 235, 255, 300))
+    assert len(set(np.digitize(d[sel2], [150, 195, 215, 235, 255, 300]))) >= 5
+
+
+def test_direction_bins_from_storms_and_across_north():
+    from swanagent import transfer as TR
+    rng = np.random.default_rng(11)
+    d = rng.uniform(140, 290, 400)
+    e = TR.direction_bins(d, 5)
+    assert len(e) == 6 and e[0] < 140.5 and e[-1] > 289.5
+    counts = np.histogram(d, e)[0]
+    assert counts.min() >= 60                              # about equal storm counts
+    # a north-facing coast: storms from 320 to 40 deg
+    dn = (rng.uniform(-40, 40, 400)) % 360
+    en = TR.direction_bins(dn, 4)
+    assert np.all(np.diff(en) > 0) and en[-1] - en[0] < 90   # one contiguous sector, not 0-360
+    hs = rng.gumbel(3, 0.4, 400); tp = rng.uniform(8, 14, 400)
+    sel = TR.select_storms(hs, tp, dn, n_top=10, n_dir=8, n_mid=4)
+    du = (dn[sel] - en[0]) % 360 + en[0]
+    assert len(set(np.digitize(du, en[1:-1]))) == 4         # every bin got storms
 
 
 def test_nearshore_extremes_scatter_raises_tail_and_brackets():

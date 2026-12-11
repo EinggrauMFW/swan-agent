@@ -57,7 +57,8 @@ This writes:
 - Offshore return-level figures and statistics (GEV annual maxima + GPD peaks
   over threshold with 90% bootstrap intervals).
 - One SWAN request per selected storm (30 largest + directional coverage +
-  moderate storms), plus `runs/fetch.sh`, `runs/requests.txt`, and
+  moderate storms; the direction bins come from the site's own storms, or
+  `--dir-bins` to set them), plus `runs/fetch.sh`, `runs/requests.txt`, and
   `runs/report.sh`.
 
 ### 3. Fetch Storm Forcing, Smoke-Test 1 Storm, and Run the Batch

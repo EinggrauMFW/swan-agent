@@ -105,24 +105,53 @@ def fit_transfer(point, hs_off, tp_off, dir_off, hs_near, terms=("hs", "tp", "di
                     () if wl is None else (float(wl.min()), float(wl.max())), se)
 
 
+def direction_bins(dirn, n_bins: int = 5) -> np.ndarray:
+    """Direction bin edges (deg, nautical from) that split the storms into ``n_bins`` groups
+    of about equal size, for :func:`select_storms`.
+
+    The directions are unwrapped at the largest empty arc of the circle first, so a storm
+    climate that straddles north (e.g. 330-30 deg) gets contiguous bins. Edges increase from
+    the first to the last and may go past 360 (they are compared on the same unwrapped axis).
+    """
+    d = np.sort(np.asarray(dirn, float)[np.isfinite(dirn)] % 360.0)
+    if d.size == 0:
+        raise ValueError("no storm directions")
+    if d.size == 1 or np.ptp(d) == 0:
+        return np.array([d[0] - 0.5, d[0] + 0.5])
+    gaps = np.diff(np.concatenate([d, [d[0] + 360.0]]))
+    k = int(np.argmax(gaps))                      # largest empty arc runs from d[k] to d[k+1]
+    start = d[(k + 1) % d.size]
+    u = np.sort((d - start) % 360.0 + start)
+    edges = np.quantile(u, np.linspace(0, 1, max(1, int(n_bins)) + 1))
+    edges[0] -= 0.5; edges[-1] += 0.5             # keep the extreme storms inside
+    return np.unique(np.round(edges, 1))
+
+
 def select_storms(hs, tp, dirn, n_top: int = 30, n_dir: int = 8, n_mid: int = 4,
-                  dir_bins=(150, 195, 215, 235, 255, 300)):
+                  dir_bins=None, n_bins: int = 5):
     """Indices (into the storm list) of the storms to run in SWAN.
 
     ``n_top`` largest storms by offshore Hs; then up to ``n_dir`` more, the largest storm
     of each direction bin not yet represented twice; then ``n_mid`` moderate storms
     (around the median storm) spread over direction, so the fit also sees smaller seas.
+
+    ``dir_bins``: increasing bin edges in degrees (nautical, from). None (default) takes
+    ``n_bins`` bins of about equal storm count from this site's own storm directions
+    (:func:`direction_bins`). Edges may pass 360 for a sector that straddles north.
     """
     hs, tp, d = (np.asarray(v, float) for v in (hs, tp, dirn))
+    edges = direction_bins(d, n_bins) if dir_bins is None else np.asarray(dir_bins, float)
+    if edges.size < 2 or np.any(np.diff(edges) <= 0):
+        raise ValueError(f"dir_bins must be at least two increasing edges, got {list(edges)}")
+    du = (d - edges[0]) % 360.0 + edges[0]       # same unwrapped axis as the edges
     order = np.argsort(hs)[::-1]
     chosen = list(order[:n_top])
-    edges = np.asarray(dir_bins, float)
     for _ in range(2):
         for lo, hi in zip(edges[:-1], edges[1:]):
             if len(chosen) >= n_top + n_dir:
                 break
-            inbin = [i for i in order if lo <= d[i] < hi]
-            have = [i for i in chosen if lo <= d[i] < hi]
+            inbin = [i for i in order if lo <= du[i] < hi]
+            have = [i for i in chosen if lo <= du[i] < hi]
             if len(have) < 2:
                 extra = [i for i in inbin if i not in chosen]
                 if extra:
@@ -130,7 +159,7 @@ def select_storms(hs, tp, dirn, n_top: int = 30, n_dir: int = 8, n_mid: int = 4,
     rest = [i for i in order if i not in chosen]
     if rest and n_mid:
         mid = sorted(rest, key=lambda i: abs(hs[i] - np.median(hs)))[:max(4 * n_mid, n_mid)]
-        mid = sorted(mid, key=lambda i: d[i])
+        mid = sorted(mid, key=lambda i: du[i])
         step = max(1, len(mid) // n_mid)
         chosen += mid[::step][:n_mid]
     return np.array(sorted(set(int(i) for i in chosen)))

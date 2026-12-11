@@ -101,7 +101,14 @@ def offshore(a):
     sd = np.load(side)
     tp, dr = sd["tp"][:, 0, 0].astype(float), sd["dir"][:, 0, 0].astype(float)
     wind = np.hypot(sd["u10"][:, 0, 0], sd["v10"][:, 0, 0]).astype(float)
-    sel = TR.select_storms(hs[pk], tp, dr, a.n_top, a.n_dir, a.n_mid)
+    if a.dir_bins:
+        bins = np.array([float(v) for v in a.dir_bins.replace(",", " ").split()])
+        bins_src = "given (--dir-bins)"
+    else:
+        bins = TR.direction_bins(dr, a.n_bins)
+        bins_src = f"{a.n_bins} bins of about equal storm count from this record"
+    sel = TR.select_storms(hs[pk], tp, dr, a.n_top, a.n_dir, a.n_mid, dir_bins=bins)
+    print(f"direction bins {', '.join(f'{v % 360:g}' for v in bins)} deg ({bins_src})")
     tmpl = yaml.safe_load(open(a.template))
     tmpl_dir = Path(a.template).resolve().parent
     a.bbox, a.gmrt = template_bbox_gmrt(tmpl, a.bbox, a.gmrt)
@@ -141,12 +148,12 @@ def offshore(a):
     from swanagent.standards import standards_meta
     meta = {"era5_cell": {"lat": clat, "lon": clon}, "record": [str(t[0]), str(t[-1])],
             "years": EV.record_years(t, hs), "base_threshold": base, "min_gap_h": a.gap,
-            "storms": len(pk), "selected": len(sel), "window_h": [BEFORE_H, AFTER_H],
+            "storms": len(pk), "selected": len(sel), "dir_bins": [float(v) for v in bins], "dir_bins_source": bins_src, "window_h": [BEFORE_H, AFTER_H],
             "offshore": {k: res[k].to_dict() for k in ("gev", "gpd")}, "stability": res["stability"],
             "standards_meta": standards_meta(
                 workflow="offshore_extremes",
-                standards=["ISO 19901-1 Cl. 5.5-5.7 & 8", "DNV-RP-C205 Sec. 3.5 & 3.7",
-                           "BS 6349-1-1 Cl. 10", "USACE EM 1110-2-1100 Part II Ch. II-8"],
+                standards=["ISO 19901-1:2015 Cl. 5.5-5.7 & 8", "DNV-RP-C205 Sec. 3.6-3.7",
+                           "BS 6349-1-1:2013 Cl. 10", "USACE EM 1110-2-1100 Part II Ch. II-8"],
                 not_assessed=["environmental_contours", "directional_sector_extremes", "climate_trend"],
                 caveats=["ERA5 assumed unbiased offshore; return periods > 2-3x record length are extrapolation"],
             )}
@@ -323,9 +330,9 @@ def nearshore(a):
                                                  "storm_peaks_swan": sim,
                                                  "standards_meta": standards_meta(
                                                      workflow="nearshore_design_waves",
-                                                     standards=["ISO 19901-1 Cl. 5.7 & 8", "DNV-RP-C205 Sec. 3.4-3.7",
-                                                                "BS 6349-1-1 Cl. 10", "SE Dirjen SDA 11/SE/D/2021"],
-                                                     datum="GTSM MSL 1986-2005" if has_wl else "bathymetry MSL",
+                                                     standards=["ISO 19901-1:2015 Cl. 5.7 & 8", "DNV-RP-C205 Sec. 3.4-3.7",
+                                                                "BS 6349-1-1:2013 Cl. 10", "SE Dirjen SDA 11/SE/D/2021"],
+                                                     datum="as water_levels.json (GTSM MSL 1986-2005 when a GTSM station was used)" if has_wl else "bathymetry MSL",
                                                      not_assessed=design_not_assessed,
                                                      caveats=["Regression transfer with noisy-replicate scatter; climate stationarity assumed"],
                                                  )}, indent=1, default=float))
@@ -434,7 +441,7 @@ def water_levels(a):
          "requests": srcs,
          "standards_meta": standards_meta(
              workflow="water_levels",
-             standards=["ISO 19901-1 Cl. 6", "DNV-RP-C205 Sec. 4.2", "BS 6349-1-1 Cl. 8",
+             standards=["ISO 19901-1:2015 Cl. 6", "DNV-RP-C205 Sec. 4.2", "BS 6349-1-1:2013 Cl. 8",
                         "USACE EM 1110-2-1100 Part II Ch. II-5", "SE Dirjen SDA 11/SE/D/2021"],
              datum="GTSM MSL 1986-2005" if sl.station else "STOFS MSL",
              not_assessed=["in_situ_tide_gauge", "wave_setup", "harbour_seiche", "sea_level_rise"],
@@ -513,6 +520,10 @@ def main(argv=None):
     p.add_argument("--gap", type=float, default=48.0, help="hours between independent storms")
     p.add_argument("--n-top", type=int, default=30); p.add_argument("--n-dir", type=int, default=8)
     p.add_argument("--n-mid", type=int, default=4); p.add_argument("--boot", type=int, default=1000)
+    p.add_argument("--n-bins", type=int, default=5, help="direction bins for the storm selection, taken from "
+                   "this record's storm directions (equal storm count per bin)")
+    p.add_argument("--dir-bins", default=None, help="explicit direction bin edges in deg, e.g. "
+                   "'150,195,215,235,255,300' (the Pelabuhan Ratu bins used before 2026-12-11); edges may pass 360")
     p = sub.add_parser("nearshore")
     p.add_argument("runs"); p.add_argument("-o", "--out", required=True)
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)

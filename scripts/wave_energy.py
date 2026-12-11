@@ -218,7 +218,7 @@ def maps(a):
         na.append("local_wind")
     summary["standards_meta"] = standards_meta(
         workflow="wave_energy_nearshore",
-        standards=["IEC TS 62600-101 Cl. 5, 7, 8, 10"],
+        standards=["IEC TS 62600-101 Cl. 5, 7.4, 9, 10"],
         datum="bathymetry MSL",
         iec_class="Class 1 (Reconnaissance)",
         not_assessed=na,

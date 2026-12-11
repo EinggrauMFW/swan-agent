@@ -256,6 +256,33 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Regenerated `docs/examples/pelabuhanratu/report.md` and `report.pdf` in the 13-section
     format.
 
+- **2026-12-11 (Claude, review fixes to standards_meta)**: IEC clauses in `standards_meta`
+  corrected (energy: Cl. 5, 9, 10; maps: Cl. 5, 7.4, 9, 10; Cl. 8 is MCP); DNV extremes Sec.
+  3.6-3.7; ISO/BS editions named (2015/2013); `energy.analyse(iec_class=...)` so the class is not
+  always Class 1; design.json datum points to water_levels.json; `standards-checklist.md` clause
+  lists match `docs/report_template.md`. Merged main (per-site storm direction bins) in.
+
+- **2026-12-11 (Claude, review fixes to the formal report template)**: corrected citations in
+  `docs/report_template.md` after checking public tables of contents: IEC TS 62600-101 Cl. 8 is
+  Measure-Correlate-Predict, Cl. 9 is Data analysis (J, spectral width, J_theta), AEP is Annex A
+  (2024); DNV-RP-C205 Sec. 3 titles; EurOtop Ch. 3-4 titles; SNI 7963 is 2014; ISO 19901-1:2015
+  and BS 6349-1-1:2013 are replaced (2026 and 2025 editions). Kamphuis cited as Kamphuis (1991)
+  with 2.27, not Mil-Homens (see `docs/methods.md`); example Table 10.1 Kamphuis values scaled
+  by 2.27/2.33. `render_report.py --check` now separates whole-section from partial
+  `Not assessed`. The template points to `docs/methods.md` and lists its heuristics.
+
+- **2026-12-11 (Claude, methods document)**: new `docs/methods.md`, the method of every
+  workflow as coded (equations, defaults, guards) with primary references and DOIs, and
+  where the code departs from the papers. Keep `docs/methods.md` in step when a method
+  changes.
+
+- **2026-12-11 (Claude, Kamphuis + storm direction bins)**: `sediment.K_KAMPHUIS` 2.33 ->
+  2.27 (Kamphuis 1991; the old docstring wrongly called it the Mil-Homens 2013 form), so
+  Kamphuis rates drop 2.6 %; the Pelabuhan Ratu example report was not re-run.
+  `transfer.select_storms` no longer defaults to the Pelabuhan Ratu direction bins: new
+  `transfer.direction_bins` takes equal-count bins from the site's own storms (works across
+  north); `design_waves.py offshore --n-bins N` or `--dir-bins 150,195,...` to override.
+
 - **2026-12-10 (Claude, coastal impact)**: new `swanagent.sediment` (shore stations from the
   0 m contour with seaward normals and a minimum offshore distance of two grid cells,
   linear shoaling + Snell refraction to breaking, CERC and Kamphuis, annual net/gross,

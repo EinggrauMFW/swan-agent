@@ -19,6 +19,8 @@ the section in place and mark it `Not assessed`.
 - **Fill-in-the-blanks skeleton:** [report-template.md](./references/report-template.md)
 - **Standards & `standards_meta` checklist:** [standards-checklist.md](./references/standards-checklist.md)
 - **Standards specification & output mapping (in repo):** `docs/report_template.md`
+- **Methods and references (in repo):** `docs/methods.md` (equations, coefficients, checked
+  references with DOIs, open heuristics to list under Limitations)
 - **Worked example (in repo):** `docs/examples/pelabuhanratu/report.md` and `docs/examples/pelabuhanratu/report.pdf`
 - **Renderer & validator:** `python scripts/render_report.py REPORT.md -o OUTDIR`
   (supports `--check`, `--strict`, `--fill-missing`, `--scaffold`, `--no-toc`, `--no-pdf`;
@@ -56,6 +58,9 @@ Every report MUST contain all 13 level-2 headings in this exact order:
 - See `docs/report_template.md` for clause citations from IEC TS 62600-101, ISO 19901-1,
   DNV-RP-C205, BS 6349-1-1, USACE EM 1110-2-1100, EurOtop (2018), and Indonesian PUPR/SNI
   coastal guidelines.
+- Cite methods and literature from `docs/methods.md`, not from older topic docs. Several
+  standards cited there have newer editions (ISO 19901-1:2026, BS 6349-1-1:2025): say which
+  edition the report follows.
 
 ## 2. Collect the Sources
 
