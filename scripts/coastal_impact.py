@@ -289,7 +289,7 @@ def longshore(a):
     berm = SD.GUESS["berm_height"] if a.berm is None else a.berm
     res = {"site": meta.get("site"), "record": meta.get("record"), "states_run": len(ok_states), "states": ns,
            "inputs": {"d50_mm": d50, "beach_slope": slope, "berm_height_m": berm, "gamma_b": SD.GAMMA_B,
-                      "K_cerc": SD.K_CERC, "porosity": SD.POROSITY, "rho_s": SD.RHO_S},
+                      "K_cerc": SD.K_CERC, "K_kamphuis": SD.K_KAMPHUIS, "porosity": SD.POROSITY, "rho_s": SD.RHO_S},
            "guessed": [k for k, v in guessed.items() if v], "stations": []}
     q_c = np.zeros(nst); q_k = np.zeros(nst); dcs = np.zeros(nst)
     monthly = np.zeros((nst, 12))
@@ -362,8 +362,8 @@ def _longshore_md(res, a) -> str:
          f"{res['states_run']} of {res['states']} SWAN sea states; record {res['record'][0][:10]} to "
          f"{res['record'][1][:10]}. Potential transport (unlimited sand). + = towards higher station numbers.", "",
          f"Inputs: D50 {inp['d50_mm']} mm{tag('d50_mm')}, beach slope 1:{1 / inp['beach_slope']:.0f}{tag('beach_slope')}, "
-         f"berm height {inp['berm_height_m']} m{tag('berm_height')}, breaker index {inp['gamma_b']}, CERC K {inp['K_cerc']}, "
-         f"porosity {inp['porosity']}.", "",
+         f"berm height {inp['berm_height_m']} m{tag('berm_height')}, breaker index {inp['gamma_b']}, "
+         f"CERC K {inp['K_cerc']}, Kamphuis K {inp['K_kamphuis']}, porosity {inp['porosity']}.", "",
          "| station | normal (deg) | depth (m) | mean Hs (m) | Dc (m) | CERC net | CERC gross | Kamphuis net | Kamphuis gross | Kamphuis +/- | year-to-year sd |",
          "|---|---|---|---|---|---|---|---|---|---|---|"]
     for s in res["stations"]:

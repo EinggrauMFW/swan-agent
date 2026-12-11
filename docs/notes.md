@@ -96,6 +96,16 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Updated `docs/kb/coastal-impact.md`, `docs/kb/references.bib` (`goda2000random`),
     `docs/kb/sites/pelabuhanratu.md`, `docs/report_template.md`, `standards-checklist.md`,
     `swan-coastal-impact/SKILL.md`, and `tests/test_coastal_impact.py`.
+- **2026-12-11 (Antigravity, Pelabuhan Ratu longshore re-run with `K = 2.27`)**:
+  - Re-ran all 77 coastal sea states and `scripts/coastal_impact.py longshore` for Pelabuhan
+    Ratu with `K_KAMPHUIS = 2.27` (46 stations `S001..S046` on GMRT v4.5.1, 1979–2025 3-hourly
+    ERA5 reconstructed at `7.50S, 106.25E` from CDS `reanalysis-era5-single-levels-timeseries`).
+  - Regenerated `docs/examples/pelabuhanratu/figures/fig7_longshore.png`, updated Table 10.1
+    and Section 10.1 in `docs/examples/pelabuhanratu/report.md`, removed the old 2.33/unscaled-figure
+    note, updated `docs/kb/coastal-impact.md` and `docs/kb/sites/pelabuhanratu.md`, and
+    re-rendered `report.pdf`.
+  - Added `K_kamphuis` to `longshore.json` `inputs` and `longshore.md` summary in
+    `scripts/coastal_impact.py`.
 - **2026-12-11 (Claude, review of the knowledge base, PR 47)**: all 11 acceptance criteria
   hold; DOIs and ✓/○ marks match the old `methods.md`. Fixes: `validation.md` called
   `IWIND 3` "Wu drag" (it is Snyder/Komen wind input); restored facts dropped in the move
