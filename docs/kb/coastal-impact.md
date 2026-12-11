@@ -6,7 +6,7 @@ modules: [src/swanagent/sediment.py, src/swanagent/overtopping.py]
 scripts: [scripts/coastal_impact.py]
 tests: [tests/test_coastal_impact.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures]
-verified: 2026-12-11 d5311d4
+verified: 2026-12-12 cbbc521
 ---
 
 # Coastal impact (longshore transport, shoreline change, run-up and overtopping)
@@ -70,15 +70,15 @@ where $H_e$ is the $H_s$ exceeded 12 hours/year and $T_e$ is the median period o
 
 ### 4. Structure run-up and overtopping (`src/swanagent/overtopping.py`)
 
-Follows EurOtop (2018) [@eurotop2018] with $L_{m-1,0} = g T_{m-1,0}^2 / (2\pi)$, $\xi_{m-1,0} = \tan\alpha / \sqrt{H_{m0}/L_{m-1,0}}$, and $T_{m-1,0} = T_p / 1.1$ (`TP_OVER_TM10`). Waves from the nearest design point (`design_waves` takes median $T_p$ and direction of the top 5 SWAN storm peaks) are shoaled normally to the toe depth $h_{\text{toe}} = \text{SWL} - z_{\text{toe}}$ and capped at `breaker * h_toe` (default $0.55\,h_{\text{toe}}$, heuristic).
+Follows EurOtop (2018) [@eurotop2018] with $L_{m-1,0} = g T_{m-1,0}^2 / (2\pi)$, $\xi_{m-1,0} = \tan\alpha / \sqrt{H_{m0}/L_{m-1,0}}$, and $T_{m-1,0} = T_p / 1.1$ (`TP_OVER_TM10`). When design waves come from a deeper SWAN point (`toe_method="goda"`, default unless `toe_method="swan"` or `at_toe=True`), `goda_hm0_toe` de-shoals $H_s$ normally (`deshoal`), applies linear shoaling to $h_{\text{toe}} = \text{SWL} - z_{\text{toe}}$, and applies Goda's (2000) [@goda2000random] surf-zone breaking limit for $h/L_0 < 0.2$ (Ch. 3, eqs. 3.30–3.34 on `foreshore_slope`, default `0.02` logged in `estimated`). Direct SWAN toe wave heights can be passed with `toe_method="swan"` / `at_toe=True`.
 
 | Type | Run-up $R_{u2\%}/H_{m0}$ | Mean overtopping $q/\sqrt{g H_{m0}^3}$ (mean / design) | EurOtop eq. |
 |---|---|---|---|
 | `slope` | $1.65\,\gamma_b\gamma_f\gamma_\beta\xi$ (design $1.75$), max $\gamma_{f,\text{surg}}\gamma_\beta(4 - 1.5/\sqrt{\gamma_b\xi})$ | $\frac{0.023}{\sqrt{\tan\alpha}}\gamma_b\xi\exp\!\left[-\left(\frac{2.7 R_c}{\xi H_{m0}\gamma_b\gamma_f\gamma_\beta\gamma_v}\right)^{1.3}\right]$, max $0.09\exp\!\left[-\left(\frac{1.5 R_c}{H_{m0}\gamma_f\gamma_\beta\gamma^*}\right)^{1.3}\right]$ (design 0.026/2.5 and 0.1035/1.35) | 5.1–5.2, 5.10–5.13 |
 | `rubble_mound` | same as `slope` | $0.09\exp\!\left[-\left(\frac{1.5 R_c}{H_{m0}\gamma_f\gamma_\beta}\right)^{1.3}\right] C_r$ (design 0.1035/1.35), $C_r = \min(1,\,3.06\,e^{-1.5 G_c/H_{m0}})$ | 6.5, 6.8 |
-| `vertical` | $1.8$ (rough proxy, not EurOtop) | $0.047\exp\!\left[-\left(\frac{2.35 R_c}{H_{m0}}\right)^{1.3}\right]$ (mean only) | 7.1 |
+| `vertical` | `-` (`None`; Ch. 7 defines no $R_{u2\%}$) | `q_vertical_eurotop`: no-foreshore plain (eq. 7.1/7.2) or steep battered wall (eq. 5.18/5.19); influencing-foreshore mound test $d/h \ge 0.6$ (eq. 7.3/7.12), impulsive discriminators eq. 7.4 and eq. 7.13, non-impulsive (eq. 7.5/7.6, oblique eqs. 7.16–7.17), impulsive low/high freeboard (eqs. 7.7–7.10), battered walls (eq. 7.11), composite mound boost (eqs. 7.14–7.15), oblique impulsive (eqs. 7.18–7.20) | 7.1–7.20, 5.18–5.19 |
 
-Obliquity: $\gamma_\beta = 1 - 0.0063|\beta|$ for rubble mounds (eq. 6.9), $1 - 0.0033|\beta|$ for slopes (eq. 5.29), $|\beta|$ capped at 80° (0 if $|\beta| \ge 90°$). Surging roughness: $\gamma_{f,\text{surg}} = \min(1, \gamma_f + (\xi - 1.8)(1 - \gamma_f)/8.2)$ for $\xi > 1.8$. **Departures:** `runup(..., approach="design")` raises the breaking coefficient from 1.65 to 1.75 but keeps the mean-value surging cap $(4 - 1.5/\sqrt{\gamma_b\xi})$; vertical-wall run-up uses $1.8 H_{m0}$ and has no design-approach discharge; `to_toe` uses a $0.55\,h_{\text{toe}}$ depth cap instead of EurOtop shallow-foreshore guidance. `crest_sensitivity` evaluates design $q$ across $\pm 1.5$ m (13 points) at the largest return period and highest water level. Tolerable limits (`LIMITS`, `people_limit`, `cars_limit`) follow EurOtop Tables 3.1–3.4.
+Obliquity: $\gamma_\beta = 1 - 0.0063|\beta|$ for rubble mounds (eq. 6.9), $1 - 0.0033|\beta|$ for slopes (eq. 5.29), $|\beta|$ capped at 80° (0 if $|\beta| \ge 90°$); vertical non-impulsive uses eq. 7.17 ($\max(0.72,\,1 - 0.0062|\beta|)$) and vertical impulsive uses eqs. 7.18–7.20. Surging roughness: $\gamma_{f,\text{surg}} = \min(1, \gamma_f + (\xi - 1.8)(1 - \gamma_f)/8.2)$ for $\xi > 1.8$. `required_crest` solves by bisection for the minimum crest meeting each tolerable limit (`required_crest_m` in `checks`). Pass `legacy=True` (`--legacy` CLI) to reproduce the earlier $0.55\,h_{\text{toe}}$ cap, $1.8 H_{m0}$ vertical run-up proxy, and eq. 7.1-only mean vertical discharge. **Remaining departure:** `runup(..., approach="design")` keeps the mean-value surging cap $(4 - 1.5/\sqrt{\gamma_b\xi})$. `crest_sensitivity` evaluates design $q$ across $\pm 1.5$ m (13 points) at the largest return period and highest water level. Tolerable limits (`LIMITS`, `people_limit`, `cars_limit`) follow EurOtop Tables 3.1–3.4.
 
 ### 5. Beach run-up (Stockdon 2006 / Sallenger 2000)
 
@@ -104,7 +104,8 @@ Total water level $\text{TWL} = \text{SWL} + R_2$ is classified into `swash`, `c
 | Station reference depth / min distance | 10 m / 2 grid cells (CLI) | - | this project | heuristic |
 | Shoreline-change turn-angle cutoff (deg) | 30.0 | - | this project | heuristic |
 | EurOtop $T_p / T_{m-1,0}$ ratio | 1.1 | `swanagent.overtopping.TP_OVER_TM10` | `eurotop2018` | published |
-| Toe wave-height depth cap $H_{m0}/h_{\text{toe}}$ | 0.55 | - | this project | heuristic |
+| Default foreshore slope for Goda (2000) toe breaking | 0.02 | - | this project (`goda2000random`) | guess |
+| Legacy toe wave-height depth cap (`--legacy`) $H_{m0}/h_{\text{toe}}$ | 0.55 | - | this project | heuristic |
 | Roughness $\gamma_f$: rock 2-layer permeable | 0.40 | `swanagent.overtopping.GAMMA_F['rock_2_layers_permeable']` | `eurotop2018` | published |
 | Roughness $\gamma_f$: Accropode | 0.46 | `swanagent.overtopping.GAMMA_F['accropode']` | `eurotop2018` | published |
 | Roughness $\gamma_f$: Xbloc | 0.45 | `swanagent.overtopping.GAMMA_F['xbloc']` | `eurotop2018` | published |
@@ -121,11 +122,11 @@ None known. All inputs come from upstream workflows ([`wave-energy`](wave-energy
 
 ## Checks and validation
 
-Verified offline by `tests/test_coastal_impact.py` (12 tests, last verified 2026-12-11):
+Verified offline by `tests/test_coastal_impact.py` (14 tests, last verified 2026-12-12):
 
 - Breaking transformation checked against Komar and Gaughan (1972) within 15%, Snell invariant $\sin\alpha/c$ conservation, and zero transport for offshore-going waves.
 - Hand-checked CERC and Kamphuis ($C = 2.27$) formulas, sign convention (`station_sign`), annual/monthly aggregation, Hallermeier closure depth, and one-line shoreline change / hotspot ranking.
-- Hand-checked EurOtop 2018 rubble-mound, smooth-slope, vertical-wall, run-up, obliquity, and `people_limit` formulas, Stockdon 2006 (reflective and dissipative branches), and end-to-end `coastal_impact.py overtopping` CLI on `examples/pelabuhanratu_structures.yaml`.
+- Hand-checked EurOtop 2018 rubble-mound, smooth-slope, full Ch. 7 vertical/steep/composite-wall (eqs. 7.1–7.20 + eqs. 5.18–5.19), run-up, obliquity, `required_crest` bisection, `people_limit` formulas, Goda (2000) eqs. 3.30–3.34 breaking, `--legacy` comparison flag, Stockdon 2006 (reflective and dissipative branches), and end-to-end `coastal_impact.py overtopping` CLI on `examples/pelabuhanratu_structures.yaml`.
 
 No field calibration against measured dredging volumes, shoreline surveys, or physical-model overtopping tests has been run yet.
 
@@ -135,7 +136,7 @@ No field calibration against measured dredging volumes, shoreline surveys, or ph
 - **Sea-state and nearshore simplifications:** inherits stationary, windless, unimodal sea states from [`wave-energy`](wave-energy.md) with no tide or SWAN wave-driven currents; inshore of the 10 m station, refraction assumes straight parallel contours.
 - **Instantaneous one-line rate only:** no time-stepped shoreline evolution, cross-shore storm erosion, river sediment supply, subsidence, or sea-level rise. Pooled multi-year quantile for $H_e$ differs slightly from Hallermeier's annual-record mean.
 - **Guessed inputs:** `d50_mm = 0.3`, `beach_slope = 0.05`, `berm_height = 2.0`, and typically structure crest/toe/slope/armour geometry and beach foreshore/dune levels are guesses unless surveyed; every output lists them under `guessed` / `estimated`.
-- **EurOtop heuristics and gaps:** `to_toe` $0.55\,h_{\text{toe}}$ depth cap is a heuristic (not EurOtop shallow-foreshore guidance); vertical-wall run-up ($1.8 H_{m0}$) is a proxy and vertical-wall overtopping has mean approach only; `runup(..., approach="design")` keeps the mean surging cap; EurOtop discharges scatter by a factor of 2–3 around the mean.
+- **EurOtop approximations and gaps:** when transforming waves from a deeper SWAN point (`toe_method="goda"`), Goda (2000) assumes straight parallel foreshore contours (`foreshore_slope`, default `0.02` if unsurveyed) and normal incidence; `runup(..., approach="design")` keeps the mean surging cap; EurOtop Ch. 7 defines no $R_{u2\%}$ run-up formula for vertical walls (`ru2` is `None`); EurOtop discharges scatter by a factor of 2–3 around the mean. The older $0.55\,h_{\text{toe}}$ cap and $1.8 H_{m0}$ vertical run-up proxy remain only behind `--legacy` for comparison.
 - **Not implemented:** armour-unit stability (Hudson / Van der Meer), cross-shore storm erosion, time-stepped shoreline evolution, and Sallenger inundation separation.
 
 ## Lessons from sites
@@ -149,11 +150,13 @@ No field calibration against measured dredging volumes, shoreline surveys, or ph
 - `2026-12-10 (Claude)`: reuse the `wave-energy` representative sea states (with shore stations appended) to drive longshore transport instead of running a separate multi-decade SWAN batch.
 - `2026-12-10 (Claude)`: report both CERC and Kamphuis rates, and explicitly tag every guessed sediment/beach/structure input in all JSON and Markdown outputs.
 - `2026-12-11 (Claude)`: fixed `K_KAMPHUIS` from `2.33` to `2.27` (Kamphuis 1991 simplified immersed-mass coefficient, as in Bosboom & Stive sec. 8.2.3 and Mil-Homens 2016 eq. 2.8) and corrected the docstring that previously misattributed it to Mil-Homens et al. (2013). Pre-fix Kamphuis rates were 2.6% high.
+- `2026-12-12 (Antigravity, PR 48)`: replaced the $0.55\,h_{\text{toe}}$ toe cap with Goda (2000) eqs. 3.30–3.34 (`goda_hm0_toe` default unless `toe_method="swan"` / `at_toe=True`), replaced the $1.8 H_{m0}$ vertical run-up proxy (`ru2 = None`) and eq. 7.1-only vertical overtopping with EurOtop (2018) Ch. 7 (`q_vertical_eurotop`, eqs. 7.1–7.20 + eqs. 5.18–5.19), and added `required_crest` bisection; legacy heuristics kept behind `legacy=True` / `--legacy`.
 
 ## References
 
 - [@bosboom_stive]
 - [@eurotop2018]
+- [@goda2000random]
 - [@hallermeier1981profile]
 - [@iects62600_101_2015]
 - [@kamphuis1991alongshore]
