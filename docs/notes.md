@@ -247,6 +247,18 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Regenerated `docs/examples/pelabuhanratu/report.md` and `report.pdf` in the 13-section
     format.
 
+- **2026-12-11 (Claude, methods document)**: new `docs/methods.md`, the method of every
+  workflow as coded (equations, defaults, guards) with primary references and DOIs, and
+  where the code departs from the papers. Keep `docs/methods.md` in step when a method
+  changes.
+
+- **2026-12-11 (Claude, Kamphuis + storm direction bins)**: `sediment.K_KAMPHUIS` 2.33 ->
+  2.27 (Kamphuis 1991; the old docstring wrongly called it the Mil-Homens 2013 form), so
+  Kamphuis rates drop 2.6 %; the Pelabuhan Ratu example report was not re-run.
+  `transfer.select_storms` no longer defaults to the Pelabuhan Ratu direction bins: new
+  `transfer.direction_bins` takes equal-count bins from the site's own storms (works across
+  north); `design_waves.py offshore --n-bins N` or `--dir-bins 150,195,...` to override.
+
 - **2026-12-10 (Claude, coastal impact)**: new `swanagent.sediment` (shore stations from the
   0 m contour with seaward normals and a minimum offshore distance of two grid cells,
   linear shoaling + Snell refraction to breaking, CERC and Kamphuis, annual net/gross,
