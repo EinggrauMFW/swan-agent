@@ -88,27 +88,36 @@ Zanuttigh (2018), *EurOtop, Manual on wave overtopping of sea defences and relat
 structures*, 2nd ed., www.overtopping-manual.com.
 
 Waves at the toe: the return-period Hs at the nearest design point (from
-`scripts/design_waves.py`, with tide and surge), carried to the toe depth by linear
-shoaling (normal incidence) and capped at `0.55 h_toe`. `Tm-1,0 = Tp / 1.1`. Tp and
-direction default to the medians of the five largest SWAN storm peaks at that point.
+`scripts/design_waves.py`, with tide and surge). When SWAN output is taken directly at
+the toe (`toe_method: swan` or `at_toe: true`), `Hm0` is used as-is without a synthetic
+cap. When shoaling from a deeper design point (`depth > h_toe`, default `toe_method: goda`),
+`goda_hm0_toe` applies Goda (2000, Ch. 3, eqs. 3.30-3.34) over `foreshore_slope` (default
+`0.02`, marked in `estimated` if defaulted). Pass `--legacy` to restore the old `0.55 h_toe`
+cap, `1.8 Hm0` vertical run-up proxy, and Eq. 7.1-only vertical overtopping. `Tm-1,0 = Tp / 1.1`.
+Tp and direction default to the medians of the five largest SWAN storm peaks at that point.
 
 | Structure | Run-up | Mean overtopping q / sqrt(g Hm0^3) |
 |---|---|---|
-| `slope` (dike, revetment, smooth or rough) | `1.65 gb gf gbeta xi`, max `gf,surging gbeta (4 - 1.5/sqrt(gb xi))` (eq. 5.1-5.2; design 1.75) | `0.023/sqrt(tan a) gb xi exp(-(2.7 Rc/(xi Hm0 gb gf gbeta gv))^1.3)`, max `0.09 exp(-(1.5 Rc/(Hm0 gf gbeta g*))^1.3)` (eq. 5.10-5.11); design 0.026 / 2.5 and 0.1035 / 1.35 |
+| `slope` (dike, revetment, smooth or rough) | `1.65 gb gf gbeta xi`, max `gf,surging gbeta (4 - 1.5/sqrt(gb xi))` (eq. 5.1-5.2; design 1.75) | `0.023/sqrt(tan a) gb xi exp(-(2.7 Rc/(xi Hm0 gb gf gbeta gv))^1.3)`, max `0.09 exp(-(1.5 Rc/(Hm0 gf gbeta g*))^1.3)` (eq. 5.10-5.13); design 0.026 / 2.5 and 0.1035 / 1.35 |
 | `rubble_mound` (armoured breakwater, 1:1.33-1:2) | as slopes, with `gf` of the armour | `0.09 exp(-(1.5 Rc/(Hm0 gf gbeta))^1.3)` x `Cr = min(1, 3.06 exp(-1.5 Gc/Hm0))` (eq. 6.5, 6.8); design 0.1035 / 1.35 |
-| `vertical` (no influencing foreshore) | 1.8 Hm0 | `0.047 exp(-(2.35 Rc/Hm0)^1.3)` (eq. 7.1, mean only) |
+| `vertical` (plain, battered, or composite wall) | none (`-`, Ch. 7 defines no `Ru2%` for vertical walls) | Ch. 7 decision chart (Fig. 7.2): no foreshore eqs. 7.1/7.2 (battered eq. 5.18); influencing foreshore non-impulsive eqs. 7.5/7.6 (`h^2/(Hm0 Lm-1,0) > 0.23`, eq. 7.4); impulsive low freeboard eqs. 7.7/7.9, high freeboard eqs. 7.8/7.10; composite mound (`d/h < 0.6`, eqs. 7.3/7.12-7.13) eqs. 7.14-7.15 (+1-sigma design); battered 10:1 (x1.3) / 5:1 (x1.9) eq. 7.11 |
 
 `gbeta = 1 - 0.0063 |beta|` for rubble mounds (eq. 6.9) and `1 - 0.0033 |beta|` for slopes
 (eq. 5.29), with `beta` the angle between the wave direction and the structure's seaward
-normal (`faces`), capped at 80 deg. Roughness `gamma_f` from EurOtop table 6.2
-(`overtopping.GAMMA_F`; rock 2 layers permeable core 0.40, Accropode 0.46, Xbloc 0.45,
-tetrapods 0.38, smooth 1.0).
+normal (`faces`), capped at 80 deg. For vertical walls (Ch. 7.3.5), non-impulsive obliquity
+uses `gamma_beta = max(0.72, 1 - 0.0062 |beta|)` (eqs. 7.16-7.17) and impulsive obliquity
+uses `k_beta` from eqs. 7.18-7.19 (mean) and eq. 7.20 (design). Roughness `gamma_f` from
+EurOtop table 6.2 (`overtopping.GAMMA_F`; rock 2 layers permeable core 0.40, Accropode 0.46,
+Xbloc 0.45, tetrapods 0.38, smooth 1.0). Vertical walls also accept `foreshore: true|false`,
+`mound_crest` / `mound_depth`, and `batter` (`"10:1"`, `"5:1"`, or `cot(alpha)`).
 
 The **design/assessment approach** (mean plus about one standard deviation) is compared
 with the tolerable limits (EurOtop 2018 tables 3.1-3.4, `overtopping.LIMITS`): rubble mound
 breakwater without damage 1 l/s/m; small boats 5-10 m behind 1 l/s/m; people on the crest
 10-20 l/s/m at Hm0 1 m, 1 at 2 m, 0.3 at 3 m (interpolated); cars 75 / 10-20 / 5. EurOtop q
-scatters by a factor 2-3 around the mean value.
+scatters by a factor 2-3 around the mean value. For each limit, `required_crest` solves by
+bisection for the minimum crest level `required_crest_m` where the design discharge meets
+the limit.
 
 Every structure also gets a **crest sensitivity**: q (design approach) for the largest return
 period at the highest water level, for crest levels +-1.5 m around the one given, since the

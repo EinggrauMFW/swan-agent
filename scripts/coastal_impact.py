@@ -480,7 +480,7 @@ def overtopping(a):
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     cfg = yaml.safe_load(open(a.config))
     base = Path(a.config).resolve().parent
-    res = OT.assess_config(cfg, base)
+    res = OT.assess_config(cfg, base, legacy=a.legacy)
     (out / "overtopping.json").write_text(json.dumps(res, indent=1, default=float))
     md = OT.to_markdown(res)
     (out / "overtopping.md").write_text(md)
@@ -530,6 +530,8 @@ def main(argv=None):
     lo.add_argument("-o", "--out", required=True)
     ov = sub.add_parser("overtopping", help="EurOtop run-up and overtopping, Stockdon beach run-up")
     ov.add_argument("config", help="structures YAML (see examples/pelabuhanratu_structures.yaml)")
+    ov.add_argument("--legacy", action="store_true",
+                    help="use legacy 0.55*h toe cap, 1.8*Hm0 vertical run-up, and Eq. 7.1-only vertical overtopping")
     ov.add_argument("--no-plot", action="store_true")
     ov.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)

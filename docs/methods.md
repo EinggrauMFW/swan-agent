@@ -577,34 +577,66 @@ Departures:
 ### 8.4 Overtopping and run-up at structures (EurOtop 2018)
 
 Code: `src/swanagent/overtopping.py`. Reference: EurOtop (2018), *Manual on wave overtopping of
-sea defences and related structures*, 2nd ed. (Van der Meer et al.). Inputs at the toe: $H_{m0}$,
-$T_{m-1,0}$, freeboard $R_c$, slope $\tan\alpha$, with
-$\xi_{m-1,0} = \tan\alpha/\sqrt{H_{m0}/L_{m-1,0}}$ and $L_{m-1,0} = gT_{m-1,0}^2/2\pi$.
+sea defences and related structures*, 2nd ed. (Van der Meer et al.), verified against the
+final 2018 PDF. Inputs at the toe: $H_{m0}$, $T_{m-1,0}$, water depth $h$, freeboard $R_c$,
+slope $\tan\alpha$, with $\xi_{m-1,0} = \tan\alpha/\sqrt{H_{m0}/L_{m-1,0}}$,
+$L_{m-1,0} = gT_{m-1,0}^2/2\pi$, and $s_{m-1,0} = H_{m0}/L_{m-1,0}$.
+
+**Waves at the toe.** When SWAN output is available directly at the structure toe
+(`toe_method="swan"` / `at_toe=True`), $H_{m0}$ from SWAN is used directly without a synthetic
+cap. When shoaling from a deeper SWAN point (`depth_from > h_toe`, default `toe_method="goda"`),
+`goda_hm0_toe` applies Goda (2000, Ch. 3, eqs. 3.30–3.34) over `foreshore_slope`
+($\tan\theta$, default `0.02`, marked as guessed if defaulted): de-shoal to equivalent
+deep-water $H'_0$ (`deshoal`), compute linear shoaling $K_s H'_0$, and for $h/L_0 < 0.2$
+($L_0 = gT_p^2/2\pi$):
+
+$$H_{1/3} = \min\!\left(\beta_0 H'_0 + \beta_1 h,\ \beta_{\max} H'_0,\ K_s H'_0\right)\qquad\text{(eq. 3.31)}$$
+
+$$\beta_0 = 0.028\left(\frac{H'_0}{L_0}\right)^{-0.38}\exp(20\tan^{1.5}\theta),\quad \beta_1 = 0.52\exp(4.2\tan\theta),\quad \beta_{\max} = \max\!\left(0.92,\ 0.32\left(\frac{H'_0}{L_0}\right)^{-0.29}\exp(2.4\tan\theta)\right)\qquad\text{(eqs. 3.32–3.34)}$$
+
+`goda_hb` also provides Goda's breaker height $H_b = 0.17 L_0\{1 - \exp[-1.5\pi(h/L_0)(1 + 15\tan^{4/3}\theta)]\}$ (eq. 3.30).
 
 | quantity | formula (mean value approach) | design/assessment | EurOtop eq. |
 |---|---|---|---|
-| Run-up 2 % | $R_{u2\%}/H_{m0} = 1.65\gamma_b\gamma_f\gamma_\beta\xi$, max $1.0\gamma_{f,surging}\gamma_\beta(4 - 1.5/\sqrt{\gamma_b\xi})$ | 1.75 | 5.1–5.2 |
-| Sloping dike | $\frac{q}{\sqrt{gH_{m0}^3}} = \frac{0.023}{\sqrt{\tan\alpha}}\gamma_b\xi\exp\left[-\left(\frac{2.7R_c}{\xi H_{m0}\gamma_b\gamma_f\gamma_\beta\gamma_v}\right)^{1.3}\right]$, max $0.09\exp\left[-\left(\frac{1.5R_c}{H_{m0}\gamma_f\gamma_\beta\gamma^*}\right)^{1.3}\right]$ | 0.026 / 2.5 and 0.1035 / 1.35 | 5.10–5.11 |
+| Run-up 2 % (slopes) | $R_{u2\%}/H_{m0} = 1.65\gamma_b\gamma_f\gamma_\beta\xi$, max $1.0\gamma_{f,surging}\gamma_\beta(4 - 1.5/\sqrt{\gamma_b\xi})$ | 1.75 | 5.1–5.2 |
+| Sloping dike | $\frac{q}{\sqrt{gH_{m0}^3}} = \frac{0.023}{\sqrt{\tan\alpha}}\gamma_b\xi\exp\left[-\left(\frac{2.7R_c}{\xi H_{m0}\gamma_b\gamma_f\gamma_\beta\gamma_v}\right)^{1.3}\right]$, max $0.09\exp\left[-\left(\frac{1.5R_c}{H_{m0}\gamma_f\gamma_\beta\gamma^*}\right)^{1.3}\right]$ | 0.026 / 2.5 and 0.1035 / 1.35 | 5.10–5.13 |
 | Rubble mound | $\frac{q}{\sqrt{gH_{m0}^3}} = 0.09\exp\left[-\left(\frac{1.5R_c}{H_{m0}\gamma_f\gamma_\beta}\right)^{1.3}\right]\cdot C_r$, $C_r = \min(1,\ 3.06e^{-1.5G_c/H_{m0}})$ | 0.1035 / 1.35 | 6.5, 6.8 |
-| Vertical wall, no foreshore | $\frac{q}{\sqrt{gH_{m0}^3}} = 0.047\exp\left[-\left(\frac{2.35R_c}{H_{m0}}\right)^{1.3}\right]$ | (mean only) | 7.1 |
+| Vertical wall, no foreshore | $\frac{q}{\sqrt{gH_{m0}^3}} = 0.047\exp\left[-\left(\frac{2.35R_c}{\gamma_\beta H_{m0}}\right)^{1.3}\right]$ (battered: eq. 5.18) | $0.054$ / $2.12$ (battered: $1.15a$, $0.90b$) | 7.1, 7.2 (5.18) |
+| Vertical wall, foreshore, non-impulsive ($h^2/(H_{m0}L_{m-1,0}) > 0.23$, eq. 7.4) | $\frac{q}{\sqrt{gH_{m0}^3}} = 0.05\exp\left(-2.78\frac{R_c}{\gamma_\beta H_{m0}}\right)$ | $0.062$ / $2.61$ | 7.5, 7.6, 7.16 |
+| Vertical wall, foreshore, impulsive, $R_c/H_{m0} < 1.35$ | $\frac{q}{\sqrt{gH_{m0}^3}} = 0.011\left(\frac{H_{m0}}{h\,s_{m-1,0}}\right)^{0.5}\exp\left(-2.2\frac{R_c}{H_{m0}}\right)$ | $0.0155$ / $2.2$ | 7.7, 7.9 |
+| Vertical wall, foreshore, impulsive, $R_c/H_{m0} \ge 1.35$ | $\frac{q}{\sqrt{gH_{m0}^3}} = 0.0014\left(\frac{H_{m0}}{h\,s_{m-1,0}}\right)^{0.5}\left(\frac{R_c}{H_{m0}}\right)^{-3}$ | $0.0020$ / $-3$ | 7.8, 7.10 |
+| Composite wall ($d/h < 0.6$, eq. 7.3/7.12), impulsive ($\frac{d}{H_{m0}}\frac{h}{L_{m-1,0}} \le 0.65$, eq. 7.13) | $1.3(d/h)^{0.5}\times$ plain impulsive (eq. 7.15 for $R_c/H_{m0} < 1.35$, eq. 7.14 for $\ge 1.35$); non-impulsive uses eqs. 7.5–7.6 | $0.0155$ (low) / $0.0020$ (high), same 1-$\sigma$ | 7.14, 7.15 |
 
 - $\gamma_{f,surging} = \gamma_f + (\xi - 1.8)(1-\gamma_f)/8.2$ for $\xi > 1.8$.
-- Obliquity: $\gamma_\beta = 1 - 0.0063|\beta|$ for rubble mounds (eq. 6.9) and
-  $1 - 0.0033|\beta|$ for dikes (eq. 5.29), $|\beta|$ capped at 80°.
+- **Vertical wall batter (impulsive, eq. 7.11):** $\times 1.3$ for 10:1 ($\cot\alpha = 0.1$) and
+  $\times 1.9$ for 5:1 ($\cot\alpha = 0.2$).
+- **Obliquity:** $\gamma_\beta = 1 - 0.0063|\beta|$ for rubble mounds (eq. 6.9) and
+  $1 - 0.0033|\beta|$ for slopes (eq. 5.29), $|\beta|$ capped at 80°. For vertical walls
+  (Ch. 7.3.5): non-impulsive $\gamma_\beta = \max(0.72,\ 1 - 0.0062|\beta|)$ (eq. 7.17; eq. 5.19
+  interpolates for battered walls without foreshore); impulsive oblique uses $k_\beta$ from
+  eqs. 7.18 ($\beta = 15°$) and 7.19 ($\beta = 30°$), transitioning to non-impulsive eqs. 7.16–7.17
+  at $\beta \ge 60°$, and the design approach follows eq. 7.20 ($\beta = 15°$ as $0°$, $\beta = 30°$
+  as $15°$, $\beta \ge 60°$ as non-impulsive $0°$).
+- **No vertical-wall $R_{u2\%}$:** EurOtop Ch. 7 explicitly omits a run-up formula for vertical
+  walls (jets on breaking/impulsive walls are not well-defined as a slope run-up); `ru2` is
+  `None` (`"-"` in markdown).
+- **Required crest level (`required_crest`):** bisection on crest elevation $c$ until the design
+  discharge (or mean in legacy mode) equals each tolerable limit.
 - Roughness $\gamma_f$ from EurOtop table 6.2 (rock 2 layers permeable 0.40, Accropode 0.46,
   Xbloc 0.45, tetrapod 0.38, and others in `GAMMA_F`).
 - $T_p = 1.1\,T_{m-1,0}$ when only one is known (EurOtop's single-peaked spectrum relation).
 - Tolerable discharges from EurOtop tables 3.1–3.4 (`LIMITS`, `people_limit`, `cars_limit`).
 
-Departures:
+Departures and legacy mode:
 
-- **Waves at the toe.** $H_s$ from the nearest SWAN point is carried to the toe depth by linear
-  shoaling at normal incidence and capped at $H_{m0} = 0.55\,h_{toe}$ (`breaker`, adjustable).
-  The 0.55 cap is a simple depth-limit heuristic, not a EurOtop formula. EurOtop's own
-  guidance for shallow foreshores (and a SWAN nest that reaches the toe) is better when the
-  toe is in the surf zone.
-- **Run-up on vertical walls** is reported as $1.8H_{m0}$. That is a rough proxy, not a
-  EurOtop formula. Only the overtopping discharge for vertical walls follows EurOtop.
+- **Foreshore wave transformation.** When waves are not taken directly from SWAN at the toe
+  (`toe_method="swan"`), `goda_hm0_toe` assumes straight, parallel foreshore contours of
+  slope `foreshore_slope` (default `0.02` if unsurveyed) and normal incidence. A nested SWAN
+  run reaching the structure toe is preferable on complex bathymetries.
+- **Legacy mode (`legacy=True` / `--legacy`).** The earlier heuristics—linear shoaling capped at
+  $H_{m0} = 0.55\,h_{toe}$ (`to_toe`), vertical-wall run-up reported as $1.8\,H_{m0}$, and
+  Eq. 7.1-only (mean) vertical overtopping—are retained behind `legacy=True` / `--legacy` for
+  reproducing earlier runs.
 - Crest freeboard, slope, armour type and crest width are inputs. At Pelabuhan Ratu they were
   estimated from imagery and are marked "estimated" in the output.
 
@@ -729,7 +761,8 @@ et al. 2016/2020, Ribal and Young 2019, Coles 2001, Goda 2010, Holthuijsen et al
 
 **Coastal impact**
 
-- ○ EurOtop (2018). *Manual on wave overtopping of sea defences and related structures*, 2nd ed. Van der Meer, J.W., Allsop, N.W.H., Bruce, T., De Rouck, J., Kortenhaus, A., Pullen, T., Schüttrumpf, H., Troch, P., Zanuttigh, B. www.overtopping-manual.com
+- ✓ EurOtop (2018). *Manual on wave overtopping of sea defences and related structures*, 2nd ed. Van der Meer, J.W., Allsop, N.W.H., Bruce, T., De Rouck, J., Kortenhaus, A., Pullen, T., Schüttrumpf, H., Troch, P., Zanuttigh, B. www.overtopping-manual.com (Ch. 7 verified against `EurOtop_II_2018_Final_version.pdf`)
+- ○ Goda, Y. (2000). *Random Seas and Design of Maritime Structures*, 2nd ed. World Scientific (Ch. 3, eqs. 3.30–3.34; 3rd ed. 2010).
 - ✓ Hallermeier, R.J. (1981). A profile zonation for seasonal sand beaches from wave climate. *Coastal Engineering*, 4, 253–277. https://doi.org/10.1016/0378-3839(80)90022-8 (volume dated 1980–81)
 - ✓ Kamphuis, J.W. (1991). Alongshore sediment transport rate. *J. Waterway, Port, Coastal, Ocean Eng.*, 117(6), 624–640. https://doi.org/10.1061/(ASCE)0733-950X(1991)117:6(624)
 - ✓ Mil-Homens, J., Ranasinghe, R., van Thiel de Vries, J.S.M., Stive, M.J.F. (2013). Re-evaluation and improvement of three commonly used bulk longshore sediment transport formulas. *Coastal Engineering*, 75, 29–39. (DOI not confirmed.)
