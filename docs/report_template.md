@@ -39,8 +39,8 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
 |---|---|---|---|---|
 | **IEC TS 62600-101** | Ed. 1 (2015) / Ed. 2 (2024) | Wave energy resource assessment & characterization | Cl. 5 (Classes of resource assessment), Cl. 6 (Study planning & data collection: 6.2 study area, 6.3 bathymetry, 6.4 existing wave data, 6.5 wave measurement), Cl. 7 (Numerical modelling: 7.3 boundary conditions, 7.4 nearshore resource, 7.6 validation, 7.7 tuning & calibration), Cl. 8 (Measure-Correlate-Predict), Cl. 9 (Data analysis: 9.2.2 omnidirectional power $J$, 9.2.3–9.2.4 characteristic height & period, 9.2.5 spectral width, 9.2.6 directionally resolved power, 9.4 aggregation & statistics incl. 9.4.5 monthly variability, 9.5 uncertainty), Cl. 10 (Reporting: 10.3 technical report, 10.4 digital database, 10.6 information at study points), Annex A (AEP, normative, Ed. 2 only), Annex B (measurement uncertainty) | Clause and subclause titles checked against the published tables of contents of both editions (2026-12-11). Normative wording, including the $H_{m0}$–$T_e$ scatter bin size, `[unverified — paywalled]` |
 | **ISO 19901-1** | 2015 (2nd ed.); replaced by ISO 19901-1:2026 (3rd ed., Aug 2026) | Metocean design & operating considerations (offshore/nearshore) | Cl. 5 (5.1–5.10: 5.2 expert development of criteria, 5.4 metocean database, 5.5 storm types, 5.6 directionality, 5.7 extrapolation to extremes, 5.8 fatigue, 5.9–5.10 short/medium-term activities), Cl. 6 (Water depth, tides & storm surges: 6.2 tides, 6.3 surges, 6.4 extreme water level), Cl. 7 (Wind), Cl. 8 (Waves: 8.3 spectral sea states, 8.5 maximum individual wave height, 8.7 crest elevation), Cl. 9 (Currents), Cl. 10 (Other factors: 10.3 seiches), Cl. 11 (Collection of metocean data, 11.1–11.5, 11.5 data quality control), Annex A (guidance), Annex G (Southern East Asian Sea) | 2015 clause and subclause titles checked against the published table of contents (2026-12-11); normative text `[unverified — paywalled]`. The 2026 edition adds clauses and regional annexes A–L: re-check clause numbers before citing it |
-| **DNV-RP-C205** | 2021 (rev.) | Environmental conditions and environmental loads | Sec. 3 (Wave conditions: 3.2 regular wave theories, 3.3 wave kinematics, 3.4 wave transformation, 3.5 short term wave conditions (spectra, spreading, individual wave and crest heights), 3.6 long term wave statistics (scatter diagrams, joint distributions), 3.7 extreme value distribution), Sec. 4 (Current and tide conditions: 4.1 current, 4.2 tide) | Section titles checked against the 2010 edition's table of contents only; confirm the numbering against the 2021 edition before citing `[unverified]` |
-| **BS 6349-1-1** | 2013; replaced by BS 6349-1-1:2025 (in force 31 Oct 2025) | Maritime works: planning and design for operations | 2013 clauses as used by this template: Cl. 4 (environmental considerations), Cl. 6 (metocean data acquisition), Cl. 8 (water levels), Cl. 9 (currents), Cl. 10 (waves), Annex B (metocean data acquisition), Annex E (moored vessels) | 2013 clause numbers `[unverified — table of contents not seen]`. The 2025 edition renumbers: Cl. 6 metocean data acquisition, Cl. 8 water levels, Cl. 10 waves, Cl. 11 offshore wave climate, Cl. 13 wave transformation and modelling, Cl. 15 sediment transport, Cl. 22 extremes analysis, Cl. 31 operability and downtime, Annex I moored-vessel motion criteria (checked 2026-12-11). Cite the 2025 edition for new studies |
+| **DNV-RP-C205** | DNVGL-RP-C205 Aug 2017 (checked); later editions 2019, 2021 | Environmental conditions and environmental loads | Sec. 3 (Wave conditions): 3.4 wave transformation (3.4.2 shoaling, 3.4.3 refraction, 3.4.6 maximum wave height and breaking), 3.5 short term wave conditions (3.5.3 sea state parameters, 3.5.5 Pierson-Moskowitz and JONSWAP, 3.5.6 TMA, 3.5.7 two-peak spectra, 3.5.8 directional distribution, 3.5.9–3.5.11 short-term wave and crest heights, maximum wave and crest in a sea state), 3.6 long term wave statistics (3.6.2 marginal $H_s$, 3.6.3 joint $H_s$–period, 3.6.5 directional effects, 3.6.6 wind sea and swell), 3.7 extreme value distribution (3.7.1 design sea state, 3.7.2 environmental contours, 3.7.3 extreme individual wave and crest height, 3.7.5 temporal evolution of storms); Sec. 4: 4.1 current conditions, 4.2 tide conditions (4.2.1 water depth, 4.2.2 tidal levels HAT/LAT/MHWS/MLWS/MHWN/MLWN, 4.2.3 mean still water level, 4.2.4 storm surge, 4.2.5 maximum/minimum still water level) | Section and subsection numbers checked against the full text of the August 2017 edition (2026-12-11); the 2010 edition has the same Sec. 3–4 titles. Not checked against 2019/2021: cite the 2017 edition, or re-check before citing a later one |
+| **BS 6349-1-1** | 2013 (checked); replaced by BS 6349-1-1:2025 (in force 31 Oct 2025) | Maritime works: planning and design for operations | Section 2 (The maritime environment): Cl. 4 (environmental impact assessment and management), Cl. 5 (bathymetric and topographic surveys), Cl. 6 (metocean considerations and data acquisition; 6.2 surveys and data analysis, incl. data to calibrate or verify numerical models), Cl. 8 (water levels: 8.1 water level effects incl. surge and sea level rise, 8.2 seiches, 8.4 long-term sea level trends), Cl. 9 (currents), Cl. 10 (waves: transformation to the site, model validation by inshore observations, joint probability, scatter diagrams for operability), Cl. 12 (sediment transport); Section 3: Cl. 20 (berths and mooring), Cl. 21 (operability and weather downtime), Cl. 22 (design operating conditions); Annex B (metocean data acquisition), Annex C (sediment transport data acquisition), Annex E (acceptable wave conditions for moored vessels) | 2013 clause numbers and content checked against the full text (2026-12-11). Cl. 10 defers extreme-wave extrapolation to BS 6349-1-2. The 2025 edition renumbers (Cl. 8 water levels, Cl. 10–13 waves, Cl. 22 extremes, Annex I moored vessels; from its published table of contents): cite the 2025 edition for new studies |
 | **USACE EM 1110-2-1100** | 2002–2011 (CEM) | Coastal Engineering Manual (hydrodynamics, sediment, structures) | Part II (Ch. II-1 Wave Mechanics, II-2 Meteorology & Wave Climate, II-3 Nearshore Waves, II-4 Surf Zone Hydrodynamics, II-5 Water Levels & Long Waves, II-7 Harbor Hydrodynamics, II-8 Hydrodynamic Analysis & Design Conditions), Part III (Ch. III-1 Sediment Properties, III-2 Longshore Sediment Transport / eq. III-2-7 CERC, III-3 Cross-Shore), Part VI (Ch. VI-2 Structure Types, VI-3 Site-Specific Design Conditions, VI-5 Fundamentals of Design, VI-6 Reliability-Based Design) | Part/Chapter structure verified; eq. III-2-7 verified in `docs/coastal-impact.md`; fine subsection/DAR checklist clauses `[unverified]` |
 | **EurOtop** | 2nd Ed. (2018) | Wave run-up and overtopping of sea defences and structures | Ch. 1 (Introduction), Ch. 2 (Water levels and wave conditions: $H_{m0}$, $T_{m-1,0}$ at the toe, foreshores), Ch. 3 (Tolerable wave overtopping, Tables 3.1–3.4), Ch. 4 (Overtopping tools in perspective), Ch. 5 (Coastal dikes and embankment seawalls: eq. 5.1–5.2, 5.10–5.13, 5.29), Ch. 6 (Armoured rubble slopes and mounds: Table 6.2, eq. 6.5, 6.8, 6.9), Ch. 7 (Vertical and steep walls: eq. 7.1), Ch. 8 (Case studies) | Chapter titles checked against the 2016 pre-release of the 2nd edition; equations and tables checked in `src/swanagent/overtopping.py` and `docs/methods.md` §8.4; other sub-sections `[unverified]` |
 | **Indonesian PU(PR) / SNI** | 2010–2021 | Indonesian coastal protection, port planning & hydro-oceanographic surveys | Permen PU No. 09/PRT/M/2010 (Pedoman Pengamanan Pantai; issued by the Ministry of Public Works before it became PUPR in 2014), SE Menteri PU No. 07/SE/M/2010 (Pelaksanaan Konstruksi Bangunan Pengaman Pantai), SE Menteri PU No. 01/SE/M/2011 (Operasi & Pemeliharaan), SE Dirjen SDA No. 11/SE/D/2021 (Kriteria Perencanaan Pengaman Pantai), Pd T-26-2004-A (pengamatan pasang surut papan duga), SNI 7646:2010 (Survei hidrografi menggunakan singlebeam echosounder), SNI 7988:2014 (Survei batimetri menggunakan multibeam echosounder), SNI 7963:2014 (Pengamatan pasang surut) | SNI numbers, years and titles checked in the BIG SNI catalogue; SE Dirjen SDA 11/SE/D/2021 title confirmed (2026-12-11). Permen PU 09/2010, SE 07/SE/M/2010, SE 01/SE/M/2011 and Pd T-26-2004-A not found online; all *bab/pasal* clauses `[unverified — full Indonesian texts not inspected]` |
@@ -52,7 +52,6 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
 - **Standards & clauses:**
   - ISO 19901-1:2015 Cl. 5.2–5.3 (metocean criteria summary) `[unverified — paywalled]`.
   - IEC TS 62600-101 Cl. 5 & Cl. 10.3 (assessment class declaration and headline resource summary) `[unverified — paywalled]`.
-  - BS 6349-1-1:2013 Cl. 4 & Cl. 6 (project decision summary) `[unverified — paywalled]`.
   - SE Dirjen SDA No. 11/SE/D/2021 (SID/DED design criteria summary) `[unverified — full text not inspected]`.
 - **Required content:**
   - Document-control metadata block: site name, coordinates, study status (`Draft model study` vs `Reviewed`), assessment class/purpose, local measurement availability, vertical datum, and review/approval sign-off status.
@@ -74,7 +73,7 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
 - **Standards & clauses:**
   - ISO 19901-1:2015 Cl. 5.1, Cl. 5.5 (storm types in a region), Cl. 6.1, Annex G (Southern East Asian Sea, where applicable) `[unverified — paywalled]`.
   - IEC TS 62600-101 Cl. 6.2–6.3 & Cl. 10.5 (study area, bathymetry, regional presentation) `[unverified — paywalled]`.
-  - BS 6349-1-1:2013 Cl. 4 (environmental context and project operations) `[unverified — paywalled]`.
+  - BS 6349-1-1:2013 Cl. 6 (metocean conditions at the site; Cl. 4 covers environmental impact assessment, not site description).
   - USACE EM 1110-2-1100 Part II Ch. II-2 & Ch. II-3; Part VI Ch. VI-3 (site-specific conditions) `[unverified]`.
   - Permen PU No. 09/PRT/M/2010 & SE Dirjen SDA No. 11/SE/D/2021 (coastal boundary and asset context) `[unverified]`.
 - **Required content:**
@@ -96,8 +95,8 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
 - **Standards & clauses:**
   - ISO 19901-1:2015 Cl. 5.4 (metocean database), Cl. 11 (11.1–11.4 data collection and instrumentation, 11.5 data quality control) `[unverified — paywalled]`.
   - IEC TS 62600-101 Cl. 6 & Cl. 10 (bathymetry, wave databases, measurement campaign metadata, recovery rates, QA/QC) `[unverified — paywalled]`.
-  - BS 6349-1-1:2013 Cl. 6 & Annex B (metocean data acquisition, duration, spatial/temporal variability) (2025 ed.: Cl. 6, Annex F) `[unverified — paywalled]`.
-  - DNV-RP-C205 Sec. 3.6 & Sec. 4.2 (long-term wave data, tide datums) `[unverified]`.
+  - BS 6349-1-1:2013 Cl. 5 (bathymetric surveys), Cl. 6.2 & Annex B (metocean data acquisition and analysis) (2025 ed.: Cl. 5, Cl. 6, Annex F).
+  - DNVGL-RP-C205 (2017) Sec. 3.6.1 (long-term analysis strategies, data) & Sec. 4.2.1 (water depth and tide gauge records).
   - SNI 7646:2010 (Singlebeam hydrographic survey), SNI 7988:2014 (Multibeam bathymetry / IHO S-44), Pd T-26-2004-A & SNI 7963:2014 (tide gauge observation) `[unverified — confirm Indonesian texts]`.
 - **Required content:**
   - Inventory table of every dataset used: variable, source, spatial/temporal resolution, record period, coordinate/vertical datum, license/citation, and known errors or offsets.
@@ -119,8 +118,8 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
 
 - **Standards & clauses:**
   - IEC TS 62600-101 Cl. 7 (numerical modelling: grids, boundary conditions, wind forcing, physics, spectral discretization) `[unverified — paywalled]`.
-  - BS 6349-1-1:2013 Cl. 10 (shallow-water wave transformation: refraction, shoaling, bed friction, diffraction, breaking) (2025 ed.: Cl. 10, Cl. 13, Annex C) `[unverified — paywalled]`.
-  - DNV-RP-C205 Sec. 3.5 (wave spectra & directional spreading) & Sec. 3.4 (wave transformation) `[unverified]`.
+  - BS 6349-1-1:2013 Cl. 10 (transform offshore conditions to the site for bed friction, refraction, shoaling, breaking, reflection and diffraction; far-field and near-field models) (2025 ed.: Cl. 10, Cl. 13, Cl. 21.1, Annex C).
+  - DNVGL-RP-C205 (2017) Sec. 3.5.5–3.5.8 (JONSWAP/TMA/two-peak spectra, directional distribution) & Sec. 3.4 (shoaling, refraction, breaking).
   - USACE EM 1110-2-1100 Part II Ch. II-3 & Ch. II-7 (nearshore waves & harbour diffraction) `[unverified]`.
   - SE Dirjen SDA No. 11/SE/D/2021 (numerical wave transformation setup for SID/DED) `[unverified]`.
 - **Required content:**
@@ -143,7 +142,7 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
 - **Standards & clauses:**
   - IEC TS 62600-101 Cl. 7.6 (validation of numerical models) & Cl. 7.7 (model tuning and calibration) `[unverified — paywalled]`.
   - ISO 19901-1:2015 Cl. 5.4 & Cl. 11 (validation of hindcast databases against measured data) `[unverified — paywalled]`.
-  - BS 6349-1-1:2013 Cl. 6 (calibration against site measurements or regional hindcast checks) `[unverified — paywalled]`.
+  - BS 6349-1-1:2013 Cl. 6.2 (data to calibrate or verify numerical models) & Cl. 10 (inshore wave observations to validate numerical models).
   - USACE EM 1110-2-1100 Part II Ch. II-8 & Part VI Ch. VI-3 `[unverified]`.
 - **Required content:**
   - **In-situ wave & water-level calibration:** comparison against site wave buoys, ADCPs, or tide gauges (bias, RMSE, SI, $r$, symmetric slope) — or explicit `Not assessed` statement if none exist.
@@ -163,8 +162,8 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
 
 - **Standards & clauses:**
   - ISO 19901-1:2015 Cl. 5.6 (directionality), Cl. 5.8 (normal/operational conditions & fatigue scatter), Cl. 5.9–5.10 (short/medium-term activities), Cl. 8 (waves) `[unverified — paywalled]`.
-  - DNV-RP-C205 Sec. 3.5 (short term wave conditions, spectra), Sec. 3.6 (long term wave statistics, scatter diagrams, marginal and joint distributions) `[unverified]`.
-  - BS 6349-1-1:2013 Cl. 10 & Annex E (operational wave climate, downtime/operability, moored vessel thresholds) (2025 ed.: Cl. 31, Annex I) `[unverified — paywalled]`.
+  - DNVGL-RP-C205 (2017) Sec. 3.5.3 (sea state parameters), Sec. 3.6.2–3.6.3 (marginal $H_s$, joint $H_s$–period), Sec. 3.6.5 (directional effects), Sec. 3.6.6 (wind sea and swell).
+  - BS 6349-1-1:2013 Cl. 10 (annual and seasonal variability as scatter diagrams and roses for operability), Cl. 21 (operability and weather downtime) & Annex E (acceptable wave conditions for moored vessels) (2025 ed.: Cl. 31, Annex I).
   - USACE EM 1110-2-1100 Part II Ch. II-2 & Ch. II-3 (wave climate and nearshore transformation) `[unverified]`.
 - **Required content:**
   - **Normal/operational wave climate:** long-term mean, median, and percentile $H_s$, $T_p$/$T_e$, directional roses/sectors, and seasonal/monthly variability (e.g., monsoon regimes) offshore and at coastal points.
@@ -184,8 +183,8 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
 
 - **Standards & clauses:**
   - ISO 19901-1:2015 Cl. 5.5 (storm types), Cl. 5.6 (directionality), Cl. 5.7 (extrapolation to extreme and abnormal conditions), Cl. 8 (extreme waves & crest elevations) `[unverified — paywalled]`.
-  - DNV-RP-C205 Sec. 3.5 (individual wave and crest heights in a sea state), Sec. 3.6 (long term statistics, joint distributions), Sec. 3.7 (extreme value distribution) `[unverified]`.
-  - BS 6349-1-1:2013 Cl. 10 (extreme wave analysis for 50-yr/100-yr return periods) (2025 ed.: Cl. 11.5, Cl. 22, Annex E) `[unverified — paywalled]`.
+  - DNVGL-RP-C205 (2017) Sec. 3.5.11 (maximum wave and crest height in a sea state), Sec. 3.6.2 (marginal distribution of $H_s$), Sec. 3.7.1 (design sea state), Sec. 3.7.2 (environmental contours), Sec. 3.7.3 (extreme individual wave and crest height).
+  - BS 6349-1-1:2013 Cl. 10 (design for the extreme range of wave conditions, joint probability with other metocean parameters; extrapolation methods deferred to BS 6349-1-2) (2025 ed.: Cl. 11.5, Cl. 22, Annex E).
   - USACE EM 1110-2-1100 Part II Ch. II-8 & Part VI Ch. VI-3 / VI-5 / VI-6 `[unverified]`.
   - SE Dirjen SDA No. 11/SE/D/2021 (design wave height $H_s$ for coastal protection return periods) `[unverified]`.
 - **Required content:**
@@ -196,7 +195,7 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
   - `offshore/offshore.txt`, `offshore/offshore.json` (`record_years`, `storms`, `selected`, `offshore.gev`, `offshore.gpd`, `stability`), `offshore/storm_catalogue.csv`, `offshore/offshore_return_levels.png`
   - `results/design_hs.md`, `results/design_hs.csv`, `results/design.json` (`points.<POINT>.gev/gpd.return_levels` with `level`/`lower`/`upper`, `storm_peaks_swan`, `transfer`, `water_level`)
   - `results/return_levels_<point>.png`, `results/transfer_fit.png`, `results/water_level_response.png`
-- **If not assessed:** Mark `Not assessed` if extreme value analysis (`swanagent.extremes` / `scripts/design_waves.py`) was not run; mark environmental contours (`DNV-RP-C205 Sec. 3.6–3.7`) or directional-sector extremes `Not assessed` if only omnidirectional univariate $H_s$ EVA was run.
+- **If not assessed:** Mark `Not assessed` if extreme value analysis (`swanagent.extremes` / `scripts/design_waves.py`) was not run; mark environmental contours (`DNVGL-RP-C205 (2017) Sec. 3.7.2`) or directional-sector extremes `Not assessed` if only omnidirectional univariate $H_s$ EVA was run.
 
 ---
 
@@ -204,8 +203,8 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
 
 - **Standards & clauses:**
   - ISO 19901-1:2015 Cl. 6 (water depth, astronomical tides, storm surges, seiches, subsidence/sea-level rise) `[unverified — paywalled]`.
-  - DNV-RP-C205 Sec. 4.2 (tides HAT/LAT/MSL, positive/negative storm surges, HSWL/LSWL, combined water levels, climate change SLR allowances) `[unverified]`.
-  - BS 6349-1-1:2013 Cl. 8 (astronomical tides MHWS/MLWS/MHWN/MLWN, storm surges, seiches/resonance, long-term SLR) (2025 ed.: Cl. 8, Cl. 18.1) `[unverified — paywalled]`.
+  - DNVGL-RP-C205 (2017) Sec. 4.2.2 (tidal levels HAT, LAT, MHWS, MLWS, MHWN, MLWN), 4.2.3 (mean still water level), 4.2.4 (positive and negative storm surge), 4.2.5 (maximum and minimum still water level). Sea level rise is only mentioned in 4.2.1.
+  - BS 6349-1-1:2013 Cl. 8.1 (extreme still water range from tide, storm surge and sea level rise; overtopping), 8.2 (seiches), 8.4 (long-term sea level trends); tidal level terms are defined in Cl. 3.1 (2025 ed.: Cl. 8, Cl. 18.1).
   - USACE EM 1110-2-1100 Part II Ch. II-4 (wave setup), Ch. II-5 (tides, storm surges, seiches), Ch. II-7 (harbour resonance) `[unverified]`.
   - Permen PU No. 09/PRT/M/2010, SE Dirjen SDA No. 11/SE/D/2021, Pd T-26-2004-A, SNI 7963:2014 (HWS/LWS tidal datums and extreme coastal water levels) `[unverified]`.
 - **Required content:**
@@ -247,6 +246,7 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
   - USACE EM 1110-2-1100 Part III Ch. III-1 (sediment properties), Ch. III-2 (longshore sediment transport, CERC eq. III-2-7 verified in `docs/coastal-impact.md`), Ch. III-3 (cross-shore transport) `[ch. titles & eq. III-2-7 verified; other sub-clauses unverified]`.
   - USACE EM 1110-2-1100 Part II Ch. II-4 (run-up) & Part VI Ch. VI-2, VI-5 (coastal structure design & overtopping) `[unverified]`.
   - EurOtop (2018, 2nd Ed.) Ch. 2 ($H_{m0}$, $T_{m-1,0}$ at toe), Ch. 3 (tolerable wave overtopping, Tables 3.1–3.4 verified in `src/swanagent/overtopping.py`), mean value vs design-or-assessment approach (as coded, see `docs/methods.md` §8.4; EurOtop section `[unverified]`), Ch. 5 (dikes/slopes eq. 5.1–5.2, 5.10–5.13, 5.29 verified), Ch. 6 (rubble mounds Table 6.2, eq. 6.5, 6.8, 6.9 verified), Ch. 7 (vertical walls eq. 7.1 verified).
+  - BS 6349-1-1:2013 Cl. 12 (sediment transport: present regime and impact of works) & Annex C (sediment transport data acquisition); Cl. 8.1 and Cl. 10 (overtopping at joint probability) (2025 ed.: Cl. 15, Annex G).
   - SE Menteri PU No. 07/SE/M/2010 & SE Dirjen SDA No. 11/SE/D/2021 (coastal protection structures, sediment drift, crest elevation & overtopping criteria) `[unverified]`.
 - **Required content:**
   - **10.1 Longshore sediment transport & shoreline change:** coastal reach definition, station spacing and depth (`10 m` contour, $\ge 2$ cells offshore), explicit measured vs `GUESSED` inputs ($D_{50}$, beach slope $m_b$, berm height $B$), Hallermeier closure depth $D_c$, net and gross annual transport (Kamphuis 1991 & CERC upper bound), dominant drift directions, seasonal peaks, inter-annual spread, convergence/divergence nodes, one-line shoreline change hotspots, and non-sandy stretches (rocky headlands, seawalls, river mouths, harbour moles) where potential rates do not apply.

@@ -366,7 +366,7 @@ on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward)
 
 1. **IEC TS 62600-101** (2015 / 2024): *Marine energy — Wave, tidal and other water current converters — Part 101: Wave energy resource assessment and characterization*.
 2. **ISO 19901-1** (2015; replaced by ISO 19901-1:2026): *Petroleum and natural gas industries — Specific requirements for offshore structures — Part 1: Metocean design and operating considerations*.
-3. **DNV-RP-C205** (2021): *Environmental conditions and environmental loads*.
+3. **DNVGL-RP-C205** (August 2017): *Environmental conditions and environmental loads*.
 4. **BS 6349-1-1** (2013; replaced by BS 6349-1-1:2025): *Maritime works — Part 1-1: General — Code of practice for planning and design for operations*.
 5. **USACE EM 1110-2-1100** (2002–2011): *Coastal Engineering Manual (CEM)*, Parts II, III (including eq. III-2-7 CERC formula), and VI.
 6. **EurOtop** (Van der Meer et al., 2018): *Manual on wave overtopping of sea defences and related structures*, 2nd ed., www.overtopping-manual.com (Tables 3.1–3.4, 6.2; eq. 5.1–5.2, 5.10–5.13, 5.29, 6.5, 6.8–6.9, 7.1).

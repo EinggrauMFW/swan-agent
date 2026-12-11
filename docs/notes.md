@@ -256,6 +256,13 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Regenerated `docs/examples/pelabuhanratu/report.md` and `report.pdf` in the 13-section
     format.
 
+- **2026-12-11 (Claude, DNV and BS clause check)**: Faris supplied DNVGL-RP-C205 (August 2017)
+  and BS 6349-1-1:2013 full texts. Every DNV and BS citation in `docs/report_template.md`,
+  `standards-checklist.md` and `standards_meta` now uses subsection numbers checked against them;
+  DNV is cited as the 2017 edition (not checked against 2019/2021). BS 2013 Cl. 4 is environmental
+  impact assessment (removed from site description), tidal planes MHWS/MLWS are DNV 4.2.2 (not BS
+  Cl. 8), BS Cl. 10 defers extreme extrapolation to BS 6349-1-2, sediment is BS Cl. 12 + Annex C.
+
 - **2026-12-11 (Claude, review fixes to standards_meta)**: IEC clauses in `standards_meta`
   corrected (energy: Cl. 5, 9, 10; maps: Cl. 5, 7.4, 9, 10; Cl. 8 is MCP); DNV extremes Sec.
   3.6-3.7; ISO/BS editions named (2015/2013); `energy.analyse(iec_class=...)` so the class is not

@@ -609,7 +609,7 @@ def validate_run(rundirs, *, obs=None, outdir=None, min_coast_km=15.0, qc_ok=(1,
                grids=sorted({g.name for g in grids}), qc_ok=list(qc_ok), spinup_h=spinup_h,
                standards_meta=standards_meta(
                    workflow="validation",
-                   standards=["IEC TS 62600-101 Cl. 6-7", "ISO 19901-1 Cl. 5.4 & 11", "BS 6349-1-1 Cl. 6 & Annex B"],
+                   standards=["IEC TS 62600-101 Cl. 6-7", "ISO 19901-1 Cl. 5.4 & 11", "BS 6349-1-1:2013 Cl. 6.2, Cl. 10 & Annex B"],
                    datum="unspecified (altimetry Hs independent of datum)",
                    not_assessed=["in_situ_wave_buoy", "in_situ_tide_gauge"],
                    caveats=[
