@@ -335,9 +335,10 @@ storms and fits a regression per output point.
    offshore, with $T_p$ and direction at the peak.
 2. **Selection** (`select_storms`): the 30 largest by $H_s$; then up to 8 more, so that each
    direction bin has at least two storms; then 4 moderate storms near the median, spread over
-   direction.
-   **Site-specific default:** the direction bin edges `(150, 195, 215, 235, 255, 300)°` were
-   chosen for Pelabuhan Ratu. Another coast needs its own bins.
+   direction. The direction bins are 5 bins with about equal storm counts from the site's own
+   storm directions (`direction_bins`, unwrapped at the largest empty arc), or fixed edges
+   given with `--dir-bins`. Before 2026-12-11 the Pelabuhan Ratu edges
+   `(150, 195, 215, 235, 255, 300)°` were used for every site.
 3. **SWAN runs** for each selected storm, 36 h before to 12 h after the peak, with real ERA5
    wind and boundary waves. The optional GTSM water level runs hour by hour (section 3.3).
 4. **Transfer fit** at each nearshore point, by least squares:
@@ -535,14 +536,14 @@ $$Q = \frac{C}{(\rho_s-\rho)(1-n)}\,H_{sb}^{2}\,T_p^{1.5}\,m_b^{0.75}\,D_{50}^{-
 
 with $m_b$ the beach slope from breaker line to shoreline and $D_{50}$ in metres.
 
-- **Coefficient: the code uses $C = 2.33$.** Kamphuis's simplified expression, as reproduced
-  by Mil-Homens (2016, eq. 2.8) and by Bosboom and Stive (*Coastal Dynamics*, section 8.2.3),
-  uses **2.27** for the immersed mass transport (kg/s). The code's value is therefore about
-  3 % higher. The code comment says the formula is "in the volume form of Mil-Homens et al.
-  (2013)". That label is misleading: Mil-Homens et al. (2013) give a *recalibrated* Kamphuis
-  formula with different exponents ($0.149\,H_{sb}^{2.75}T_p^{0.89}m_b^{0.86}D_{50}^{-0.69}\sin^{0.5}2\theta_b$),
-  which the code does not use. Suggested fix: set $C = 2.27$ and cite Kamphuis (1991)
-  directly, or offer the Mil-Homens recalibration as an option. Not changed in this PR.
+- **Coefficient $C = 2.27$**, Kamphuis's simplified expression for the immersed mass
+  transport (kg/s), as reproduced by Mil-Homens (2016, eq. 2.8) and by Bosboom and Stive
+  (*Coastal Dynamics*, section 8.2.3). Until 2026-12-11 the code used 2.33 and labelled the
+  formula as the Mil-Homens et al. (2013) form, so Kamphuis rates made before then (the
+  Pelabuhan Ratu example report) are about 2.6 % high. Mil-Homens et al. (2013) give a
+  *recalibrated* Kamphuis formula with other exponents
+  ($0.149\,H_{sb}^{2.75}T_p^{0.89}m_b^{0.86}D_{50}^{-0.69}\sin^{0.5}2\theta_b$), which the code
+  does not offer.
 - Kamphuis uses $T_p$ at breaking. The code uses the station $T_p$, which is the same under
   linear theory.
 
@@ -647,7 +648,7 @@ code does not match:
 | Komen / WAM cycle 3 whitecapping | SWAN 41.51's default `GEN3` is `WESTH`: Van der Westhuysen et al. (2007) whitecapping with Yan (1987) wind input. Komen is only used if written explicitly. |
 | LTA triads (Booij et al., 1999; Ris et al., 1999) | Default triads are DCTA (Booij et al., 2009), $trfac = 4.4$. LTA is Eldeberky (1996). Booij et al. (1999) and Ris et al. (1999) are the SWAN model papers, not the triad source. |
 | Mud by Ng (2000) or Dalrymple and Liu (1978) | Only Ng (2000) is available. SWAN 41.51's `MUD` command implements Ng (2000), and the code offers nothing else. |
-| Kamphuis (1991) | The code uses Kamphuis with coefficient 2.33 instead of 2.27 and labels it as Mil-Homens et al. (2013), which is a different recalibrated formula (section 8.2). |
+| Kamphuis (1991) | The code used coefficient 2.33 instead of 2.27 and labelled it as Mil-Homens et al. (2013), a different recalibrated formula. Fixed 2026-12-11 (section 8.2). |
 
 The other references in the overview (Battjes and Janssen 1978, Hersbach et al. 2020, Muis
 et al. 2016/2020, Ribal and Young 2019, Coles 2001, Goda 2010, Holthuijsen et al. 2003, IEC TS

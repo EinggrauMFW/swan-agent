@@ -53,7 +53,7 @@ def test_cerc_coefficient():
 
 def test_kamphuis_formula():
     q = SD.kamphuis(1.2, 10.0, 8.0, slope=0.05, d50_mm=0.3)[()]
-    ref = 2.33 / (1625 * 0.6) * 1.2 ** 2 * 10 ** 1.5 * 0.05 ** 0.75 * 0.0003 ** -0.25 * math.sin(math.radians(16)) ** 0.6
+    ref = 2.27 / (1625 * 0.6) * 1.2 ** 2 * 10 ** 1.5 * 0.05 ** 0.75 * 0.0003 ** -0.25 * math.sin(math.radians(16)) ** 0.6
     assert q == pytest.approx(ref, rel=1e-9)
     # coarser sand and gentler beach -> less transport
     assert SD.kamphuis(1.2, 10, 8, slope=0.02, d50_mm=1.0)[()] < q
