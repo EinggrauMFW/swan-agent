@@ -101,7 +101,14 @@ def offshore(a):
     sd = np.load(side)
     tp, dr = sd["tp"][:, 0, 0].astype(float), sd["dir"][:, 0, 0].astype(float)
     wind = np.hypot(sd["u10"][:, 0, 0], sd["v10"][:, 0, 0]).astype(float)
-    sel = TR.select_storms(hs[pk], tp, dr, a.n_top, a.n_dir, a.n_mid)
+    if a.dir_bins:
+        bins = np.array([float(v) for v in a.dir_bins.replace(",", " ").split()])
+        bins_src = "given (--dir-bins)"
+    else:
+        bins = TR.direction_bins(dr, a.n_bins)
+        bins_src = f"{a.n_bins} bins of about equal storm count from this record"
+    sel = TR.select_storms(hs[pk], tp, dr, a.n_top, a.n_dir, a.n_mid, dir_bins=bins)
+    print(f"direction bins {', '.join(f'{v % 360:g}' for v in bins)} deg ({bins_src})")
     tmpl = yaml.safe_load(open(a.template))
     tmpl_dir = Path(a.template).resolve().parent
     a.bbox, a.gmrt = template_bbox_gmrt(tmpl, a.bbox, a.gmrt)
@@ -140,7 +147,7 @@ def offshore(a):
                                    f"python scripts/design_waves.py nearshore {out.as_posix()} -o {out.as_posix()}/results\n")
     meta = {"era5_cell": {"lat": clat, "lon": clon}, "record": [str(t[0]), str(t[-1])],
             "years": EV.record_years(t, hs), "base_threshold": base, "min_gap_h": a.gap,
-            "storms": len(pk), "selected": len(sel), "window_h": [BEFORE_H, AFTER_H],
+            "storms": len(pk), "selected": len(sel), "dir_bins": [float(v) for v in bins], "dir_bins_source": bins_src, "window_h": [BEFORE_H, AFTER_H],
             "offshore": {k: res[k].to_dict() for k in ("gev", "gpd")}, "stability": res["stability"]}
     (res_dir / "offshore.json").write_text(json.dumps(meta, indent=1, default=float))
     (res_dir / "offshore.txt").write_text(txt + "\n")
@@ -484,6 +491,10 @@ def main(argv=None):
     p.add_argument("--gap", type=float, default=48.0, help="hours between independent storms")
     p.add_argument("--n-top", type=int, default=30); p.add_argument("--n-dir", type=int, default=8)
     p.add_argument("--n-mid", type=int, default=4); p.add_argument("--boot", type=int, default=1000)
+    p.add_argument("--n-bins", type=int, default=5, help="direction bins for the storm selection, taken from "
+                   "this record's storm directions (equal storm count per bin)")
+    p.add_argument("--dir-bins", default=None, help="explicit direction bin edges in deg, e.g. "
+                   "'150,195,215,235,255,300' (the Pelabuhan Ratu bins used before 2026-12-11); edges may pass 360")
     p = sub.add_parser("nearshore")
     p.add_argument("runs"); p.add_argument("-o", "--out", required=True)
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)

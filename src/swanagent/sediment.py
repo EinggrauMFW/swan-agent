@@ -16,9 +16,10 @@ stations (SWAN output points a little seaward of the surf zone):
   - CERC (Shore Protection Manual 1984; Coastal Engineering Manual, EM 1110-2-1100,
     eq. III-2-7): ``Q = K rho sqrt(g) / (16 sqrt(gamma_b) (rho_s - rho)(1 - n)) Hsb^2.5
     sin(2 theta_b)``, ``K`` = 0.39 with the significant breaker height.
-  - Kamphuis (1991), in the volume form of Mil-Homens et al. (2013): ``Q = 2.33 /
-    ((rho_s - rho)(1 - n)) Hsb^2 Tp^1.5 m_b^0.75 D50^-0.25 sin^0.6(2 theta_b)``, with
+  - Kamphuis (1991): immersed mass ``I = 2.27 Hsb^2 Tp^1.5 m_b^0.75 D50^-0.25
+    sin^0.6(2 theta_b)`` (kg/s), as volume ``Q = I / ((rho_s - rho)(1 - n))``, with
     ``m_b`` the beach slope from the breaker line to the shoreline and ``D50`` in metres.
+    (Mil-Homens et al. 2013 recalibrate this formula with other exponents; not used here.)
 
   CERC ignores grain size and beach slope and usually gives the larger number (often
   2-5x Kamphuis on steep, coarse beaches); quote both.
@@ -46,7 +47,7 @@ RHO_S = 2650.0         # quartz sand, kg/m3
 POROSITY = 0.4
 GAMMA_B = 0.78         # breaker index Hb / hb (significant height; CEM)
 K_CERC = 0.39          # CERC coefficient with Hs at breaking (CEM)
-K_KAMPHUIS = 2.33      # Kamphuis (1991)
+K_KAMPHUIS = 2.27      # Kamphuis (1991), simplified form (immersed mass, kg/s)
 G = 9.81
 SEC_PER_YEAR = 365.25 * 86400.0
 TE_OVER_TP = 0.90      # JONSWAP gamma 3.3 (IEC TS 62600-101), used only when Tp is missing

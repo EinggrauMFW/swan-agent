@@ -47,8 +47,10 @@ coast (|angle| >= 90 deg to the normal) move no sand. Checked against Komar and 
   III-2-7): `Q = K rho sqrt(g) / (16 sqrt(gamma_b) (rho_s - rho)(1 - n)) Hsb^2.5 sin(2 theta_b)`,
   `K = 0.39` with the significant breaker height, `rho_s` 2650 kg/m3, porosity 0.4. No grain
   size, no beach slope: it is the upper estimate on most natural beaches.
-- **Kamphuis (1991)**, volume form of Mil-Homens et al. (2013):
-  `Q = 2.33 / ((rho_s - rho)(1 - n)) Hsb^2 Tp^1.5 m_b^0.75 D50^-0.25 sin^0.6(2 theta_b)`,
+- **Kamphuis (1991)**, simplified form as volume transport:
+  `Q = 2.27 / ((rho_s - rho)(1 - n)) Hsb^2 Tp^1.5 m_b^0.75 D50^-0.25 sin^0.6(2 theta_b)`
+  (2.27 gives the immersed mass in kg/s; before 2026-12-11 the code used 2.33, so the
+  Pelabuhan Ratu Kamphuis rates in `docs/examples/pelabuhanratu/` are about 2.6 % high),
   with the beach slope `m_b` from the breaker line to the shoreline and `D50` in metres.
 
 Sign: + is towards higher station numbers. The stations file records, per station, whether
