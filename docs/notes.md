@@ -232,6 +232,21 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-11 (Antigravity, formal site report template)**:
+  - Added standards-annotated `docs/report_template.md` defining a mandatory 13-section
+    structure (`## 1. Executive Summary` .. `## 13. Appendices`) mapped to `swanagent`
+    outputs and cited against IEC TS 62600-101, ISO 19901-1, DNV-RP-C205, BS 6349-1-1,
+    USACE EM 1110-2-1100, EurOtop 2018, and Indonesian PUPR/SNI guidelines (with `[unverified]`
+    markers on paywalled/uninspected sub-clauses).
+  - Updated `.agents/skills/swan-site-report/references/report-template.md` and `SKILL.md`
+    to enforce all 13 sections and mark missing workflows/items `Not assessed` instead of
+    omitting sections.
+  - Upgraded `scripts/render_report.py` with `--check`, `--strict`, `--fill-missing`,
+    `--scaffold`, `--no-toc`, pandoc 2.x/3.x embed-flag detection, and formal multi-page A4
+    print CSS; added `tests/test_report.py` verifying spec/template/example parity.
+  - Regenerated `docs/examples/pelabuhanratu/report.md` and `report.pdf` in the 13-section
+    format.
+
 - **2026-12-10 (Claude, coastal impact)**: new `swanagent.sediment` (shore stations from the
   0 m contour with seaward normals and a minimum offshore distance of two grid cells,
   linear shoaling + Snell refraction to breaking, CERC and Kamphuis, annual net/gross,

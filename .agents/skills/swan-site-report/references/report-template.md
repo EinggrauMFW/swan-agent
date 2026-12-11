@@ -1,165 +1,212 @@
 ---
-title: "<Site>, <region>: waves, design storms, water levels <, wave energy and coastal impact>"
-subtitle: "Site report from swan-agent (model results, <checked / not yet checked> against local measurements)"
-date: "<day month year>"
+title: "<Site>, <Region>: Metocean, Wave Climate, Design Conditions and Coastal Impact Report"
+subtitle: "Formal site report prepared with swan-agent (<checked / not yet checked> against local measurements)"
+site: "<Site name, coordinates>"
+date: "<DD Month YYYY>"
+status: "Draft model study — pending independent engineering review"
+revision: "0.1"
+prepared_by: "swan-agent"
+reviewed_by: "Not reviewed"
 ---
 
 <!--
-Template for a swan-agent site report. Worked example: docs/examples/pelabuhanratu/report.md
-in the swan-agent repository. Delete every section whose workflow was not run (and say in
-Limitations that it was not run); never fill a cell with a guess.
-Every number gets a source tag [Sn] that points to a row of the table in section 7.
-Length: about two pages of text, then the figures.
+Formal 13-section swan-agent site report skeleton.
+Specification & standards mapping: docs/report_template.md
+Worked example: docs/examples/pelabuhanratu/report.md
+
+Rules:
+1. Keep ALL 13 level-2 headings (## 1. Executive Summary through ## 13. Appendices) in order.
+2. Never delete a section whose workflow was not run. Replace its body with:
+   > **Status: Not assessed.** <Workflow not run / data unavailable; see Section 11.>
+3. Tag every number and derived ratio with [Sn] pointing to Section 13 (Appendices).
+4. Never fill missing values with guesses; mark any estimated geometry or sediment input GUESSED.
 -->
 
-**Status.** <Draft model study / reviewed by NAME on DATE>. <Which local measurements were
-used, or "No wave buoy or tide gauge record at the site was used">. Every value below carries
-a source tag such as [S1]; the list in section 7 gives the file each tag points to.
+| Field | Value |
+|---|---|
+| Site / Asset | `<Site name, asset, coordinates>` |
+| Vertical Datum | `<e.g. MSL (1986-2005) / Chart Datum>` |
+| Local Measurements | `<e.g. None — satellite altimetry only / Buoy ID, period>` |
+| IEC 62600-101 Class | `<Class 1 Reconnaissance / Not assessed>` |
+| Status / Revision | `<Draft model study, Rev 0.1 — Not reviewed by engineer>` |
 
-## 1. Key numbers
+## 1. Executive Summary
+
+<3-5 sentences summarizing site exposure, methods, headline results, and critical gaps. Every value carries [Sn].>
 
 | Quantity | Value | Source |
 |---|---|---|
-| Offshore Hs, 100-yr (ERA5 cell <lat lon>, <years>) | <GEV> m GEV (90%: <lo-hi>) / <GPD> m GPD | [S] `offshore/offshore.txt` |
-| <Main point> Hs, 10-yr | <GEV> / <GPD> m | [S] `design_hs.md` |
-| <Main point> Hs, 100-yr | <GEV> (<lo-hi>) / <GPD> (<lo-hi>) m | [S] `design_hs.md` |
-| Largest <main point> Hs among the SWAN storm runs | <m> (storm of <date>) | [S] `design.json` `storm_peaks_swan` |
-| Effect of tide and surge on 100-yr Hs | <%> | [S] `water_levels/design_hs.md` |
-| Extreme still water level, 100-yr | <+m> above <datum> | [S] `water_levels.md` |
-| Tide levels (same datum) | HAT, MHWS, MSL, LAT | [S] `water_levels.md` |
-| Model skill, altimetry (<n> points, <period>) | bias, RMSE, SI, r | [S] `validation/altimetry.md` |
-| Mean wave power offshore (ERA5 cell, <years>) | <kW/m>; <MWh/m> per year; months <min>-<max> kW/m | [S] `energy/offshore/energy.txt` |
-| Mean wave power at <main point> | <kW/m> (<ratio> of offshore) | [S] `energy/results/energy_points.md` |
-| Net longshore transport, <stretch> | <Kamphuis> (<CERC>) 1000 m3/yr towards <direction>; gross <..> | [S] `coast/longshore/longshore.md` |
-| Shoreline change hotspots (one-line) | <segment>: <m/yr> erosion; <segment>: <m/yr> accretion | [S] `coast/longshore/longshore.md` |
-| Overtopping at <structure>, 100-yr Hs at <SWL> | <q> l/s per m (design approach); limit <..> | [S] `coast/overtopping/overtopping.md` |
-| Beach run-up, 100-yr, <beach> | R2 <m>; total water level <+m> vs <dune toe / berm> | [S] `coast/overtopping/overtopping.md` |
+| Offshore Hs, 100-yr (ERA5 cell `<lat lon>`, `<years>`) | `<GEV> m GEV (90%: <lo-hi>) / <GPD> m GPD` (or `Not assessed`) | `[S]` |
+| `<Main point>` Hs, 10-yr | `<GEV> / <GPD> m` (or `Not assessed`) | `[S]` |
+| `<Main point>` Hs, 100-yr | `<GEV> (<lo-hi>) / <GPD> (<lo-hi>) m` (or `Not assessed`) | `[S]` |
+| Largest `<main point>` Hs in SWAN storm runs | `<m> (<date>)` (or `Not assessed`) | `[S]` |
+| Tide & surge effect on 100-yr Hs | `<%>` (or `Not assessed`) | `[S]` |
+| Extreme still water level, 100-yr | `<+m> (90%: <lo-hi>) above <datum>` (or `Not assessed`) | `[S]` |
+| Tidal planes (same datum) | `HAT, MHWS, MSL, LAT` (or `Not assessed`) | `[S]` |
+| Validation skill (`<dataset>`, `<n>` pts) | `bias, RMSE, SI, r` (or `Not assessed`) | `[S]` |
+| Mean wave power offshore (`<years>`) | `<kW/m>; <MWh/m/yr>; <min>-<max> kW/m` (or `Not assessed`) | `[S]` |
+| Mean wave power nearshore (`<point>`) | `<kW/m> (<ratio> of offshore)` (or `Not assessed`) | `[S]` |
+| Potential net longshore drift (`<reach>`) | `<Kamphuis> (<CERC>) 1000 m3/yr` (or `Not assessed`) | `[S]` |
+| Shoreline change hotspots (one-line) | `<segment>: <m/yr>` (or `Not assessed`) | `[S]` |
+| Overtopping (`<structure>`, 100-yr Hs at `<SWL>`) | `<q> l/s/m vs limit <..>` (or `Not assessed`) | `[S]` |
+| Beach run-up (`<beach>`, 100-yr) | `R2 <m>; TWL <+m> vs <berm>` (or `Not assessed`) | `[S]` |
 
-*Table 1. Key numbers. Hs is significant wave height; return periods are mean times between exceedances.*
+*Table 1.1. Headline summary across all workflows. Any workflow not executed is marked `Not assessed`.*
 
-## 2. Site and question
+## 2. Site Description
 
-<Two to four sentences: where the site is, which storms reach it (directions, periods, from
-the storm catalogue), the depth and shelter on the way in, and the questions the report
-answers. Name the asset (port, beach, structure) and its coordinates.>
+<Geographic coordinates, coastal orientation, bathymetric setting, storm populations (directions, periods), key output points/assets and their depths, and the engineering questions addressed [S].>
 
-## 3. Model set-up
-
-SWAN <version>, run through swan-agent on <spherical/cartesian> grids covering <box> [S].
-Depths from <GMRT/GEBCO/survey>. Wind and boundary waves from <ERA5 parametric / ERA5 2D
-spectra / WW3> on the <sides> sides [S].
-
-- **<Event> hindcast.** Grid(s) and resolution, time step, period and spin-up, physics,
-  water level [S].
-- **Design storms.** Grids, number of storms run out of the catalogue, window length,
-  transfer terms, extreme-value fits and interval method [S].
-- **Water levels.** Tide source, surge and mean sea level source, datum [S].
-
-## 4. Results
-
-**<Event>.** Peak offshore Hs, time (UTC) and ERA5 value; Hs at each point and as a share of
-offshore [S]. Point to Figure 1.
-
-**Check against satellites.** Number of points and passes, distance from coast; bias, RMSE,
-SI for SWAN and for ERA5; where they disagree most [S].
-
-**Design wave heights.** Transfer scatter at the main point; tail shape; how far the 100-yr
-value lies above the largest storm actually run [S]. Then Table 2.
-
-| Point | 1-yr | 10-yr | 100-yr (90% interval) |
-|---|---|---|---|
-| <POINT> | | | |
-
-*Table 2. Hs (m), GEV on annual maxima, <with / without> tide and surge. Say how far the GPD
-values differ [S].*
-
-**Water levels.** Tide type and main constituents; storm-peak still water level (median,
-max) and surge share; 100-yr level; effect of water level on design Hs from paired runs [S].
-
-**Wave energy resource.** Mean, median and P90 power offshore; annual energy; most and
-least energetic months and the year-to-year range (CoV of annual means); the Hs-Te bins
-that carry most of the energy; the main direction. Nearshore: mean power at the points and
-how much of the offshore power reaches them; where the maps show the highest power in
-shallow water [S]. Then Table 3.
-
-| Point | Depth (m) | Mean P (kW/m) | DJF | MAM | JJA | SON | MWh/m/yr |
-|---|---|---|---|---|---|---|---|
-| <POINT> | | | | | | | |
-
-*Table 3. Mean omnidirectional wave power, ERA5 <years> transferred with <n> stationary
-SWAN sea states (no local wind) [S].*
-
-**<Structure / harbour>.** Basin or lee Hs with and without the structure, and against the
-unknown inputs (crest height, depth) [S].
-
-**Coastal impact.** *Longshore transport:* the stretch of coast and the station spacing and
-depth; which inputs were measured and which were GUESSED (grain size, beach slope, berm
-height); net and gross annual rates (Kamphuis, with CERC as the upper estimate), the
-dominant drift direction and the months that carry it; where the drift converges and
-diverges, and the one-line shoreline change hotspots. Say which stretches are rocky,
-armoured or interrupted by river mouths or harbour moles, where the potential rates do not
-apply [S]. Then Table 4. *Run-up and overtopping:* for each structure its type, geometry and
-which parts were GUESSED (crest, toe, slope, armour); the toe waves; mean overtopping for the
-design/assessment approach against the EurOtop tolerable limits, and how much it changes
-over the crest-level range; beach run-up (Stockdon) and total water level against the berm
-or dune toe [S]. Then Table 5.
-
-| Station | Coast faces (deg) | Net Kamphuis | Net CERC | Gross Kamphuis | Shoreline change (m/yr) |
+| Point / Asset | Longitude / X | Latitude / Y | Depth (m) | Role | Source |
 |---|---|---|---|---|---|
-| <S0nn> | | | | | |
+| `<NAME>` | | | | | `[S]` |
 
-*Table 4. Potential longshore transport (1000 m3/yr, + = <direction>), ERA5 <years>
-transferred with <n> SWAN sea states; one-line shoreline change between stations [S].*
+*Table 2.1. Key output points and coastal assets.*
 
-| Structure / beach | Return period | SWL (m) | Hm0 toe (m) | Freeboard (m) | q design (l/s/m) | Limit |
+## 3. Data Sources and QA
+
+<Overview of bathymetry, wind/wave forcing, water-level models, satellite or in-situ observations, and structure/sediment data. List known offsets, QC rules, dropped records, and which parameters are GUESSED [S].>
+
+| Category | Dataset / Source | Resolution / Period | Datum / Convention | QA Notes & Known Errors | Source |
+|---|---|---|---|---|---|
+| Bathymetry | `<GMRT / GEBCO / survey>` | | | | `[S]` |
+| Wind & waves | `<ERA5 / WW3>` | | | | `[S]` |
+| Tide & surge | `<STOFS / GTSM / gauge>` | | | | `[S]` |
+| Observations | `<IMOS altimetry / buoy / None>` | | | | `[S]` |
+| Structures / sediment | `<KKP / OSM / GUESSED>` | | | | `[S]` |
+
+*Table 3.1. Data inventory and quality-assurance summary.*
+
+## 4. Model Setup
+
+<SWAN version, coordinate system, grid hierarchy, spectral grid (`mdc`, `msc`, frequency range), boundary types (parametric vs 2D spectra), physics (`GEN3`, breaking, friction, triads, diffraction, obstacles), water levels, currents, and nesting consistency checks [S].>
+
+| Grid / Workflow | Coordinates | Extent | Resolution | Time Step / Mode | Physics & Forcing | Source |
 |---|---|---|---|---|---|---|
-| <name> | | | | | | |
+| `<main / nest>` | | | | | | `[S]` |
 
-*Table 5. EurOtop (2018) overtopping and Stockdon run-up. GUESSED geometry: <list> [S].*
+*Table 4.1. Numerical model grid and physics configuration.*
 
-## 5. Limitations
+- **Unmodelled processes / Not assessed:** `<e.g., Ambient currents, vegetation/mud/ice, wave setup on spherical grids, harbour resonance: Not assessed.>`
 
-<Numbered, concrete, one line each. Always cover: local measurements (or their absence);
-unknown structure data (crest, as-built depths); bathymetry source and its coastline error;
-disagreement between data sources (tide models, ERA5 vs altimetry in big swell); boundary
-type (parametric vs 2D spectra); extrapolation (return period vs record length, no climate
-trend); what is not modelled (setup, currents, resonance). Wave energy: stationary states
-without local wind or tide, ERA5 bias in the swell band, omnidirectional vs net power.
-Coastal impact: potential transport assumes sand everywhere; bulk formulas differ by a factor
-2-5; straight-contour refraction from the station depth; one-line theory ignores
-cross-shore storm erosion, river supply and sea-level rise; EurOtop formulas are
-empirical (about a factor 2-3 scatter on q) and the geometry is guessed unless surveyed.>
+## 5. Calibration and Validation
 
-## 6. Figures
+> **Status: Not assessed.** `<Delete this banner when validation results are filled below; keep explicit sub-status for in-situ buoys if only altimetry was run.>`
 
-![Figure 1. Hs and direction at the <event> peak [S].](figures/fig1_event_peak.png)
+- **In-situ buoy and tide-gauge calibration:** `<Not assessed — no local wave buoy or tide gauge record available, OR bias/RMSE/SI/r summary [S].>`
+- **Satellite altimetry validation:** `<Missions, period, min coast distance, spin-up, QC flag, pass/point counts, SWAN vs ERA5 skill scores, excluded near-coast points, and large-swell behaviour [S].>`
+- **Synthetic & benchmark checks:** `<Reference to swanagent bench / validate_coastal.py if applicable [S].>`
 
-![Figure 2. SWAN and ERA5 against satellite altimetry [S].](figures/fig2_altimetry_scatter.png)
+| Dataset | N points (passes) | Bias (m) | RMSE (m) | Scatter Index | Pearson r | Source |
+|---|---|---|---|---|---|---|
+| SWAN vs altimetry (offshore) | | | | | | `[S]` |
+| ERA5 vs altimetry (offshore) | | | | | | `[S]` |
+| In-situ wave buoy / tide gauge | `Not assessed` | `-` | `-` | `-` | `-` | `-` |
 
-![Figure 3. Return levels of Hs at <main point> with 90% intervals [S].](figures/fig3_return_levels.png)
+*Table 5.1. Model validation statistics.*
 
-![Figure 4. Extreme still water level at <main point> [S].](figures/fig4_still_water_level.png)
+## 6. Wave Climate
 
-![Figure 5. Hs-Te occurrence and energy, offshore ERA5 [S].](figures/fig5_energy_scatter.png)
+> **Status: Not assessed.** `<Delete this banner when event hindcast or long-term wave climate results are filled below.>`
 
-![Figure 6. Mean wave power by season [S].](figures/fig6_power_seasons.png)
+- **Long-term / seasonal climate:** `<Dominant swell and wind-sea populations, seasonal means, joint Hs-Tp/dir behaviour, operational thresholds [S].>`
+- **Representative storm / event hindcast:** `<Peak offshore Hs and UTC time, attenuation to bay/coast/harbour points, Figure reference [S].>`
+- **Harbour calmness (if applicable):** `<Basin Hs with and without breakwaters across plausible crest levels [S].>`
 
-![Figure 7. Net longshore transport and one-line shoreline change along the coast [S].](figures/fig7_longshore.png)
+## 7. Extremes and Design Conditions
 
-![Figure 8. Overtopping of <structure> against return period and crest level [S].](figures/fig8_overtopping.png)
+> **Status: Not assessed.** `<Delete this banner when extreme value analysis and design-storm results are filled below.>`
 
-## 7. Sources and how to reproduce
+- **Offshore EVA:** `<Record length, completeness rule, POT threshold/declustering, GEV and GPD tail shape, 1–100 yr return levels with 90% bootstrap CIs [S].>`
+- **Storm transfer & nearshore design waves:** `<Catalogue size, SWAN storms simulated, regression terms, leave-one-out scatter, largest simulated peak vs 100-yr level, water-level inclusion [S].>`
+
+| Point | 1-yr (GEV) | 10-yr (GEV) | 50-yr (GEV) | 100-yr GEV (90% CI) | 100-yr GPD (90% CI) | Source |
+|---|---|---|---|---|---|---|
+| `<POINT>` | | | | | | `[S]` |
+
+*Table 7.1. Design significant wave heights Hs (m) with 90% bootstrap confidence intervals.*
+
+## 8. Water Levels
+
+> **Status: Not assessed.** `<Delete this banner when tide, surge, and extreme still water level results are filled below.>`
+
+- **Tidal regime & planes:** `<Form factor, main constituents, HAT, MHWS, MSL, MLWS, LAT relative to datum [S].>`
+- **Storm surge & extreme SWL:** `<Median/max surge at storm peaks, 10/50/100-yr SWL with 90% CIs, model-to-model differences [S].>`
+- **Wave–water level coupling & unassessed terms:** `<Paired-run effect on design Hs; state explicitly whether wave setup, ambient currents, seiches, and sea-level rise allowances are Not assessed [S].>`
+
+## 9. Wave Energy Resource
+
+> **Status: Not assessed.** `<Delete this banner when IEC TS 62600-101 wave energy resource results are filled below.>`
+
+- **Assessment class & offshore resource (IEC TS 62600-101):** `<Class 1 reconnaissance; mean/median/P90 power, annual MWh/m/yr, seasonal & monthly range, CoV, dominant Hs-Te bins (0.5 m x 1 s), dominant direction, and whether J_theta_max / WEC AEP are Not assessed [S].>`
+- **Nearshore resource & spatial maps:** `<Number of stationary SWAN states and energy coverage, nearshore point table, seasonal patterns [S].>`
+
+| Point | Depth (m) | Mean P (kW/m) | Ratio vs Offshore | DJF | MAM | JJA | SON | MWh/m/yr | Source |
+|---|---|---|---|---|---|---|---|---|---|
+| `<POINT>` | | | | | | | | | `[S]` |
+
+*Table 9.1. Mean omnidirectional wave power and seasonal distribution.*
+
+## 10. Coastal Impact
+
+> **Status: Not assessed.** `<Delete this banner when longshore transport and/or run-up & overtopping results are filled below.>`
+
+### 10.1 Longshore Sediment Transport and Shoreline Change
+
+- `<Coast reach, station spacing and contour depth; GUESSED vs measured D50, slope, berm; Kamphuis & CERC net/gross rates, seasonal peaks, convergence/divergence nodes, one-line shoreline hotspots, and non-sandy stretches [S].>`
+
+| Station | Location | Coast faces (deg) | Net Kamphuis (1000 m3/yr) | Net CERC (1000 m3/yr) | Gross Kamphuis | Source |
+|---|---|---|---|---|---|---|
+| `<S0nn>` | | | | | | `[S]` |
+
+*Table 10.1. Potential longshore sediment transport rates.*
+
+### 10.2 Wave Run-up and Overtopping
+
+- `<Structure type, orientation, GUESSED vs surveyed geometry, toe Hs & Tm-1,0, mean vs design-approach discharge q against EurOtop Tables 3.1-3.4 tolerable limits, crest sensitivity; Stockdon beach run-up R2 and Sallenger regime [S].>`
+
+| Structure / Beach | Return Period | SWL (m) | Hm0 toe (m) | Freeboard (m) | Ru2% / R2 (m) | q design (l/s/m) & Limit | Source |
+|---|---|---|---|---|---|---|---|
+| `<NAME>` | | | | | | | `[S]` |
+
+*Table 10.2. EurOtop (2018) overtopping and Stockdon (2006) run-up assessment.*
+
+### 10.3 Cross-Shore Storm Erosion and Armour Stability
+
+> **Status: Not assessed.** `<Cross-shore profile storm erosion and structural armour stability (Hudson / Van der Meer) were not computed in this study.>`
+
+## 11. Assumptions, Limitations and Uncertainty
+
+1. **Local measurements:** `<Presence/absence of buoy or tide-gauge records.>`
+2. **Unsurveyed structure & sediment inputs:** `<List every GUESSED parameter and sensitivity range.>`
+3. **Bathymetry & datum:** `<Source resolution, shoreline offset, datum assumptions.>`
+4. **Inter-source disagreements:** `<Tide model spread, ERA5 vs altimetry in large swells.>`
+5. **Forcing & unmodelled physics:** `<Parametric vs 2D spectra, no local wind/tide in stationary states, unassessed setup/currents/resonance.>`
+6. **Extrapolation & empirical scatter:** `<Return period vs record length, no climate trend/SLR, transfer scatter, CERC/Kamphuis factor 2-5, EurOtop factor 2-3.>`
+7. **Sections marked Not assessed:** `<Summary of any unassessed sections/sub-topics and what data/runs would close them.>`
+
+## 12. References
+
+1. `<Cite applicable standards (IEC TS 62600-101, ISO 19901-1, DNV-RP-C205, BS 6349-1-1, USACE EM 1110-2-1100, EurOtop 2018, Indonesian PUPR/SNI guidelines), software (SWAN 41.51), datasets (ERA5, GMRT/GEBCO, IMOS, STOFS, GTSM), and empirical methods used.>`
+
+## 13. Appendices
+
+### Appendix A — Source Register
 
 | Tag | File | What it gives |
 |---|---|---|
-| S1 | `<path>` | <what> |
+| S1 | `<path>` | `<description>` |
 
-Commands, in the order used:
+*Table 13.1. Source file traceability register.*
 
+### Appendix B — Figures
+
+<Place numbered figures here (or inline in Sections 4-10 and list them in an index here).>
+
+### Appendix C — Reproduction Commands and Provenance
+
+```bash
+<exact commands run, from docs/cheatsheet.md>
 ```
-<the exact commands run, from docs/cheatsheet.md>
-```
 
-*Prepared with swan-agent (commit <hash>) <and drafted with an AI assistant (<name>)>; the
-numbers were copied from the source files listed above and need checking by the
-responsible engineer before use.*
+*Prepared with `swan-agent` (commit `<hash>`); numbers were extracted from the source files in Appendix A and require review by a qualified coastal/metocean engineer before design use.*
