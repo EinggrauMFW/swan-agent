@@ -49,9 +49,9 @@ coast (|angle| >= 90 deg to the normal) move no sand. Checked against Komar and 
   size, no beach slope: it is the upper estimate on most natural beaches.
 - **Kamphuis (1991)**, simplified form as volume transport:
   `Q = 2.27 / ((rho_s - rho)(1 - n)) Hsb^2 Tp^1.5 m_b^0.75 D50^-0.25 sin^0.6(2 theta_b)`
-  (2.27 gives the immersed mass in kg/s; before 2026-12-11 the code used 2.33, so the
-  Pelabuhan Ratu Kamphuis rates in `docs/examples/pelabuhanratu/` are about 2.6 % high),
-  with the beach slope `m_b` from the breaker line to the shoreline and `D50` in metres.
+  (2.27 gives the immersed mass in kg/s; runs before 2026-12-11 used 2.33, whereas the
+  Pelabuhan Ratu example report in `docs/examples/pelabuhanratu/` now uses the re-run with
+  2.27), with the beach slope `m_b` from the breaker line to the shoreline and `D50` in metres.
 
 Sign: + is towards higher station numbers. The stations file records, per station, whether
 the numbering runs to the right or the left of an observer on the beach looking at the sea;

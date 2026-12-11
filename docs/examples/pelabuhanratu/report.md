@@ -46,8 +46,8 @@ are **GUESSED** [S8, S10, S14, S15].
 | In-situ wave buoy / tide-gauge calibration | `Not assessed` (no local gauges available) | [S10] |
 | Mean wave power offshore (ERA5 7.50S 106.25E, 1979–2025) | 19.0 kW/m; 167 MWh/m/yr; months 12.7 (Dec)–27.9 (Jul) kW/m | [S12] |
 | Mean wave power nearshore (Ujung Genteng 29 m / Cimaja 26 m) | 16.4 kW/m (0.86 of offshore) / 3.7 kW/m (0.20) | [S13] |
-| Potential net longshore drift, north shore (Cisolok to town) | 0.9–1.5 million m3/yr eastwards (Kamphuis; CERC 0.3–1.4; up to 3.0 west of Cisolok) | [S14] |
-| Potential net longshore drift, east shore (Cimandiri to town) | 0.5–1.1 million m3/yr northwards; converges at PPN port (S022, +0.05) | [S14] |
+| Potential net longshore drift, north shore (Cisolok to town) | 0.9–1.5 million m3/yr eastwards (Kamphuis; CERC 0.7–1.4; up to 3.0 west of Cisolok) | [S14] |
+| Potential net longshore drift, east shore (Cimandiri to town) | 0.6–1.0 million m3/yr northwards; converges at PPN port (`S022` +0.43 / `S023` -0.77) | [S14] |
 | Overtopping, PPN west breakwater (100-yr Hs at +1.07 m SWL) | 1.6 l/s/m design (mean 0.6) vs 1.0 l/s/m boat limit; crest +3.0 m GUESSED | [S15] |
 | Beach run-up, 100-yr at +1.07 m SWL (Town / Cimaja) | R2 1.21 m (TWL +2.28 m) / R2 2.58 m (TWL +3.65 m); slopes/berms GUESSED | [S15] |
 | Cross-shore storm erosion & armour stability | `Not assessed` (not computed in workflow) | — |
@@ -82,7 +82,7 @@ breakwater overtopping / beach run-up [S1, S4, S6, S12, S14, S15].
 | `PRATU_PORT` | 106.5400 | 6.9885 | ~11–11.5 | Corrected PPN fishing port entrance (200 m off mouth) | [S8, S10] |
 | `CIMAJA` | — | — | ~26 | North-shore surf beach (energy/design) | [S4, S13] |
 | `CISOLOK` | — | — | ~10 | West-north shore point | [S4, S13] |
-| `S022` (shore station) | 106.541 | 6.990 | 10 | PPN port corner alongshore transport node | [S14, S16] |
+| `S022` / `S023` (shore stations) | 106.540 | 6.988 | 10–11 | PPN port entrance alongshore convergence nodes | [S14, S16] |
 
 *Table 2.1. Key output points and coastal assets (nautical coordinates; dashes indicate coordinates archived only in run JSON/YAML files).*
 
@@ -119,7 +119,7 @@ south, east, and west open boundaries [S1, S10, S11].
 | Design storms (37 storms) | Bay 0.01 deg (~1.1 km) + harbour nest 0.0015 deg (~165 m) | 48 h per storm (36 h pre-peak to 12 h post-peak), non-stationary | Same wave physics; paired runs at MSL and with storm-specific STOFS tide + GTSM surge/MSL series | [S4, S9, S11] |
 | PPN fishing port calmness | Bay (~1.1 km) -> harbour (~165 m) -> port (~7 m, 200 x 200) | Stationary peak (11 Mar 2024 23 UTC) | Diffraction with smoothing (`DIFFRAC`), `OBSTACLE` Goda transmission (crests +2, +3, +4 m), reflection 0.45 | [S8] |
 | Wave energy resource | Bay grid 0.01 deg (~1.1 km) | 77 stationary sea states (99% offshore energy) | Stationary without local wind, tide, or currents; `energy: true` (`TMM10`, `TRANSP`) | [S13] |
-| Longshore shore stations | Harbour nest 0.0015 deg (~165 m) | 77 stationary sea states; 45 stations on 10 m contour | Stations spaced 1 km, >= 2 cells (330 m) off GMRT shoreline; no local wind or tide | [S14, S16] |
+| Longshore shore stations | Harbour nest 0.0015 deg (~165 m) | 77 stationary sea states; 46 stations on 10 m contour | Stations spaced 1 km, >= 350 m off GMRT shoreline; no local wind or tide | [S14, S16] |
 
 *Table 4.1. Numerical model setup across workflows.*
 
@@ -267,38 +267,40 @@ south, east, and west open boundaries [S1, S10, S11].
 
 ### 10.1 Longshore Sediment Transport and Shoreline Change
 
-Forty-five shore stations spaced 1 km apart along the 10 m contour of the 165 m harbour nest
-cover 45 km of coastline from west of Cisolok around the bay head to the south-east shore
+Forty-six shore stations spaced 1 km apart along the 10 m contour of the 165 m harbour nest
+cover ~45.5 km of coastline from west of Cisolok around the bay head to the south-east shore
 (Figure 7) [S14, S16]. Re-running the 77 sea states with these stations transfers the
 47-year record to the nearshore contour, followed by Snell/shoaling refraction to breaking
 [S14]. Inputs $D_{50} = 0.3\text{ mm}$, beach slope $1:20$, and berm height $+2.0\text{ m}$
 are **GUESSED** [S14].
 
 Along the north shore (Cisolok past Cimaja to town), oblique south swell drives potential
-eastward drift of mostly 0.9–1.5 million m3/yr (Kamphuis; CERC 0.3–1.4 million m3/yr,
-reaching up to 3 million m3/yr west of Cisolok) [S14]. Along the east shore (past the
-Cimandiri mouth and PLTU harbour), potential drift runs northwards at 0.5–1.1 million
-m3/yr [S14]. Both streams converge at `S022` (PPN fishing port corner, net +0.05 million
-m3/yr), consistent with observed harbour siltation [S8, S14]. Drift is unidirectional along
-most reaches (gross within 15% of net), peaking in June on the north shore and January on
-the east shore, with ~15% year-to-year variability [S14]. One-line shoreline gradients give
-potential rates of tens of m/yr (Figure 7); actual beaches move far less because rocky
-headlands, river mouths, and armouring limit sand supply [S14].
+eastward drift of mostly 0.9–1.5 million m3/yr (Kamphuis; CERC 0.7–1.4 million m3/yr,
+reaching up to 3.0 million m3/yr west of Cisolok) [S14]. Along the east shore (past the
+Cimandiri mouth and PLTU harbour), potential drift runs northwards at mostly 0.6–1.0 million
+m3/yr [S14]. Both streams converge directly at the PPN fishing port entrance between
+`S022` (+0.43 million m3/yr) and `S023` (-0.77 million m3/yr), consistent with observed
+harbour siltation [S8, S14]. Drift is unidirectional along most reaches (gross within 15% of
+net), peaking in June on the north shore and January on the east shore, with ~15%
+year-to-year variability [S14]. One-line shoreline gradients give potential rates of tens of
+m/yr (Figure 7); actual beaches move far less because rocky headlands, river mouths, and
+armouring limit sand supply [S14].
 
 | Station | Location | Coast faces (deg) | Net Kamphuis (10^6 m3/yr) | Net CERC (10^6 m3/yr) | Source |
 |---|---|---|---|---|---|
-| `S001` | West of Cisolok | 148 | +2.44 | +2.79 | [S14] |
-| `S011` | Cisolok | 183 | +1.31 | +1.11 | [S14] |
-| `S014` | Cimaja | 189 | +1.51 | +1.39 | [S14] |
-| `S021` | Town beach, west of port | 208 | +1.03 | +0.93 | [S14] |
-| `S022` | PPN fishing port corner | 239 | +0.05 | +0.04 | [S14] |
-| `S024` | South of the port | 281 | -1.00 | -0.90 | [S14] |
-| `S028` | Cimandiri mouth | 275 | -1.07 | -0.95 | [S14] |
-| `S033` | South-east shore | 308 | -0.98 | -1.11 | [S14] |
+| `S001` | West of Cisolok | 148 | +2.39 | +2.72 | [S14] |
+| `S011` | Cisolok | 184 | +1.20 | +0.98 | [S14] |
+| `S014` | Cimaja | 188 | +1.52 | +1.43 | [S14] |
+| `S021` | Town beach, west of port | 211 | +0.94 | +0.80 | [S14] |
+| `S022` | PPN port entrance (north) | 224 | +0.43 | +0.26 | [S14] |
+| `S023` | PPN port entrance (south) | 289 | -0.77 | -0.75 | [S14] |
+| `S024` | South of the port | 285 | -0.98 | -0.92 | [S14] |
+| `S030` | Cimandiri mouth | 275 | -0.87 | -0.76 | [S14] |
+| `S034` | South-east shore | 310 | -0.91 | -1.01 | [S14] |
 
-*Table 10.1. Potential net longshore transport (+ = eastwards along north shore; - = northwards along east shore). All sediment/profile inputs (`D50`, slope, berm) are GUESSED [S14]. The [S14] run used the old Kamphuis coefficient 2.33; Kamphuis values here are scaled by 2.27/2.33 (the formula is linear in the coefficient, see `docs/methods.md` §8.2). Figure 7 still shows the unscaled run (2.6% higher).*
+*Table 10.1. Potential net longshore transport (+ = eastwards along north shore; - = northwards along east shore) computed with Kamphuis (1991) $K = 2.27$ and CERC $K = 0.39$. All sediment/profile inputs (`D50`, slope, berm) are GUESSED [S14].*
 
-![Figure 7. Potential net longshore transport (Kamphuis) and one-line shoreline change across 45 shore stations; grey segments denote sharp coastline turns excluded from one-line theory [S14].](figures/fig7_longshore.png)
+![Figure 7. Potential net longshore transport (Kamphuis, $K = 2.27$) and one-line shoreline change across 46 shore stations; grey segments denote sharp coastline turns excluded from one-line theory [S14].](figures/fig7_longshore.png)
 
 ### 10.2 Wave Run-up and Overtopping
 

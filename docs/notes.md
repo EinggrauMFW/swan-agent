@@ -197,13 +197,14 @@ BAYCENTRE 9.8 (sheltered from the S swell, flat seasons), Cimaja 3.7, Cisolok 2.
 Results kept outside the repo (project files `swan-energy/pelabuhanratu/`).
 Fetching te,tp,dir 3-hourly for 47 years took ~65 min with 8 processes from the cloud.
 
-**Coastal impact (Dec 2026).** 45 shore stations, 1 km apart on the 10 m contour of the
-165 m harbour nest, kept two cells (330 m) off the GMRT shoreline (closer points get SWAN
-exception values); the 77 energy sea states rerun with them (~0.7 min each, 45 min with 2
-jobs x 2 threads). Potential drift (Kamphuis, D50 0.3 mm, 1:20, both GUESSED): eastwards
-along the north shore, mostly 0.9-1.5 million m3/yr (up to 3 west of Cisolok); northwards
-along the east shore, 0.5-1.1; the two meet at the PPN fishing port corner (S022), which
-fits the basin siltation. One-line rates are tens of m/yr: potential, read for the pattern.
+**Coastal impact (Dec 2026).** 46 shore stations, 1 km apart on the 10 m contour of the
+165 m harbour nest, kept >= 350 m off the GMRT shoreline (closer points get SWAN
+exception values); the 77 energy sea states rerun with them (35 min with 4 jobs x 3 threads)
+and longshore evaluated with Kamphuis `K = 2.27`. Potential drift (Kamphuis, D50 0.3 mm,
+1:20, both GUESSED): eastwards along the north shore, mostly 0.9-1.5 million m3/yr (up to
+3.0 west of Cisolok); northwards along the east shore, mostly 0.6-1.0; the two meet at the
+PPN fishing port entrance (`S022` +0.43 / `S023` -0.77 million m3/yr), which fits the basin
+siltation. One-line rates are tens of m/yr: potential, read for the pattern.
 PPN west breakwater (crest +3.0, toe -5, 1:1.5, A-Jack gf 0.45, all GUESSED): 100-yr Hs at
 +1.07 m gives 1.6 l/s/m (design approach), at MHWS 0.34; crest ~+3.1 m meets 1 l/s/m.
 Cimaja beach run-up (Tp 17 s, guessed 1:10) reaches +3.2-3.7 m at 100 yr. Results in
@@ -231,6 +232,16 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-11 (Antigravity, Pelabuhan Ratu longshore re-run with `K = 2.27`)**:
+  - Re-ran all 77 coastal sea states and `scripts/coastal_impact.py longshore` for Pelabuhan
+    Ratu with `K_KAMPHUIS = 2.27` (46 stations `S001..S046` on GMRT v4.5.1, 1979–2025 3-hourly
+    ERA5 reconstructed at `7.50S, 106.25E` from CDS `reanalysis-era5-single-levels-timeseries`).
+  - Regenerated `docs/examples/pelabuhanratu/figures/fig7_longshore.png`, updated Table 10.1
+    and Section 10.1 in `docs/examples/pelabuhanratu/report.md`, removed the old 2.33/unscaled-figure
+    note, updated `docs/coastal-impact.md` and `docs/methods.md` §8.2, and re-rendered `report.pdf`.
+  - Added `K_kamphuis` to `longshore.json` `inputs` and `longshore.md` summary in
+    `scripts/coastal_impact.py`.
 
 - **2026-12-11 (Antigravity, `standards_meta` + portable standards checklist)**:
   - Added `src/swanagent/standards.py` (`standards_meta`) and wired it into `stats.json`

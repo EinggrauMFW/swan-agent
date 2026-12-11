@@ -539,8 +539,8 @@ with $m_b$ the beach slope from breaker line to shoreline and $D_{50}$ in metres
 - **Coefficient $C = 2.27$**, Kamphuis's simplified expression for the immersed mass
   transport (kg/s), as reproduced by Mil-Homens (2016, eq. 2.8) and by Bosboom and Stive
   (*Coastal Dynamics*, section 8.2.3). Until 2026-12-11 the code used 2.33 and labelled the
-  formula as the Mil-Homens et al. (2013) form, so Kamphuis rates made before then (the
-  Pelabuhan Ratu example report) are about 2.6 % high. Mil-Homens et al. (2013) give a
+  formula as the Mil-Homens et al. (2013) form (about 2.6 % high); the Pelabuhan Ratu
+  example report has since been re-run with 2.27. Mil-Homens et al. (2013) give a
   *recalibrated* Kamphuis formula with other exponents
   ($0.149\,H_{sb}^{2.75}T_p^{0.89}m_b^{0.86}D_{50}^{-0.69}\sin^{0.5}2\theta_b$), which the code
   does not offer.
