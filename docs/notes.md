@@ -232,6 +232,14 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-11 (Claude, methods document)**: new `docs/methods.md`, the method of every
+  workflow as coded (equations, defaults, guards) with primary references and DOIs, and
+  where the code departs from the papers. Docs only, no code change. Two code issues it
+  found and left open: `sediment.K_KAMPHUIS = 2.33` (Kamphuis 1991 gives 2.27) and the
+  docstring that calls it the Mil-Homens et al. (2013) form; and
+  `transfer.select_storms` direction bins are Pelabuhan Ratu values used as the default
+  for every site. Keep `docs/methods.md` in step when a method changes.
+
 - **2026-12-10 (Claude, coastal impact)**: new `swanagent.sediment` (shore stations from the
   0 m contour with seaward normals and a minimum offshore distance of two grid cells,
   linear shoaling + Snell refraction to breaking, CERC and Kamphuis, annual net/gross,

@@ -14,7 +14,8 @@ repository. Read these first:
    `scripts/install_skills.py` (see the README).
 
 Topic docs: `docs/benchmarks.md`, `docs/coastal.md`, `docs/validation.md`,
-`docs/design-waves.md`, `docs/site-runs.md`.
+`docs/design-waves.md`, `docs/site-runs.md`. Methods and references for every workflow:
+`docs/methods.md`.
 
 ## Working rules
 
