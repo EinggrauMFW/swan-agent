@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py]
 scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-11 14cf811
+verified: 2026-12-11 d5311d4
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits
@@ -146,7 +146,6 @@ Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`,
 - **Setup unavailable on spherical grids and MPI builds:** open-coast Cartesian runs only.
 - **Engineering heuristics in `bathyedit.py`:** `LAND_ELEV = 3.0` m, `min_depth = 0.5` m, `slope = 0.02`, and the 2.5-cell `fill` ring are arbitrary heuristics, not surveyed bathymetry.
 - **Guessed inputs in typical runs:** breakwater crest elevations, reflection coefficients, and un-surveyed basin depths (e.g. silted harbours) are often guesses; `_typical_depth` falls back to 10.0 m if bathymetry sampling fails.
-- **Minor script docstring mismatch:** `scripts/validate_coastal.py` docstring mentions writing `results.md`, but `main()` writes only `results.json` and `coastal_validation.png`.
 
 ## Lessons from sites
 

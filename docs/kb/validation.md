@@ -6,7 +6,7 @@ modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swancheck/cases
 scripts: [scripts/verify_refrac.py]
 tests: [tests/test_validate.py, tests/test_swancheck.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-11 14cf811
+verified: 2026-12-11 d5311d4
 ---
 
 # Validation and benchmarks
@@ -95,7 +95,7 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 
 ## SWAN quirks and workarounds
 
-- **SWAN 41.51 physics changes vs 41.10/41.41 references:** Plain `GEN3` in SWAN 41.51 activates Van der Westhuysen whitecapping [@vanderwesthuysen2007nonlinear] and Yan wind input [@yan1987improved] (`IWCAP 7, IWIND 5`), whereas SWAN 41.41 references used Komen whitecapping [@komen1984existence] and Wu drag [@wu1982wind] (`IWCAP 1, IWIND 3`). Plain `TRIAD` in SWAN 41.51 activates DCTA (`trfac 4.4`, `ITRIAD 5`) [@booij2009distributed], whereas 41.41 used LTA (`trfac 0.05`, `ITRIAD 11`) [@eldeberky1996nonlinear; @swanteam2024manual]. On Haringvliet (`f31har01`/`f32har01`), this produces ~12% $H_s$ and up to 28.6% $T_{m01}$ differences from the shipped reference (rerunning with explicit `GEN3 KOMEN DRAG WU` and `TRIAD LTA` cuts the diff to 9.8% / 8.7%). Workaround: `Options.strict_reference = False` downgrades reference diffs on buoy-checked field cases to `WARN` (guarded by `tests/test_swancheck.py`).
+- **SWAN 41.51 physics changes vs 41.10/41.41 references:** Plain `GEN3` in SWAN 41.51 activates Van der Westhuysen whitecapping [@vanderwesthuysen2007nonlinear] and Yan wind input [@yan1987improved] (`IWCAP 7, IWIND 5`), whereas SWAN 41.41 references used Komen whitecapping and Snyder/Komen wind input [@komen1984existence] (`IWCAP 1, IWIND 3`). Plain `TRIAD` in SWAN 41.51 activates DCTA (`trfac 4.4`, `ITRIAD 5`) [@booij2009distributed], whereas 41.41 used LTA (`trfac 0.05`, `ITRIAD 11`) [@eldeberky1996nonlinear; @swanteam2024manual]. On Haringvliet (`f31har01`/`f32har01`), this produces ~12% $H_s$ and up to 28.6% $T_{m01}$ differences from the shipped reference (rerunning with explicit `GEN3 KOMEN DRAG WU` and `TRIAD LTA` cuts the reference diff to 9.8% $H_s$ / 8.7% $T_{m01}$ and the buoy errors to 14.5% / 13.4%, close to the reference run's own buoy errors of 12.7% / 11.9%; the rest comes from other code changes between versions). Workaround: `Options.strict_reference = False` downgrades reference diffs on buoy-checked field cases to `WARN` (guarded by `tests/test_swancheck.py`).
 - **Missing `norm_end` in `refrac` and `shoal` tarballs:** Shipped reference archives omit `norm_end`; `swancheck selftest` sets `require_norm_end=False` (warning instead of failure), while live `run_benchmarks` requires `norm_end`.
 - **`f32harin` boundary timestamp mismatch:** The `.swn` comment says 23:00, but it uses `f31har01.bnd` (21:00 UTC) and matches the 21:00 buoy data; `CASES["f32harin"]` points `data_case="haringvliet"` to the 21:00 buoy spectra (`wav`, `wr1`, `wr2`, `e75` mapped to buoy indices 0, 1, 2, 7).
 - **`ring.spc` is a boundary input (`RFREQ`), not an output:** Excluded from output comparison.
@@ -143,5 +143,4 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 - [@ribal2019altimetry]
 - [@swanteam2024manual]
 - [@vanderwesthuysen2007nonlinear]
-- [@wu1982wind]
 - [@yan1987improved]

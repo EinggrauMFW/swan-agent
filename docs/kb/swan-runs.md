@@ -24,7 +24,7 @@ tests:
   - tests/test_swn_inputs_folder.py
   - tests/test_request_currents.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-11 14cf811
+verified: 2026-12-11 d5311d4
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)

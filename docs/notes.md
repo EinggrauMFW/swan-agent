@@ -64,6 +64,13 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-11 (Claude, review of the knowledge base, PR 47)**: all 11 acceptance criteria
+  hold; DOIs and ✓/○ marks match the old `methods.md`. Fixes: `validation.md` called
+  `IWIND 3` "Wu drag" (it is Snyder/Komen wind input); restored facts dropped in the move
+  (Komen/LTA rerun buoy errors 14.5%/13.4% vs the reference's 12.7%/11.9%; CERC K 0.92 with
+  Hrms; the Mil-Homens et al. 2013 recalibrated Kamphuis formula); `kb/README.md` says what
+  `x-checked-against` means on an unverified entry; removed the shadowed first
+  `request._spectrum`; fixed the `validate_coastal.py` docstring (no `results.md`).
 - **2026-12-11 (Antigravity, per-workflow knowledge base `docs/kb/`)**:
   - Built `docs/kb/` per `docs/specs/knowledge-base.md`: `README.md` index, `_template.md`,
     single verified bibliography `references.bib` (all 53 `methods.md` entries with ✓/○

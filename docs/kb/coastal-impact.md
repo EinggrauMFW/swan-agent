@@ -6,7 +6,7 @@ modules: [src/swanagent/sediment.py, src/swanagent/overtopping.py]
 scripts: [scripts/coastal_impact.py]
 tests: [tests/test_coastal_impact.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures]
-verified: 2026-12-11 14cf811
+verified: 2026-12-11 d5311d4
 ---
 
 # Coastal impact (longshore transport, shoreline change, run-up and overtopping)
@@ -53,10 +53,10 @@ In `coastal_impact.py longshore`, each multi-decade record sample inherits its a
 
 - **CERC** [@usace1984spm; @usace2002cem, eq. III-2-7a]:
   $$Q = \frac{K\,\rho\,\sqrt{g}}{16\sqrt{\gamma_b}\,(\rho_s - \rho)(1 - n)}\,H_{sb}^{5/2}\sin(2\theta_b)$$
-  with $K = 0.39$ (for significant breaker height $H_{sb}$), $\gamma_b = 0.78$, $\rho = 1025\ \text{kg/m}^3$, $\rho_s = 2650\ \text{kg/m}^3$, $n = 0.4$.
+  with $K = 0.39$ (for significant breaker height $H_{sb}$; $K = 0.92$ is the equivalent with $H_{rms}$), $\gamma_b = 0.78$, $\rho = 1025\ \text{kg/m}^3$, $\rho_s = 2650\ \text{kg/m}^3$, $n = 0.4$.
 - **Kamphuis (1991)**, simplified immersed-mass form converted to sediment volume [@kamphuis1991alongshore; @milhomens2016longshore, eq. 2.8; @bosboom_stive, sec. 8.2.3]:
   $$Q = \frac{C}{(\rho_s - \rho)(1 - n)}\,H_{sb}^{2}\,T_p^{1.5}\,m_b^{0.75}\,D_{50}^{-0.25}\,\sin^{0.6}(2\theta_b)$$
-  with $C = 2.27$, breaker-zone beach slope $m_b$, and $D_{50}$ in metres. The code uses station $T_p$ (identical to breaking $T_p$ under linear theory; `TE_OVER_TP = 0.90` [@iects62600_101_2015] is defined as a JONSWAP $\gamma = 3.3$ fallback when $T_p$ is missing). It does **not** implement the Mil-Homens et al. (2013) recalibration [@milhomens2013reevaluation] (which alters the exponents).
+  with $C = 2.27$, breaker-zone beach slope $m_b$, and $D_{50}$ in metres. The code uses station $T_p$ (identical to breaking $T_p$ under linear theory; `TE_OVER_TP = 0.90` [@iects62600_101_2015] is defined as a JONSWAP $\gamma = 3.3$ fallback when $T_p$ is missing). It does **not** implement the Mil-Homens et al. (2013) recalibration [@milhomens2013reevaluation], which changes the exponents: $0.149\,H_{sb}^{2.75}T_p^{0.89}m_b^{0.86}D_{50}^{-0.69}\sin^{0.5}2\theta_b$.
 
 Sign convention: `transport` multiplies by $-\text{sign}$ so $+Q$ always points towards higher station numbers. `annual_rates` sums $Q\,\Delta t$ over the record to compute net, gross, positive/negative, per-year net (and interannual SD over years with >90% coverage), and mean monthly net rates.
 
