@@ -17,6 +17,7 @@ model results: if a workflow has not been run, either run it first (skills `swan
 the section in place and mark it `Not assessed`.
 
 - **Fill-in-the-blanks skeleton:** [report-template.md](./references/report-template.md)
+- **Standards & `standards_meta` checklist:** [standards-checklist.md](./references/standards-checklist.md)
 - **Standards specification & output mapping (in repo):** `docs/report_template.md`
 - **Worked example (in repo):** `docs/examples/pelabuhanratu/report.md` and `docs/examples/pelabuhanratu/report.pdf`
 - **Renderer & validator:** `python scripts/render_report.py REPORT.md -o OUTDIR`
@@ -71,8 +72,11 @@ List the result files before writing a word. Typical inputs per section:
 | 10 (Coastal Impact) | `coast/stations.json`, `stations.png`; `coast/longshore/longshore.md`, `longshore.json`, `longshore_map.png`, `longshore_profile.png`; `coast/overtopping/overtopping.md`, `overtopping.json`, `overtopping_<structure>.png`, `runup_<beach>.png` |
 
 Give each file an ID (`S1`, `S2`, ...) in Section 13 (Appendix A). Read numbers directly from
-these files (use Python for JSON values not printed in Markdown tables). Never pull numbers
-from memory or chat history.
+these files (use Python for JSON values not printed in Markdown tables). Also inspect each
+JSON's `"standards_meta"` object (`datum`, `iec_class`, `guessed_inputs`, `not_assessed`,
+`caveats`) so every datum, `GUESSED` item, and unassessed gap is carried verbatim into the
+report (see [standards-checklist.md](./references/standards-checklist.md)). Never pull
+numbers from memory or chat history.
 
 ## 3. Draft the Report
 

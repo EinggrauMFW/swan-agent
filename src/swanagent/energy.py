@@ -354,6 +354,15 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
         yy = np.array(full_years, float)
         slope = np.polyfit(yy, a, 1)[0]
         res["trend_kw_per_decade"] = float(slope * 10)
+    from .standards import standards_meta
+    res["standards_meta"] = standards_meta(
+        workflow="wave_energy_offshore",
+        standards=["IEC TS 62600-101 Cl. 5, 8, 9, 10"],
+        datum="bathymetry MSL" if depth is not None else "deep water",
+        iec_class="Class 1 (Reconnaissance)",
+        not_assessed=["directionally_resolved_power_J_theta_max", "wec_aep"],
+        caveats=["Omnidirectional wave power evaluated; linear trend is descriptive only"],
+    )
     return res
 
 

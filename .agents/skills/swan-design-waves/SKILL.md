@@ -129,3 +129,5 @@ Always report:
   - Mean sea level unless tide/surge is explicitly included (step 3b).
   - Stationary climate (no long-term trend).
   - Return periods beyond ~2-3x the record length are extrapolation.
+  - Preserve `"standards_meta"` (`datum`, `not_assessed`, `caveats`) from `offshore.json`,
+    `water_levels.json`, and `design.json` when compiling a `swan-site-report`.

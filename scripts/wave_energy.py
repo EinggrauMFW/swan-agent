@@ -211,7 +211,19 @@ def maps(a):
         lines.append(f"| {nm} | {d['depth']:.0f} | {res['mean_power_kw']:.1f} | {res['mean_power_kw'] / off_mean:.2f} | "
                      f"{sm['DJF']:.1f} | {sm['MAM']:.1f} | {sm['JJA']:.1f} | {sm['SON']:.1f} | "
                      f"{res['annual_energy_mwh_per_m']:.0f} |")
+    from swanagent.standards import standards_meta
     summary["offshore_mean_kw"] = off_mean
+    na = ["tide_and_currents", "directionally_resolved_power_J_theta_max", "wec_aep"]
+    if not meta.get("wind"):
+        na.append("local_wind")
+    summary["standards_meta"] = standards_meta(
+        workflow="wave_energy_nearshore",
+        standards=["IEC TS 62600-101 Cl. 5, 7, 8, 10"],
+        datum="bathymetry MSL",
+        iec_class="Class 1 (Reconnaissance)",
+        not_assessed=na,
+        caveats=["Stationary SWAN sea states represent transformed offshore energy; no local wind unless --wind set"],
+    )
     (out / "energy_maps.json").write_text(json.dumps(summary, indent=1, default=float))
     md = [f"# Wave power at the output points, {meta.get('site') or ''}", "",
           f"{len(ok_states)} of {len(states)} SWAN sea states run ({100 * meta['coverage']:.1f}% of the offshore "

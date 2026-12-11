@@ -112,7 +112,9 @@ sensitivity; beach R2, total water level and Sallenger regime) and figures
   break the potential-transport assumption: say which stations they affect.
 - Overtopping: compare the design-approach q with the limits; give the crest level that
   meets the limit from the crest sensitivity; say that EurOtop q scatters by a factor 2-3.
-- For a site report, add the "Coastal impact" section of the `swan-site-report` template.
+- For a site report, populate Section 10 of the `swan-site-report` template and preserve
+  `"standards_meta"` (`datum`, `guessed_inputs`, `not_assessed`) from `longshore.json`
+  and `overtopping.json`.
 
 ## Tool notes
 
