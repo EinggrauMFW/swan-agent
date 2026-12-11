@@ -1,0 +1,138 @@
+---
+site: pelabuhanratu
+region: West Java, Indonesia
+bbox: [105.8, -7.7, 106.9, -6.8]
+examples:
+  - examples/pelabuhanratu_nested.yaml
+  - examples/pelabuhanratu_tide.yaml
+  - examples/pelabuhanratu_design.yaml
+  - examples/pelabuhanratu_port.yaml
+  - examples/pelabuhanratu_pltu.yaml
+  - examples/pelabuhanratu_energy.yaml
+  - examples/pelabuhanratu_coast.yaml
+  - examples/pelabuhanratu_structures.yaml
+periods:
+  - "2024-03-08 to 2024-03-14 (March 2024 swell event)"
+  - "2024-01-01 to 2024-03-31 (Q1 2024 altimetry validation)"
+  - "1979 to 2025 (47-year ERA5 design waves, wave energy, and longshore transport)"
+  - "1979 to 2024 (GTSM v3 water levels and surge)"
+workflows: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, site-report]
+---
+
+# Pelabuhan Ratu (West Java, Indonesia)
+
+First real site modelled with `swan-agent` (Dec 2026): an Indian Ocean bay on the south coast of West Java exposed to long-period southern swell and west-monsoon wind sea. **No local wave buoy or tide gauge was available**; all results below are indicative.
+
+## Domain and grids
+
+| Grid | Origin (lon, lat) | Extent (deg) | Resolution | Notes |
+|---|---|---|---|---|
+| Bay (`pratu_bay`) | 105.8°E, 7.7°S | 1.1° × 0.9° | 0.01° (~1.1 km) | Spherical; open boundaries S, E, W; `stride: 2` on GMRT |
+| Harbour nest (`pratu_harb`) | 106.38°E, 7.13°S | 0.22° × 0.19° | 0.0015° (~165 m) | `stride: 1` on GMRT; used for design storms and shore stations |
+| PPN fishing port (`pratu_port`) | 106.534°E, 6.996°S | 0.012° × 0.012° | 0.00006° (~6.6–7 m) | 200 × 200 cells, `diffraction: true`, resampled to 0.00003° + OSM/KKP edits |
+| PLTU coal plant harbour | ~106.54°E, 7.02°S | — | ~22 m | 3.5 km south of PPN near Cimandiri river mouth (`examples/pelabuhanratu_pltu.yaml`) |
+
+Run costs: ~9 s per 20-min step on a 220 × 180 grid (serial); 6-day March 2024 bay nest took 21 min + harbour nest 40 min serial (14–21 min OpenMP on GitHub runners); 38 design storms on the 7 m port grid took ~5 h on a 12-thread desktop OpenMP build.
+
+## Data choices and points
+
+- **Bathymetry:** GMRT (~61 m max resolution). Near Pelabuhan Ratu, the GMRT coastline sits 100–200 m east of OpenStreetMap. Two single-cell GMRT spikes off PPN (`gmrt_spike_s` at 0.8 m among 11–14 m; `gmrt_spike_n` at +2.5 m dry among 4–8 m) were filled from their surroundings.
+- **ERA5 offshore cells (differ on purpose — do not mix in a report):**
+  - Extremes / design waves: **7.75°S, 106.25°E** (1979–2025, hourly).
+  - Wave energy resource: **7.50°S, 106.25°E** (1979–2025, 3-hourly).
+- **Output points:**
+  - `OFFSHORE` (106.2504°E, 7.5501°S, ~1000 m), `BAYCENTRE` (106.3295°E, 7.1502°S), `UJUNGGENT` (106.3878°E, 7.3765°S, ~29 m), `CIMAJA` (106.4800°E, 6.9777°S, ~21 m), `CISOLOK` (106.4504°E, 6.9613°S, ~13 m), `CIBANGBAN` (106.4669°E, 7.1151°S — dry even at 122 m cells).
+  - PPN port points (`examples/pelabuhanratu_port.yaml`): `PRATU_PORT` (106.5400°E, 6.9885°S, ~11–11.5 m), `BW_TOE` (106.5405°E, 6.9900°S, 12.1 m), `ENTRANCE` (106.54185°E, 6.98895°S, 9.0 m), `KOLAM2` (106.5416°E, 6.9900°S, 3.0 m), `KOLAM1_MOUTH` (106.5429°E, 6.98760°S, 4.0 m), `KOLAM1` (106.5430°E, 6.9885°S, 2.5 m).
+
+### Port point correction
+
+The earlier `PRATU_PORT` (106.535°E, 6.9997°S, ~20 m) sat ~1.3 km south-west of the PPN Palabuhanratu fishing port, in open water, and the breakwaters first modelled in PR 9 belonged to the PLTU coal power plant harbour (~106.54°E, 7.02°S), not the fishing port. In PR 12, `PRATU_PORT` was moved to 200 m off the real fishing-port entrance (**106.5400°E, 6.9885°S**, ~11 m) and the old position was kept as `PRATU_OLD`.
+
+- **Output-file trap:** for the corrected `PRATU_PORT`, use `water_levels/design_hs.md`; `nearshore/design_hs.md` `PRATU_PORT` is the old point. Design values quoted before PR 12 refer to the old point.
+
+## March 2024 swell event
+
+Event 8–14 Mar 2024 (`examples/pelabuhanratu_nested.yaml`), chosen as the largest ERA5 $H_s$ of 2024 off the bay (4.1 m on 11–12 Mar; ERA5 at 106.25°E, 7.5°S on 11 Mar 23 UTC: $H_s = 3.8$ m, $T_p = 11.6$ s from 266°, spread ~28°, wind 13 m/s from 319°).
+
+- **SWAN peaks (11 Mar 23 UTC):** `OFFSHORE` 4.2 m, `UJUNGGENT` 3.5 m, `PRATU_OLD` ~1.8 m, `CIMAJA` ~1.65–1.68 m, `CISOLOK` ~1.05–1.1 m. Nest edge vs coarse grid: **0.05%** median difference.
+- **Tide sensitivity (`examples/pelabuhanratu_tide.yaml`):** spring tide range ~1.2 m. Tide changes $H_s$ by $< 1\%$ in 6–23 m depth, ~10% in 2–5 m, and 30–50% in 0–2 m; the largest patch is the east-bay flat (106.54°E, 7.04°S, ±0.2 m). NOAA STOFS `cwl` carried a steady ~+0.35 m offset here, which led to making `htp` (astronomical tide) the default.
+
+## Satellite validation
+
+IMOS delayed-mode altimetry (QC flag 1, $\ge 15$ km from coast, 12 h spin-up):
+- **1-week run** (2 passes, 15 points): SWAN bias −0.49 m, SI 0.21 — too few passes to judge.
+- **Q1 2024** (33 passes, 274 points): SWAN bias **+0.03 m**, RMSE **0.24 m**, SI **0.14**, $r = 0.91$ (ERA5 bias −0.05 m, SI 0.16). Using QC flags 1–2 degraded SI to 0.26.
+- **Large-swell bias:** during the 8–9 Mar swell (altimeter 3.0–3.9 m), both SWAN and ERA5 underestimated $H_s$ by ~0.5 m.
+
+## Design waves and water levels
+
+### Offshore and nearshore design waves
+
+47 years of hourly ERA5 (1979–2025) at **7.75°S, 106.25°E**: 800 independent storms, 38 run through SWAN (`run/pratu-design-ppn` and `run/pratu-design-wl`). Two offshore storm populations: south swell (160–200°, $T_p$ 16–19 s) and west-monsoon wind sea (270–280°, $T_p$ 9–11 s).
+
+- **Largest storm:** 30 Nov 2017 (during tropical cyclones Cempaka and Dahlia) — ERA5 offshore **5.19 m**; largest SWAN storm peak at corrected `PRATU_PORT`: **1.92 m**.
+- **Bounded port tail:** the GEV shape parameter at `PRATU_PORT` is bounded ($\xi \approx -0.25$).
+- **Stationary spin-up warning:** storm `s2014082402` only reached 52% convergence in its stationary start, so its nest was not run.
+- **Scatter-free transfer pitfall:** without noisy replicates in the transfer, the largest simulated storm at the old port point (2.2 m) sat above the scatter-free 100-yr estimate (1.8 m); 50 pooled noisy replicates with leave-one-out scatter fixed the low bias.
+
+| Point | Return period (yr) | GEV (90% CI) | GPD (90% CI) |
+|---|---|---|---|
+| Offshore (7.75°S, 106.25°E) | 1 / 10 / 100 | ~3.59 / ~4.13 / 4.79 (4.16–5.44) m | — / — / 4.69 m |
+| `PRATU_OLD` (old position) | 100 | 2.26 (2.09–2.49) m | 2.42 (2.27–2.63) m |
+| `PRATU_PORT` (corrected) | 10 | 1.75 (1.66–1.84) m | 1.83 (1.74–1.92) m |
+| `PRATU_PORT` (corrected) | 50 | 1.93 (1.80–2.10) m | 2.05 (1.93–2.21) m |
+| `PRATU_PORT` (corrected) | 100 | 1.99 (1.84–2.20) m | 2.13 (1.98–2.31) m |
+| `CIMAJA` / `CISOLOK` | 100 | 2.15 m / 1.6 m | — |
+
+### Water levels (STOFS + GTSM v3)
+
+- **GTSM stations:** 8 stations in the Pelabuhan Ratu box; port station is **13029** at **106.538°E, 7.017°S** (other stations differ by $\le 9$ cm, median 1 cm at storm peaks).
+- **STOFS vs GTSM:** at the port, GTSM tide is **~17% larger and ~40 min later** than STOFS `htp` (daily highest levels agree within 6 cm RMS). One year of STOFS `htp` (2024) fitted with `utide` gave a **0.7 cm** residual after dropping 17 broken days in May 2024.
+- **Tide and surge summary** (GTSM datum = MSL 1986–2005; 2024 MSL +0.14 m, +0.10 m rise since 1980s):
+  - Mixed, mainly semidiurnal (form factor 0.56): $M_2$ 34 cm, $K_1$ 17 cm, $S_2$ 14 cm, $O_1$ 10 cm; spring range ~1 m.
+  - Tidal planes: HAT +0.99 m, MHWS +0.62 m, MSL +0.14 m, MLWS −0.34 m, LAT −0.56 m.
+  - GTSM surge (1979–2024): median 6 cm at storm peaks; largest daily maximum **15.5 cm** (2007; rounded to 16 cm in summary tables).
+  - Storm-peak SWL (800 storms): median +0.38 m, 10–90% +0.14 to +0.70 m, max +1.06 m.
+  - Extreme SWL at port: 10-yr +1.03 to +1.05 m; 100-yr **+1.07 m** (GEV/GPD, 90% CI +1.05 to +1.09 m).
+- **Paired water-level runs (`run/pratu-design-wl` vs `run/pratu-design-ppn`):** tide + surge changed storm-peak $H_s$ by −1% to +1.5% per storm (+0.1% per +0.5 m at `PRATU_PORT`, $\le +0.2\%$ anywhere), leaving 100-yr `PRATU_PORT` $H_s$ unchanged (1.99 / 2.13 m). A regression water-level term without pairs gave a spurious **+9% per 0.5 m** (±4%).
+
+## Harbour studies
+
+### PPN Palabuhanratu fishing port
+
+`examples/pelabuhanratu_port.yaml` (11 Mar 2024 23 UTC swell, stationary, 3 grids down to ~6.6 m with diffraction). Coastline from OSM way 281343260; basin depths from KKP registry / UPT PPN 2023 (Kolam 1 east, 1993, 3 ha: 2.5 m; Kolam 2 west, 2005, 2 ha: 3.0 m; entrance channel: $\ge 5$ m, 294 m long, 35 m width **assumed**; datum assumed MSL). Note: basins silt up (IPB 2017 soundings 0–3.7 m and 0–4.5 m; Sep 2026 fishermen reports ~0.5 m at low tide in places). West breakwater: concrete A-Jack (2005), crest **+3.0 m GUESSED** (+2 and +4 m sensitivity), reflection 0.45 (Zanuttigh & Van der Meer 2008).
+
+| Point | Depth (m) | $H_s$, crest +2 m | +3 m | +4 m | No breakwater |
+|---|---|---|---|---|---|
+| `PRATU_PORT` (200 m off entrance) | 11.5 | 1.88 | 1.88 | 1.88 | 1.84 |
+| `BW_TOE` | 12.1 | 1.91 | 1.91 | 1.91 | 1.86 |
+| `ENTRANCE` | 9.0 | 1.28 | 1.28 | 1.28 | 1.29 |
+| `KOLAM2` (west basin) | 3.0 | 0.34 | 0.17 | 0.10 | 1.60 |
+| `KOLAM1_MOUTH` | 4.0 | 0.22 | 0.22 | 0.22 | 0.22 |
+| `KOLAM1` (east basin) | 2.5 | 0.09 | 0.09 | 0.09 | 0.09 |
+
+Scaled to the 100-yr entrance $H_s$, `KOLAM2` is roughly **0.2 m** (0.1–0.4 m across the +2 to +4 m crest range) — a lower-end estimate until port-grid design storm runs and as-built breakwater drawings are obtained.
+
+### PLTU Palabuhan Ratu harbour
+
+`examples/pelabuhanratu_pltu.yaml` (same 11 Mar 2024 swell, ~22 m port grid). Breakwater arms from OSM ways 701043508 and 705330571 (Overture Maps 2026-11-18.0); crest **+2.5 m GUESSED** (Goda transmission) and reflection **0.3 GUESSED**; depths from GMRT (dredged basin unknown). Results (without $\to$ with breakwaters): `OUTSIDE` (15.0 m) 2.48 $\to$ 2.48 m, `ENTRANCE` (11.2 m) 2.80 $\to$ 2.77 m (−1%), `BASIN_W` (8.8 m) 2.02 $\to$ 0.82 m (−60%), `BASIN_E` (4.8 m) 1.65 $\to$ 0.50 m (−70%).
+
+## Wave energy
+
+ERA5 1979–2025, 3-hourly, cell **7.50°S, 106.25°E** ($T_e =$ `mwp`; 47-yr `te,tp,dir` fetch took ~65 min with 8 processes):
+- Offshore: mean **19.0 kW/m**, median 16.4, P90 33.0, annual energy **167 MWh/m/yr**; July 27.9 kW/m, December 12.7 kW/m; CoV of annual means 0.09; 77% of energy from 169–214°.
+- Nearshore (77 stationary SWAN states holding 99% of energy, no wind, bay grid `examples/pelabuhanratu_energy.yaml`, 15–20 s each; `PRATU_PORT` dry on the 1.1 km grid and omitted): `UJUNGGENT` (29 m) **16.4 kW/m**, `BAYCENTRE` **9.8 kW/m** (sheltered from S swell, flat seasons), `CIMAJA` **3.7 kW/m**, `CISOLOK` **2.8 kW/m**. Results stored outside repo in `swan-energy/pelabuhanratu/`.
+
+## Coastal impact
+
+- **Longshore transport (`examples/pelabuhanratu_coast.yaml`):** 45 shore stations, 1 km apart on the 10 m contour of the 165 m harbour nest, kept $\ge 2$ cells (330 m) off the GMRT shoreline (closer stations returned SWAN exception values); 77 energy states rerun (~0.7 min each, 45 min with 2 jobs × 2 threads). Potential Kamphuis drift ($D_{50} = 0.3$ mm, slope 1:20, both **GUESSED**): eastwards along the north shore, mostly 0.9–1.5 million $\text{m}^3/\text{yr}$ (up to 3 west of Cisolok); northwards along the east shore, 0.5–1.1 million $\text{m}^3/\text{yr}$; the two converge at the PPN fishing port corner (`S022`), consistent with basin siltation. One-line rates are tens of m/yr (potential only; read for pattern).
+- **Run-up and overtopping (`examples/pelabuhanratu_structures.yaml`):**
+  - PPN west breakwater (crest +3.0 m, toe −5.0 m, 1:1.5, crest width 3.0 m, A-Jack $\gamma_f = 0.45$, all **GUESSED**): 100-yr $H_s$ at +1.07 m SWL gives **1.6 l/s/m** (design approach), at MHWS (+0.62 m) **0.34 l/s/m**; crest ~+3.1 m meets 1 l/s/m.
+  - Cimaja beach run-up ($T_p = 17.1$ s, slope 1:10 **GUESSED**) reaches **+3.2–3.7 m** at 100 yr. Results stored outside repo in `swan-coastal-impact/pelabuhanratu/`.
+
+## Worked example report and caveats
+
+`docs/examples/pelabuhanratu/report.md` and `report.pdf` (13-section format) cite archived run outputs (`S1`–`S11`, kept outside the repo):
+- **Figure 1** still shows the old `PRATU_PORT` position (from the March 2024 run).
+- **Figure 7** still comes from the $K = 2.33$ Kamphuis run; **Table 10.1** Kamphuis values were scaled by $2.27/2.33$ after the 2026-12-11 `K_KAMPHUIS` fix. Full re-run of the longshore states and Figure 7 remains open.
+- **Guessed inputs across studies:** PPN and PLTU breakwater crest heights, toe depths, slopes, crest widths, and A-Jack $\gamma_f$; entrance channel alignment/width; sediment $D_{50}$, beach slopes, berm and dune levels; harbour depths assumed MSL without recent multibeam sounding.

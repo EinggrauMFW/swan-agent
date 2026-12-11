@@ -309,7 +309,7 @@ has no visible effect, which happens when it misses the wet grid lines) and the 
 and `setup_map.png` maps the setup. Nests can hold their own `nests` (bay, harbour, port).
 `scripts/compare_obstacles.py` compares runs with and without the obstacles.
 
-Validated against reference solutions on synthetic cases: [docs/coastal.md](docs/coastal.md).
+Validated against reference solutions on synthetic cases: [docs/kb/coastal-structures.md](docs/kb/coastal-structures.md).
 Examples: `examples/pelabuhanratu_port.yaml` (PPN Palabuhanratu fishing port, ~7 m grid,
 documented basin depths) and `examples/pelabuhanratu_pltu.yaml` (the coal power plant
 harbour 3.5 km south, breakwaters from OpenStreetMap).
@@ -401,7 +401,7 @@ scatter index, correlation, per pass), `stats.json`, `colocated.csv` and three f
 `--era5 auto` (or an ERA5 file) also scores the ERA5 forcing at the same points, which shows
 whether SWAN improves on its own boundary data. Altimeter points within 15 km of the coast
 (`--min-coast-km`) are drawn but not scored, since land spoils the radar echo. Several run
-folders (e.g. consecutive months) are scored together. Details: [docs/validation.md](docs/validation.md).
+folders (e.g. consecutive months) are scored together. Details: [docs/kb/validation.md](docs/kb/validation.md).
 
 #### Data downloads
 
@@ -445,7 +445,7 @@ bootstrap intervals and draws a return-level plot (`pip install -e ".[extremes,p
 `scripts/design_waves.py` takes a 40+ year ERA5 record (`python -m swanagent.fetch
 era5-record`), runs SWAN only for a selection of its storms (`swanagent batch`), fits an
 offshore-to-nearshore transfer per point and gives design values at every output point;
-see [docs/design-waves.md](docs/design-waves.md). `scripts/design_waves.py water-levels` adds
+see [docs/kb/design-waves.md](docs/kb/design-waves.md). `scripts/design_waves.py water-levels` adds
 tide (harmonic fit to STOFS) and surge (GTSM reanalysis, `python -m swanagent.fetch gtsm`, CDS
 key) to every storm and reports extreme still water levels.
 
@@ -459,7 +459,7 @@ annual means. `scripts/wave_energy.py` runs it on an ERA5 record (`python -m swa
 era5-record --every 3 --vars hs,te,tp,dir`) and turns the record into a set of stationary
 SWAN sea states whose runs give mean power maps (year, season, month) and nearshore
 statistics at every output point. `energy: true` in a request adds TMM10 and TRANSP to the
-outputs. See [docs/wave-energy.md](docs/wave-energy.md).
+outputs. See [docs/kb/wave-energy.md](docs/kb/wave-energy.md).
 
 #### Coastal impact: sediment transport, run-up, overtopping
 
@@ -473,7 +473,7 @@ structures.yaml` gives EurOtop (2018) run-up and mean overtopping of breakwaters
 vertical walls, and Stockdon run-up on beaches, for design waves and water levels, with the
 tolerable limits and a crest-level sensitivity (`swanagent.overtopping`). Inputs the user did
 not give (grain size, beach slope, crest level, armour) are marked as guessed in every
-output. See [docs/coastal-impact.md](docs/coastal-impact.md).
+output. See [docs/kb/coastal-impact.md](docs/kb/coastal-impact.md).
 
 ## Use it from an AI assistant (Antigravity, Claude and others)
 
@@ -523,7 +523,7 @@ and figure tests run on synthetic data. Two more groups switch on by themselves:
 
 `SWAN_REPO=... swanagent bench -o runs/bench` runs all 12 test-bench runs through the full
 pipeline (about 8 minutes). Last result: 10 PASS, 2 WARN, 0 FAIL; see
-[docs/benchmarks.md](docs/benchmarks.md). The two warnings are the Haringvliet field runs,
+[docs/kb/validation.md](docs/kb/validation.md). The two warnings are the Haringvliet field runs,
 which differ from their 41.41 reference outputs because SWAN 41.51 changed the GEN3 and TRIAD
 defaults; they are within 25% of the buoy measurements.
 

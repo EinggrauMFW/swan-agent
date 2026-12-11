@@ -1,0 +1,142 @@
+---
+workflow: wave-energy
+title: Wave energy resource
+skills: [swan-wave-energy]
+modules: [src/swanagent/energy.py]
+scripts: [scripts/wave_energy.py]
+tests: [tests/test_energy.py]
+related: [swan-runs, forcing, coastal-impact, site-report]
+verified: 2026-12-11 14cf811
+---
+
+# Wave energy resource
+
+Estimates the wave energy resource (wave power in $\text{kW/m}$, annual gross energy in $\text{MWh/m/yr}$, scatter tables, seasonal variability, directional distribution, and nearshore spatial power maps) from a long ERA5 record and representative stationary SWAN sea states, following IEC TS 62600-101 [@iects62600_101_2015]. Do not use this workflow for extreme design wave heights (use [`design-waves.md`](design-waves.md)) or for full converter engineering yield without a validated device power matrix, availability, and losses.
+
+## Scope
+
+Questions this workflow answers:
+- What is the mean, median, percentile (P10/P90/P99), monthly, seasonal, and annual wave power ($\text{kW/m}$) and gross annual energy ($\text{MWh/m/yr}$) offshore from ERA5?
+- What are the $H_s \times T_e$ (and $H_s \times T_p$) occurrence ($\text{h/yr}$) and energy ($\text{MWh/m/yr}$) scatter tables, exceedance curves, interannual variability, and directional energy distribution?
+- How does wave power transform nearshore across a coastal grid and at named study points, and where are the most energetic nearshore locations?
+- Given a user-supplied wave energy converter (WEC) power matrix, what is the preliminary mean electrical power and annual energy yield (`energy.device_yield`)?
+
+Questions it does **not** answer:
+- Return-period extreme wave heights (use [`design-waves.md`](design-waves.md)).
+- Longshore sediment transport or structure overtopping (use [`coastal-impact.md`](coastal-impact.md), which reuses the sea-state library built here).
+- Directionally resolved power $J_{\theta,\max}$, spectral width $\epsilon_0$, Measure-Correlate-Predict (MCP) against site buoys, operational downtime windows, or named WEC power matrices.
+
+## Inputs and outputs
+
+Full CLI examples are in [`../cheatsheet.md`](../cheatsheet.md); request keys are in [`.agents/skills/swan-wave-model/references/request-schema.md`](../../.agents/skills/swan-wave-model/references/request-schema.md).
+
+**Step 1 — Offshore record and sea-state selection** (`scripts/wave_energy.py offshore`):
+- Inputs: one or more `era5-record` folders (`era5_<year>.npz` from `swanagent.fetch era5-record --vars hs,te,tp,dir --every 3`), `--lon`, `--lat`, optional `--site`, and optional `--template SITE.yaml` (adds SWAN state generation; `--coverage`, `--max-states`, `--spread`, `--wind`). Multiple folders at different sampling intervals (e.g. hourly `hs` + 3-hourly `te,tp,dir`) are joined on shared hours by `energy.load_record`.
+- Outputs in `<out>/offshore/`: `energy.json` (with `standards_meta` and `era5_cell`), `energy.txt`, `energy.md`, `occurrence_hs_te.csv`, `occurrence_hs_tp.csv` (when `tp` is present), and figures `occurrence_hs_te.png`, `monthly_power.png`, `exceedance.png`, `power_rose.png`.
+- With `--template`, also writes `<out>/e000.yaml`..`eNNN.yaml` (each with `energy: true`, `map: true`, `time` removed, `wind` removed unless `--wind`), `states.json`, `states.npz`, `requests.txt`, and `report.sh`.
+
+**Step 2 — Batch SWAN runs:** `python -m swanagent batch <out>/requests.txt -o <out>/out` (resumable). Request key `energy: true` adds `TMM10` ($T_e$) and `TRANSP` to every point, transect, and map table.
+
+**Step 3 — Nearshore power maps and point statistics** (`scripts/wave_energy.py maps <out> -o <out>/results`):
+- Outputs in `<out>/results/`: `energy_maps.json` (with `standards_meta`), `energy_points.md`, per-grid `power_maps_<tag>.npz` (`year`, `DJF`/`MAM`/`JJA`/`SON`, `Jan`..`Dec`), `net_power_map_<tag>.npz` (`year`, when `TRANSP` is present), figures `power_map_year_<tag>.png`, `power_map_seasons_<tag>.png`, `power_map_months_<tag>.png`, and per-point folders `points/<NAME>/` with the full `energy.write_outputs` suite.
+
+**`standards_meta` fields:**
+- `energy.analyse` emits `workflow: "wave_energy_offshore"`, `standards: ["IEC TS 62600-101 Cl. 5, 9, 10"]`, `iec_class` (default `"Class 1 (Reconnaissance)"`, caller-overridable), `not_assessed: ["directionally_resolved_power_J_theta_max", "wec_aep"]`.
+- `scripts/wave_energy.py maps` emits `workflow: "wave_energy_nearshore"`, `standards: ["IEC TS 62600-101 Cl. 5, 7.4, 9, 10"]`, `datum: "bathymetry MSL"`, `iec_class: "Class 1 (Reconnaissance)"`, `not_assessed` including `"tide_and_currents"`, `"directionally_resolved_power_J_theta_max"`, `"wec_aep"`, and `"local_wind"` (unless `--wind`).
+
+## Method
+
+Follows the omnidirectional wave power conventions of IEC TS 62600-101 [@iects62600_101_2015] and global resource studies [@cornett2008global; @gunn2012quantifying].
+
+### Wave power
+
+Omnidirectional energy flux per metre of wave crest ($\text{kW/m}$) from $H_s$ and energy period $T_e = T_{m-1,0} = m_{-1}/m_0$:
+
+$$P = \frac{\rho g H_s^2}{16}\,c_g(T_e, h) \times 10^{-3} \qquad\xrightarrow{\text{deep water}}\qquad P = \frac{\rho g^2}{64\pi}\,H_s^2 T_e \times 10^{-3} \approx 0.4906\,H_s^2 T_e$$
+
+- Linear dispersion $\omega^2 = g k \tanh(kh)$ is solved by 20 Newton iterations (`energy.wavenumber`) from Guo's explicit approximation $k \approx k_0 \left(1 - e^{-(k_0 h)^{1.25}}\right)^{-0.4}$ with $k_0 = \omega^2 / g$ [@guo2002simple]; $c_g = n c$ with $n = \frac{1}{2}\left(1 + \frac{2kh}{\sinh 2kh}\right)$ and deep-water cutoff $k_0 h > 10$.
+- **Energy period $T_e$:** ERA5 `mean_wave_period` (`mwp`) is $T_{m-1,0}$ [@ecmwf_wave_params] and SWAN `TMM10` is $T_{m-1,0}$ [@swanteam2024manual]. When only $T_p$ is supplied, `energy.te_from_tp` sets $T_e = \alpha T_p$ with $\alpha = 0.90$ (JONSWAP $\gamma = 3.3$) or $0.86$ (Pierson-Moskowitz) [@iects62600_101_2015], recording the conversion in `te_source`.
+- **Spectral and net flux:** `energy.spectrum_power` integrates $P = \rho g \int c_g(f, h) E(f)\,df$ exactly from 1D or 2D spectra (and returns net flux magnitude and coming-from direction for 2D spectra). `energy.power_from_table(..., kind="net")` computes $\rho g |\text{TRANSP}| / 1000$ from SWAN's variance transport vector; resource maps use omnidirectional power (`kind="omni"`).
+
+### Offshore statistics
+
+`energy.analyse` computes from cleaned samples (`_clean`): mean, median, P10/P90/P99, max power, gross annual energy ($\bar{P} \times 8766 / 1000\ \text{MWh/m/yr}$), mean $H_s$ and $T_e$, sample and annual-mean CoV, seasonal index ($\max \bar{P}_m / \min \bar{P}_m$), monthly variability index ($(\max \bar{P}_m - \min \bar{P}_m)/\bar{P}$), descriptive linear trend of annual means ($\text{kW/m}$ per decade), monthly stats (years with $> 20$ days in that month), seasonal means (`DJF`, `MAM`, `JJA`, `SON`), exceedance curves (51 levels), 16-sector directional energy shares and power-weighted vector mean direction, and $H_s \times T_e$ (plus $H_s \times T_p$ when available) occurrence and energy tables. Only years with $\ge 90\%$ of `HOURS_PER_YEAR` enter `annual_mean_kw`.
+
+### Nearshore power maps (representative sea states)
+
+Running SWAN hour-by-hour for decades is impractical, so `energy.select_states` and `energy.weighted_maps` reduce the record:
+1. Bin every sample in $H_s$ (`STATE_HS_EDGES`: 0.5 m steps to 4 m, then 5, 6, 8, 12 m) $\times$ $T_e$ (2 s) $\times$ direction (22.5°). Keep bins in descending order of total energy until `coverage` (99%) or `max_states` (80) is reached.
+2. Each kept bin becomes one stationary SWAN state: $H_s = \sqrt{\overline{H_s^2}}$ (RMS preserves $\overline{H_s^2}$), power-weighted $T_e$ and vector mean direction, JONSWAP $\gamma = 3.3$ [@hasselmann1973jonswap] with $T_p = T_e / 0.90$, spreading 25°, no local wind unless `--wind`.
+3. Every record sample (including dropped bins) is assigned to its nearest kept state in normalized Euclidean distance $(\Delta H_s / 0.5)^2 + (\Delta T_e / \Delta T_e)^2 + (\Delta\theta / \Delta\theta)^2$. Failed/missing state runs are reassigned to the nearest finished state in `maps`.
+4. Mean power at each grid cell over any subset of hours is the sample average of $P_{\text{SWAN,state}}(x, y) \cdot P_{\text{off}}(t) / P_{\text{off,state}}$. With unit transfer this recovers the ERA5 mean exactly. At output points, $P$, $H_s$, and $T_e$ are each scaled by their state transfer ratios to build a full nearshore time series for `energy.analyse`.
+
+**Departures from literature:**
+- **Linear scaling within a state** holds for shoaling and refraction, not where depth-induced breaking or bottom friction dominate (transfer ratio falls as $H_s$ rises). Narrow $H_s$ bins limit the error, but the error is not quantified.
+- **Unimodal JONSWAP states** with fixed 25° spreading and $T_p = T_e / 0.90$ merge bimodal seas (swell + wind sea) into one peak and shift period for broad spectra.
+
+## Parameters and defaults
+
+| Parameter | Value | Code | Source | Status |
+|---|---|---|---|---|
+| Seawater density $\rho$ ($\text{kg/m}^3$) | 1025.0 | `swanagent.energy.RHO` | `iects62600_101_2015` | published |
+| Gravitational acceleration $g$ ($\text{m/s}^2$) | 9.81 | `swanagent.energy.G` | `iects62600_101_2015` | published |
+| Hours per year | 8766.0 | `swanagent.energy.HOURS_PER_YEAR` | `this project` | published |
+| $T_e / T_p$ ratio (JONSWAP $\gamma = 3.3$) | 0.90 | `swanagent.energy.TE_OVER_TP['jonswap']` | `iects62600_101_2015` | published |
+| $T_e / T_p$ ratio (Pierson-Moskowitz) | 0.86 | `swanagent.energy.TE_OVER_TP['pm']` | `iects62600_101_2015` | published |
+| Occurrence bin width $\Delta H_s$ (m) | 0.5 | `-` | `iects62600_101_2015` | published |
+| Occurrence bin width $\Delta T_e$ (s) | 1.0 | `-` | `iects62600_101_2015` | published |
+| Directional energy rose sectors | 16 | `-` | `this project` | heuristic |
+| Annual-mean year completeness fraction | 0.9 | `-` | `this project` | heuristic |
+| Sea-state energy coverage target | 0.99 | `-` | `this project` | heuristic |
+| Maximum SWAN sea states | 80 | `-` | `this project` | heuristic |
+| Sea-state $T_e$ / direction bin widths | 2.0 s / 22.5 deg | `-` | `this project` | heuristic |
+| Sea-state directional spreading (deg) | 25.0 | `-` | `this project` | heuristic |
+| Sea-state JONSWAP $\gamma$ | 3.3 | `-` | `hasselmann1973jonswap` | published |
+
+## Data sources and access
+
+Offshore wave records come from ARCO-ERA5 [@hersbach2020era5] via `python -m swanagent.fetch era5-record --vars hs,te,tp,dir --every 3` (anonymous Google Cloud Zarr; see [`forcing.md`](forcing.md#data-sources-and-access) for host, chunking, and speeds). 3-hourly samples suffice for resource statistics; hourly records also work. Fetching 47 years of 3-hourly `te,tp,dir` took ~65 min with 8 processes (Dec 2026). `load_record` selects the nearest ERA5 cell to `(lon, lat)` with $> 90\%$ finite values across all requested variables.
+
+## SWAN quirks and workarounds
+
+- **`TRANSP` units are variance transport ($\text{m}^3/\text{s}$), not $\text{W/m}$.** SWAN writes `X-Transp`/`Y-Transp` in $\text{m}^3/\text{s}$ [@swanteam2024manual]. `energy.power_from_table(..., kind="net")` multiplies $\sqrt{P_x^2 + P_y^2}$ by $\rho g / 1000$ to obtain $\text{kW/m}$ and masks exception cells (`px <= -9` and `py <= -9`) or `hs <= 0` as `NaN`. Guarded by `tests/test_energy.py::test_power_from_table_names` and `test_swan_transp_matches_spectrum_power`.
+- **Adding `TMM10` and `TRANSP`:** setting `energy: true` in a request injects `TMM10` and `TRANSP` into all point, transect, and map tables (`tests/test_energy.py::test_request_energy_adds_tmm10_and_transp`).
+
+## Checks and validation
+
+`tests/test_energy.py` (13 unit tests offline + 2 live SWAN tests):
+- Deep-water power coefficient (`0.4906`), finite-depth limits, and linear dispersion residual (`rtol=1e-10`).
+- Deep-water equality between `spectrum_power` and `power(Hs, Te)` (`rel=1e-6`), and 2D net flux vs omnidirectional flux.
+- Live SWAN check (`test_swan_transp_matches_spectrum_power`): SWAN `TRANSP` $\times \rho g$ matches the 2D spectral integral within 1%, and `power(Hs, Te, h)` matches the omnidirectional spectral integral within 8% (on a 9 m test beach with $H_s = 2.1$ m, $T_e = 8.8$ s: 21.3 kW/m from $H_s, T_e$, 20.1 kW/m from spectrum, 18.9 kW/m net flux).
+- End-to-end `offshore` $\to$ `batch` $\to$ `maps` pipeline on a synthetic beach (`test_wave_energy_script_end_to_end`).
+- Statistics consistency (occurrence hours sum to 8766, energy sum matches annual energy, `weighted_maps` unit transfer recovers ERA5 mean exactly, `load_record` joins hourly + 3-hourly folders, `device_yield` matches known matrices).
+
+## Limitations and open issues
+
+- **ERA5 offshore bias:** ERA5 is treated as truth offshore without bias correction; validate against altimetry ([`validation.md`](validation.md)) or a buoy, as ERA5 can underestimate large swells.
+- **No local wind, tide, or currents by default:** stationary state runs represent transformed offshore swell only. In wind-sea dominated or strongly tidal areas, pass `--wind` or treat maps as a lower bound.
+- **Linear scaling within sea-state bins:** nearshore breaking and bottom friction are nonlinear in $H_s$; scaling by $P_{\text{off}}(t)/P_{\text{off,state}}$ is an unquantified approximation inside each bin.
+- **Unimodal JONSWAP states and heuristic binning:** fixed 25° spreading, $T_p = T_e / 0.90$, 99% coverage / 80-state cap, 2 s / 22.5° bins, 16 rose sectors, and 90% year completeness are project heuristics.
+- **Paywalled standard wording:** IEC TS 62600-101 [@iects62600_101_2015] clause titles were checked against public tables of contents (Ed. 1 2015 and Ed. 2 2024), but normative wording (including the 0.5 m $\times$ 1 s scatter bin size and $T_e/T_p$ ratios) is paywalled and unverified.
+- **Not implemented:** named WEC power matrices (only the generic `energy.device_yield` hook), directionally resolved power $J_{\theta,\max}$, spectral width $\epsilon_0$, Measure-Correlate-Predict (MCP), operational weather windows, and climate-change projections (the linear trend is descriptive only).
+
+## Lessons from sites
+
+- **Choose the ERA5 cell deliberately and document it:** at Pelabuhan Ratu, the wave-energy ERA5 cell (`7.50°S, 106.25°E`) differs from the extremes cell (`7.75°S, 106.25°E`); mixing them in a report creates inconsistent offshore baselines ([`sites/pelabuhanratu.md#wave-energy`](sites/pelabuhanratu.md#wave-energy)).
+- **Coarse resource grids can dry out harbour points:** on the 1.1 km bay grid at Pelabuhan Ratu, the port-entrance point is dry and must be omitted from the resource template ([`sites/pelabuhanratu.md#wave-energy`](sites/pelabuhanratu.md#wave-energy)).
+
+## Decisions
+
+- 2026-12-10 (Claude): Added `swanagent.energy` and `scripts/wave_energy.py` using IEC TS 62600-101 omnidirectional power, 0.5 m $\times$ 1 s scatter bins, and stationary representative sea states (99% energy, max 80 states) with linear offshore-power scaling.
+- 2026-12-11 (Claude): Added caller-overridable `iec_class` to `energy.analyse` (default `"Class 1 (Reconnaissance)"`) and corrected `standards_meta` IEC clauses to Cl. 5, 9, 10 (offshore) and Cl. 5, 7.4, 9, 10 (nearshore; Cl. 8 is MCP).
+
+## References
+
+- [@cornett2008global]
+- [@ecmwf_wave_params]
+- [@gunn2012quantifying]
+- [@guo2002simple]
+- [@hasselmann1973jonswap]
+- [@hersbach2020era5]
+- [@iects62600_101_2015]
+- [@swanteam2024manual]

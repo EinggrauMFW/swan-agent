@@ -1,0 +1,63 @@
+# Known-wrong values and citations that tests/test_kb.py must not find.
+# Each entry has:
+#   pattern: regex matched against file text (or per-line when line_mode: true)
+#   reason:  why it is stale
+#   allow:   list of glob paths (optional '#SectionName' suffix restricts allowance to that ## section)
+# Note: 2.27 is the correct Kamphuis value and must NEVER be listed here.
+
+rules:
+  - pattern: '(?i)kamphuis[^\n]{0,80}\b2\.33\b'
+    reason: 'Kamphuis (1991) coefficient is 2.27; 2.33 was a bug fixed 2026-12-11'
+    allow:
+      - 'docs/notes.md'
+      - 'docs/examples/**'
+      - 'docs/kb/coastal-impact.md#Decisions'
+      - 'docs/kb/sites/pelabuhanratu.md'
+      - 'docs/specs/knowledge-base.md'
+
+  - pattern: 'K_KAMPHUIS\s*=\s*2\.33'
+    reason: 'Kamphuis (1991) coefficient is 2.27; 2.33 was a bug fixed 2026-12-11'
+    allow:
+      - 'docs/notes.md'
+      - 'docs/examples/**'
+      - 'docs/kb/coastal-impact.md#Decisions'
+      - 'docs/specs/knowledge-base.md'
+
+  - pattern: '(?i)mil-homens[^\n]{0,60}kamphuis|kamphuis[^\n]{0,60}mil-homens'
+    reason: "the code's formula is Kamphuis (1991), not Mil-Homens et al. (2013)"
+    allow:
+      - 'docs/notes.md'
+      - 'docs/kb/coastal-impact.md'
+      - 'docs/report_template.md'
+      - 'docs/specs/knowledge-base.md'
+
+  - pattern: 'S0378-3839\(00\)00007-7'
+    reason: 'wrong DOI for Ng (2000); correct is 10.1016/S0378-3839(00)00012-0'
+    allow:
+      - 'docs/specs/knowledge-base.md'
+
+  - pattern: '(?i)default[^\n]{0,40}\bkomen\b'
+    reason: 'SWAN 41.51 GEN3 default is Westhuysen, not Komen'
+    allow:
+      - 'docs/notes.md'
+      - 'docs/kb/swan-runs.md#Decisions'
+      - 'docs/specs/knowledge-base.md'
+
+  - pattern: '(?i)default[^\n]{0,40}\bLTA\b'
+    reason: 'SWAN 41.51 default triads are DCTA, not LTA'
+    allow:
+      - 'docs/notes.md'
+      - 'docs/kb/swan-runs.md#Decisions'
+      - 'docs/specs/knowledge-base.md'
+
+  - pattern: 'SNI 7963:2013'
+    reason: 'correct Indonesian tide-observation standard is SNI 7963:2014'
+    allow:
+      - 'docs/specs/knowledge-base.md'
+
+  - pattern: '(?:106\.535\D[^\n]*PRATU_PORT|PRATU_PORT[^\n]*106\.535\D)'
+    reason: 'old, wrong PRATU_PORT coordinate (moved in PR 12)'
+    allow:
+      - 'docs/kb/sites/pelabuhanratu.md'
+      - 'docs/notes.md'
+      - 'docs/specs/knowledge-base.md'
