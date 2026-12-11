@@ -364,16 +364,6 @@ def pick_sides(wave_dir: float, g, bathy: PV.Bathymetry, max_angle=75.0, min_dep
     return chosen, why
 
 
-def _spectrum(waves: dict | None, over: dict | None):
-    tp = (waves or {}).get("tp", 10.0)
-    flow = min(0.03, round(0.5 / tp, 4))
-    fhigh = 1.0
-    msc = int(round(math.log(fhigh / flow) / math.log(1.1)))
-    sp = {"circle": True, "mdc": 36, "flow": flow, "fhigh": fhigh, "msc": msc}
-    sp.update(over or {})
-    return sp
-
-
 # ---------------------------------------------------------------- time
 def _timing(t: dict | None, notes: list[str]) -> dict | None:
     """Normalise the request's ``time`` block (None = stationary run)."""

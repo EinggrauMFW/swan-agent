@@ -11,7 +11,7 @@ Cases (all at constant or plane depth, no wind):
                  (with and without DIFFRACTION)          solution averaged over the spectrum (Goda)
   setup          1:50 plane beach, Hs 1.5 m, Tp 8 s      Hs and setup vs a 1D Battjes-Janssen +
                                                          momentum-balance model
-Writes results.json and results.md into the output folder and one figure.
+Writes results.json into the output folder and one figure (coastal_validation.png, or --fig).
 """
 from __future__ import annotations
 
