@@ -322,6 +322,18 @@ def assess_config(cfg: dict, base: Path | None = None) -> dict:
         r["waves"] = {k: dw.get(k) for k in ("point", "method", "tp", "dir", "depth", "tp_source")}
         r["waves"]["hs"] = {w["T"]: w["hs"] for w in dw["levels"]}
         out["structures"].append(r)
+    from .standards import standards_meta
+    guessed = [f"{s['name']}:{g}" for s in out["structures"] for g in (s.get("estimated") or [])]
+    out["standards_meta"] = standards_meta(
+        workflow="overtopping_and_runup",
+        standards=["EurOtop 2018 Ch. 2-7 (Tables 3.1-3.4, 6.2)",
+                   "USACE EM 1110-2-1100 Part II Ch. II-4 & Part VI Ch. VI-5",
+                   "SE Menteri PU 07/SE/M/2010", "SE Dirjen SDA 11/SE/D/2021"],
+        datum=out.get("datum") or "bathymetry MSL",
+        guessed_inputs=guessed,
+        not_assessed=["armour_unit_stability_hudson_vandermeer", "cross_shore_storm_erosion"],
+        caveats=["EurOtop empirical discharges scatter by factor 2-3 around mean; verify guessed geometry by survey"],
+    )
     return out
 
 

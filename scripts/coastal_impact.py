@@ -326,6 +326,7 @@ def longshore(a):
     normals = np.array([s.normal for s, g in zip(st, good) if g])
     sc = SD.shoreline_change(x, qn, dcs[good], berm=berm, smooth=a.smooth_q, normals=normals, max_turn=a.max_turn)
     hot = SD.hotspots(names, sc["x_mid"], sc["rate"], a.threshold, turn=sc["turn"], top=a.top)
+    from swanagent.standards import standards_meta
     res["formula_for_shoreline"] = a.formula
     res["shoreline"] = {"segments": [{"segment": f"{names[i]}-{names[i + 1]}", "x_mid": float(sc["x_mid"][i]),
                                       "dqdx": float(sc["dqdx"][i]), "rate_m_per_yr": float(sc["rate"][i]),
@@ -333,6 +334,14 @@ def longshore(a):
                                      for i in range(len(names) - 1)],
                         "smooth_stations": a.smooth_q, "max_turn_deg": a.max_turn,
                         "threshold_m_per_yr": a.threshold, "hotspots": hot}
+    res["standards_meta"] = standards_meta(
+        workflow="longshore_transport",
+        standards=["USACE EM 1110-2-1100 Part III Ch. III-1 to III-3", "SE Dirjen SDA 11/SE/D/2021"],
+        datum="bathymetry MSL",
+        guessed_inputs=res.get("guessed", []),
+        not_assessed=["cross_shore_storm_erosion", "sediment_budget_calibration", "river_sediment_supply"],
+        caveats=["Potential transport assuming unlimited sand; bulk formulas differ by factor 2-5"],
+    )
     (out / "longshore.json").write_text(json.dumps(res, indent=1, default=float))
     md = _longshore_md(res, a)
     (out / "longshore.md").write_text(md)

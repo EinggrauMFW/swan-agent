@@ -604,8 +604,19 @@ def validate_run(rundirs, *, obs=None, outdir=None, min_coast_km=15.0, qc_ok=(1,
     grids.sort(key=lambda g: g.res)
     col = colocate(rows, grids, min_coast_km=min_coast_km, qc_ok=tuple(qc_ok), spinup_h=spinup_h, era5=e5)
     res = summarise(col, min_coast_km)
+    from .standards import standards_meta
     res.update(runs=[str(r) for r in rundirs], bbox=bbox, start=str(t0), end=str(t1),
-               grids=sorted({g.name for g in grids}), qc_ok=list(qc_ok), spinup_h=spinup_h)
+               grids=sorted({g.name for g in grids}), qc_ok=list(qc_ok), spinup_h=spinup_h,
+               standards_meta=standards_meta(
+                   workflow="validation",
+                   standards=["IEC TS 62600-101 Cl. 6-7", "ISO 19901-1 Cl. 5.4 & 11", "BS 6349-1-1 Cl. 6 & Annex B"],
+                   datum="unspecified (altimetry Hs independent of datum)",
+                   not_assessed=["in_situ_wave_buoy", "in_situ_tide_gauge"],
+                   caveats=[
+                       f"Altimetry scored only >= {min_coast_km:g} km from coast, QC in {list(qc_ok)}, after {spinup_h:g} h spin-up",
+                       "Does not validate nearshore/harbour wave heights inside the coast buffer",
+                   ],
+               ))
     write_colocated(col, outdir / "colocated.csv")
     (outdir / "stats.json").write_text(json.dumps(res, indent=1, default=str))
     title = title or (grids[-1].name if grids else rundirs[0].name)

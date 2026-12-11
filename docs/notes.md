@@ -232,6 +232,15 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-11 (Antigravity, `standards_meta` + portable standards checklist)**:
+  - Added `src/swanagent/standards.py` (`standards_meta`) and wired it into `stats.json`
+    (`validate.py`), `offshore.json`/`water_levels.json`/`design.json` (`scripts/design_waves.py`),
+    `energy.json`/`energy_maps.json` (`energy.py`, `scripts/wave_energy.py`),
+    `longshore.json` (`scripts/coastal_impact.py`), and `overtopping.json` (`overtopping.py`).
+  - Bundled `.agents/skills/swan-site-report/references/standards-checklist.md` and
+    added `standards_meta` pointers in `swan-site-report`, `swan-validate`,
+    `swan-design-waves`, `swan-wave-energy`, and `swan-coastal-impact`.
+
 - **2026-12-11 (Antigravity, formal site report template)**:
   - Added standards-annotated `docs/report_template.md` defining a mandatory 13-section
     structure (`## 1. Executive Summary` .. `## 13. Appendices`) mapped to `swanagent`
@@ -246,6 +255,12 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
     print CSS; added `tests/test_report.py` verifying spec/template/example parity.
   - Regenerated `docs/examples/pelabuhanratu/report.md` and `report.pdf` in the 13-section
     format.
+
+- **2026-12-11 (Claude, review fixes to standards_meta)**: IEC clauses in `standards_meta`
+  corrected (energy: Cl. 5, 9, 10; maps: Cl. 5, 7.4, 9, 10; Cl. 8 is MCP); DNV extremes Sec.
+  3.6-3.7; ISO/BS editions named (2015/2013); `energy.analyse(iec_class=...)` so the class is not
+  always Class 1; design.json datum points to water_levels.json; `standards-checklist.md` clause
+  lists match `docs/report_template.md`. Merged main (per-site storm direction bins) in.
 
 - **2026-12-11 (Claude, review fixes to the formal report template)**: corrected citations in
   `docs/report_template.md` after checking public tables of contents: IEC TS 62600-101 Cl. 8 is

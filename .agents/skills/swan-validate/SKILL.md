@@ -105,3 +105,6 @@ repo). Runs 12 cases (~8 min; reference: `docs/benchmarks.md`):
 - Expected baseline on SWAN 41.51: 10 PASS, 2 WARN, 0 FAIL (the two Haringvliet
   field cases warn against legacy 41.41 reference outputs due to 41.51 default
   `GEN3`/`TRIAD` changes, while remaining within 25% of buoy measurements).
+
+Note: `stats.json` includes a `"standards_meta"` block recording `not_assessed` items
+(such as `in_situ_wave_buoy` and `in_situ_tide_gauge`) for `swan-site-report`.

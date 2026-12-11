@@ -100,8 +100,9 @@ maps as `power_maps_*.npz` (keys `year`, `DJF`..`SON`, `Jan`..`Dec`).
   (TRANSP magnitude; smaller by the directional spreading).
 - Nearshore numbers come from stationary SWAN runs without local wind, scaled per sample:
   they miss wind growth inside the domain and tide. Say so.
-- For a site report, add the "Wave energy resource" section of the `swan-site-report`
-  template.
+- For a site report, populate Section 9 of the `swan-site-report` template and preserve
+  `"standards_meta"` (`iec_class`, `datum`, `not_assessed`) from `energy.json` and
+  `energy_maps.json`.
 
 ## Wave energy converter yield (later)
 

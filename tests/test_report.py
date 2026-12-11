@@ -80,6 +80,73 @@ def test_scaffold_report_and_cli_check(tmp_path: Path, capsys):
     assert "Structure check: OK" in captured
 
 
+def test_standards_checklist_portable_and_complete():
+    checklist = ROOT / ".agents" / "skills" / "swan-site-report" / "references" / "standards-checklist.md"
+    assert checklist.is_file()
+    text = checklist.read_text(encoding="utf-8")
+    for token in (
+        "IEC TS 62600-101",
+        "ISO 19901-1",
+        "DNV-RP-C205",
+        "BS 6349-1-1",
+        "USACE EM 1110-2-1100",
+        "EurOtop",
+        "SE Dirjen SDA",
+        "[unverified",
+        "standards_meta",
+    ):
+        assert token in text, f"missing {token} in standards-checklist.md"
+
+
+def test_standards_meta_helper_and_workflow_emitters():
+    import numpy as np
+    from swanagent.standards import standards_meta
+    from swanagent import energy as EN
+    from swanagent import overtopping as OT
+
+    m = standards_meta(
+        workflow="test",
+        standards=["IEC TS 62600-101"],
+        datum="MSL",
+        iec_class="Class 1 (Reconnaissance)",
+        guessed_inputs=["crest", "crest", ""],
+        not_assessed=["wec_aep", "buoy"],
+        caveats=["draft"],
+    )
+    assert m["workflow"] == "test"
+    assert m["iec_class"] == "Class 1 (Reconnaissance)"
+    assert m["guessed_inputs"] == ["crest"]
+    assert m["not_assessed"] == ["buoy", "wec_aep"]
+
+    t = np.arange("2024-01-01", "2024-01-03", dtype="datetime64[h]")
+    hs = np.full(len(t), 1.5)
+    te = np.full(len(t), 9.0)
+    eres = EN.analyse(t, hs, te=te, site="Test")
+    assert eres["standards_meta"]["iec_class"] == "Class 1 (Reconnaissance)"
+    assert "wec_aep" in eres["standards_meta"]["not_assessed"]
+
+    cfg = {
+        "site": "Test",
+        "datum": "MSL 1986-2005",
+        "water_levels": {"MHWS": 0.6},
+        "structures": [{
+            "name": "bw",
+            "type": "rubble_mound",
+            "crest": 3.0,
+            "toe": -5.0,
+            "slope": 1.5,
+            "armour": "xbloc",
+            "estimated": ["crest"],
+            "waves": {"hs": {100: 2.0}, "tp": 12.0, "depth": 8.0},
+        }],
+    }
+    ores = OT.assess_config(cfg)
+    sm = ores["standards_meta"]
+    assert sm["datum"] == "MSL 1986-2005"
+    assert "bw:crest" in sm["guessed_inputs"]
+    assert "armour_unit_stability_hudson_vandermeer" in sm["not_assessed"]
+
+
 def test_check_report_separates_whole_and_partial_not_assessed():
     text = "\n".join(
         f"## {h}\n\nText for this section.\n" for h in render_report.CANONICAL_HEADINGS)
