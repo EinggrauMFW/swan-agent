@@ -287,16 +287,16 @@ headlands, river mouths, and armouring limit sand supply [S14].
 
 | Station | Location | Coast faces (deg) | Net Kamphuis (10^6 m3/yr) | Net CERC (10^6 m3/yr) | Source |
 |---|---|---|---|---|---|
-| `S001` | West of Cisolok | 148 | +2.51 | +2.79 | [S14] |
-| `S011` | Cisolok | 183 | +1.35 | +1.11 | [S14] |
-| `S014` | Cimaja | 189 | +1.55 | +1.39 | [S14] |
-| `S021` | Town beach, west of port | 208 | +1.06 | +0.93 | [S14] |
+| `S001` | West of Cisolok | 148 | +2.44 | +2.79 | [S14] |
+| `S011` | Cisolok | 183 | +1.31 | +1.11 | [S14] |
+| `S014` | Cimaja | 189 | +1.51 | +1.39 | [S14] |
+| `S021` | Town beach, west of port | 208 | +1.03 | +0.93 | [S14] |
 | `S022` | PPN fishing port corner | 239 | +0.05 | +0.04 | [S14] |
-| `S024` | South of the port | 281 | -1.03 | -0.90 | [S14] |
-| `S028` | Cimandiri mouth | 275 | -1.09 | -0.95 | [S14] |
-| `S033` | South-east shore | 308 | -1.01 | -1.11 | [S14] |
+| `S024` | South of the port | 281 | -1.00 | -0.90 | [S14] |
+| `S028` | Cimandiri mouth | 275 | -1.07 | -0.95 | [S14] |
+| `S033` | South-east shore | 308 | -0.98 | -1.11 | [S14] |
 
-*Table 10.1. Potential net longshore transport (+ = eastwards along north shore; - = northwards along east shore). All sediment/profile inputs (`D50`, slope, berm) are GUESSED [S14].*
+*Table 10.1. Potential net longshore transport (+ = eastwards along north shore; - = northwards along east shore). All sediment/profile inputs (`D50`, slope, berm) are GUESSED [S14]. The [S14] run used the old Kamphuis coefficient 2.33; Kamphuis values here are scaled by 2.27/2.33 (the formula is linear in the coefficient, see `docs/methods.md` §8.2). Figure 7 still shows the unscaled run (2.6% higher).*
 
 ![Figure 7. Potential net longshore transport (Kamphuis) and one-line shoreline change across 45 shore stations; grey segments denote sharp coastline turns excluded from one-line theory [S14].](figures/fig7_longshore.png)
 
@@ -365,14 +365,14 @@ on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward)
 ## 12. References
 
 1. **IEC TS 62600-101** (2015 / 2024): *Marine energy — Wave, tidal and other water current converters — Part 101: Wave energy resource assessment and characterization*.
-2. **ISO 19901-1** (2015): *Petroleum and natural gas industries — Specific requirements for offshore structures — Part 1: Metocean design and operating considerations*.
+2. **ISO 19901-1** (2015; replaced by ISO 19901-1:2026): *Petroleum and natural gas industries — Specific requirements for offshore structures — Part 1: Metocean design and operating considerations*.
 3. **DNV-RP-C205** (2021): *Environmental conditions and environmental loads*.
-4. **BS 6349-1-1** (2013): *Maritime works — Part 1-1: General — Code of practice for planning and design for operations*.
+4. **BS 6349-1-1** (2013; replaced by BS 6349-1-1:2025): *Maritime works — Part 1-1: General — Code of practice for planning and design for operations*.
 5. **USACE EM 1110-2-1100** (2002–2011): *Coastal Engineering Manual (CEM)*, Parts II, III (including eq. III-2-7 CERC formula), and VI.
 6. **EurOtop** (Van der Meer et al., 2018): *Manual on wave overtopping of sea defences and related structures*, 2nd ed., www.overtopping-manual.com (Tables 3.1–3.4, 6.2; eq. 5.1–5.2, 5.10–5.13, 5.29, 6.5, 6.8–6.9, 7.1).
-7. **Indonesian PUPR / SNI Coastal Guidelines**: Permen PUPR No. 09/PRT/M/2010 (*Pedoman Pengamanan Pantai*); SE Menteri PU No. 07/SE/M/2010; SE Dirjen SDA No. 11/SE/D/2021 (*Pedoman Kriteria Perencanaan Pengaman Pantai*); Pd T-26-2004-A; SNI 7646:2010; SNI 7988:2014; SNI 7963:2013.
+7. **Indonesian PUPR / SNI Coastal Guidelines**: Permen PU No. 09/PRT/M/2010 (*Pedoman Pengamanan Pantai*); SE Menteri PU No. 07/SE/M/2010; SE Dirjen SDA No. 11/SE/D/2021 (*Pedoman Kriteria Perencanaan Pengaman Pantai*); Pd T-26-2004-A; SNI 7646:2010; SNI 7988:2014; SNI 7963:2014.
 8. **SWAN 41.51**: Delft University of Technology, *SWAN Scientific and Technical Documentation*.
-9. **Datasets & Empirical Models**: Hersbach et al. (ERA5 / ARCO-ERA5); Ribal & Young (2019, IMOS Wave-Wind-Altimetry DM00); Ryan et al. (GMRT v4.5.1); NOAA STOFS-2D-Global; Deltares GTSM reanalysis; Kamphuis (1991) / Mil-Homens et al. (2013); Stockdon et al. (2006); Sallenger (2000); Hallermeier (1981); Zanuttigh & Van der Meer (2008).
+9. **Datasets & Empirical Models**: Hersbach et al. (ERA5 / ARCO-ERA5); Ribal & Young (2019, IMOS Wave-Wind-Altimetry DM00); Ryan et al. (GMRT v4.5.1); NOAA STOFS-2D-Global; Deltares GTSM reanalysis; Kamphuis (1991); Stockdon et al. (2006); Sallenger (2000); Hallermeier (1981); Zanuttigh & Van der Meer (2008).
 
 ## 13. Appendices
 

@@ -78,3 +78,18 @@ def test_scaffold_report_and_cli_check(tmp_path: Path, capsys):
     captured = capsys.readouterr().out
     assert "Sections present: 13/13" in captured
     assert "Structure check: OK" in captured
+
+
+def test_check_report_separates_whole_and_partial_not_assessed():
+    text = "\n".join(
+        f"## {h}\n\nText for this section.\n" for h in render_report.CANONICAL_HEADINGS)
+    text = text.replace("## 9. Wave Energy Resource\n\nText for this section.",
+                        "## 9. Wave Energy Resource\n\n> **Status: Not assessed.** Workflow not run.")
+    text = text.replace("## 10. Coastal Impact\n\nText for this section.",
+                        "## 10. Coastal Impact\n\nLongshore drift done.\n\n### 10.3 Cross-shore\n\n"
+                        "> **Status: Not assessed.** Not computed.")
+    text = text.replace("## 8. Water Levels\n\nText for this section.",
+                        "## 8. Water Levels\n\nTide done; wave setup is Not assessed.")
+    res = render_report.check_report(text)
+    assert res["not_assessed"] == ["9. Wave Energy Resource"]
+    assert res["partly_assessed"] == ["8. Water Levels", "10. Coastal Impact"]
