@@ -26,7 +26,7 @@ and the assistant skills in [.agents/skills/](../.agents/skills/).
 | Figures: maps, animation and 3D are all wanted. | 3D is the seabed painted with Hs; a flat-plane or Hs-height surface looked bad in matplotlib. |
 | The coal power plant (PLTU) harbour stays as its own example. | It was first mistaken for the fishing port (see 4); kept as `examples/pelabuhanratu_pltu.yaml`. |
 | CDS keys are never stored in the repo or in notes. | Users keep them in `~/.cdsapirc` or the `CDSAPI_KEY` environment variable (or a GitHub repo secret for Actions). |
-| A side-by-side comparison of ERA5 2D spectra against parametric boundaries at the nest was skipped for now. | |
+| ERA5 2D spectra vs parametric boundary comparison completed for Pelabuhan Ratu (28 Nov – 2 Dec 2017 storm). | Peak Hs agrees within 0.3–5.7% at all bay/harbour points; 4-day mean Hs is 12–20% lower in harbour with 2D spectra (50% bimodal hours). |
 
 ## 2. SWAN 41.51 quirks and gotchas
 
@@ -223,7 +223,7 @@ project files `swan-coastal-impact/pelabuhanratu/`.
   breakwater geometry are guesses; measured volumes (port dredging, shoreline surveys)
   would calibrate the transport formulas.
 - **Measured validation nearshore**: no buoy at Pelabuhan Ratu; only altimetry offshore.
-- Optional: compare ERA5 2D spectra against parametric (TPAR) boundaries at the nests.
+- **2D-spectra boundary check (done, Dec 2026):** tested on real CDS `reanalysis-era5-complete` spectra for 28 Nov – 2 Dec 2017 against ERA5 `swh`/`mwp`/`mwd` and in SWAN (bay + `harb` nest).
 
 When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
@@ -231,6 +231,22 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+
+- **2026-12-11 (Antigravity, real ERA5 2D-spectra verification)**:
+  - Downloaded real CDS `reanalysis-era5-complete` (`param 251.140`, 3-hourly) 2D spectra for
+    Pelabuhan Ratu (28 Nov – 2 Dec 2017 storm, peak Hs 5.3 m) and verified decoding against
+    ARCO-ERA5 `swh`, `mwp`, `pp1d`, and `mwd` across 11 boundary cells (451 cell-hours): mean
+    diffs `-2.74%` (`Hs`, `-0.13%` to `-0.47%` at open-ocean S/W cells), `-0.44%` (`Tm-1,0`),
+    `+0.04 s` (`Tp`), `-0.5 deg` (`mwd`, 95% within `7.0 deg`), with 50% bimodal hours.
+  - Fixed `era5spec.open_spectra` (`meanSea` coord drop, explicit `frequency`/`direction` sort,
+    bracketing time slice), added `tm10` to `era5spec.integrate()`, and updated
+    `scripts/compare_spectra.py` to compare `Tm-1,0` vs `mwp` and report percentage diffs.
+  - Ran SWAN side-by-side (`run_param_2017` vs `run_spec_2017`, bay + `harb` nest): storm-peak
+    Hs agrees closely (`OFFSHORE` 5.33 vs 5.31 m, `+0.5%`; `PRATU_PORT` 1.92 vs 1.91 m,
+    `+0.3%`), while 4-day post-spinup mean Hs inside `harb` is 12.3–20.0% lower with 2D spectra.
+  - Added compressed real-spectrum fixture `tests/fixtures/era5_spec_pratu_sample.nc` (38 KB)
+    + `era5_spec_pratu_ref.json` and 2 regression tests in `tests/test_era5spec.py`; updated
+    `docs/methods.md` §2.3.
 
 - **2026-12-11 (Antigravity, `standards_meta` + portable standards checklist)**:
   - Added `src/swanagent/standards.py` (`standards_meta`) and wired it into `stats.json`

@@ -68,7 +68,9 @@ def boundary_check(era5_nc, spec_file, bbox, start=None, end=None):
         cells.add(("W", int(np.argmin(abs(lats - y))), int(np.argmin(abs(lons - lon0)))))
         cells.add(("E", int(np.argmin(abs(lats - y))), int(np.argmin(abs(lons - lon1)))))
     times = sp.time.values
-    rows, allr = [], {"hs_ratio": [], "tp_diff": [], "dir_diff": []}
+    has_mwp = "mean_wave_period" in e5
+    rows = []
+    allr = {"hs_ratio": [], "hs_diff_pct": [], "tm10_ratio": [], "tm10_diff_pct": [], "tp_diff": [], "dir_diff": []}
     nbi, ntot = 0, 0
     for side, i, j in sorted(cells):
         if not sp.wet.values[i, j]:
@@ -79,25 +81,47 @@ def boundary_check(era5_nc, spec_file, bbox, start=None, end=None):
         hs = q["significant_height_of_combined_wind_waves_and_swell"].values
         tp = q["peak_wave_period"].values
         md = q["mean_wave_direction"].values
+        mwp = q["mean_wave_period"].values if has_mwp else np.full_like(hs, np.nan)
         ok = np.isfinite(hs) & (hs > 0.1)
         if not ok.any():
             continue
         r = p["hs"][ok] / hs[ok]
+        hs_pct = (p["hs"][ok] - hs[ok]) / hs[ok] * 100.0
+        ok_tm = ok & np.isfinite(mwp) & (mwp > 0) & np.isfinite(p["tm10"])
+        tm_r = p["tm10"][ok_tm] / mwp[ok_tm] if ok_tm.any() else np.array([])
+        tm_pct = (p["tm10"][ok_tm] - mwp[ok_tm]) / mwp[ok_tm] * 100.0 if ok_tm.any() else np.array([])
         dt = p["tp"][ok] - tp[ok]
         dd = angdiff(p["dir"][ok], md[ok])
         bi = sum(two_systems(sp.efth.values[k, i, j], sp.freq.values, sp.dir.values) for k in np.nonzero(ok)[0])
         nbi += bi
         ntot += int(ok.sum())
-        allr["hs_ratio"] += list(r); allr["tp_diff"] += list(dt); allr["dir_diff"] += list(dd)
+        allr["hs_ratio"] += list(r)
+        allr["hs_diff_pct"] += list(hs_pct)
+        allr["tm10_ratio"] += list(tm_r)
+        allr["tm10_diff_pct"] += list(tm_pct)
+        allr["tp_diff"] += list(dt)
+        allr["dir_diff"] += list(dd)
         rows.append({"side": side, "lon": lon, "lat": lat, "hours": int(ok.sum()),
                      "hs_max_param": float(np.nanmax(hs)), "hs_max_spec": float(np.nanmax(p["hs"])),
-                     "hs_ratio_mean": float(np.mean(r)), "tp_diff_mean": float(np.mean(dt)),
+                     "hs_ratio_mean": float(np.mean(r)), "hs_diff_pct_mean": float(np.mean(hs_pct)),
+                     "tm10_ratio_mean": float(np.mean(tm_r)) if len(tm_r) else float("nan"),
+                     "tm10_diff_pct_mean": float(np.mean(tm_pct)) if len(tm_pct) else float("nan"),
+                     "tp_diff_mean": float(np.mean(dt)),
                      "dir_diff_mean": float(np.mean(dd)), "dir_diff_absmax": float(np.max(abs(dd))),
                      "two_systems_pct": 100.0 * bi / ok.sum()})
     a = {k: np.array(v) for k, v in allr.items()}
+    tm_pct_arr = a["tm10_diff_pct"]
+    tm_r_arr = a["tm10_ratio"]
     summ = {"cells": len(rows), "hours": ntot,
             "hs_ratio_mean": float(a["hs_ratio"].mean()), "hs_ratio_p5": float(np.percentile(a["hs_ratio"], 5)),
             "hs_ratio_p95": float(np.percentile(a["hs_ratio"], 95)),
+            "hs_diff_pct_mean": float(a["hs_diff_pct"].mean()),
+            "hs_diff_pct_p5": float(np.percentile(a["hs_diff_pct"], 5)),
+            "hs_diff_pct_p95": float(np.percentile(a["hs_diff_pct"], 95)),
+            "tm10_ratio_mean": float(tm_r_arr.mean()) if len(tm_r_arr) else float("nan"),
+            "tm10_diff_pct_mean": float(tm_pct_arr.mean()) if len(tm_pct_arr) else float("nan"),
+            "tm10_diff_pct_p5": float(np.percentile(tm_pct_arr, 5)) if len(tm_pct_arr) else float("nan"),
+            "tm10_diff_pct_p95": float(np.percentile(tm_pct_arr, 95)) if len(tm_pct_arr) else float("nan"),
             "tp_diff_median": float(np.median(a["tp_diff"])),
             "dir_diff_mean": float(a["dir_diff"].mean()), "dir_diff_absp95": float(np.percentile(abs(a["dir_diff"]), 95)),
             "two_systems_pct": 100.0 * nbi / max(ntot, 1)}
@@ -169,18 +193,20 @@ def main(argv=None) -> int:
     rows, summ, sp = boundary_check(a.era5, a.spectra, a.bbox)
     md = ["# ERA5 2D spectra vs ERA5 wave parameters at the boundary", "",
           f"{summ['cells']} ERA5 cells along the S, E and W sides, {summ['hours']} cell-hours.", "",
-          f"- Hs from the spectra / ERA5 swh: mean {summ['hs_ratio_mean']:.3f} "
-          f"(5-95%: {summ['hs_ratio_p5']:.3f} to {summ['hs_ratio_p95']:.3f})",
+          f"- Hs from the spectra vs ERA5 swh: mean {summ['hs_diff_pct_mean']:+.2f}% "
+          f"(ratio {summ['hs_ratio_mean']:.3f}, 5-95%: {summ['hs_diff_pct_p5']:+.1f}% to {summ['hs_diff_pct_p95']:+.1f}%)",
+          f"- Tm-1,0 from the spectra vs ERA5 mwp: mean {summ['tm10_diff_pct_mean']:+.2f}% "
+          f"(ratio {summ['tm10_ratio_mean']:.3f}, 5-95%: {summ['tm10_diff_pct_p5']:+.1f}% to {summ['tm10_diff_pct_p95']:+.1f}%)",
           f"- peak period, spectra minus pp1d: median {summ['tp_diff_median']:+.2f} s",
           f"- mean direction, spectra minus mwd: mean {summ['dir_diff_mean']:+.1f} deg, "
           f"95% within {summ['dir_diff_absp95']:.1f} deg",
           f"- hours with two wave systems in the spectrum: {summ['two_systems_pct']:.0f}%", "",
-          "| side | lon | lat | hours | max Hs (swh) | max Hs (spectra) | Hs ratio | Tp diff (s) | dir diff (deg) | two systems |",
-          "|---|---|---|---|---|---|---|---|---|---|"]
+          "| side | lon | lat | hours | max Hs (swh) | max Hs (spectra) | Hs diff | Tm-1,0 diff | Tp diff (s) | dir diff (deg) | two systems |",
+          "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         md.append(f"| {r['side']} | {r['lon']:.2f} | {r['lat']:.2f} | {r['hours']} | {r['hs_max_param']:.2f} | "
-                  f"{r['hs_max_spec']:.2f} | {r['hs_ratio_mean']:.3f} | {r['tp_diff_mean']:+.2f} | "
-                  f"{r['dir_diff_mean']:+.1f} | {r['two_systems_pct']:.0f}% |")
+                  f"{r['hs_max_spec']:.2f} | {r['hs_diff_pct_mean']:+.2f}% | {r['tm10_diff_pct_mean']:+.2f}% | "
+                  f"{r['tp_diff_mean']:+.2f} | {r['dir_diff_mean']:+.1f} | {r['two_systems_pct']:.0f}% |")
     (out / "boundary_check.md").write_text("\n".join(md) + "\n")
     result = {"boundary": summ, "boundary_cells": rows}
 

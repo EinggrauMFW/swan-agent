@@ -178,13 +178,35 @@ Encoding and conversion as coded:
 - Conversion: $E_{deg} = 10^{v}\cdot\pi/180$ (per radian to per degree), and direction
   $\theta_{from} = (\theta_{to} + 180°) \bmod 360°$.
 
-**Status:** this path was verified only with synthetic spectra (same sea state through TPAR
-and through `.sp2`: $H_s$ within 0.2 %, direction within 0.1°). A real ERA5 2D-spectra
-download for Pelabuhan Ratu never came back from the CDS queue (December 2026), so no
-real-data comparison exists yet. The "going to" convention of the ECMWF directions was taken
-from ECMWF's 2D-spectra page. The parameter document I checked does not state it, so it
-should be confirmed on the first real file (for example, swell from the southwest should give
-a mean direction near 225° after conversion).
+**Status (verified on real CDS data, Dec 2026):** tested end-to-end on real CDS
+`reanalysis-era5-complete` 2D spectra (`param 251.140`, 3-hourly, `0.25°` MARS grid) for the
+Pelabuhan Ratu storm of **28 Nov – 2 Dec 2017** (peak offshore $H_s \approx 5.3$ m on 30 Nov
+2017). Across the 11 boundary cells (451 cell-hours) along the S, E, and W open sides:
+
+- Integrated $H_s$ vs ERA5 `swh`: mean $-2.74\%$ (ratio $0.973$; open-ocean S/W cells agree
+  within $-0.13\%$ to $-0.47\%$; one coastal corner cell `105.80E, 6.95S` differs by
+  $-19.9\%$ due to nearest-neighbour offset from the native $0.36°$ WAM grid onto the
+  MARS-padded `0.25°` grid).
+- Integrated $T_{m-1,0} = m_{-1}/m_0$ vs ERA5 `mwp`: mean $-0.44\%$ (ratio $0.996$, 5–95%
+  $-8.3\%$ to $+3.0\%$).
+- Peak period $T_p$ vs `pp1d`: median $+0.04$ s.
+- Integrated mean direction vs ERA5 `mwd`: mean $-0.5°$ (95% within $7.0°$), confirming the
+  ECMWF "going to" $\to$ nautical "coming from" $+180°$ rotation on real swell and wind sea.
+- 50% of boundary cell-hours contain two wave systems (swell + wind sea).
+
+Real-data SWAN comparison (Pelabuhan Ratu bay `0.01°` + `harb` nest `0.0015°`, 28 Nov – 2 Dec
+2017, skipping day 1 spin-up): peak $H_s$ matches the parametric ERA5 run closely (`OFFSHORE`
+$5.33$ vs $5.31$ m, $+0.5\%$; `PRATU_PORT` $1.92$ vs $1.91$ m, $+0.3\%$; `CIMAJA` $1.93$ vs
+$1.99$ m, $-3.1\%$), whereas over the full 4-day post-spinup window (including bimodal
+periods and the coastal corner cell) the 2D-spectra run gives lower mean $H_s$ ($-12.3\%$ to
+$-20.0\%$ at `harb` points) and shorter mean $T_{m01}$ ($-0.17$ to $-0.92$ s) than a single
+JONSWAP spectrum.
+
+Real-data reader bugs fixed during verification (`era5spec.py`): drop GRIB `meanSea` scalar
+coordinate if present, sort `frequency`/`direction` dimensions explicitly, and use bracketing
+time slicing (`searchsorted`) so 3-hourly CDS downloads ending at 23:00 still cover hourly
+requests ending at 23:00 without slicing off the final timestamp; `integrate()` now returns
+`tm10` ($T_{m-1,0}$) alongside `hs`, `tp`, `tm01`, and `dir`.
 
 ### 2.4 WAVEWATCH III spectra
 
