@@ -2,9 +2,9 @@
 title: "Pelabuhan Ratu, West Java: Metocean, Wave Climate, Design Conditions and Coastal Impact Report"
 subtitle: "Formal site report example prepared with swan-agent (model results, not yet checked against local measurements)"
 site: "Pelabuhan Ratu Bay & PPN Palabuhanratu Fishing Port (105.8-106.9E, 7.7-6.8S)"
-date: "11 December 2026"
+date: "12 December 2026"
 status: "Draft model study — pending independent engineering review"
-revision: "2.0"
+revision: "2.1"
 prepared_by: "swan-agent"
 reviewed_by: "Not reviewed"
 ---
@@ -43,12 +43,13 @@ are **GUESSED** [S8, S10, S14, S15].
 | Tidal planes (same datum) | HAT +0.99, MHWS +0.62, MSL 2024 +0.14, LAT -0.56 m | [S6] |
 | Largest daily surge, GTSM 1979–2024 | 0.16 m (15.5 cm, 2007) | [S7] |
 | Model skill, offshore altimetry (274 pts, Jan–Mar 2024) | Bias +0.03 m, RMSE 0.24 m, SI 0.14, r 0.91 | [S2] |
+| Real 2D-spectra forcing check (Nov–Dec 2017 storm) | Boundary Hs −2.74% (−0.13% to −0.47% open ocean); SWAN peak Hs within 0.3–5.7% of TPAR; 4-day `harb` mean Hs 12.3–20.0% lower | [S17] |
 | In-situ wave buoy / tide-gauge calibration | `Not assessed` (no local gauges available) | [S10] |
 | Mean wave power offshore (ERA5 7.50S 106.25E, 1979–2025) | 19.0 kW/m; 167 MWh/m/yr; months 12.7 (Dec)–27.9 (Jul) kW/m | [S12] |
 | Mean wave power nearshore (Ujung Genteng 29 m / Cimaja 26 m) | 16.4 kW/m (0.86 of offshore) / 3.7 kW/m (0.20) | [S13] |
 | Potential net longshore drift, north shore (Cisolok to town) | 0.9–1.5 million m3/yr eastwards (Kamphuis; CERC 0.7–1.4; up to 3.0 west of Cisolok) | [S14] |
 | Potential net longshore drift, east shore (Cimandiri to town) | 0.6–1.0 million m3/yr northwards; converges at PPN port (`S022` +0.43 / `S023` -0.77) | [S14] |
-| Overtopping, PPN west breakwater (100-yr Hs at +1.07 m SWL) | 1.6 l/s/m design (mean 0.6) vs 1.0 l/s/m boat limit; crest +3.0 m GUESSED | [S15] |
+| Overtopping, PPN west breakwater (100-yr Hs at +1.07 m SWL) | 1.62 l/s/m design (mean 0.62) vs 1.00 l/s/m boat / 0.77 l/s/m people limit; Goda 2000 toe Hm0 = 2.21 m; req. crest +3.13 m / +3.19 m (+3.0 m GUESSED) | [S15] |
 | Beach run-up, 100-yr at +1.07 m SWL (Town / Cimaja) | R2 1.21 m (TWL +2.28 m) / R2 2.58 m (TWL +3.65 m); slopes/berms GUESSED | [S15] |
 | Cross-shore storm erosion & armour stability | `Not assessed` (not computed in workflow) | — |
 
@@ -98,11 +99,12 @@ estimates (`GUESSED`) [S8, S10, S14, S15].
 | Bathymetry | GMRT v4.5.1 (global grid) | ~0.00055 deg (~61 m max) | Positive down (assumed MSL) | Places coast 100–200 m east of OpenStreetMap; two single-cell spikes near PPN filled | [S1, S8, S10] |
 | Port bathymetry & outlines | OpenStreetMap coastline & KKP port registry / UPT PPN 2023 | Basin 2.5–3.0 m, channel >= 5 m | Assumed MSL | IPB 2017 sounding 0–3.7 / 0–4.5 m; fishermen report ~0.5 m at low tide (siltation) | [S8] |
 | Wind & offshore waves | ARCO-ERA5 hourly / 3-hourly | 0.25 deg, 1979–2025 (47 yr) | Nautical coming-from; Te = `mwp` | Underestimates largest 8–9 Mar 2024 swells by ~0.5 m vs altimetry | [S2, S3, S12] |
+| Offshore 2D wave spectra | CDS `reanalysis-era5-complete` (`251.140`) | 0.25 deg (from 0.36 deg WAM), 3-hourly, 28 Nov – 2 Dec 2017 | Packed `log10`; rotated going-to to coming-from | Open-ocean boundary Hs within 0.5% of ARCO-ERA5; coastal corner `105.80E 6.95S` biased −19.9% by WAM grid padding | [S17] |
 | Astronomical tide | NOAA STOFS-2D-Global (`htp`) | ~1–5 km coastal, 2024 harmonic fit (utide) | STOFS MSL | 17 broken-tide days in May 2024 excluded; `cwl` avoided due to steady sea-level offset | [S6, S9, S10] |
 | Storm surge & MSL | Copernicus CDS GTSM reanalysis | Station 13029, daily max 1979–2024 | MSL 1986–2005 | GTSM tide is ~17% larger and ~40 min later than STOFS; daily peaks agree within 6 cm RMS | [S6, S7, S9] |
 | Satellite waves | IMOS Wave-Wind-Altimetry DM00 | Multi-mission along-track, Jan–Mar 2024 | Calibrated Ku-band Hs | QC flag 1 only; points < 15 km from coast and first 12 h spin-up excluded | [S2] |
 | In-situ wave / tide / current | `Not assessed` | None | — | No site buoy, tide gauge, or ADCP record available | [S10] |
-| Sediment & structure geometry | User / literature estimates | Point values | MSL 1986–2005 (overtopping) | **GUESSED:** D50 (0.3 mm), beach slopes (1:20, 1:10), berms (+2, +2.5, +3 m), BW crest (+3.0 m), toe (-5 m), slope (1:1.5), width (3 m), A-Jack gf (0.45) | [S8, S14, S15] |
+| Sediment & structure geometry | User / literature estimates | Point values | MSL 1986–2005 (overtopping) | **GUESSED:** D50 (0.3 mm), beach slopes (1:20, 1:10), berms (+2, +2.5, +3 m), BW crest (+3.0 m), toe (-5 m), slope (1:1.5), width (3 m), foreshore slope (0.02), A-Jack gf (0.45) | [S8, S14, S15] |
 
 *Table 3.1. Data inventory and quality-assurance summary.*
 
@@ -116,6 +118,7 @@ south, east, and west open boundaries [S1, S10, S11].
 | Workflow | Grid / Nest Resolution | Extent / Mode | Physics & Numerical Settings | Source |
 |---|---|---|---|---|
 | March 2024 event hindcast | 0.005 deg (~550 m) single grid | 8–14 Mar 2024 (24 h spin-up), 20 min step, non-stationary | `GEN3` Van der Westhuysen, depth-induced breaking, JONSWAP friction, triads; no tide | [S1] |
+| Nov–Dec 2017 boundary-forcing check | Bay 0.01 deg (~1.1 km) + harbour nest 0.0015 deg (~165 m) | 28 Nov – 2 Dec 2017 (day 1 spin-up skipped), 3-hourly spectral vs hourly TPAR, non-stationary | Paired `ERA5SpectraBoundary` vs parametric `ERA5BoundaryTPAR` with same SWAN physics | [S17] |
 | Design storms (37 storms) | Bay 0.01 deg (~1.1 km) + harbour nest 0.0015 deg (~165 m) | 48 h per storm (36 h pre-peak to 12 h post-peak), non-stationary | Same wave physics; paired runs at MSL and with storm-specific STOFS tide + GTSM surge/MSL series | [S4, S9, S11] |
 | PPN fishing port calmness | Bay (~1.1 km) -> harbour (~165 m) -> port (~7 m, 200 x 200) | Stationary peak (11 Mar 2024 23 UTC) | Diffraction with smoothing (`DIFFRAC`), `OBSTACLE` Goda transmission (crests +2, +3, +4 m), reflection 0.45 | [S8] |
 | Wave energy resource | Bay grid 0.01 deg (~1.1 km) | 77 stationary sea states (99% offshore energy) | Stationary without local wind, tide, or currents; `energy: true` (`TMM10`, `TRANSP`) | [S13] |
@@ -138,6 +141,19 @@ south, east, and west open boundaries [S1, S10, S11].
   0.16 [S2]. Both SWAN and ERA5 underestimated the large swell of 8–9 March 2024 (altimeter
   3.0–3.9 m) by roughly 0.5 m (Figure 1, [S2]). A 1-week check alone (15 points, 2 passes)
   was too small for reliable statistics (bias -0.49 m, SI 0.21) [S10].
+- **Real ERA5 2D-spectra forcing verification (28 Nov – 2 Dec 2017 storm):** Real CDS
+  `reanalysis-era5-complete` (`param 251.140`, 3-hourly) 2D spectra were decoded and checked
+  against ARCO-ERA5 integrated parameters across 11 boundary cells (451 cell-hours) on the
+  S, E, and W boundaries [S17]. Integrated $H_s$ differed from `swh` by −2.74% overall
+  (−0.13% to −0.47% at open-ocean S/W cells; −19.9% at coastal corner cell `105.80E, 6.95S`
+  from 0.36 deg WAM-to-0.25 deg nearest-neighbour padding), $T_{m-1,0}$ vs `mwp` averaged
+  −0.44%, $T_p$ vs `pp1d` had median diff +0.04 s, and mean direction differed from `mwd`
+  by −0.5 deg (95% within 7.0 deg), confirming the going-to $\to$ coming-from rotation; 50%
+  of boundary cell-hours held two distinct wave systems [S17]. In paired bay/harbour SWAN
+  runs after skipping 24 h spin-up, 2D spectra matched parametric TPAR storm-peak $H_s$ at
+  `OFFSHORE` (5.33 vs 5.31 m, +0.5%), `PRATU_PORT` (1.92 vs 1.91 m, +0.3%), and `CIMAJA`
+  (1.93 vs 1.99 m, −3.1%; 0.3–5.7% across all 9 points), whereas 4-day mean $H_s$ inside
+  `harb` was 12.3–20.0% lower and $T_{m01}$ 0.17–0.92 s shorter than with one JONSWAP peak [S17].
 - **Benchmark & synthetic coastal checks:** Generic SWAN 41.51 verification in `swan-agent`
   (12 test-bench runs: 10 PASS, 2 WARN on Haringvliet field cases within 25% of buoys; and
   4 synthetic coastal physics cases passing transmission, reflection, diffraction, and setup
@@ -305,28 +321,39 @@ armouring limit sand supply [S14].
 ### 10.2 Wave Run-up and Overtopping
 
 The PPN west breakwater faces 287 deg against 100-year waves arriving from 239 deg (48 deg
-obliquity) [S15]. Breakwater crest (+3.0 m), toe (-5 m), front slope (1:1.5), crest width
-(3 m), and A-Jack armour roughness ($\gamma_f = 0.45$) are all **GUESSED** [S15]. Shoaled to
-the toe, 100-year $H_{m0}$ reaches 2.21–2.25 m [S15]. Under EurOtop (2018) design approach,
-mean overtopping is 0.34 l/s/m at MHWS (+0.62 m) and rises to 1.6 l/s/m (mean 0.6 l/s/m)
-at the 100-year SWL (+1.07 m), exceeding the 1.0 l/s/m limit for small boats moored behind
-and the ~0.8 l/s/m limit for people on the crest [S15]. Overtopping is highly sensitive to
-the unknown crest height: 49 l/s/m at +2.0 m versus 0.03 l/s/m at +4.0 m, meeting 1.0 l/s/m
-around +3.1 m (Figure 8) [S15]. On beaches, Stockdon (2006) 100-year run-up reaches
-TWL +2.28 m on Town beach (below guessed +2.5 m berm) and TWL +3.65 m at Cimaja (17 s swell
-on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward) [S15].
+obliquity) [S15]. Breakwater crest (+3.0 m), toe (−5.0 m), front slope (1:1.5), crest width
+(3.0 m), foreshore slope (0.02), and A-Jack armour roughness ($\gamma_f = 0.45$) are all
+**GUESSED** [S15]. Carried from the 12 m design point (`PRATU_PORT`, $T_p = 9.8$ s) using
+Goda's (2000) linear shoaling and surf-zone breaking model (eqs. 3.31–3.34 on guessed
+`foreshore_slope = 0.02`, replacing the earlier `0.55 × h_toe` heuristic cap; legacy values
+also matched here because waves at 6.07 m toe depth are not depth-limited under either rule),
+100-year $H_{m0,\text{toe}}$ reaches 2.21 m at SWL +1.07 m (2.25 m at MHWS +0.62 m) [S15].
+Note that EurOtop (2018) Ch. 7 vertical/steep wall formulas (eqs. 7.1–7.20 + eqs. 5.18–5.19)
+also replace the earlier `1.8 × Hm0` vertical run-up proxy (`ru2 = None`) and Eq. 7.1-only
+discharge across the toolset, while `--legacy` preserves the old heuristics for comparison
+[S15]. For this rubble-mound breakwater under EurOtop (2018) Ch. 6 (`q_rubble_mound`, eqs.
+6.5, 6.8, 6.9), design overtopping discharge is 0.34 l/s/m at MHWS (+0.62 m, within limits)
+and rises to 1.62 l/s/m (mean 0.62 l/s/m) at the 100-year SWL (+1.07 m), exceeding the
+1.00 l/s/m limit for breakwater no-damage / small boats moored behind and the 0.77 l/s/m
+limit for people on the crest [S15]. Overtopping is highly sensitive to the unknown crest
+height: 49 l/s/m at +2.0 m versus 0.029 l/s/m at +4.0 m, requiring exact minimum crests of
++3.13 m (1.00 l/s/m damage / small-boats limit) and +3.19 m (0.77 l/s/m `people` limit) via
+bisection (Figure 8) [S15]. On beaches, Stockdon (2006) 100-year run-up reaches TWL +2.28 m
+on Town beach (below guessed +2.5 m berm, `swash`) and TWL +3.65 m at Cimaja (17.1 s swell
+on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward,
+`collision`) [S15].
 
 | Structure / Beach | Return Period | SWL (m) | Hm0 toe (m) | Freeboard (m) | Ru2% / R2 (m) | q design (l/s/m) / TWL | Source |
 |---|---|---|---|---|---|---|---|
-| PPN west breakwater | 10-yr | +0.62 | 1.97 | 2.38 | 3.15 | q = 0.06 (within 1.0 limit) | [S15] |
-| PPN west breakwater | 100-yr | +0.62 | 2.25 | 2.38 | 3.45 | q = 0.34 (within 1.0 limit) | [S15] |
-| PPN west breakwater | 100-yr | +1.07 | 2.21 | 1.93 | 3.41 | q = 1.6 (exceeds 1.0 boat / 0.8 people) | [S15] |
-| Town beach | 100-yr | +1.07 | (2.17 at 11.5 m) | — | R2 = 1.21 | TWL +2.28 m (vs guessed +2.5 m berm) | [S15] |
-| Cimaja beach | 100-yr | +1.07 | (2.18 at 7.5 m) | — | R2 = 2.58 | TWL +3.65 m (vs guessed +3.0 m berm) | [S15] |
+| PPN west breakwater | 10-yr | +0.62 | 1.97 | 2.38 | 3.15 | q = 0.058 (within 1.00 limit; req. +2.36 m) | [S15] |
+| PPN west breakwater | 100-yr | +0.62 | 2.25 | 2.38 | 3.45 | q = 0.34 (within 1.00 limit; req. +2.72 m) | [S15] |
+| PPN west breakwater | 100-yr | +1.07 | 2.21 | 1.93 | 3.41 | q = 1.62 (mean 0.62; EXCEEDS 1.00 boat / 0.77 people; req. +3.13 / +3.19 m) | [S15] |
+| Town beach | 100-yr | +1.07 | (2.17 at 11.5 m) | — | R2 = 1.21 | TWL +2.28 m (vs guessed +2.5 m berm, swash) | [S15] |
+| Cimaja beach | 100-yr | +1.07 | (2.18 at 7.5 m) | — | R2 = 2.58 | TWL +3.65 m (vs guessed +3.0 m berm, collision) | [S15] |
 
-*Table 10.2. EurOtop (2018) structure run-up/overtopping (design approach) and Stockdon (2006) beach run-up. Structure geometry, roughness, beach slopes, and berms are GUESSED [S15].*
+*Table 10.2. EurOtop (2018) structure run-up/overtopping (Goda 2000 eqs. 3.31–3.34 toe transformation; design approach, mean in parentheses where exceeding) and Stockdon (2006) beach run-up. Structure geometry, foreshore slope, roughness, beach slopes, and berms are GUESSED [S15].*
 
-![Figure 8. EurOtop overtopping of the PPN west breakwater vs return period (left) and vs unknown crest level under 100-yr Hs at 100-yr SWL (right) [S15].](figures/fig8_overtopping.png)
+![Figure 8. EurOtop 2018 overtopping of the PPN west breakwater vs return period (left) and vs unknown crest level under 100-yr Hs at 100-yr SWL +1.07 m (right) [S15].](figures/fig8_overtopping.png)
 
 ### 10.3 Cross-Shore Storm Erosion and Armour Stability
 
@@ -349,8 +376,12 @@ on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward)
 5. **Offshore bias and extrapolation:** ERA5 (and SWAN driven by it) underestimated 8–9 Mar
    2024 swells by ~0.5 m against altimetry [S2]. The 100-year return period is ~2.1x the
    47-year ERA5 record, with climate stationarity assumed [S3, S10].
-6. **Parametric boundaries:** Offshore boundaries use parametric JONSWAP spectra rather than
-   full 2D spectra, merging bimodal swell and wind-sea systems [S1, S10].
+6. **Parametric boundaries:** Production design storms and wave-energy states use parametric
+   JONSWAP boundaries rather than full 2D spectra, merging bimodal swell and wind-sea
+   systems [S1, S10]. A real-data check using CDS ERA5 2D spectra for 28 Nov – 2 Dec 2017
+   showed that storm-peak $H_s$ agrees within 0.3–5.7%, whereas 4-day post-spinup mean $H_s$
+   inside the harbour nest is 12.3–20.0% lower with 2D spectra when two wave systems are
+   present [S17].
 7. **Unmodelled hydrodynamics & wave setup:** Wave setup (`SETUP`), ambient currents (`VEL`),
    harbour resonance/infragravity oscillation, and phase-resolved diffraction through the
    30 m port mouth are **Not assessed** (Stockdon includes setup implicitly; EurOtop is
@@ -358,9 +389,13 @@ on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward)
 8. **Wave energy limits:** Nearshore maps use 77 stationary states without local wind, tide,
    or currents on a ~1.1 km grid (lower bound inside the bay); $J_{\theta,\max}$ and WEC AEP
    are **Not assessed** [S13].
-9. **Sediment transport & empirical scatter:** Longshore rates assume unlimited sand with
-   guessed $D_{50}$ and slope, ignoring rocky headlands, river supply, and harbour moles;
-   bulk formulas differ by a factor 2–5, and EurOtop discharges scatter by a factor 2–3 [S14, S15].
+9. **Sediment transport, overtopping & empirical scatter:** Longshore rates assume unlimited
+   sand with guessed $D_{50}$ and slope, ignoring rocky headlands, river supply, and harbour
+   moles; bulk formulas differ by a factor 2–5, and EurOtop discharges scatter by a factor
+   2–3 [S14, S15]. Toe wave transformation via Goda (2000) assumes straight parallel
+   foreshore contours (guessed `0.02` slope) and normal incidence when waves are not taken
+   directly from SWAN at the toe; no legacy heuristic (`0.55 × h_toe` cap or `1.8 Hm0`
+   vertical run-up proxy) remains in the default workflow [S15].
 10. **Cross-shore storm erosion & armour stability:** **Not assessed**; site surveys and
     detailed structural engineering calculations are required before final design.
 
@@ -371,10 +406,10 @@ on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward)
 3. **DNVGL-RP-C205** (August 2017): *Environmental conditions and environmental loads*.
 4. **BS 6349-1-1** (2013; replaced by BS 6349-1-1:2025): *Maritime works — Part 1-1: General — Code of practice for planning and design for operations*.
 5. **USACE EM 1110-2-1100** (2002–2011): *Coastal Engineering Manual (CEM)*, Parts II, III (including eq. III-2-7 CERC formula), and VI.
-6. **EurOtop** (Van der Meer et al., 2018): *Manual on wave overtopping of sea defences and related structures*, 2nd ed., www.overtopping-manual.com (Tables 3.1–3.4, 6.2; eq. 5.1–5.2, 5.10–5.13, 5.29, 6.5, 6.8–6.9, 7.1).
+6. **EurOtop** (Van der Meer et al., 2018): *Manual on wave overtopping of sea defences and related structures*, 2nd ed., www.overtopping-manual.com (Tables 3.1–3.4, 6.2; eq. 5.1–5.2, 5.10–5.13, 5.18–5.19, 5.29, 6.5, 6.8–6.9, 7.1–7.20).
 7. **Indonesian PUPR / SNI Coastal Guidelines**: Permen PU No. 09/PRT/M/2010 (*Pedoman Pengamanan Pantai*); SE Menteri PU No. 07/SE/M/2010; SE Dirjen SDA No. 11/SE/D/2021 (*Pedoman Kriteria Perencanaan Pengaman Pantai*); Pd T-26-2004-A; SNI 7646:2010; SNI 7988:2014; SNI 7963:2014.
 8. **SWAN 41.51**: Delft University of Technology, *SWAN Scientific and Technical Documentation*.
-9. **Datasets & Empirical Models**: Hersbach et al. (ERA5 / ARCO-ERA5); Ribal & Young (2019, IMOS Wave-Wind-Altimetry DM00); Ryan et al. (GMRT v4.5.1); NOAA STOFS-2D-Global; Deltares GTSM reanalysis; Kamphuis (1991); Stockdon et al. (2006); Sallenger (2000); Hallermeier (1981); Zanuttigh & Van der Meer (2008).
+9. **Datasets & Empirical Models**: Hersbach et al. (ERA5 / ARCO-ERA5); Ribal & Young (2019, IMOS Wave-Wind-Altimetry DM00); Ryan et al. (GMRT v4.5.1); NOAA STOFS-2D-Global; Deltares GTSM reanalysis; Kamphuis (1991); Goda (2000, *Random Seas and Design of Maritime Structures*, 2nd ed., Ch. 3 eqs. 3.30–3.34); Stockdon et al. (2006); Sallenger (2000); Hallermeier (1981); Zanuttigh & Van der Meer (2008).
 
 ## 13. Appendices
 
@@ -393,15 +428,16 @@ Paths under `swan-design/`, `swan-site/`, `swan-validation/`, `swan-energy/`, an
 | S5 | `swan-design/pelabuhanratu/water_levels/design.json` (`storm_peaks_swan`) | Hs at each point across 37 SWAN storm runs |
 | S6 | `swan-design/pelabuhanratu/water_levels/water_levels.md` | Tide planes, storm-peak levels, extreme still water level |
 | S7 | `swan-design/pelabuhanratu/water_levels/gtsm/dmax_*.npz`, station 13029 | Daily surge maxima (1979–2024) |
-| S8 | `docs/coastal.md` (PPN Palabuhanratu section) | Port inputs, basin Hs across breakwater crest heights |
-| S9 | `docs/design-waves.md` ("Pelabuhan Ratu result") | Paired-run effect of tide/surge, tide-model disagreement |
-| S10 | `docs/notes.md` (Section 4) | Port point correction (`PR 12`), bathymetry & storm caveats |
+| S8 | `docs/kb/sites/pelabuhanratu.md` (PPN Palabuhanratu section; formerly `docs/coastal.md`) | Port inputs, basin Hs across breakwater crest heights |
+| S9 | `docs/kb/design-waves.md`, `docs/kb/sites/pelabuhanratu.md` (formerly `docs/design-waves.md`) | Paired-run effect of tide/surge, tide-model disagreement |
+| S10 | `docs/kb/sites/pelabuhanratu.md`, `docs/notes.md` | Port point correction (`PR 12`), bathymetry & storm caveats |
 | S11 | `examples/pelabuhanratu_design.yaml` | Design-storm grids and output points |
 | S12 | `swan-energy/pelabuhanratu/offshore/energy.txt`, `energy.md`, `energy.json` | Offshore wave power statistics and occurrence tables |
 | S13 | `swan-energy/pelabuhanratu/results/energy_points.md`, `energy_maps.json`, `power_map_seasons_main_map.png` | Nearshore wave power and maps (`examples/pelabuhanratu_energy.yaml`) |
-| S14 | `swan-coastal-impact/pelabuhanratu/longshore/longshore.md`, `longshore.json`, `longshore_map.png` | Longshore transport per station, monthly/yearly rates, shoreline change |
-| S15 | `swan-coastal-impact/pelabuhanratu/overtopping/overtopping.md`, `overtopping.json`, `examples/pelabuhanratu_structures.yaml` | Breakwater overtopping, crest sensitivity, beach run-up |
+| S14 | `swan-coastal-impact/pelabuhanratu/longshore/longshore.md`, `longshore.json`, `longshore_map.png` | Longshore transport per station (`K = 2.27`), monthly/yearly rates, shoreline change |
+| S15 | `swan-coastal-impact/pelabuhanratu/overtopping/overtopping.md`, `overtopping.json`, `examples/pelabuhanratu_structures.yaml` | Breakwater overtopping (Goda 2000 + EurOtop 2018), required crest bisection, crest sensitivity, beach run-up |
 | S16 | `swan-coastal-impact/pelabuhanratu/stations/stations.json`, `stations.png`, `template.yaml` | Shore stations and harbour nest (`examples/pelabuhanratu_coast.yaml`) |
+| S17 | `docs/kb/forcing.md`, `tests/fixtures/era5_spec_pratu_ref.json`, `scripts/compare_spectra.py` | Real CDS ERA5 2D-spectra check & paired SWAN comparison (28 Nov – 2 Dec 2017) |
 
 *Table 13.1. Traceability register linking `[Sn]` tags to source artifacts.*
 
@@ -439,6 +475,7 @@ python scripts/wave_energy.py offshore rec/ rec_energy/ --lon 106.25 --lat -7.5 
 python -m swanagent batch coast/states/requests.txt -o coast/states/out --jobs 2 --threads 2
 python scripts/coastal_impact.py longshore coast/states --stations coast/stations.json -o coast/longshore
 python scripts/coastal_impact.py overtopping examples/pelabuhanratu_structures.yaml -o coast/overtopping
+python scripts/compare_spectra.py --spec ERA5_SPEC.grib --era5 ERA5.nc --spec-run run_spec/ --param-run run_param/ -o compare_2017
 ```
 
-*Prepared with `swan-agent` (model outputs from commit `865cf97`, wave energy from `feature/wave-energy`, coastal impact from `feature/coastal-impact`; formatted with `docs/report_template.md`) and drafted with an AI assistant; all numbers were extracted from the source files in Appendix A and require review by a qualified engineer before use.*
+*Prepared with `swan-agent` (real ERA5 2D-spectra verification from PR #49, EurOtop 2018 Ch. 7 + Goda 2000 overtopping from PR #48, Pelabuhan Ratu `K = 2.27` longshore re-run from PR #51; formatted with `docs/report_template.md`) and drafted with an AI assistant; all numbers were extracted from the source files in Appendix A and require review by a qualified engineer before use.*

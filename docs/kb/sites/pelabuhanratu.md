@@ -63,6 +63,7 @@ IMOS delayed-mode altimetry (QC flag 1, $\ge 15$ km from coast, 12 h spin-up):
 - **1-week run** (2 passes, 15 points): SWAN bias −0.49 m, SI 0.21 — too few passes to judge.
 - **Q1 2024** (33 passes, 274 points): SWAN bias **+0.03 m**, RMSE **0.24 m**, SI **0.14**, $r = 0.91$ (ERA5 bias −0.05 m, SI 0.16). Using QC flags 1–2 degraded SI to 0.26.
 - **Large-swell bias:** during the 8–9 Mar swell (altimeter 3.0–3.9 m), both SWAN and ERA5 underestimated $H_s$ by ~0.5 m.
+- **Real ERA5 2D-spectra check (28 Nov – 2 Dec 2017 storm):** CDS `reanalysis-era5-complete` (`param 251.140`, 11 boundary cells / 451 cell-hours) matched ARCO-ERA5 open-ocean $H_s$ within −0.13% to −0.47% (−2.74% overall with −19.9% WAM-padded coastal corner `105.80°E, 6.95°S`), $T_{m-1,0}$ −0.44%, mean direction −0.5°; 50% of hours were bimodal. Paired SWAN runs (`bay` + `harb`) matched TPAR storm-peak $H_s$ within 0.3–5.7% (`OFFSHORE` 5.33 vs 5.31 m, `PRATU_PORT` 1.92 vs 1.91 m), while 4-day mean $H_s$ inside `harb` was 12.3–20.0% lower (see [`forcing`](../forcing.md)).
 
 ## Design waves and water levels
 
@@ -132,6 +133,6 @@ ERA5 1979–2025, 3-hourly, cell **7.50°S, 106.25°E** ($T_e =$ `mwp`; 47-yr `t
 
 ## Worked example report and caveats
 
-`docs/examples/pelabuhanratu/report.md` and `report.pdf` (13-section format) cite archived run outputs (`S1`–`S11`, kept outside the repo):
-- **Figure 1** still shows the old `PRATU_PORT` position (from the March 2024 run).
+`docs/examples/pelabuhanratu/report.md` and `report.pdf` (13-section format, Rev 2.1) cite archived run outputs (`S1`–`S17`, kept outside the repo):
+- **Figure 2** still shows the old `PRATU_PORT` position (from the March 2024 run).
 - **Guessed inputs across studies:** PPN and PLTU breakwater crest heights, toe depths, slopes, crest widths, and A-Jack $\gamma_f$; entrance channel alignment/width; sediment $D_{50}$, beach slopes, berm and dune levels; harbour depths assumed MSL without recent multibeam sounding.

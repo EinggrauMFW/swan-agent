@@ -64,6 +64,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Antigravity, unified Pelabuhan Ratu site report refresh)**:
+  - Integrated PR #49 (`feature/era5-spectra-real`), PR #48 (`feature/eurotop-2018-vertical-goda`),
+    and PR #51 (`fix/pratu-longshore-k227`) onto `main`, regenerated `fig8_overtopping.png`
+    from the merged code, updated `docs/examples/pelabuhanratu/report.md` (Rev 2.1) and
+    `docs/kb/sites/pelabuhanratu.md`, and re-rendered `docs/examples/pelabuhanratu/report.pdf`.
 - **2026-12-11 (Claude, review fixes on PR 49)**: merged main into the branch, moved the
   real-data results from the old `docs/methods.md` §2.3 into `docs/kb/forcing.md`, and
   re-saved `tests/fixtures/era5_spec_pratu_sample.nc` without the scalar `step`, `number` and
