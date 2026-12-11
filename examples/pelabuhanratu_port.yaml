@@ -4,7 +4,7 @@
 # spread ~28 deg; wind 13 m/s from 319 deg), stationary.
 # Grids: bay (~1.1 km) -> harbour (~165 m) -> port (~6.6 m, 200 x 200, diffraction).
 #
-# Sources (docs/coastal.md has the details):
+# Sources (docs/kb/sites/pelabuhanratu.md has the details):
 #  - shoreline, moles and basin outlines: OpenStreetMap coastline (way 281343260), checked
 #    against Esri World Imagery; land polygons by `python -m swanagent.fetch osm-land`
 #  - basin and channel depths: KKP port registry (pipp.kkp.go.id, PPN Palabuhanratu) and

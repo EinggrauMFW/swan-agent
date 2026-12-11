@@ -11,9 +11,13 @@ description: >-
 
 # SWAN Wave Energy Resource
 
+**Knowledge base.** Before running or changing this workflow, read `docs/kb/wave-energy.md`
+(installed copies: `kb/` next to this file). Take methods, defaults, limits and references
+from there. If the code and the page disagree, the code is right and the page needs a fix:
+say so to the user.
+
 Offshore wave power statistics from ERA5 and nearshore power maps from SWAN, with
-`swanagent.energy` and `scripts/wave_energy.py`. Method, formulas and limits:
-`docs/wave-energy.md`. Everything runs on the user's own computer.
+`swanagent.energy` and `scripts/wave_energy.py`. Everything runs on the user's own computer.
 
 Requires a set-up machine (`python -m swanagent setup --check` without FAIL / MISSING;
 otherwise follow setup in the `swan-wave-model` skill). No key is needed.

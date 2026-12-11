@@ -397,7 +397,7 @@ Just the statistics on your own record (Python):
 - **Just the numbers on your own record (Python):**
   `from swanagent.energy import analyse; analyse(time, hs, te=te, direction=mwd)`.
 - **Assumptions:** ERA5 is the truth offshore; nearshore states run without local wind
-  or tide. Details and limits: `docs/wave-energy.md`.
+  or tide. Details and limits: `docs/kb/wave-energy.md`.
 - **Runs:** your computer.
 
 ---
@@ -426,7 +426,7 @@ Just the statistics on your own record (Python):
   EurOtop limits, crest sensitivity; beach run-up and total water level) and figures.
 - **Assumptions:** potential transport (sand everywhere); straight-contour refraction from
   the station to breaking; no wind or tide in the sea states; EurOtop and Stockdon are
-  empirical. Details and limits: `docs/coastal-impact.md`.
+  empirical. Details and limits: `docs/kb/coastal-impact.md`.
 - **Runs:** your computer.
 
 ---

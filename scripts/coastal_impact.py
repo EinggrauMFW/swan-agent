@@ -24,7 +24,7 @@ beach run-up and structure overtopping.
 
 Every input the user did not give (grain size, beach slope, berm height, structure
 geometry, crest level, roughness) is listed under "guessed" in the outputs.
-Formulas: swanagent.sediment, swanagent.overtopping; method and limits: docs/coastal-impact.md.
+Formulas: swanagent.sediment, swanagent.overtopping; method and limits: docs/kb/coastal-impact.md.
 """
 from __future__ import annotations
 

@@ -10,10 +10,14 @@ description: >-
 
 # SWAN Design Waves (Return Periods)
 
+**Knowledge base.** Before running or changing this workflow, read `docs/kb/design-waves.md`
+and `docs/kb/water-levels.md` (installed copies: `kb/` next to this file). Take methods,
+defaults, limits and references from there. If the code and the page disagree, the code is
+right and the page needs a fix: say so to the user.
+
 End-to-end workflow for offshore and nearshore design wave heights (1-, 10-,
 50-, 100-year Hs) using `swanagent.extremes`, `swanagent.transfer`, and
-`scripts/design_waves.py`. Read `docs/design-waves.md` for method details and
-caveats before modifying parameters.
+`scripts/design_waves.py`.
 
 Requires: a set-up machine (`python -m swanagent setup --check` ends with no FAIL /
 MISSING; if not, follow setup in the `swan-wave-model` skill) and, for step 3b (GTSM
@@ -92,13 +96,12 @@ This writes:
 
 ### 3b. Optional: Tide and Surge at Each Storm
 Use when the user asks about tide, surge or water level in the design storms
-(method and Pelabuhan Ratu result: `docs/design-waves.md`, last section).
+(method, data limits and speeds: `docs/kb/water-levels.md`).
 1. Hourly tide for the harmonic fit (a year, no key):
    `python -m swanagent.tide --bbox LON0 LAT0 LON1 LAT1 --start 2024-01-01 --end 2024-12-31T23 --kind htp -o tide/htp_2024.nc`
-   (small box around the port; ~15-35 s per day, split by month to run in parallel).
-2. Surge and mean sea level, GTSM daily maxima (needs a CDS key, ~1 h):
+   (small box around the port; split by month to run in parallel).
+2. Surge and mean sea level, GTSM daily maxima (needs a CDS key, ~1 h; avoid `--agg hourly` at scale):
    `python -m swanagent.fetch gtsm --bbox LON0 LAT0 LON1 LAT1 --agg daily_maximum --start 1979 --end 2024 -o gtsm/`.
-   Avoid `--agg hourly` beyond a few months: each hourly month waits ~50 min at the CDS.
 3. Before the storm batch:
    `python scripts/design_waves.py water-levels runs/ --gtsm gtsm/ --tide-nc tide/htp_2024.nc --lon LON --lat LAT`
    (writes `runs/wl/<storm>.csv`, adds `water_level: {series}` to every request, `wl` columns to the catalogue, `runs/results/water_levels.md`).

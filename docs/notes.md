@@ -1,231 +1,63 @@
 # Project notes
 
-What was learnt while building swan-agent (December 2026) that the code and the other docs do
-not say on their own: decisions and why, SWAN 41.51 quirks, data sources and their limits,
-the Pelabuhan Ratu results with their caveats, and what is still open. Read this before
-changing the request builder, the checker or the data providers.
+Project-wide decisions, cross-cutting open work, and the Claude/Antigravity handoff log.
+Workflow-specific methods, SWAN 41.51 quirks, data sources, site results, and workflow open
+issues live in the per-workflow knowledge base: [`docs/kb/README.md`](kb/README.md).
 
-Other docs: [README](../README.md) (install, request format), [cheatsheet](cheatsheet.md)
-(every workflow), [high-resolution-checklist](high-resolution-checklist.md) (fine-scale
-coastal & harbour QA checklist), [benchmarks](benchmarks.md), [coastal](coastal.md),
-[validation](validation.md), [design-waves](design-waves.md), [site-runs](site-runs.md),
-and the assistant skills in [.agents/skills/](../.agents/skills/).
+Other docs: [README](../README.md) (install, request format), [docs/kb/](kb/README.md)
+(per-workflow knowledge base), [cheatsheet](cheatsheet.md) (every workflow),
+[high-resolution-checklist](high-resolution-checklist.md) (fine-scale coastal & harbour QA
+checklist), [site-runs](site-runs.md), and the assistant skills in
+[.agents/skills/](../.agents/skills/).
 
 ## 1. Decisions
+
+Project-wide decisions (workflow-specific decisions live in `## Decisions` on each page in
+[`docs/kb/`](kb/README.md)):
 
 | Decision | Why / consequence |
 |---|---|
 | The agent is used through an AI assistant (CLI + skill), not as a standalone API app. | All features are CLI commands plus a skill file; there is no server or web UI. |
-| One set of skills for every assistant, in `.agents/skills/` (Dec 2026, when Antigravity was added next to Claude). | `swan-wave-model`, `swan-design-waves`, `swan-validate`. Antigravity reads `.agents/skills/` in the workspace; Claude and others get copies via `scripts/install_skills.py`. The former `skill/swan-wave-model/` (Claude) was merged into `.agents/skills/swan-wave-model/` so the two could not drift apart. |
+| One set of skills for every assistant, in `.agents/skills/` (Dec 2026, when Antigravity was added next to Claude). | Antigravity reads `.agents/skills/` in the workspace; Claude and others get copies via `scripts/install_skills.py` (which also bundles each skill's `docs/kb/` pages into `kb/`). The former `skill/swan-wave-model/` (Claude) was merged into `.agents/skills/swan-wave-model/` so the two could not drift apart. |
 | Everything runs on the user's own computer (Windows, Linux, macOS) by default. | Supersedes the earlier "long runs on GitHub Actions" choice. Code must stay portable: no user-specific paths, SWAN found via `SWAN_EXE`, `PATH`, `~/.local/share/swanagent/bin` or `%LOCALAPPDATA%\Programs\swan`. Long runs use `swanagent batch` (resumable). GitHub Actions (`site-run.yml`) is optional, only when asked. |
-| Field benchmark cases are judged on buoy data, not on the old reference outputs. | Reference outputs come from SWAN 41.10/41.41; 41.51 changed defaults (see 2). `swancheck` uses `strict_reference=False`: a reference difference is a WARN for cases with measured data; `--strict-reference` makes it a FAIL. Bench result: 10 PASS, 2 WARN, 0 FAIL. |
 | Repository is public. Licence GPL-3.0-or-later (assumed to match SWAN's GPL; not yet confirmed by the owner). | No SWAN binary, source tarball, test-case tarballs or site data are committed. |
-| First real site: Pelabuhan Ratu bay (West Java south coast), event 8-14 Mar 2024. | Picked as the largest ERA5 Hs of 2024 off the bay (4.1 m, 11-12 Mar). |
-| Satellite validation uses QC flag 1 only, points at least 15 km from the coast, 12 h spin-up. | Flags 1-2 gave SI 0.26 (noisy) against 0.14 with flag 1. |
-| Tide default is STOFS `htp` (astronomical tide), not `cwl`. | `cwl` carried a steady ~+0.35 m offset at Pelabuhan Ratu. |
-| Figures: maps, animation and 3D are all wanted. | 3D is the seabed painted with Hs; a flat-plane or Hs-height surface looked bad in matplotlib. |
-| The coal power plant (PLTU) harbour stays as its own example. | It was first mistaken for the fishing port (see 4); kept as `examples/pelabuhanratu_pltu.yaml`. |
 | CDS keys are never stored in the repo or in notes. | Users keep them in `~/.cdsapirc` or the `CDSAPI_KEY` environment variable (or a GitHub repo secret for Actions). |
-| A side-by-side comparison of ERA5 2D spectra against parametric boundaries at the nest was skipped for now. | |
+| GitHub `actions/checkout` fails on this repository (SHA-256 git objects). | CI workflows fetch by hand; clone locally with plain `git`. |
 
 ## 2. SWAN 41.51 quirks and gotchas
 
-Model behaviour (all found in tests; the builder works around each one):
-
-- **Plain `GEN3` is now Westhuysen and `TRIAD` is DCTA** (41.41 references used Komen and
-  LTA). Haringvliet f31har01 / f32har01 then differ ~12% in Hs and up to 29% in Tm01 from
-  their reference outputs; with `GEN3 KOMEN` + `TRIAD LTA` the difference drops to ~10% / 9%.
-  Both are within 25% of the buoys.
-- **Quadruplets with zero wind stop SWAN.** The request builder switches `QUAD` off when
-  there is no wind.
-- **Higher-order propagation in nonstationary runs stops SWAN at Courant > ~10.** The
-  builder picks `PROP BSBT` there; a shorter time step keeps the default scheme.
-- **One boundary file cannot be opened twice** ("File is already opened"): write one
-  `.sp2` / `.tpar` per boundary point or side.
-- **An obstacle lying on a grid line gets its transmission applied twice** (0.2 becomes
-  0.04). The builder moves corners a quarter cell off grid lines.
-- **Diffraction without smoothing (`DIFFRAC 1 0.2 n 1` absent) does not converge** and
-  grows spikes at grid edges. The builder adds smoothing and, in stationary runs,
-  under-relaxation (`NUM STOPC STAT 50 0.01`).
-- **`NUM STAT` must follow `STOPC`** in the command.
-- **`SETUP` works with OpenMP but not MPI**, and is not valid on spherical grids (the
-  builder refuses it there).
-- **`SET LEVEL` is added on top of `INPGRID WLEVEL` input** (verified), so a constant offset
-  plus a tide series works.
-- One stationary start of a design storm (s2014082402) only reached 52% of points converged;
-  its nest was not run. Check `accuracy` in the report for stationary spin-ups.
-- **`VEGETATION` requires integer `iveg` and integer `nstems`.** SWAN 41.51 raises
-  `Wrong type of data` if `iveg` (`1` Suzuki, `2` Jacobsen) is omitted before floats or if
-  `nstems` is formatted with a decimal point (`100.`); `iveg=2` is single-layer only.
-- **`MUD` reads `[layer]` as its first positional number.** When using `INPGRID MUDLAYER`,
-  writing `MUD 1300. 0.0076` silently sets `layer=1300` and `rhom=0.0076`; `swangen` uses
-  `MUD` alone or keyworded `MUD RHOM ... VISCM ...` when `layer` comes from an input grid.
-- **`ICE` vs `SICE`:** `ICE [aice] [hice]` belongs in input block `(c)` (with `WIND`) and
-  requires both numbers even for `SICE R19` (`swangen` fills `0.` for the unused/gridded
-  component). `SICE` belongs in physics block `(e)`, and partial `R19` coefficients leave
-  SWAN's default `c4=0.023` active unless all 7 coefficients are written (`swangen` pads
-  unspecified `R19` slots with `0.`). `SET ... ICEWIND` must come after `NAUTICAL`/`CARTESIAN`.
-- **A `nan` in an input file zeroes the run without an error.** SWAN reads `nan` in a TPAR
-  file, ends "normally" and writes Hs = 0 on every point (found at Demak). The ERA5 TPAR
-  writer never writes one, and the report FAILs any run with Hs = 0 everywhere (`no_waves`).
-- **`MUD` (Ng 2000) breaks when the mud is thicker than the water.** For long waves
-  k_mud ~ k (1 - (rho_w/rho_m) d_m / 2h): a 0.3 m layer turns k negative below ~0.1 m depth,
-  NaN spreads and the grid ends with Hs = 0 (Demak nest). The builder caps a constant or
-  zoned layer at `mud.max_fraction` (0.5) x the depth at the lowest water level. That depth
-  must be the one SWAN can see: SWAN interpolates the bottom grid bilinearly, so a node can
-  be as shallow as the shallowest of the four source pixels around it
-  (`Bathymetry.min_depth_around`), not the nearest pixel. The cap takes that minimum within
-  one cell of each node. Demak test hour: mud 0.3 m takes 70-75% of Hs at the 2 m points,
-  so the layer and viscosity matter a lot.
-  **Time-varying runs (solved 2026-12-09):** the 6-day Demak nest went NaN at 26 Jan
-  10:40 UTC on the rising tide. A debug SWAN build (NaN check after each grid point) showed
-  the first NaN at node (59, 46): a one-pixel GMRT island (+4.6 m) between 2 m pixels, dry
-  at low water, that flooded to 5 cm under an uncapped 0.3 m layer. Ng's k went negative
-  for every frequency, and the NaN spread over all wet cells within one time step. The old
-  cap sampled GMRT at the next pixel up (`depth_at` uses `searchsorted`), one computational
-  cell apart, so pixels between the samples were missed (7 such nodes at Demak). The
-  stationary test hour probably passed because that node was dry at its water level.
-
-Request / YAML gotchas:
-
-- YAML reads a bare `off` (and `OFF`) as `false`: the swangen key is `physics.switch_off`,
-  and the request builder refuses a `name: OFF`.
-- Bare numbers in durations are **minutes** (`step: 20` = 20 min).
-- Directions are nautical, coming-from. ERA5 2D spectra are stored going-to and are turned
-  by 180 deg on conversion.
-- Relative paths in a request resolve from the request file's folder.
-
-Test-bench data quirks:
-
-- Reference outputs (`.prt/.tab/.tbl/.spc`) are from SWAN 41.10/41.41; expect small diffs.
-- refrac and shoal tarballs have no `norm_end` file; `swancheck selftest` treats that as a
-  warning.
-- f32harin's comment says 23:00 but it uses `f31har01.bnd` and matches 21:00; compare with
-  21:00 buoy data.
-- Haringvliet buoy mapping (inferred): wav = buoy0, wr1..wr6 = buoys 1..6, e75 = buoy7. Only
-  wav, wr1, wr2 and e75 exist at 21:00.
-- `ring.spc` is a boundary input (`RFREQ`), not an output.
-- swangen regenerates 11 test-bench `.swn` files byte-exact; ring is command-identical only.
-- refrac A11 with a gfortran 13 build matches the 41.10 `.tab/.tbl` exactly; Hs is within
-  0.2% of the analytical solution (y <= 3800 m).
-
-Building and running:
-
-- The Windows installer's `swan.exe` lacks its gfortran/OpenMP runtime DLLs (status
-  0xC0000135); `swanagent doctor --fix-dlls` copies them from MSYS2 ucrt64.
-- `swanagent setup` (`python scripts/setup.py` from a clone) installs SWAN for a new user:
-  official prebuilt 41.51 builds from SourceForge (`SWAN-41.51-Windows.exe`,
-  `-Linux.tar.gz` x86-64, `-macOS.tar.gz`, `-macOS-Silicon.tar.gz`), then the DLL fix on
-  Windows, the doctor test, and an A21 shoaling benchmark vs linear theory (needs no test
-  data; 0.07% max error with our build, the A21 `.ana` agrees with the formula to 0.1%).
-  conda-forge `swan` 41.51 exists for linux-64, linux-aarch64 and osx-64 only.
-  Download URL that works: `https://swanmodel.sourceforge.io/download/zip/<file>`. The
-  Windows installer is Inno Setup (silent with `/VERYSILENT /CURRENTUSER`, installs to
-  `%LOCALAPPDATA%\Programs\swan`). The macOS builds load libgfortran from Homebrew's gcc
-  (`/opt/homebrew/opt/gcc/...` on Apple Silicon), so they need `brew install gcc`.
-- Linux: `make config; make ser` (or `omp`) with gfortran works; the official tarball is
-  `swan4151.tar.gz` (sha256 starts `325c229f`; the conda-forge recipe's hash differs).
-  Only `https://swanmodel.sourceforge.io/download/zip/swan4151.tar.gz` worked as a
-  direct download URL; other sourceforge paths returned 404.
-- GitHub `actions/checkout` fails on this repository (it uses SHA-256 git objects), so
-  workflows fetch by hand. Clone with plain `git`.
+Moved to `## SWAN quirks and workarounds` on each workflow page in [`docs/kb/`](kb/README.md)
+(primarily [`swan-runs.md`](kb/swan-runs.md), [`vegetation-mud-ice.md`](kb/vegetation-mud-ice.md),
+[`coastal-structures.md`](kb/coastal-structures.md), [`forcing.md`](kb/forcing.md),
+[`water-levels.md`](kb/water-levels.md), [`validation.md`](kb/validation.md), and
+[`setup.md`](kb/setup.md)).
 
 ## 3. Data sources and access limits
 
-| Data | Source | Notes |
-|---|---|---|
-| Wind, Hs/Tp/dir (hourly) | ARCO-ERA5 zarr on Google Cloud (`gs://gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3`), anonymous | One chunk = one global hour (1.7 MB): ~90-130 hours/s per process. 47 years for a 7x7 box took ~45 min with 6 processes. Data ran to 2026-08 at the time. |
-| ERA5 2D spectra | Copernicus CDS (`era5-complete`, param 251.140), needs a free key | Log10 of m2/Hz/rad, missing = 0, land all missing; 30 freqs from 0.03453 Hz x1.1, 24 dirs 7.5+15k going-to. **CDS limits (Dec 2026): one queued era5-complete request per account** (a second is rejected), ~17,280 fields per request (one day hourly) is accepted, 6 days hourly is "cost limits exceeded". Requests queue for hours. The fetcher chunks, keeps one job queued, and re-attaches to an existing job with the same request. |
-| Bathymetry | GMRT GridServer (`format=esriascii`) or GEBCO NetCDF | GMRT "max" resolution 0.00055 deg (~61 m); GMRT's coast near Pelabuhan Ratu is 100-200 m east of OSM. GEBCO NetCDF (`bathymetry: {gebco: ...}`) lazily crops to the domain bbox, converts elevation to positive-down depth, handles descending/wrapped coordinates, and summarizes TID source codes when `tid`/`tid_var` is given. GEBCO ESRI ASCII exports also work. |
-| WAVEWATCH III 2D spectra | User-supplied WW3 NetCDF (`ww3_ounp` / gridded) or ASCII (`'WAVEWATCH III SPECTRA'`) | `waves: {ww3: ...}` converts frequencies (rad/s -> Hz, ascending), directions (`going-to` / `cartesian` -> nautical `coming-from`), and variance density (`m2/Hz/rad` / packed `log10` -> `m2/Hz/deg`) into per-point SWAN `.sp2` files (`BOUNDSPEC SIDE ... VARIABLE FILE`). |
-| Tide / water level | NOAA STOFS-2D-Global on public S3 `noaa-gestofs-pds` (anonymous) | Daily t00z `fields.{htp,cwl,swl}.nc` (~12 GB each), ADCIRC mesh 12.8M nodes; a 1 deg box reads 1-2 gzip chunks (3.2 MB each) per hour = ~76 MB and 37 requests per day, plus the mesh x/y once (146 MB, then cached next to the output as `.stofs_nodes_*.npz`). Read with exact byte ranges (`cache_type="none"`): the earlier 8 MB read-ahead pulled ~385 MB per day and took over an hour for 7 days on a home link (Demak, Dec 2026). On Faris's link in Indonesia (to S3 us-east-1) it was still 9 min for the mesh and ~5 min per day, one request at a time; chunks are now fetched in one concurrent batch (16 at a time) and decoded here (gzip + shuffle), with h5py as fallback. Data from 2023 only; use another tide model for earlier dates. |
-| Satellite Hs | IMOS Wave-Wind-Altimetry DM00 (Ribal & Young) on S3 `imos-data` (ap-southeast-2, anonymous) | One netCDF per mission per 1x1 deg tile, ~0.3 MB. Path `<MISSION>/<20deg block e.g. 020S_100E>/IMOS_SRS-Surface-Waves_MW_<MISSION>_FV02_008S-106E-DM00.nc` (tile = SW corner, lon 0-360 E). Vars `SWH_KU_CAL`, `SWH_KU_quality_control`, `DIST2COAST`. Delayed mode, data to ~mid-2026. |
-| Breakwaters, piers | Overture Maps on S3 `overturemaps-us-west-2`, `base/infrastructure`, class breakwater/pier (= OSM) | pyarrow anonymous with a bbox filter, ~2 s. |
-| Coastline / land | OpenStreetMap coastline (`fetch osm-land`) | |
-| Mangroves (land cover) | Overture Maps `base/land_cover` (ESA WorldCover) on S3 `overturemaps-us-west-2`, anonymous (`fetch landcover --kind mangrove`) | 128 files, ~100 GB: the fetcher prunes row groups by their bbox statistics itself (pyarrow's struct filter did not prune on a Windows install and never finished); a coastal box reads ~3 row groups in 1-2 min. Polygons are generalised 10 m WorldCover; Overture `base/bathymetry` is only coarse depth bands. |
-| ERA5 peak period | ARCO-ERA5 `peak_wave_period` | In shallow enclosed seas (Java Sea off Demak) some cells have Hs but never a peak period; the boundary uses the nearest cell that has one, else mwp x the cell's Tp/mwp ratio. |
-| Tide + surge reanalysis | GTSM on the CDS (1979-2024) | Being added for design storms (branch `feature/design-water-levels`); same one-queued-request CDS limit. |
+Moved to `## Data sources and access` on [`forcing.md`](kb/forcing.md),
+[`water-levels.md`](kb/water-levels.md), [`validation.md`](kb/validation.md),
+[`vegetation-mud-ice.md`](kb/vegetation-mud-ice.md), and
+[`coastal-structures.md`](kb/coastal-structures.md).
 
 ## 4. Pelabuhan Ratu results and caveats
 
-Domain 105.8-106.9E, 7.7-6.8S; bay nest 0.01 deg, harbour nest 0.0015 deg, port grid ~7 m.
-All results are indicative: no local wave buoy was available.
-
-**March 2024 swell event (8-14 Mar).** Peak offshore Hs 4.2 m on 11 Mar 23 UTC (ERA5 3.8 m).
-Old port point ~1.8 m, Cimaja ~1.65-1.68 m, Cisolok ~1.05-1.1 m, Ujung Genteng 3.5 m.
-Nest edge vs coarse grid: 0.05% median difference. The CIBANGBAN point is dry even at 122 m
-cells. Run cost: ~9 s per 20-min step on a 220x180 grid (serial); bay nest 21 min + harbour
-40 min serial, 14-21 min on GitHub runners with OpenMP.
-
-**Tide.** Changes Hs by < 1% at 6-23 m depth, ~10% in 2-5 m and 30-50% in 0-2 m. The biggest
-patch is the east-bay flat (106.54E 7.04S), +-0.2 m of Hs. Spring tide range ~1.2 m.
-
-**Satellite validation.** One week (2 passes, 15 points): SWAN bias -0.49 m, SI 0.21: too
-few passes to judge. Q1 2024 (274 points, 33 passes): SWAN bias +0.03 m, RMSE 0.24 m, SI
-0.14, r 0.91; ERA5 bias -0.05 m, SI 0.16. Big swell (alt 3-3.9 m, 8-9 Mar) is underestimated
-by ~0.5 m by both SWAN and ERA5.
-
-**Design waves.** 47 years of ERA5 (1979-2025) at 7.75S 106.25E, 800 storms, 38 run through
-SWAN, per-point transfer with noisy pooled replicates (a scatter-free transfer biased the
-extremes low). Offshore 100-yr Hs 4.79 m (GEV, 90% 4.16-5.44) / 4.69 m (GPD); 10-yr ~4.13;
-1-yr ~3.59. Two storm populations offshore: south swell (160-200 deg, Tp 16-19 s) and west
-monsoon wind sea (270-280 deg, Tp 9-11 s). Largest ERA5 storm: 2017-11-30 (5.19 m).
-
-**Port point corrected (PR 12).** The earlier `PRATU_PORT` (106.535E, 6.9997S) sat ~1.3 km
-south-west of the PPN Palabuhanratu fishing port, in open water. The breakwaters first
-modelled (PR 9) belong to the PLTU coal power plant harbour (~106.54E 7.02S), not the
-fishing port. The fishing port is at ~106.542E 6.989S; `PRATU_PORT` now sits 200 m off its
-entrance (106.5400E, 6.9885S, ~11 m) and the old point is kept as `PRATU_OLD`.
-- Corrected 100-yr Hs at the port entrance: 1.99 m (GEV) / 2.13 m (GPD); 10-yr ~1.75-1.83 m.
-  The old point gives 2.26 / 2.42 m. **Design values quoted before PR 12 refer to the old
-  point.**
-- Other points, 100-yr: Cimaja 2.15 m, Cisolok 1.6 m.
-- Inside the fishing port, the 11 Mar swell gives 0.17 m in the west basin with a +3 m
-  crest (0.34 m at +2 m, 0.10 m at +4 m). Scaled to the 100-yr entrance value: roughly
-  0.2 m (0.1-0.4 m). This is a lower-end estimate until a port-grid storm run is made.
-- Port depths (basins 2-3 m, channel 5 m) come from published KKP figures; **breakwater
-  crest heights are unknown** (+2.5 to +3 m and reflection 0.3 are guesses). As-built
-  drawings would fix this.
-- PLTU harbour design swell: basin Hs 0.5-0.8 m with breakwaters vs 1.65-2.0 m without.
-- Design runs assume mean sea level, no tide and no surge (see 5).
-
-**Wave energy (Dec 2026).** ERA5 1979-2025, 3-hourly, cell 7.50S 106.25E (Te = mwp):
-mean 19.0 kW/m, median 16.4, P90 33.0, 167 MWh/m per year; July 27.9, December 12.7 kW/m;
-CoV of annual means 0.09; 77% of the energy from 169-214 deg. 77 stationary SWAN states
-(99% of the energy, no wind, bay grid, 15-20 s each): Ujung Genteng (29 m) 16.4 kW/m,
-BAYCENTRE 9.8 (sheltered from the S swell, flat seasons), Cimaja 3.7, Cisolok 2.8.
-Results kept outside the repo (project files `swan-energy/pelabuhanratu/`).
-Fetching te,tp,dir 3-hourly for 47 years took ~65 min with 8 processes from the cloud.
-
-**Coastal impact (Dec 2026).** 45 shore stations, 1 km apart on the 10 m contour of the
-165 m harbour nest, kept two cells (330 m) off the GMRT shoreline (closer points get SWAN
-exception values); the 77 energy sea states rerun with them (~0.7 min each, 45 min with 2
-jobs x 2 threads). Potential drift (Kamphuis, D50 0.3 mm, 1:20, both GUESSED): eastwards
-along the north shore, mostly 0.9-1.5 million m3/yr (up to 3 west of Cisolok); northwards
-along the east shore, 0.5-1.1; the two meet at the PPN fishing port corner (S022), which
-fits the basin siltation. One-line rates are tens of m/yr: potential, read for the pattern.
-PPN west breakwater (crest +3.0, toe -5, 1:1.5, A-Jack gf 0.45, all GUESSED): 100-yr Hs at
-+1.07 m gives 1.6 l/s/m (design approach), at MHWS 0.34; crest ~+3.1 m meets 1 l/s/m.
-Cimaja beach run-up (Tp 17 s, guessed 1:10) reaches +3.2-3.7 m at 100 yr. Results in
-project files `swan-coastal-impact/pelabuhanratu/`.
+Moved to [`docs/kb/sites/pelabuhanratu.md`](kb/sites/pelabuhanratu.md) (and Demak to
+[`docs/kb/sites/demak.md`](kb/sites/demak.md)).
 
 ## 5. Open work and known gaps
 
-- Mangrove fringes are land on GMRT/GEBCO (Demak: 93% of WorldCover mangrove cells dry), so
-  `vegetation.zones` from `fetch landcover` mostly act on dry cells. Needs a local DEM or an
-  edit that lowers mangrove cells to intertidal level (e.g. `bathymetry.edits` depth inside the polygons).
+Workflow-specific open work lives under `## Limitations and open issues` on each page in
+[`docs/kb/`](kb/README.md). Cross-cutting items:
 
-- **Unstructured-mesh creation in request YAML**: `swanagent plot` renders unstructured
-  maps directly, while creating unstructured meshes remains a `swangen` / `swanagent swn` workflow.
-- **Wave setup on lon/lat grids** (SWAN does not allow it).
-- **Port-grid design storm runs** at the fishing port, and real breakwater crest levels.
-- **Coastal impact inputs**: grain size, beach slopes, berm and dune levels and the PPN
-  breakwater geometry are guesses; measured volumes (port dredging, shoreline surveys)
-  would calibrate the transport formulas.
-- **Measured validation nearshore**: no buoy at Pelabuhan Ratu; only altimetry offshore.
-- Optional: compare ERA5 2D spectra against parametric (TPAR) boundaries at the nests.
+- **Measured validation nearshore**: no in-situ wave buoy or tide gauge at the modelled sites
+  yet; only offshore satellite altimetry is available.
+- **Uncertainty outside the extreme-value bootstrap**: sensitivity to SWAN physics settings,
+  bathymetry, and forcing is not yet propagated across workflows.
+- **Climate scenarios**: sea-level rise allowances and CMIP6 wave-climate projections are not
+  implemented.
 
-When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
+When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced by
+`scripts/check_kb_touch.py`) and add a handoff-log entry below.
 
 ## 6. Skill & agent handoff log (Claude <-> Antigravity)
 
@@ -250,8 +82,34 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
       at 100-yr SWL (+1.07 m) is non-depth-limited under Goda (2000) (`Hm0,toe = 2.21 m`,
       `q_design = 1.62 l/s/m`), with exact `required_crest` `+3.13 m` (`1.0 l/s/m`) and
       `+3.19 m` (`people`).
-  - Updated `docs/methods.md` §8.4/§12, `docs/coastal-impact.md` §2, `docs/report_template.md`,
-    `standards-checklist.md`, `swan-coastal-impact/SKILL.md`, and `tests/test_coastal_impact.py`.
+  - Updated `docs/kb/coastal-impact.md`, `docs/kb/references.bib` (`goda2000random`),
+    `docs/kb/sites/pelabuhanratu.md`, `docs/report_template.md`, `standards-checklist.md`,
+    `swan-coastal-impact/SKILL.md`, and `tests/test_coastal_impact.py`.
+- **2026-12-11 (Claude, review of the knowledge base, PR 47)**: all 11 acceptance criteria
+  hold; DOIs and ✓/○ marks match the old `methods.md`. Fixes: `validation.md` called
+  `IWIND 3` "Wu drag" (it is Snyder/Komen wind input); restored facts dropped in the move
+  (Komen/LTA rerun buoy errors 14.5%/13.4% vs the reference's 12.7%/11.9%; CERC K 0.92 with
+  Hrms; the Mil-Homens et al. 2013 recalibrated Kamphuis formula); `kb/README.md` says what
+  `x-checked-against` means on an unverified entry; removed the shadowed first
+  `request._spectrum`; fixed the `validate_coastal.py` docstring (no `results.md`).
+- **2026-12-11 (Antigravity, per-workflow knowledge base `docs/kb/`)**:
+  - Built `docs/kb/` per `docs/specs/knowledge-base.md`: `README.md` index, `_template.md`,
+    single verified bibliography `references.bib` (all 53 `methods.md` entries with ✓/○
+    preserved plus report standards), `stale.yaml`, 11 workflow pages (`setup`, `swan-runs`,
+    `forcing`, `water-levels`, `vegetation-mud-ice`, `coastal-structures`, `validation`,
+    `design-waves`, `wave-energy`, `coastal-impact`, `site-report`), and 2 site pages
+    (`sites/pelabuhanratu.md`, `sites/demak.md`) including section 11 memory facts.
+  - Moved `docs/design-waves.md`, `docs/wave-energy.md`, `docs/coastal-impact.md`,
+    `docs/validation.md`, `docs/benchmarks.md`, and `docs/coastal.md` into `docs/kb/`;
+    slimmed `docs/methods.md` to a stub index (< 6 KB) and `docs/notes.md` to project-wide
+    decisions, cross-cutting open work, pointers, and this handoff log.
+  - Added `**Knowledge base.**` pointers to all 6 `.agents/skills/*/SKILL.md` files and
+    updated `scripts/install_skills.py` so `install`/`zip` bundle each skill's KB pages,
+    linked site pages, `README.md`, and `references.bib` into `<dest>/<skill>/kb/`.
+  - Added `tests/test_kb.py` (10 offline checks: index, template, paths, ownership, skills,
+    citations, code constants, stale values, sizes, links), extended `tests/test_skills.py`,
+    added `scripts/check_kb_touch.py` + CI step in `.github/workflows/tests.yml`, and updated
+    `AGENTS.md` with the KB update rule.
 
 - **2026-12-11 (Antigravity, `standards_meta` + portable standards checklist)**:
   - Added `src/swanagent/standards.py` (`standards_meta`) and wired it into `stats.json`
