@@ -1,0 +1,135 @@
+---
+workflow: site-report
+title: Formal site report
+skills: [swan-site-report]
+modules: [src/swanagent/standards.py]
+scripts: [scripts/render_report.py]
+tests: [tests/test_report.py]
+related: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact]
+verified: 2026-12-11 14cf811
+---
+
+# Formal site report
+
+Assembles, validates, and renders a traceable 13-section engineering site report (Markdown $\to$ self-contained HTML $\to$ A4 PDF) from finished `swan-agent` workflow outputs, mapped to seven coastal, maritime, and marine-energy standards. This page covers the renderer, `standards_meta`, workflow-to-section mapping, and known reporting traps; the full section specification and clause-by-clause verification matrix live in [`../report_template.md`](../report_template.md). Do not use this workflow to run simulations or invent missing numbers — every unrun workflow must be reported as `Not assessed`.
+
+## Scope
+
+Questions this workflow answers:
+- How do I structure a formal site report covering wave climate, design waves, water levels, validation, wave energy, and coastal impact with full source traceability?
+- How do I scaffold a blank 13-section report, check heading order/completeness, insert missing sections as `Not assessed`, and render HTML/PDF?
+- Which `swan-agent` JSON/Markdown outputs and `standards_meta` blocks populate each section?
+
+Questions it does **not** answer:
+- Clause-by-clause standards verification tables (see [`../report_template.md`](../report_template.md)).
+- How to run any individual physics, validation, extreme-value, energy, or coastal-impact workflow (see the corresponding `docs/kb/<workflow>.md` page).
+
+## Inputs and outputs
+
+**CLI (`scripts/render_report.py`):**
+- Scaffold a blank 13-section Markdown skeleton from [`.agents/skills/swan-site-report/references/report-template.md`](../../.agents/skills/swan-site-report/references/report-template.md):
+  `python scripts/render_report.py --scaffold reports/mysite/report.md --site "My Site"`
+- Validate structure offline (no pandoc needed):
+  `python scripts/render_report.py REPORT.md --check [--strict]`
+- Render to self-contained HTML and A4 PDF:
+  `python scripts/render_report.py REPORT.md [-o OUTDIR] [--no-pdf] [--no-toc] [--strict] [--fill-missing]`
+
+**Outputs:** `<outdir>/<stem>.html` (self-contained HTML5 with embedded figures and A4 print CSS) and `<outdir>/<stem>.pdf` (when Chrome, Chromium, or Edge is found; HTML-only otherwise).
+
+**`standards_meta` (`src/swanagent/standards.py`):**
+Every analysis workflow attaches a uniform `standards_meta` dict to its JSON output via `standards_meta(workflow=..., standards=..., datum=..., iec_class=..., guessed_inputs=..., not_assessed=..., caveats=...)`. Fields `guessed_inputs` and `not_assessed` are deduplicated and sorted; `datum` defaults to `"unspecified"`; `iec_class` is included only when provided.
+
+| Workflow JSON | Emitter | Feeds report sections |
+|---|---|---|
+| `outcome.json`, `report.txt`, `summary.md`, `*.swn` | `swanagent.pipeline` / `summary` | 2, 3, 4, 6, 11, 13 |
+| `validation/stats.json`, `altimetry.md` | `swanagent.validate` | 1, 3, 5, 11 |
+| `offshore/offshore.json`, `storm_catalogue.csv` | `scripts/design_waves.py` | 1, 2, 7 |
+| `results/design.json`, `design_hs.md` | `scripts/design_waves.py` | 1, 7, 8 |
+| `results/water_levels.json`, `water_levels.md` | `scripts/design_waves.py` | 1, 3, 8 |
+| `energy/offshore/energy.json`, `energy/results/energy_maps.json` | `swanagent.energy`, `scripts/wave_energy.py` | 1, 6, 9 |
+| `coast/longshore/longshore.json`, `coast/overtopping/overtopping.json` | `scripts/coastal_impact.py`, `swanagent.overtopping` | 1, 3, 10, 11 |
+
+## Method
+
+### Canonical 13-section structure and `"Not assessed"` rule
+
+All 13 numbered `##` headings (`1. Executive Summary` through `13. Appendices`, defined in `scripts/render_report.py:REQUIRED_SECTIONS`) are mandatory and must appear in exact order; never delete a section because a workflow was not run. `check_report()` strips YAML front matter, fenced code blocks, and HTML comments, checks presence, order, non-emptiness, and duplicates, and distinguishes:
+- **`not_assessed`** (whole section): the text before the first `###` matches `Status: Not assessed` or opens with `Not assessed`.
+- **`partly_assessed`**: `Not assessed` appears elsewhere in the section (e.g. a subsection or table row).
+
+`--fill-missing` inserts any omitted canonical sections in canonical order with `> **Status: Not assessed.** Not assessed in this study.` before rendering.
+
+Every quantitative claim, table value, and derived ratio carries a `[Sn]` tag mapped in Section 13 (Appendix A — Source Register) to exact run files, commit hash, and reproduction commands.
+
+### Standards framework
+
+The 13-section template aligns with seven coastal, maritime, and marine-energy standards:
+- **Wave energy:** IEC TS 62600-101 Ed. 1 (2015; Ed. 2 published 2024) [@iects62600_101_2015].
+- **Metocean and offshore/maritime design:** ISO 19901-1:2015 (2nd ed.; superseded by 2026) [@iso19901_1_2015], DNVGL-RP-C205 August 2017 edition (checked against full text; 2019/2021 editions not checked) [@dnvrpc205_2017], BS 6349-1-1:2013 (checked against full text; superseded by 2025) [@bs6349_1_1_2013].
+- **Coastal engineering and overtopping:** USACE Coastal Engineering Manual EM 1110-2-1100 [@usace2002cem] and EurOtop 2nd Ed. (2018) [@eurotop2018].
+- **Indonesian coastal and hydrographic standards:** Permen PU No. 09/PRT/M/2010 [@pu_permen09_2010], SE Dirjen SDA No. 11/SE/D/2021 [@pupr_se11_2021], SNI 7646:2010 [@sni7646_2010], SNI 7988:2014 [@sni7988_2014], and SNI 7963:2014 [@sni7963_2014].
+
+Clause-level verification status (including `[unverified]` markers for paywalled or uninspected texts) is maintained in [`../report_template.md`](../report_template.md) and echoed in `.agents/skills/swan-site-report/references/standards-checklist.md`.
+
+### HTML and PDF rendering
+
+`render_report.py` runs `pandoc - -f markdown -t html5 -s` with `cwd=md.parent` so relative figure paths resolve, auto-detecting `--embed-resources` (pandoc $\ge 3$) vs `--self-contained` (pandoc 2.x), adding `--toc --toc-depth=2 --metadata=toc-title:Contents` unless `--no-toc`, and injecting A4 print CSS (`CSS`). For PDF, `find_browser()` checks `REPORT_BROWSER` first, then standard `PATH` names and Windows/macOS install locations for Chrome, Chromium, and Edge, and runs `--headless --disable-gpu --no-sandbox --no-pdf-header-footer --print-to-pdf=...`.
+
+## Parameters and defaults
+
+| Parameter | Value | Code | Source | Status |
+|---|---|---|---|---|
+| Canonical section count | 13 | `-` | `this project` | published |
+| Default `standards_meta` datum | `unspecified` | `-` | `this project` | heuristic |
+| Table of contents heading depth | 2 | `-` | `this project` | heuristic |
+| Print page size and margins | A4, 18 mm $\times$ 15 mm | `-` | `this project` | heuristic |
+| Max figure image height in PDF | 92 mm | `-` | `this project` | heuristic |
+| Headless browser override env var | `REPORT_BROWSER` | `-` | `this project` | heuristic |
+
+## Data sources and access
+
+Offline tool; no remote data fetched. Rendering requires `pandoc` on `PATH` for HTML, plus Chrome, Chromium, or Microsoft Edge for PDF (`--check` and `--scaffold` require only Python).
+
+## SWAN quirks and workarounds
+
+None known.
+
+## Checks and validation
+
+`tests/test_report.py` (7 offline tests, all passing):
+- `test_canonical_sections_in_sync`: verifies exact 13-heading parity across `scripts/render_report.py`, `docs/report_template.md`, `.agents/skills/swan-site-report/references/report-template.md`, and `docs/examples/pelabuhanratu/report.md`.
+- `test_pelabuhanratu_example_passes_strict_check`: worked example passes `check_report` with zero missing, empty, duplicate, or out-of-order sections.
+- `test_check_report_detects_missing_empty_and_order`, `test_fill_missing_sections_inserts_not_assessed_in_order`, `test_scaffold_report_and_cli_check`, `test_check_report_separates_whole_and_partial_not_assessed`.
+- `test_standards_checklist_portable_and_complete` and `test_standards_meta_helper_and_workflow_emitters`.
+
+## Limitations and open issues
+
+- **Stale vs corrected run folders:** when a site has multiple iterations (e.g. a corrected output point or a water-level rerun), pulling from the wrong `design_hs.md` silently reports old numbers; always verify point coordinates and run dates in Section 13 (see [`sites/pelabuhanratu.md#port-point-correction`](sites/pelabuhanratu.md#port-point-correction)).
+- **Edition and paywall status:** DNVGL-RP-C205 is verified only against the August 2017 edition (2019 and 2021 editions unchecked); ISO 19901-1:2015 and BS 6349-1-1:2013 have been superseded (2026 and 2025); paywalled normative text (ISO, IEC) and full Indonesian ministry PDFs remain `[unverified]` — confirm wording before formal regulatory sign-off.
+- **No automated BibTeX citation pass yet:** `render_report.py` does not yet pass `--bibliography docs/kb/references.bib` to pandoc; Section 12 references are written directly in Markdown.
+- **Unimplemented metocean deliverables:** operational downtime/weather windows, climate-change/SLR projections, directional/joint environmental contours, and cross-shore/armour stability are not computed by `swan-agent` and must be marked `Not assessed` in reports.
+- **Heuristic layout defaults:** TOC depth, A4 margins, max figure height, and default `"unspecified"` datum are project conventions.
+
+## Lessons from sites
+
+- **Track point corrections and stale figures across iterations:** at Pelabuhan Ratu, `nearshore/design_hs.md` held an outdated port point while `water_levels/design_hs.md` held the corrected one, and updating a sediment coefficient later left one figure lagging behind its table ([`sites/pelabuhanratu.md#worked-example-report-and-caveats`](sites/pelabuhanratu.md#worked-example-report-and-caveats)).
+
+## Decisions
+
+- 2026-12-09 (Claude): Added `swan-site-report` skill, `scripts/render_report.py` (pandoc + headless browser PDF), and the Pelabuhan Ratu worked example (`docs/examples/pelabuhanratu/`).
+- 2026-12-11 (Antigravity): Standardized the mandatory 13-section structure (`docs/report_template.md`), `"Not assessed"` policy, `standards_meta` helper (`src/swanagent/standards.py`), `--check`/`--strict`/`--fill-missing`/`--scaffold` flags, and `tests/test_report.py`.
+- 2026-12-11 (Claude): Verified DNVGL-RP-C205 (August 2017) and BS 6349-1-1:2013 against full texts supplied by Faris; cited DNV as the 2017 edition (2019/2021 unchecked) and separated whole-section vs partial `Not assessed` in `render_report.py --check`.
+
+## References
+
+- [@bs6349_1_1_2013]
+- [@dnvrpc205_2017]
+- [@eurotop2018]
+- [@iects62600_101_2015]
+- [@iso19901_1_2015]
+- [@pu_permen09_2010]
+- [@pupr_se11_2021]
+- [@sni7646_2010]
+- [@sni7963_2014]
+- [@sni7988_2014]
+- [@usace2002cem]

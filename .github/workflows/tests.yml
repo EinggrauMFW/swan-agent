@@ -18,3 +18,11 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[test,plot,spectra]"
       - run: pytest -q
+      - name: Check KB page updates
+        if: github.event_name == 'pull_request' && matrix.python == '3.13'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 "https://github.com/${{ github.repository }}" "$BASE_SHA"
+          python scripts/check_kb_touch.py "$BASE_SHA"

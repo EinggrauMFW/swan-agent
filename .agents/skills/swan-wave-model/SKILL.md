@@ -12,6 +12,13 @@ description: >-
 
 # SWAN Wave Modelling
 
+**Knowledge base.** Before running or changing this workflow, read `docs/kb/setup.md`,
+`docs/kb/swan-runs.md`, `docs/kb/forcing.md`, `docs/kb/water-levels.md`,
+`docs/kb/vegetation-mud-ice.md`, and `docs/kb/coastal-structures.md` (installed copies:
+`kb/` next to this file). Take methods, defaults, limits and references from there. If
+the code and the page disagree, the code is right and the page needs a fix: say so to
+the user.
+
 Uses the `swan-agent` Python package (https://github.com/EinggrauMFW/swan-agent):
 `swangen` writes the SWAN command file, `swan_runner` runs SWAN 41.51, `swancheck`
 checks the run. Everything runs on the user's own machine (Windows, Linux, or macOS):
@@ -29,7 +36,7 @@ SWAN, data downloads, figures, and long jobs. Always use `python -m swanagent ..
   50-, 100-year Hs); `swan-validate` for satellite altimetry, A/B comparisons,
   coastal-physics checks, and the SWAN test bench.
 - **Repo docs** (paths relative to the `swan-agent` clone): `docs/cheatsheet.md`
-  (all workflows at a glance) and `docs/notes.md` (decisions, SWAN quirks, data limits).
+  (all workflows at a glance) and `docs/notes.md` (project-wide decisions and handoff log).
 
 ## Tool notes
 
@@ -54,34 +61,22 @@ SWAN, data downloads, figures, and long jobs. Always use `python -m swanagent ..
      ```
      Add `--spectra` only if the user needs ERA5 2D boundary spectra or GTSM surge (CDS).
 2. If `SWAN` is `MISSING` or the Windows `runtime DLLs` line fails, tell the user that
-   setup will download the official SWAN 41.51 build from SourceForge (GPL, TU Delft;
-   Windows: the installer, then gfortran/OpenMP DLLs from repo.msys2.org next to
-   `swan.exe`; Linux/macOS: a tarball unpacked to `~/.local/share/swanagent`, and on macOS
-   `brew install gcc` for the gfortran runtime it loads). Ask before
-   running it, then:
+   setup will download the official SWAN 41.51 build from SourceForge (GPL, TU Delft) and
+   install any required runtime DLLs (see `docs/kb/setup.md` for platform details). Ask
+   before running it, then:
    ```bash
    python -m swanagent setup --yes
    ```
    Without `--yes` and without a terminal, setup installs nothing (it cannot ask).
-   - Download blocked or offline: the user downloads the file from
-     https://sourceforge.net/projects/swanmodel/files/swan/ and you run
-     `python -m swanagent setup --yes --swan-from PATH` (installer, prebuilt tarball, or
-     the source `swan4151.tar.gz`, built with `scripts/build_swan.sh`; needs gfortran).
-   - Linux ARM or no prebuilt build: `--swan-from conda` (conda-forge) or the source.
-   - Or point `SWAN_EXE` to an existing executable (Bash:
-     `export SWAN_EXE=/path/to/swan.exe`; PowerShell:
-     `$env:SWAN_EXE="C:\path\to\swan.exe"`).
-   - A `swan.exe` under Program Files needs an administrator shell for the DLLs.
-3. Setup ends with `Ready` when SWAN runs and the shoaling benchmark passes (Hs within
-   2% of linear theory). Report each line to the user in plain words.
+   - Offline, Linux ARM, or existing binary: pass `--swan-from PATH|conda` or set
+     `SWAN_EXE` (see `docs/kb/setup.md`).
+3. Setup ends with `Ready` when SWAN runs and the shoaling benchmark passes. Report each
+   line to the user in plain words.
 4. `CDS key` line: `INFO` (no key) is fine unless the user wants ERA5 2D spectra or
-   GTSM surge; then they get a free key (Personal Access Token on their profile page at
-   https://cds.climate.copernicus.eu, licence accepted on the ERA5 dataset's Download tab)
-   and run `python -m swanagent setup --cds-key` **in their own terminal** (hidden typing,
-   writes `~/.cdsapirc`, tests it). It refuses to run without a terminal, so do not run it
-   for them. Writing `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc` on Windows) by hand or setting
-   `CDSAPI_KEY` also works. `FAIL` says why (refused, old `UID:KEY` format, ERA5 licence not
-   accepted). Never ask for, read out, print, or store the key.
+   GTSM surge; then have them run `python -m swanagent setup --cds-key` **in their own
+   terminal** (it refuses to run without a terminal, so do not run it for them; see
+   `docs/kb/setup.md` for `~/.cdsapirc` and `CDSAPI_KEY`). Never ask for, read out, print,
+   or store the key.
 5. Later sessions: `python -m swanagent doctor` is a quicker check of SWAN alone.
 
 ## 2. Translate the Request into Site YAML
@@ -107,8 +102,8 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   `bathymetry: {esri: data/gmrt.asc}` (fetched via
   `python -m swanagent.fetch gmrt --bbox LON0 LAT0 LON1 LAT1 -o data/gmrt.asc`)
   or `bathymetry: {gebco: data/gebco.nc}` (with optional `tid` for source-type summary).
-- **Harbour-scale bathymetry**: global grids (GMRT ~60-120 m, GEBCO ~450 m)
-  miss dredged basins, channels, and exact shorelines. On a fine nest, use
+- **Harbour-scale bathymetry**: global grids miss dredged basins and exact shorelines
+  (`docs/kb/forcing.md`, `docs/kb/coastal-structures.md`); on a fine nest, use
   `bathymetry.resample` + `bathymetry.edits` (`fill`, `land` via
   `python -m swanagent.fetch osm-land`, `depth`, `mode: min`).
 - **Storms / time-varying runs**: add a `time` block (`start`, `end`, `step`
@@ -130,8 +125,8 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   `false` on a nest to disable) and add `DISVEG`/`NPLANTS`, `DISMUD`, and
   `AICE`/`HICE`/`DISICE` to tables. Mangrove polygons: `python -m swanagent.fetch landcover
   --bbox ... --kind mangrove -o data/mangroves.geojson` (see `examples/demak_mangrove.yaml`).
-  Mangroves only act where the grid is wet: global bathymetry usually has them as land, so
-  check `NPLANTS` on wet cells in the report before claiming a mangrove effect.
+  Mangroves only act on wet cells; check `NPLANTS` on wet cells in the report before
+  claiming a mangrove effect (`docs/kb/vegetation-mud-ice.md`).
 - **Wave power**: `energy: true` adds `TMM10` (energy period) and `TRANSP` to the tables;
   `swanagent.energy.power_from_table` turns them into kW/m. For a resource assessment over
   years, use the `swan-wave-energy` skill.
@@ -237,9 +232,8 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
 - Copernicus CDS (`era5-spectra`): requires `pip install -e ".[spectra]"` and
   the user's own CDS key in `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc`) or
   `CDSAPI_KEY`. Never ask for the key in chat and never print `~/.cdsapirc`.
-  CDS allows **one queued `era5-complete` request per account** and queues for
-  hours—run it in the background and rerun to resume (see
-  [references/troubleshooting.md](./references/troubleshooting.md)).
+  CDS queues `era5-complete` for hours—run it in the background and see
+  `docs/kb/forcing.md` for limits.
 
 ## 6. Expert Entry Points & Known Limits
 

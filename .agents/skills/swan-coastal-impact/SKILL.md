@@ -11,10 +11,15 @@ description: >-
 
 # SWAN Coastal Impact
 
+**Knowledge base.** Before running or changing this workflow, read `docs/kb/coastal-impact.md`
+and `docs/kb/water-levels.md` (installed copies: `kb/` next to this file). Take methods,
+defaults, limits and references from there. If the code and the page disagree, the code is
+right and the page needs a fix: say so to the user.
+
 Longshore transport and shoreline change from a long wave record transferred to the coast
 with SWAN, and run-up / overtopping for the design waves, with `swanagent.sediment`,
-`swanagent.overtopping` and `scripts/coastal_impact.py`. Method, formulas and limits:
-`docs/coastal-impact.md`. Everything runs on the user's own computer; no key is needed.
+`swanagent.overtopping` and `scripts/coastal_impact.py`. Everything runs on the user's own
+computer; no key is needed.
 
 Requires a set-up machine (`python -m swanagent setup --check` without FAIL / MISSING;
 otherwise follow setup in the `swan-wave-model` skill).
