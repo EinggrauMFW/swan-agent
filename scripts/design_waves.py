@@ -152,7 +152,7 @@ def offshore(a):
             "offshore": {k: res[k].to_dict() for k in ("gev", "gpd")}, "stability": res["stability"],
             "standards_meta": standards_meta(
                 workflow="offshore_extremes",
-                standards=["ISO 19901-1:2015 Cl. 5.5-5.7 & 8", "DNV-RP-C205 Sec. 3.6-3.7",
+                standards=["ISO 19901-1:2015 Cl. 5.5-5.7 & 8", "DNVGL-RP-C205 (2017) Sec. 3.6.2 & 3.7",
                            "BS 6349-1-1:2013 Cl. 10", "USACE EM 1110-2-1100 Part II Ch. II-8"],
                 not_assessed=["environmental_contours", "directional_sector_extremes", "climate_trend"],
                 caveats=["ERA5 assumed unbiased offshore; return periods > 2-3x record length are extrapolation"],
@@ -330,7 +330,7 @@ def nearshore(a):
                                                  "storm_peaks_swan": sim,
                                                  "standards_meta": standards_meta(
                                                      workflow="nearshore_design_waves",
-                                                     standards=["ISO 19901-1:2015 Cl. 5.7 & 8", "DNV-RP-C205 Sec. 3.4-3.7",
+                                                     standards=["ISO 19901-1:2015 Cl. 5.7 & 8", "DNVGL-RP-C205 (2017) Sec. 3.4 & 3.7",
                                                                 "BS 6349-1-1:2013 Cl. 10", "SE Dirjen SDA 11/SE/D/2021"],
                                                      datum="as water_levels.json (GTSM MSL 1986-2005 when a GTSM station was used)" if has_wl else "bathymetry MSL",
                                                      not_assessed=design_not_assessed,
@@ -441,7 +441,7 @@ def water_levels(a):
          "requests": srcs,
          "standards_meta": standards_meta(
              workflow="water_levels",
-             standards=["ISO 19901-1:2015 Cl. 6", "DNV-RP-C205 Sec. 4.2", "BS 6349-1-1:2013 Cl. 8",
+             standards=["ISO 19901-1:2015 Cl. 6", "DNVGL-RP-C205 (2017) Sec. 4.2", "BS 6349-1-1:2013 Cl. 8",
                         "USACE EM 1110-2-1100 Part II Ch. II-5", "SE Dirjen SDA 11/SE/D/2021"],
              datum="GTSM MSL 1986-2005" if sl.station else "STOFS MSL",
              not_assessed=["in_situ_tide_gauge", "wave_setup", "harbour_seiche", "sea_level_rise"],
