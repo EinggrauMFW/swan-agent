@@ -1,86 +1,124 @@
 ---
 name: swan-site-report
 description: >-
-  Write a short, traceable site report (Markdown plus PDF) from finished swan-agent
-  results: an event hindcast, satellite validation, design waves and water levels. Every
-  number is tagged with the file it came from. Use when the user asks for a site report,
-  a summary of a site's wave climate, design conditions, wave energy resource or coastal impact
-  (sediment transport, run-up, overtopping), or a write-up of SWAN results
-  for an engineer or client.
+  Write a formal, traceable 13-section site report (Markdown, HTML, PDF) from finished
+  swan-agent results following coastal and metocean standards. Every number is tagged with
+  the file it came from, and unrun sections are marked "Not assessed". Use when the user asks
+  for a site report, a formal engineering summary of a site's wave climate, design
+  conditions, water levels, wave energy resource, or coastal impact.
 ---
 
 # SWAN Site Report
 
-Turns the outputs of the other swan-agent workflows into a two-page report with figures,
-on the user's own computer. It writes no new model results: if a section's workflow has
-not been run, either run it first (skills `swan-wave-model`, `swan-validate`,
-`swan-design-waves`, `swan-wave-energy`, `swan-coastal-impact`) or leave the section out and say so under Limitations.
+Turns finished `swan-agent` outputs into a formal, standards-aligned 13-section report
+(Markdown, self-contained HTML, and PDF) on the user's own computer. It writes no new
+model results: if a workflow has not been run, either run it first (skills `swan-wave-model`,
+`swan-validate`, `swan-design-waves`, `swan-wave-energy`, `swan-coastal-impact`) or keep
+the section in place and mark it `Not assessed`.
 
-- **Template:** [report-template.md](./references/report-template.md)
-- **Worked example** (paths relative to the `swan-agent` clone):
-  `docs/examples/pelabuhanratu/report.md` and its PDF, `docs/examples/pelabuhanratu/report.pdf`.
-- **Renderer:** `python scripts/render_report.py REPORT.md -o OUTDIR` writes a self-contained
-  HTML file and, where Chrome, Chromium or Edge is installed, a PDF. Needs `pandoc`.
+- **Fill-in-the-blanks skeleton:** [report-template.md](./references/report-template.md)
+- **Standards specification & output mapping (in repo):** `docs/report_template.md`
+- **Methods and references (in repo):** `docs/methods.md` (equations, coefficients, checked
+  references with DOIs, open heuristics to list under Limitations)
+- **Worked example (in repo):** `docs/examples/pelabuhanratu/report.md` and `docs/examples/pelabuhanratu/report.pdf`
+- **Renderer & validator:** `python scripts/render_report.py REPORT.md -o OUTDIR`
+  (supports `--check`, `--strict`, `--fill-missing`, `--scaffold`, `--no-toc`, `--no-pdf`;
+  needs `pandoc` plus Chrome, Chromium, or Edge for PDF).
 
 ## Tool notes
 
-- **Claude:** look at every figure with the Read tool before citing it; check the PDF
+- **Claude:** look at every figure with the Read tool before citing it; inspect rendered PDF
   pages as images after rendering.
-- **Antigravity:** open images with `read_file`.
+- **Antigravity:** open figures with `read_file`.
 
-## 1. Collect the sources
+## 1. Mandatory 13-Section Structure & "Not assessed" Policy
 
-List the result files before writing a word. Typical inputs, per workflow:
+Every report MUST contain all 13 level-2 headings in this exact order:
 
-| Section | Files (in the run or results folder) |
+1. `## 1. Executive Summary`
+2. `## 2. Site Description`
+3. `## 3. Data Sources and QA`
+4. `## 4. Model Setup`
+5. `## 5. Calibration and Validation`
+6. `## 6. Wave Climate`
+7. `## 7. Extremes and Design Conditions`
+8. `## 8. Water Levels`
+9. `## 9. Wave Energy Resource`
+10. `## 10. Coastal Impact`
+11. `## 11. Assumptions, Limitations and Uncertainty`
+12. `## 12. References`
+13. `## 13. Appendices`
+
+- **Never omit a section.** If a workflow was not run or data is unavailable, keep the
+  heading and write `> **Status: Not assessed.** <reason>` (and mark any corresponding
+  rows in Table 1.1 as `Not assessed`).
+- **Never guess missing values.** Mark any estimated geometry or sediment inputs (`D50`,
+  beach slope, berm height, crest elevation, armour roughness) explicitly as `GUESSED`.
+- See `docs/report_template.md` for clause citations from IEC TS 62600-101, ISO 19901-1,
+  DNV-RP-C205, BS 6349-1-1, USACE EM 1110-2-1100, EurOtop (2018), and Indonesian PUPR/SNI
+  coastal guidelines.
+- Cite methods and literature from `docs/methods.md`, not from older topic docs. Several
+  standards cited there have newer editions (ISO 19901-1:2026, BS 6349-1-1:2025): say which
+  edition the report follows.
+
+## 2. Collect the Sources
+
+List the result files before writing a word. Typical inputs per section:
+
+| Report Section | Files (in the run or results folder) |
 |---|---|
-| Event hindcast | `summary.md` or `swanagent summary RUNDIR`, `report.txt`, `figures/hs_map_peak.png` |
-| Satellite check | `validation/altimetry.md`, `stats.json`, `altimetry_scatter.png` |
-| Offshore extremes | `offshore/offshore.txt`, `offshore.json` (ERA5 cell, record years) |
-| Nearshore design Hs | `results/design_hs.md`, `design.json` (`storm_peaks_swan`, fit parameters), `return_levels_<point>.png` |
-| Water levels | `water_levels.md`, `water_levels.json`, `still_water_level_return_levels.png` |
-| Structures | the coastal run's point table and `obstacles_zoom.png`; `docs/coastal.md` |
-| Wave energy | `energy/offshore/energy.txt`, `energy.md`, `energy.json`, `occurrence_hs_te.png`, `monthly_power.png`; `energy/results/energy_points.md`, `energy_maps.json`, `power_map_seasons_*.png` (skill `swan-wave-energy`) |
-| Coastal impact | `coast/stations.json`, `stations.png`; `coast/longshore/longshore.md`, `longshore.json`, `longshore_map.png`, `longshore_profile.png`; `coast/overtopping/overtopping.md`, `overtopping.json`, `overtopping_<structure>.png`, `runup_<beach>.png` (skill `swan-coastal-impact`). Copy the "Guessed" lists into the text. |
+| 2–4, 6 (Site, QA, Setup, Event/Climate) | `summary.md` or `swanagent summary RUNDIR`, `report.txt`, `outcome.json`, `figures/hs_map_peak.png` |
+| 5 (Calibration & Validation) | `validation/altimetry.md`, `stats.json`, `altimetry_scatter.png` |
+| 7 (Offshore & Nearshore Extremes) | `offshore/offshore.txt`, `offshore.json`; `results/design_hs.md`, `design.json` (`storm_peaks_swan`, `points`), `return_levels_<point>.png` |
+| 8 (Water Levels) | `water_levels.md`, `water_levels.json`, `still_water_level_return_levels.png`, `water_level_response.png` |
+| 6 / 10 (Harbour Structures) | coastal run point table, `obstacles_zoom.png`, `docs/coastal.md` |
+| 9 (Wave Energy Resource) | `energy/offshore/energy.txt`, `energy.md`, `energy.json`, `occurrence_hs_te.png`, `monthly_power.png`; `energy/results/energy_points.md`, `energy_maps.json`, `power_map_seasons_*.png` |
+| 10 (Coastal Impact) | `coast/stations.json`, `stations.png`; `coast/longshore/longshore.md`, `longshore.json`, `longshore_map.png`, `longshore_profile.png`; `coast/overtopping/overtopping.md`, `overtopping.json`, `overtopping_<structure>.png`, `runup_<beach>.png` |
 
-Give each file an ID (S1, S2, ...) in the section 7 table. Read the numbers from these files
-(open JSON with Python when a value is not printed in a Markdown table). Do not take numbers
-from memory, chat history or earlier reports: they go stale when a point moves or a run is
-redone.
+Give each file an ID (`S1`, `S2`, ...) in Section 13 (Appendix A). Read numbers directly from
+these files (use Python for JSON values not printed in Markdown tables). Never pull numbers
+from memory or chat history.
 
-## 2. Write
+## 3. Draft the Report
 
-Copy the template to a new folder (for example `reports/<site>/report.md`), copy the four
-figures into `figures/` next to it, and fill it in:
+Generate a blank skeleton or copy [report-template.md](./references/report-template.md) into
+a new folder (for example `reports/<site>/report.md`) with figures in `figures/` beside it:
 
-- Every number carries a source tag `[Sn]`. A number you derived (a ratio, a percentage)
-  cites the files it came from.
-- Keep the text to about two pages. Section 1 is a table of the numbers a reader needs
-  first; Table 2 holds design Hs at the main points.
-- Say which output point is which. If a figure shows an old point position, say so in the
-  caption.
-- Limitations are concrete and numbered: missing measurements, unknown structure data,
-  disagreeing sources (with the size of the disagreement), extrapolation, what was not
-  modelled. Never drop a caveat that `docs/notes.md` lists for the site.
-- Include the reproduce commands actually run (from `docs/cheatsheet.md`) and the
-  swan-agent commit (`git rev-parse --short HEAD`).
-
-## 3. Style pass
-
-Plain technical English. Before rendering, check the draft for:
-
-- vague claims without a number, place or date behind them;
-- inflated words (crucial, robust, significant without a test, comprehensive);
-- "not X but Y" constructions and filler transitions (Furthermore, Moreover, Additionally);
-- em dashes (use commas, colons or brackets);
-- a closing paragraph that only repeats the summary.
-
-## 4. Render and check
-
-```
-python scripts/render_report.py reports/<site>/report.md -o reports/<site>/
+```bash
+python scripts/render_report.py --scaffold reports/<site>/report.md --site "<Site name>"
 ```
 
-Then open the PDF pages as images: tables must not overflow, figures must be legible, and
-every `[Sn]` must exist in section 7. Give the user the Markdown and the PDF, and state the
-report's status (draft, not reviewed by an engineer) in the reply.
+When filling it in:
+
+- Tag every number and derived ratio with `[Sn]`.
+- Keep all 13 sections in order; mark unrun workflows and unmeasured parameters `Not assessed`.
+- State vertical datum, coordinate system, point roles, and any old-vs-new marker differences
+  in figure captions.
+- Copy all `GUESSED` lists from `longshore.md` and `overtopping.md`, and include every
+  site-specific caveat listed in `docs/notes.md`.
+- Record the exact commands run (from `docs/cheatsheet.md`) and `git rev-parse --short HEAD`
+  in Section 13 (Appendix C).
+
+## 4. Style Pass
+
+Plain technical English. Before rendering, verify:
+
+- no vague claims without a number, place, or date;
+- no inflated filler words (crucial, robust, comprehensive, significant without a test);
+- no "not X but Y" constructions, em dashes (use commas, colons, or brackets), or filler
+  transitions (Furthermore, Moreover, Additionally).
+
+## 5. Validate and Render
+
+Run the structure validator first, then render HTML and PDF:
+
+```bash
+python scripts/render_report.py reports/<site>/report.md --check --strict
+python scripts/render_report.py reports/<site>/report.md -o reports/<site>/ --strict
+```
+
+If an earlier draft omits sections, `--fill-missing` injects `Not assessed` placeholders
+into the rendered output and prints a warning. After rendering, inspect the PDF pages as
+images: confirm tables do not overflow, figures are legible, and every `[Sn]` tag appears
+in Appendix A. Deliver the Markdown and PDF and state clearly that the report is a draft
+pending independent engineer review.

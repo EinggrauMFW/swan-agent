@@ -362,13 +362,16 @@ Just the statistics on your own record (Python):
 
 ## 15. Site report
 
-- **Ask:** "Write a site report for Pelabuhan Ratu: waves, design storms and water levels."
-- **Command:** the assistant fills `.agents/skills/swan-site-report/references/report-template.md`
-  from the result files, then `python scripts/render_report.py reports/<site>/report.md -o reports/<site>/`.
-- **Needs:** finished results from sections 3, 9 and 10 (any section without results is left
-  out and named under Limitations); `pandoc`; Chrome, Chromium or Edge for the PDF.
-- **Gives:** `report.md`, a self-contained `report.html` and `report.pdf`: about two pages
-  of text plus four figures, every number tagged with the file it came from.
+- **Ask:** "Write a formal site report for Pelabuhan Ratu: waves, design storms, water levels, wave energy and coastal impact."
+- **Command:** scaffold with `python scripts/render_report.py --scaffold reports/<site>/report.md --site "<Site>"`
+  (or fill `.agents/skills/swan-site-report/references/report-template.md` per `docs/report_template.md`),
+  validate with `python scripts/render_report.py reports/<site>/report.md --check --strict`,
+  then render `python scripts/render_report.py reports/<site>/report.md -o reports/<site>/ --strict`.
+- **Needs:** finished results from any subset of sections 3, 9, 10, 16, and 17 (all 13
+  sections remain in place; any unrun workflow is marked `Not assessed`); `pandoc`;
+  Chrome, Chromium or Edge for the PDF.
+- **Gives:** a formal 13-section `report.md`, self-contained `report.html` (with TOC), and
+  multi-page `report.pdf`, every number tagged `[Sn]` to Appendix A.
 - **Example:** `docs/examples/pelabuhanratu/report.md` (and `report.pdf`).
 - **Runs:** your computer, seconds.
 

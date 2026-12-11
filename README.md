@@ -489,7 +489,7 @@ that Antigravity and Claude both read:
 | `.agents/skills/swan-wave-energy/` | Wave energy resource: wave power statistics, occurrence tables, monthly and seasonal means, exceedance, SWAN power maps. |
 | `.agents/skills/swan-coastal-impact/` | Longshore sediment transport and shoreline change hotspots; run-up and overtopping of breakwaters, seawalls and beaches (EurOtop 2018, Stockdon). |
 | `.agents/skills/swan-validate/` | Satellite altimetry validation, coastal-physics checks, SWAN test-bench benchmarks. |
-| `.agents/skills/swan-site-report/` | Two-page site report (Markdown, HTML, PDF) from finished results, every number traced to its file. Example: `docs/examples/pelabuhanratu/`. |
+| `.agents/skills/swan-site-report/` | Formal 13-section site report (Markdown, HTML, PDF) aligned with coastal/metocean standards (`docs/report_template.md`), every number traced `[Sn]` and unrun sections marked `Not assessed`. Example: `docs/examples/pelabuhanratu/`. |
 
 - **Antigravity:** open this repository as the workspace; it finds `.agents/skills/` by
   itself. For every workspace on your machine: `python scripts/install_skills.py antigravity`

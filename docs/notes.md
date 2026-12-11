@@ -232,6 +232,30 @@ When a workflow is added, update [cheatsheet.md](cheatsheet.md) and this file.
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-11 (Antigravity, formal site report template)**:
+  - Added standards-annotated `docs/report_template.md` defining a mandatory 13-section
+    structure (`## 1. Executive Summary` .. `## 13. Appendices`) mapped to `swanagent`
+    outputs and cited against IEC TS 62600-101, ISO 19901-1, DNV-RP-C205, BS 6349-1-1,
+    USACE EM 1110-2-1100, EurOtop 2018, and Indonesian PUPR/SNI guidelines (with `[unverified]`
+    markers on paywalled/uninspected sub-clauses).
+  - Updated `.agents/skills/swan-site-report/references/report-template.md` and `SKILL.md`
+    to enforce all 13 sections and mark missing workflows/items `Not assessed` instead of
+    omitting sections.
+  - Upgraded `scripts/render_report.py` with `--check`, `--strict`, `--fill-missing`,
+    `--scaffold`, `--no-toc`, pandoc 2.x/3.x embed-flag detection, and formal multi-page A4
+    print CSS; added `tests/test_report.py` verifying spec/template/example parity.
+  - Regenerated `docs/examples/pelabuhanratu/report.md` and `report.pdf` in the 13-section
+    format.
+
+- **2026-12-11 (Claude, review fixes to the formal report template)**: corrected citations in
+  `docs/report_template.md` after checking public tables of contents: IEC TS 62600-101 Cl. 8 is
+  Measure-Correlate-Predict, Cl. 9 is Data analysis (J, spectral width, J_theta), AEP is Annex A
+  (2024); DNV-RP-C205 Sec. 3 titles; EurOtop Ch. 3-4 titles; SNI 7963 is 2014; ISO 19901-1:2015
+  and BS 6349-1-1:2013 are replaced (2026 and 2025 editions). Kamphuis cited as Kamphuis (1991)
+  with 2.27, not Mil-Homens (see `docs/methods.md`); example Table 10.1 Kamphuis values scaled
+  by 2.27/2.33. `render_report.py --check` now separates whole-section from partial
+  `Not assessed`. The template points to `docs/methods.md` and lists its heuristics.
+
 - **2026-12-11 (Claude, methods document)**: new `docs/methods.md`, the method of every
   workflow as coded (equations, defaults, guards) with primary references and DOIs, and
   where the code departs from the papers. Keep `docs/methods.md` in step when a method

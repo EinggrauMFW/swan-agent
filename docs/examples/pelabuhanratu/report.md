@@ -1,261 +1,426 @@
 ---
-title: "Pelabuhan Ratu, West Java: waves, design storms, water levels, wave energy and coastal impact"
-subtitle: "Example site report from swan-agent (model results, not yet checked against local measurements)"
-date: "10 December 2026"
+title: "Pelabuhan Ratu, West Java: Metocean, Wave Climate, Design Conditions and Coastal Impact Report"
+subtitle: "Formal site report example prepared with swan-agent (model results, not yet checked against local measurements)"
+site: "Pelabuhan Ratu Bay & PPN Palabuhanratu Fishing Port (105.8-106.9E, 7.7-6.8S)"
+date: "11 December 2026"
+status: "Draft model study — pending independent engineering review"
+revision: "2.0"
+prepared_by: "swan-agent"
+reviewed_by: "Not reviewed"
 ---
 
-**Status.** Draft model study. No wave buoy or tide gauge record at the site was used, and
-no engineer has reviewed the numbers. Every value below carries a source tag such as [S4];
-the list in section 7 gives the file each tag points to.
+| Field | Value |
+|---|---|
+| Site / Asset | Pelabuhan Ratu Bay, PPN Palabuhanratu Fishing Port (`106.5400E, 6.9885S`), Cimaja, Cisolok |
+| Vertical Datum | Mean Sea Level (GTSM MSL 1986–2005 for water levels; GMRT/KKP MSL for depths) |
+| Local Measurements | None — no in-situ wave buoy or tide gauge record used; offshore IMOS satellite altimetry only |
+| IEC 62600-101 Class | Class 1 (Reconnaissance) for wave energy screening |
+| Status / Revision | Draft model study, Rev 2.0 — pending review by a qualified coastal/metocean engineer |
 
-## 1. Key numbers
+## 1. Executive Summary
+
+This report synthesizes SWAN 41.51 wave transformation, extreme value analysis, water-level
+modelling, wave energy resource characterization, and coastal impact screening for Pelabuhan
+Ratu Bay and the PPN Palabuhanratu fishing port on the south coast of West Java [S1, S10].
+Offshore 100-year significant wave height reaches 4.79 m (GEV; 90% CI 4.16–5.44 m) from
+47 years of ERA5 data [S3], attenuating to 1.99 m (GEV; 90% CI 1.84–2.20 m) at the
+corrected fishing-port entrance (`PRATU_PORT`, ~11 m depth) with tide and surge included [S4].
+Offshore wave power averages 19.0 kW/m (167 MWh/m/yr), driven 77% by south swell [S12],
+while potential longshore sediment drift converges directly at the PPN fishing port corner
+[S14]. Because no local wave buoy, tide gauge, sediment samples, or as-built breakwater
+drawings were available, local calibration, currents, wave setup, harbour resonance, device
+AEP, and cross-shore storm erosion are **Not assessed**, and breakwater/beach geometry inputs
+are **GUESSED** [S8, S10, S14, S15].
 
 | Quantity | Value | Source |
 |---|---|---|
-| Offshore Hs, 100-yr (ERA5 cell 7.75S 106.25E, 1979-2025) | 4.79 m GEV (90%: 4.16-5.44) / 4.69 m GPD | [S3] |
-| Port entrance Hs (`PRATU_PORT`, 200 m off PPN Palabuhanratu, ~11 m deep), 10-yr | 1.75 m GEV / 1.83 m GPD | [S4] |
-| Port entrance Hs, 100-yr | 1.99 m GEV (1.84-2.20) / 2.13 m GPD (1.98-2.31) | [S4] |
-| Largest port Hs among the 37 SWAN storm runs | 1.92 m (storm of 30 Nov 2017, offshore 5.30 m) | [S5] |
-| Effect of tide and surge on 100-yr Hs at all nine output points | below 1% (rounds to 0% in the table) | [S4] |
-| Extreme still water level at the port, 100-yr | +1.07 m (GEV 90%: +1.05 to +1.09) above MSL 1986-2005 | [S6] |
-| Tide levels (same datum) | HAT +0.99, MHWS +0.62, MSL 2024 +0.14, LAT -0.56 m | [S6] |
-| Largest daily surge, GTSM 1979-2024 | 0.16 m (15.5 cm, 2007) | [S7] |
-| Model skill offshore, Jan-Mar 2024 altimetry (274 points) | bias +0.03 m, RMSE 0.24 m, SI 0.14, r 0.91 | [S2] |
-| Mean wave power offshore (ERA5 cell 7.50S 106.25E, 1979-2025) | 19.0 kW/m; 167 MWh/m per year; monthly means 12.7 (Dec) to 27.9 (Jul) kW/m | [S12] |
-| Mean wave power off Ujung Genteng (29 m deep) / at Cimaja (26 m) | 16.4 kW/m (0.86 of offshore) / 3.7 kW/m (0.20) | [S13] |
-| Potential longshore drift, north shore (Cisolok to the town) | mostly 0.9-1.5 million m3/yr eastwards (Kamphuis; CERC 0.3-1.4), up to 3 million west of Cisolok | [S14] |
-| Potential longshore drift, east shore (Cimandiri to the town) | 0.5-1.1 million m3/yr northwards | [S14] |
-| Where the drift meets | the PPN fishing port corner (station S022, 106.541E 6.990S): net drift near zero, both sides feed it | [S14] |
-| Overtopping of the PPN west breakwater, 100-yr Hs at +1.07 m | 1.6 l/s per m (design approach; mean 0.6) vs 1 l/s per m for boats behind; met with a crest of about +3.1 m. Crest +3.0 m is a guess | [S15] |
+| Offshore Hs, 100-yr (ERA5 cell 7.75S 106.25E, 1979–2025) | 4.79 m GEV (90%: 4.16–5.44) / 4.69 m GPD | [S3] |
+| Port entrance Hs (`PRATU_PORT`, 200 m off PPN Palabuhanratu, ~11 m), 10-yr | 1.75 m GEV / 1.83 m GPD | [S4] |
+| Port entrance Hs (`PRATU_PORT`), 100-yr | 1.99 m GEV (1.84–2.20) / 2.13 m GPD (1.98–2.31) | [S4] |
+| Largest port Hs among 37 SWAN storm runs | 1.92 m (storm of 30 Nov 2017; offshore 5.30 m) | [S5] |
+| Tide & surge effect on 100-yr Hs (all 9 points) | Below 1% (rounds to 0% in summary table) | [S4] |
+| Extreme still water level at port, 100-yr | +1.07 m (GEV 90%: +1.05 to +1.09) above MSL 1986–2005 | [S6] |
+| Tidal planes (same datum) | HAT +0.99, MHWS +0.62, MSL 2024 +0.14, LAT -0.56 m | [S6] |
+| Largest daily surge, GTSM 1979–2024 | 0.16 m (15.5 cm, 2007) | [S7] |
+| Model skill, offshore altimetry (274 pts, Jan–Mar 2024) | Bias +0.03 m, RMSE 0.24 m, SI 0.14, r 0.91 | [S2] |
+| In-situ wave buoy / tide-gauge calibration | `Not assessed` (no local gauges available) | [S10] |
+| Mean wave power offshore (ERA5 7.50S 106.25E, 1979–2025) | 19.0 kW/m; 167 MWh/m/yr; months 12.7 (Dec)–27.9 (Jul) kW/m | [S12] |
+| Mean wave power nearshore (Ujung Genteng 29 m / Cimaja 26 m) | 16.4 kW/m (0.86 of offshore) / 3.7 kW/m (0.20) | [S13] |
+| Potential net longshore drift, north shore (Cisolok to town) | 0.9–1.5 million m3/yr eastwards (Kamphuis; CERC 0.3–1.4; up to 3.0 west of Cisolok) | [S14] |
+| Potential net longshore drift, east shore (Cimandiri to town) | 0.5–1.1 million m3/yr northwards; converges at PPN port (S022, +0.05) | [S14] |
+| Overtopping, PPN west breakwater (100-yr Hs at +1.07 m SWL) | 1.6 l/s/m design (mean 0.6) vs 1.0 l/s/m boat limit; crest +3.0 m GUESSED | [S15] |
+| Beach run-up, 100-yr at +1.07 m SWL (Town / Cimaja) | R2 1.21 m (TWL +2.28 m) / R2 2.58 m (TWL +3.65 m); slopes/berms GUESSED | [S15] |
+| Cross-shore storm erosion & armour stability | `Not assessed` (not computed in workflow) | — |
 
-*Table 1. Key numbers. Hs is significant wave height; return periods are mean times between exceedances.*
+*Table 1.1. Headline summary across all 13 report domains. Hs is significant wave height; return periods are mean times between exceedances.*
 
-## 2. Site and question
+## 2. Site Description
 
-Pelabuhan Ratu bay faces the Indian Ocean on the south coast of West Java. Its storms come from two directions: south swell (160-200 deg, Tp 16-19 s) and west
-monsoon wind sea (270-280 deg, Tp 9-11 s) [S10]. The bay is deep (961 m at BAYCENTRE), and in
-the March 2024 swell that point kept 80% of the offshore Hs (3.36 of 4.20 m) [S1]. Most of
-the loss comes between there and the fishing port of PPN Palabuhanratu (about 106.542E,
-6.989S) and the surf beaches of Cimaja and Cisolok. This report answers three questions for the port:
-how high the waves are in a large swell, how high they get once in 10 or 100 years, and how
-high the sea stands during those storms.
+Pelabuhan Ratu Bay opens south-westward to the Indian Ocean on the south coast of West Java
+(domain 105.8–106.9E, 7.7–6.8S) [S1, S10]. Offshore storms belong to two distinct
+populations: long-period Indian Ocean south swell (160–200 deg, Tp 16–19 s) and west
+monsoon wind sea (270–280 deg, Tp 9–11 s) [S10]. The central bay reaches deep water (961 m
+at `BAYCENTRE`), where March 2024 peak waves retained 80% of offshore Hs (3.36 m of
+4.20 m) [S1]. Stronger wave attenuation occurs between the central bay and the head-of-bay
+assets: the PPN Palabuhanratu fishing port (~106.542E, 6.989S), the surf beaches at Cimaja
+and Cisolok along the north shore, the Cimandiri river mouth, and the PLTU coal power plant
+harbour (~106.54E, 7.02S, 3.5 km south of the fishing port) [S1, S8, S10].
 
-## 3. Model set-up
+In December 2026 (`PR 12`), the primary port evaluation point `PRATU_PORT` was corrected from
+its earlier open-water position (106.535E, 6.9997S, ~20 m, now retained as `PRATU_OLD`) to
+200 m outside the PPN fishing port entrance (`106.5400E, 6.9885S`, ~11 m depth) [S10].
+This study addresses operational wave exposure, 10- and 100-year design wave heights and
+still water levels, wave energy potential, longshore sediment transport patterns, and
+breakwater overtopping / beach run-up [S1, S4, S6, S12, S14, S15].
 
-SWAN 41.51, run through swan-agent on spherical grids covering 105.8-106.9E, 7.7-6.8S
-[S1, S10]. Depths come from GMRT v4.5.1. Wind and offshore wave boundaries come from ERA5:
-hourly 10 m wind and parametric spectra (Hs, peak period, direction, spreading; JONSWAP
-shape) on the south, east and west sides [S1].
+| Point / Asset | Longitude (E) | Latitude (S) | Depth (m) | Role | Source |
+|---|---|---|---|---|---|
+| `OFFSHORE` (SWAN point) | 106.2500 | 7.5500 | ~1026 | Offshore boundary/reference point | [S4, S13] |
+| `UJUNGGENT` | — | — | 29 | Open-coast reference (wave energy) | [S13] |
+| `BAYCENTRE` | — | — | 960–961 | Central deep bay reference | [S1, S13] |
+| `PRATU_OLD` | 106.5350 | 6.9997 | ~20 | Pre-Dec 2026 port point (1.3 km SW of port) | [S10] |
+| `PRATU_PORT` | 106.5400 | 6.9885 | ~11–11.5 | Corrected PPN fishing port entrance (200 m off mouth) | [S8, S10] |
+| `CIMAJA` | — | — | ~26 | North-shore surf beach (energy/design) | [S4, S13] |
+| `CISOLOK` | — | — | ~10 | West-north shore point | [S4, S13] |
+| `S022` (shore station) | 106.541 | 6.990 | 10 | PPN port corner alongshore transport node | [S14, S16] |
 
-- **March 2024 hindcast.** One grid at 0.005 deg (~550 m), 20 min steps, 8-14 Mar 2024 with
-  the first day as spin-up; GEN3 Van der Westhuysen, depth-induced breaking, JONSWAP
-  friction, triads; no tide [S1].
-- **Design storms.** A bay grid at 0.01 deg (~1.1 km) with a harbour nest at 0.0015 deg
-  (~165 m). 37 storms from an 800-storm ERA5 catalogue, each run for 48 h, then a per-point
-  transfer (log Hs nearshore against offshore Hs, Tp and direction) and GEV and GPD fits
-  with 90% bootstrap intervals that include the transfer scatter [S4, S9, S11].
-- **Water levels.** Each storm was run again with its own still water level: STOFS
-  harmonic tide (2024 fit), GTSM surge and GTSM mean sea level [S6, S9].
+*Table 2.1. Key output points and coastal assets (nautical coordinates; dashes indicate coordinates archived only in run JSON/YAML files).*
 
-## 4. Results
+## 3. Data Sources and QA
 
-**March 2024 swell.** Offshore Hs peaked at 4.20 m at 23:00 UTC on 11 Mar (ERA5: 3.8 m).
-The swell reached the old port point at 1.79 m an hour later, Cimaja at 1.65 m and Cisolok
-at 1.13 m, about 40%, 40% and 27% of the offshore value [S1]. Figure 1 shows the field at
-the peak; the port marker there is the old `PRATU_PORT`, 1.3 km south-west of the fishing
-port (moved in December 2026, [S10]).
+No local wave buoy, ADCP, tide gauge, hydrographic survey, sediment grab sample, or as-built
+structural drawing was available for this study [S8, S10, S14, S15]. All analyses rely on
+open global datasets, published port registry figures, and explicitly flagged parameter
+estimates (`GUESSED`) [S8, S10, S14, S15].
 
-**Check against satellites.** Over January to March 2024, 274 altimeter points from 33
-passes lie at least 15 km from the coast. SWAN scored bias +0.03 m, RMSE 0.24 m and scatter
-index 0.14; the ERA5 forcing scored bias -0.05 m and SI 0.16 [S2]. Both underestimated the
-large swell of 8-9 Mar, when the altimeters read 3.0-3.9 m, by about 0.5 m (Figure 2, [S2]).
+| Category | Dataset / Source | Resolution / Period | Datum / Convention | QA Notes & Known Errors | Source |
+|---|---|---|---|---|---|
+| Bathymetry | GMRT v4.5.1 (global grid) | ~0.00055 deg (~61 m max) | Positive down (assumed MSL) | Places coast 100–200 m east of OpenStreetMap; two single-cell spikes near PPN filled | [S1, S8, S10] |
+| Port bathymetry & outlines | OpenStreetMap coastline & KKP port registry / UPT PPN 2023 | Basin 2.5–3.0 m, channel >= 5 m | Assumed MSL | IPB 2017 sounding 0–3.7 / 0–4.5 m; fishermen report ~0.5 m at low tide (siltation) | [S8] |
+| Wind & offshore waves | ARCO-ERA5 hourly / 3-hourly | 0.25 deg, 1979–2025 (47 yr) | Nautical coming-from; Te = `mwp` | Underestimates largest 8–9 Mar 2024 swells by ~0.5 m vs altimetry | [S2, S3, S12] |
+| Astronomical tide | NOAA STOFS-2D-Global (`htp`) | ~1–5 km coastal, 2024 harmonic fit (utide) | STOFS MSL | 17 broken-tide days in May 2024 excluded; `cwl` avoided due to steady sea-level offset | [S6, S9, S10] |
+| Storm surge & MSL | Copernicus CDS GTSM reanalysis | Station 13029, daily max 1979–2024 | MSL 1986–2005 | GTSM tide is ~17% larger and ~40 min later than STOFS; daily peaks agree within 6 cm RMS | [S6, S7, S9] |
+| Satellite waves | IMOS Wave-Wind-Altimetry DM00 | Multi-mission along-track, Jan–Mar 2024 | Calibrated Ku-band Hs | QC flag 1 only; points < 15 km from coast and first 12 h spin-up excluded | [S2] |
+| In-situ wave / tide / current | `Not assessed` | None | — | No site buoy, tide gauge, or ADCP record available | [S10] |
+| Sediment & structure geometry | User / literature estimates | Point values | MSL 1986–2005 (overtopping) | **GUESSED:** D50 (0.3 mm), beach slopes (1:20, 1:10), berms (+2, +2.5, +3 m), BW crest (+3.0 m), toe (-5 m), slope (1:1.5), width (3 m), A-Jack gf (0.45) | [S8, S14, S15] |
 
-**Design wave heights.** Table 2 gives the return levels with tide and surge included.
-At the port entrance the transfer from offshore has 14% leave-one-out scatter,
-against 3-14% at the other points [S4]. The fitted tail is bounded (GEV shape -0.27 [S5]), so the 100-yr value is
-only 4% above the largest SWAN storm peak of 1.92 m (Figure 3, [S5]).
+*Table 3.1. Data inventory and quality-assurance summary.*
 
-| Point | 1-yr | 10-yr | 100-yr (90% interval) |
-|---|---|---|---|
-| OFFSHORE | 3.71 | 4.34 | 4.88 (4.37-5.40) |
-| BAYCENTRE | 2.55 | 3.08 | 3.56 (3.20-4.04) |
-| PRATU_PORT | 1.30 | 1.75 | 1.99 (1.84-2.20) |
-| CIMAJA | 1.62 | 1.94 | 2.14 (2.02-2.29) |
-| CISOLOK | 1.20 | 1.43 | 1.59 (1.48-1.73) |
+## 4. Model Setup
 
-*Table 2. Hs (m), GEV on annual maxima, tide and surge included. GPD values are within
-0.15 m of these at every point and return period [S4]. OFFSHORE is the SWAN output point at
-106.25E 7.55S; at 100 years it sits 0.09 m above the ERA5-cell value in Table 1 [S3, S4].*
+All wave simulations were executed with SWAN 41.51 via `swan-agent` on spherical (lon/lat)
+regular grids covering 105.8–106.9E, 7.7–6.8S, driven by hourly ERA5 10 m winds and
+parametric JONSWAP boundary spectra (Hs, Tp, mean direction, directional spreading) on the
+south, east, and west open boundaries [S1, S10, S11].
 
-**Water levels.** The tide is mixed and mainly semidiurnal (form factor 0.56; M2 34 cm,
-K1 17 cm). At the 800 storm peaks the still water level had a median of +0.38 m and a
-maximum of +1.06 m, of which surge was 6 cm at the median [S6]. The 100-yr level is
-+1.07 m (Figure 4, [S6]). Run storm by storm, tide and surge changed peak Hs by -1% to +1.5%, so the design Hs in Table 2 does not depend on the water level [S9].
-The port entrance is about 11 m deep, and the waves there are not depth-limited.
-
-**Inside the fishing port.** In the 11 Mar 2024 swell, with 1.88 m outside, the west
-basin (3 m deep) received 0.34, 0.17 and 0.10 m for breakwater crests at +2, +3 and +4 m;
-without the breakwater it would receive 1.60 m. The east basin stayed near 0.09 m [S8].
-
-**Wave energy resource.** Offshore, the mean wave power over 47 years of 3-hourly ERA5 is
-19.0 kW/m (median 16.4, P90 33.0 kW/m), 167 MWh/m per year [S12]. It peaks in the
-south-east monsoon: July averages 27.9 kW/m and December 12.7 kW/m, and single years range
-from 19 to 43 kW/m in July [S12]. Annual means vary little (coefficient of variation 0.09,
-15.8 kW/m in 1986 to 22.2 kW/m in 2000) [S12]. Sea states of Hs 1.5-3 m and Te 8-12 s
-carry 70% of the energy, and 77% comes from 169-214 deg, the south swell [S12] (Figure 5).
-Run through 77 stationary SWAN sea states that hold 99% of the offshore energy, the power
-stays high on the open coast and falls inside the bay (Table 3, Figure 6) [S13]. The bay
-is sheltered from the south swell: even at 960 m depth BAYCENTRE gets half the offshore
-power, and its seasons are flat because the west monsoon waves of December to February
-enter the bay directly [S13].
-
-| Point | Depth (m) | Mean P (kW/m) | DJF | MAM | JJA | SON | MWh/m/yr |
-|---|---|---|---|---|---|---|---|
-| OFFSHORE | 1026 | 19.1 | 13.2 | 16.8 | 26.8 | 19.3 | 167 |
-| UJUNGGENT | 29 | 16.4 | 12.4 | 15.0 | 21.8 | 16.2 | 144 |
-| BAYCENTRE | 960 | 9.8 | 10.0 | 9.4 | 10.8 | 8.9 | 86 |
-| CIMAJA | 26 | 3.7 | 4.3 | 3.8 | 3.7 | 3.2 | 33 |
-| CISOLOK | 10 | 2.8 | 2.9 | 2.7 | 2.9 | 2.6 | 24 |
-
-*Table 3. Mean omnidirectional wave power, ERA5 1979-2025 transferred with 77 stationary
-SWAN sea states on the ~1.1 km bay grid, no local wind [S13].*
-
-**Coastal impact.** *Longshore transport.* Forty-five stations, 1 km apart on the 10 m
-contour of the 165 m harbour grid, follow 45 km of coast from west of Cisolok round the bay
-head to the south-east shore (Figure 7) [S14, S16]. The same 77 sea states, rerun with
-these stations, carry the 47-year record to each one. Grain size (0.3 mm), beach slope
-(1:20) and berm height (+2 m) are GUESSED: no sediment samples or beach profiles were used
-[S14]. The south swell reaches the north shore at an angle and drives sand east, from
-Cisolok past Cimaja towards the town, at a potential of mostly 0.9-1.5 million m3 per year
-(Kamphuis; CERC up to a quarter lower, and lower still where the coast turns). On the east shore, from the Cimandiri mouth and the PLTU harbour, the
-drift runs north towards the town at 0.5-1.1 million m3 per year (Table 4) [S14]. The two
-meet at the corner where the PPN fishing port sits (S022, net 0.05 million m3/yr): the
-model puts the bay's drift convergence at the port, which fits the siltation of its basins
-[S8, S14]. The drift is one-way along most of each shore (gross within 15% of net), it is
-strongest in June on the north shore and in January on the east shore, and it varies by
-about 15% from year to year [S14]. One-line theory turns these gradients into shoreline
-change rates of tens of metres per year (Figure 7). Those are potential rates for a beach
-of unlimited sand; the bay's beaches are not moving that fast, which says the real
-transport is limited by sand supply and by rocky stretches. Read the figure for the
-pattern (where sand would collect, at the port corner and east of Cisolok), not the rate.
-
-| Station | Where | Coast faces (deg) | Net Kamphuis | Net CERC |
+| Workflow | Grid / Nest Resolution | Extent / Mode | Physics & Numerical Settings | Source |
 |---|---|---|---|---|
-| S001 | west of Cisolok | 148 | +2.51 | +2.79 |
-| S011 | Cisolok | 183 | +1.35 | +1.11 |
-| S014 | Cimaja | 189 | +1.55 | +1.39 |
-| S021 | town beach, west of the port | 208 | +1.06 | +0.93 |
-| S022 | PPN fishing port | 239 | +0.05 | +0.04 |
-| S024 | south of the port | 281 | -1.03 | -0.90 |
-| S028 | Cimandiri mouth | 275 | -1.09 | -0.95 |
-| S033 | south-east shore | 308 | -1.01 | -1.11 |
+| March 2024 event hindcast | 0.005 deg (~550 m) single grid | 8–14 Mar 2024 (24 h spin-up), 20 min step, non-stationary | `GEN3` Van der Westhuysen, depth-induced breaking, JONSWAP friction, triads; no tide | [S1] |
+| Design storms (37 storms) | Bay 0.01 deg (~1.1 km) + harbour nest 0.0015 deg (~165 m) | 48 h per storm (36 h pre-peak to 12 h post-peak), non-stationary | Same wave physics; paired runs at MSL and with storm-specific STOFS tide + GTSM surge/MSL series | [S4, S9, S11] |
+| PPN fishing port calmness | Bay (~1.1 km) -> harbour (~165 m) -> port (~7 m, 200 x 200) | Stationary peak (11 Mar 2024 23 UTC) | Diffraction with smoothing (`DIFFRAC`), `OBSTACLE` Goda transmission (crests +2, +3, +4 m), reflection 0.45 | [S8] |
+| Wave energy resource | Bay grid 0.01 deg (~1.1 km) | 77 stationary sea states (99% offshore energy) | Stationary without local wind, tide, or currents; `energy: true` (`TMM10`, `TRANSP`) | [S13] |
+| Longshore shore stations | Harbour nest 0.0015 deg (~165 m) | 77 stationary sea states; 45 stations on 10 m contour | Stations spaced 1 km, >= 2 cells (330 m) off GMRT shoreline; no local wind or tide | [S14, S16] |
 
-*Table 4. Potential net longshore transport (million m3/yr; + = eastwards along the north
-shore, - = northwards along the east shore), ERA5 1979-2025 through 77 SWAN sea states.
-D50, beach slope and berm height are guessed [S14].*
+*Table 4.1. Numerical model setup across workflows.*
 
-*Run-up and overtopping.* The west breakwater of the fishing port faces 287 deg; the
-100-yr waves come from 239 deg, 48 deg off its normal [S15]. Its crest (+3.0 m), toe
-(-5 m), slope (1:1.5), crest width (3 m) and A-Jack roughness (0.45) are GUESSED. Carried
-from the port entrance to the toe, the 100-yr Hs becomes 2.2 m. At MHWS (+0.62 m) the
-EurOtop design-approach overtopping is 0.34 l/s per m; at the 100-yr still water level
-(+1.07 m) it is 1.6 l/s per m, above the 1 l/s per m that small boats moored behind can
-take and close to the limit for people on the crest (0.8 at this wave height) [S15]. The
-answer swings with the unknown crest: 49 l/s per m at +2.0 m, 0.03 at +4.0 m; about
-+3.1 m meets 1 l/s per m (Figure 8) [S15]. On the town beach, Stockdon run-up of the 100-yr
-waves reaches +2.3 m at the 100-yr water level, below the guessed +2.5 m berm. At Cimaja the
-long south swell (Tp 17 s) on a steep (guessed 1:10) beach runs up to +3.2-3.7 m, above a
-guessed +3.0 m berm toe from the 10-yr storm at MHWS (Table 5) [S15].
+- **Unmodelled processes / Not assessed:** Ambient currents (`VEL`), vegetation/mud/ice
+  dissipation, and wave-induced setup (`SETUP`, disallowed on spherical grids in SWAN 41.51)
+  are **Not assessed** in the SWAN simulations [S10].
 
-| Structure / beach | Return period | SWL (m) | Hm0 toe (m) | Freeboard (m) | Ru2% / R2 (m) | q design (l/s/m) |
+## 5. Calibration and Validation
+
+- **In-situ wave buoy and tide-gauge calibration:** **Not assessed.** No local wave buoy or
+  tide-gauge time series was available at Pelabuhan Ratu during this study [S10].
+- **Offshore satellite altimetry validation:** Across January–March 2024 (33 satellite
+  passes, 274 colocated points >= 15 km from the coast, QC flag 1, after 12 h spin-up), SWAN
+  achieved bias +0.03 m, RMSE 0.24 m, scatter index (SI) 0.14, and Pearson correlation
+  r = 0.91 [S2]. Over the same points, the ERA5 boundary forcing scored bias -0.05 m and SI
+  0.16 [S2]. Both SWAN and ERA5 underestimated the large swell of 8–9 March 2024 (altimeter
+  3.0–3.9 m) by roughly 0.5 m (Figure 1, [S2]). A 1-week check alone (15 points, 2 passes)
+  was too small for reliable statistics (bias -0.49 m, SI 0.21) [S10].
+- **Benchmark & synthetic coastal checks:** Generic SWAN 41.51 verification in `swan-agent`
+  (12 test-bench runs: 10 PASS, 2 WARN on Haringvliet field cases within 25% of buoys; and
+  4 synthetic coastal physics cases passing transmission, reflection, diffraction, and setup
+  tolerances) supports solver setup validity, though site-specific nearshore calibration
+  remains **Not assessed** [S8, S10].
+
+| Dataset | N points (passes) | Bias (m) | RMSE (m) | Scatter Index | Pearson r | Source |
 |---|---|---|---|---|---|---|
-| PPN west breakwater | 10-yr | +0.62 | 1.97 | 2.38 | 3.15 | 0.06 |
-| PPN west breakwater | 100-yr | +0.62 | 2.25 | 2.38 | 3.45 | 0.34 |
-| PPN west breakwater | 100-yr | +1.07 | 2.21 | 1.93 | 3.41 | 1.6 |
-| Town beach | 100-yr | +1.07 | (2.17 at 11.5 m) | | 1.21 | total level +2.28 |
-| Cimaja beach | 100-yr | +1.07 | (2.18 at 7.5 m) | | 2.58 | total level +3.65 |
+| SWAN vs IMOS altimetry (Q1 2024, >= 15 km offshore) | 274 (33) | +0.03 | 0.24 | 0.14 | 0.91 | [S2] |
+| ERA5 vs IMOS altimetry (Q1 2024, >= 15 km offshore) | 274 (33) | -0.05 | — | 0.16 | — | [S2] |
+| In-situ wave buoy / tide gauge | `Not assessed` | `Not assessed` | `Not assessed` | `Not assessed` | `Not assessed` | [S10] |
 
-*Table 5. EurOtop (2018) run-up and mean overtopping (design approach) and Stockdon (2006)
-beach run-up. The 100-yr Hs at the 100-yr water level is a conservative pairing. GUESSED:
-breakwater crest, toe, slope, crest width and armour roughness; beach slopes and berm levels
-[S15].*
+*Table 5.1. Validation metrics against IMOS satellite altimetry (Jan–Mar 2024).*
 
-## 5. Limitations
+![Figure 1. Hs from SWAN (left) and ERA5 (right) against IMOS satellite altimetry, Jan–Mar 2024, points >= 15 km from coast [S2].](figures/fig2_altimetry_scatter.png)
 
-1. No local measurements. The satellite check covers open water at least 15 km offshore
-   and says nothing about the port.
-2. The breakwater crest height is unknown. The +3 m case is an estimate; the west basin Hs
-   falls from 0.34 to 0.10 m between +2 and +4 m [S8].
-3. The basin depths (2.5-3 m) are design values from the KKP registry; a 2017 sounding
-   found 0-3.7 and 0-4.5 m, and fishermen report about 0.5 m at low tide in places [S8]. GMRT places the coast 100-200 m east of OpenStreetMap [S10].
-4. The two tide models disagree: at the port the GTSM tide is ~17% larger than STOFS and
-   ~40 min later [S9]. Daily highest levels agree within 6 cm RMS [S9].
-5. Return levels assume ERA5 is unbiased offshore and the climate does not change. The
-   100-yr value is about twice the 47-yr record length.
-6. Offshore boundaries are parametric (ERA5 Hs, Tp, direction), not 2D spectra, so two
-   swell trains arriving together are merged into one.
-7. Wave setup is not in the still water levels. The Stockdon beach run-up includes it, and
-   the EurOtop formulas are fitted on still water level, so neither needs it added.
-8. SWAN is phase-averaged and does not resolve harbour resonance or diffraction through the
-   30 m port mouth in detail [S8].
-9. The wave energy maps come from stationary sea states without local wind, tide or
-   currents, on a ~1.1 km grid; they miss wind sea grown inside the bay, so bay values are
-   a lower bound, and cells next to the coast are coarse [S13]. Wave power is the resource,
-   not a device yield.
-10. The longshore rates are potential transport for unlimited sand, from bulk formulas
-    with guessed grain size and beach slope and no calibration (bulk formulas differ by a
-    factor 2-5). Rocky headlands, river mouths and the PLTU and PPN moles are not
-    modelled as barriers. GMRT (~120 m) sets the coast angle that drives each station.
-11. The breakwater and beach geometry in the run-up and overtopping are guesses, and
-    EurOtop overtopping scatters by a factor 2-3 around its mean [S15].
+## 6. Wave Climate
 
-## 6. Figures
+- **Offshore wave populations and seasonality:** Over 47 years of ERA5 (1979–2025), waves
+  come predominantly from the south swell window (169–214 deg carrying 77% of annual energy,
+  Tp 16–19 s) with secondary west monsoon wind seas (270–280 deg, Tp 9–11 s) during
+  December–February [S10, S12]. Mean offshore wave power peaks in July during the south-east
+  monsoon and reaches its annual minimum in December [S12].
+- **March 2024 event hindcast (8–14 Mar):** Offshore Hs peaked at 4.20 m at 23:00 UTC on
+  11 March 2024 (ERA5 3.8 m) [S1]. One hour later, Hs reached 1.79 m at the old port point
+  (`PRATU_OLD`), 1.65 m at Cimaja, and 1.13 m at Cisolok (~40%, 40%, and 27% of the
+  offshore peak, respectively) [S1]. Figure 2 shows the peak wave field; note that the
+  `PRATU_PORT` marker in Figure 2 plots the pre-December 2026 `PRATU_OLD` location 1.3 km
+  south-west of the fishing port [S1, S10].
+- **Harbour basin calmness (PPN Palabuhanratu):** Under the 11 March 2024 peak (1.88 m off
+  the entrance), the 3 m deep west basin (`KOLAM2`) experienced 0.34 m at +2 m crest, 0.17 m
+  at +3 m crest, and 0.10 m at +4 m crest, compared with 1.60 m without the west breakwater
+  [S8]. The sheltered east basin (`KOLAM1`) remained near 0.09 m across all crest heights
+  [S8].
+- **Operational downtime / weather-window durations:** **Not assessed** (threshold
+  persistence statistics were not computed).
 
-![Figure 1. Hs and mean direction at the March 2024 peak, 12 Mar 00:00 UTC, ~550 m grid [S1]. The PRATU_PORT marker is the old point.](figures/fig1_march2024_peak.png)
+![Figure 2. Hs and mean direction at the March 2024 peak, 12 Mar 00:00 UTC, ~550 m grid [S1]. The `PRATU_PORT` marker shows the pre-Dec 2026 (`PRATU_OLD`) location.](figures/fig1_march2024_peak.png)
 
-![Figure 2. Hs from SWAN (left) and ERA5 (right) against satellite altimetry, Jan-Mar 2024, points at least 15 km from the coast [S2].](figures/fig2_altimetry_scatter.png)
+## 7. Extremes and Design Conditions
 
-![Figure 3. Return levels of Hs at the port entrance, tide and surge included, with 90% intervals [S4].](figures/fig3_port_return_levels.png)
+- **Offshore extreme value analysis:** From 47 years of hourly ERA5 at `7.75S, 106.25E`
+  (1979–2025), the 100-year offshore Hs is 4.79 m under GEV on annual maxima (90% bootstrap
+  CI: 4.16–5.44 m) and 4.69 m under GPD on peaks-over-threshold [S3]. The largest ERA5 storm
+  in the record occurred on 30 November 2017 (5.19 m in the ERA5 series; 5.30 m in the
+  offshore storm run) [S5, S10].
+- **Offshore-to-nearshore storm transfer:** Thirty-seven storms were selected from an
+  800-storm ERA5 catalogue and simulated on the nested bay/harbour grids (both at MSL and
+  with storm-specific tide + surge) [S4, S11]. Per-point regression of $\log H_s$ on
+  offshore $H_s$, $T_p$, and direction had 14% leave-one-out scatter at `PRATU_PORT` (3–14%
+  across all output points) [S4]. Noisy-replicate pooling (50 replicates) prevents the
+  regression smoothness from biasing extremes low [S10]. At `PRATU_PORT`, the fitted GEV
+  tail is bounded (shape parameter -0.27), so the 100-year Hs (1.99 m) lies only 4% above
+  the largest simulated SWAN storm peak (1.92 m on 30 Nov 2017; Figure 3) [S5].
 
-![Figure 4. Extreme still water level at the port, GTSM daily maxima 1979-2024, datum MSL 1986-2005 [S6].](figures/fig4_still_water_level.png)
+| Point | 1-yr GEV (m) | 10-yr GEV (m) | 100-yr GEV (90% CI) (m) | 100-yr GPD difference | Source |
+|---|---|---|---|---|---|
+| `OFFSHORE` (SWAN, 106.25E 7.55S) | 3.71 | 4.34 | 4.88 (4.37–5.40) | Within 0.15 m | [S4] |
+| `BAYCENTRE` | 2.55 | 3.08 | 3.56 (3.20–4.04) | Within 0.15 m | [S4] |
+| `PRATU_PORT` (corrected, ~11 m) | 1.30 | 1.75 | 1.99 (1.84–2.20) | 2.13 m (1.98–2.31) | [S4] |
+| `CIMAJA` | 1.62 | 1.94 | 2.14 (2.02–2.29) | Within 0.15 m | [S4] |
+| `CISOLOK` | 1.20 | 1.43 | 1.59 (1.48–1.73) | Within 0.15 m | [S4] |
 
-![Figure 5. Hs-Te occurrence (hours per year) and wave energy (MWh/m per year) at the offshore ERA5 cell, 1979-2025, with lines of equal deep-water power [S12].](figures/fig5_energy_scatter.png)
+*Table 7.1. Nearshore design significant wave heights (m), GEV on annual maxima with tide and surge included. GPD values lie within 0.15 m of GEV across all points and return periods [S4]. Note: pre-Dec 2026 results (`PRATU_OLD`, 2.26 m GEV / 2.42 m GPD at 100 yr) are superseded by `PRATU_PORT` [S10].*
 
-![Figure 6. Seasonal mean wave power from 77 SWAN sea states weighted by the ERA5 record, 1979-2025 [S13].](figures/fig6_power_seasons.png)
+- **Joint environmental contours & directional-sector extremes:** **Not assessed**
+  (omnidirectional univariate extremes with empirical peak-storm $T_p$/direction were used).
 
-![Figure 7. Potential net longshore transport (Kamphuis) and one-line shoreline change between the 45 shore stations; grey segments are where the coast turns too sharply for one-line theory [S14].](figures/fig7_longshore.png)
+![Figure 3. Return levels of Hs at the corrected port entrance (`PRATU_PORT`), tide and surge included, with 90% bootstrap intervals [S4].](figures/fig3_port_return_levels.png)
 
-![Figure 8. EurOtop overtopping of the PPN west breakwater against return period (left) and, for the 100-yr storm at the 100-yr water level, against the unknown crest level (right) [S15].](figures/fig8_overtopping.png)
+## 8. Water Levels
 
-## 7. Sources and how to reproduce
+- **Tidal regime and planes:** The tide at Pelabuhan Ratu is mixed, predominantly
+  semidiurnal (form factor 0.56; major constituents M2 = 34 cm, K1 = 17 cm) [S6]. Relative to
+  GTSM MSL (1986–2005), tidal planes from the STOFS 2024 harmonic fit are HAT +0.99 m, MHWS
+  +0.62 m, MSL (2024) +0.14 m, and LAT -0.56 m [S6].
+- **Storm surge and extreme still water levels:** Across the 800 storm peaks, still water
+  level had a median of +0.38 m and a maximum of +1.06 m, with a median surge contribution
+  of 6 cm [S6]. The largest daily GTSM surge between 1979 and 2024 was 0.16 m (15.5 cm in
+  2007, station 13029) [S7]. Extreme value analysis of GTSM daily maxima yields a 100-year
+  still water level of +1.07 m above MSL 1986–2005 (GEV 90% CI: +1.05 to +1.09 m; Figure 4)
+  [S6].
+- **Wave–water level interaction:** Paired storm runs (with tide+surge vs MSL) changed peak
+  Hs at `PRATU_PORT` (~11 m deep) by -1% to +1.5%, meaning 100-year Hs rounds to 0% change
+  across all nine output points because waves there are not depth-limited [S4, S9].
+- **Wave setup, currents, seiches, and sea-level rise:** Wave setup (`SETUP`), ambient
+  currents (`VEL`), harbour seiching/resonance, and future sea-level rise projections are
+  **Not assessed** in the SWAN and water-level runs [S8, S10].
 
-Paths in `swan-design/`, `swan-site/` and `swan-validation/` are run outputs kept outside the
-repository (the repository holds no data); `docs/` and `examples/` paths are in swan-agent.
+![Figure 4. Extreme still water level at the port from GTSM daily maxima (1979–2024), datum MSL 1986–2005 [S6].](figures/fig4_still_water_level.png)
+
+## 9. Wave Energy Resource
+
+- **Assessment class & offshore resource (IEC TS 62600-101 Class 1 Reconnaissance):** From
+  47 years (1979–2025) of 3-hourly ERA5 at `7.50S, 106.25E` ($T_e = \text{mwp}$), offshore
+  omnidirectional wave power averages 19.0 kW/m (median 16.4 kW/m, P90 33.0 kW/m), yielding
+  167 MWh/m per year [S12]. Monthly mean power peaks in July at 27.9 kW/m (inter-annual July
+  range 19–43 kW/m) and drops to 12.7 kW/m in December [S12]. Year-to-year variability is
+  modest (annual mean CoV = 0.09, spanning 15.8 kW/m in 1986 to 22.2 kW/m in 2000) [S12].
+  Sea states of $H_s$ 1.5–3.0 m and $T_e$ 8–12 s contribute 70% of total energy, and 77%
+  arrives from 169–214 deg (south swell; Figure 5) [S12].
+- **Nearshore resource & spatial maps:** Propagating 77 stationary SWAN sea states (covering
+  99% of offshore energy, without local wind or tide) across the ~1.1 km bay grid shows high
+  open-coast power at Ujung Genteng (16.4 kW/m, 86% of offshore) and strong shelter inside
+  the bay (Figure 6, Table 9.1) [S13]. Even at 960 m depth, `BAYCENTRE` retains half the
+  offshore power (9.8 kW/m) with nearly flat seasonal averages because west monsoon seas
+  (DJF) enter the bay directly while south swell is blocked [S13].
+- **Directionally resolved power ($J_{\theta,\max}$) and WEC AEP:** **Not assessed**
+  (omnidirectional energy flux evaluated; no specific converter power matrix or device AEP
+  computed) [S13].
+
+| Point | Depth (m) | Mean P (kW/m) | Ratio vs Offshore | DJF (kW/m) | MAM (kW/m) | JJA (kW/m) | SON (kW/m) | Annual (MWh/m/yr) | Source |
+|---|---|---|---|---|---|---|---|---|---|
+| `OFFSHORE` | 1026 | 19.1 | 1.00 | 13.2 | 16.8 | 26.8 | 19.3 | 167 | [S13] |
+| `UJUNGGENT` | 29 | 16.4 | 0.86 | 12.4 | 15.0 | 21.8 | 16.2 | 144 | [S13] |
+| `BAYCENTRE` | 960 | 9.8 | 0.51 | 10.0 | 9.4 | 10.8 | 8.9 | 86 | [S13] |
+| `CIMAJA` | 26 | 3.7 | 0.20 | 4.3 | 3.8 | 3.7 | 3.2 | 33 | [S13] |
+| `CISOLOK` | 10 | 2.8 | 0.15 | 2.9 | 2.7 | 2.9 | 2.6 | 24 | [S13] |
+
+*Table 9.1. Mean omnidirectional wave power from ERA5 (1979–2025) transferred via 77 stationary SWAN states (~1.1 km bay grid, no local wind) [S13].*
+
+![Figure 5. Hs-Te occurrence (hours/yr) and wave energy (MWh/m/yr) at the offshore ERA5 cell (1979–2025) with contours of constant deep-water power [S12].](figures/fig5_energy_scatter.png)
+
+![Figure 6. Seasonal mean wave power from 77 SWAN sea states weighted by the 1979–2025 ERA5 record [S13].](figures/fig6_power_seasons.png)
+
+## 10. Coastal Impact
+
+### 10.1 Longshore Sediment Transport and Shoreline Change
+
+Forty-five shore stations spaced 1 km apart along the 10 m contour of the 165 m harbour nest
+cover 45 km of coastline from west of Cisolok around the bay head to the south-east shore
+(Figure 7) [S14, S16]. Re-running the 77 sea states with these stations transfers the
+47-year record to the nearshore contour, followed by Snell/shoaling refraction to breaking
+[S14]. Inputs $D_{50} = 0.3\text{ mm}$, beach slope $1:20$, and berm height $+2.0\text{ m}$
+are **GUESSED** [S14].
+
+Along the north shore (Cisolok past Cimaja to town), oblique south swell drives potential
+eastward drift of mostly 0.9–1.5 million m3/yr (Kamphuis; CERC 0.3–1.4 million m3/yr,
+reaching up to 3 million m3/yr west of Cisolok) [S14]. Along the east shore (past the
+Cimandiri mouth and PLTU harbour), potential drift runs northwards at 0.5–1.1 million
+m3/yr [S14]. Both streams converge at `S022` (PPN fishing port corner, net +0.05 million
+m3/yr), consistent with observed harbour siltation [S8, S14]. Drift is unidirectional along
+most reaches (gross within 15% of net), peaking in June on the north shore and January on
+the east shore, with ~15% year-to-year variability [S14]. One-line shoreline gradients give
+potential rates of tens of m/yr (Figure 7); actual beaches move far less because rocky
+headlands, river mouths, and armouring limit sand supply [S14].
+
+| Station | Location | Coast faces (deg) | Net Kamphuis (10^6 m3/yr) | Net CERC (10^6 m3/yr) | Source |
+|---|---|---|---|---|---|
+| `S001` | West of Cisolok | 148 | +2.44 | +2.79 | [S14] |
+| `S011` | Cisolok | 183 | +1.31 | +1.11 | [S14] |
+| `S014` | Cimaja | 189 | +1.51 | +1.39 | [S14] |
+| `S021` | Town beach, west of port | 208 | +1.03 | +0.93 | [S14] |
+| `S022` | PPN fishing port corner | 239 | +0.05 | +0.04 | [S14] |
+| `S024` | South of the port | 281 | -1.00 | -0.90 | [S14] |
+| `S028` | Cimandiri mouth | 275 | -1.07 | -0.95 | [S14] |
+| `S033` | South-east shore | 308 | -0.98 | -1.11 | [S14] |
+
+*Table 10.1. Potential net longshore transport (+ = eastwards along north shore; - = northwards along east shore). All sediment/profile inputs (`D50`, slope, berm) are GUESSED [S14]. The [S14] run used the old Kamphuis coefficient 2.33; Kamphuis values here are scaled by 2.27/2.33 (the formula is linear in the coefficient, see `docs/methods.md` §8.2). Figure 7 still shows the unscaled run (2.6% higher).*
+
+![Figure 7. Potential net longshore transport (Kamphuis) and one-line shoreline change across 45 shore stations; grey segments denote sharp coastline turns excluded from one-line theory [S14].](figures/fig7_longshore.png)
+
+### 10.2 Wave Run-up and Overtopping
+
+The PPN west breakwater faces 287 deg against 100-year waves arriving from 239 deg (48 deg
+obliquity) [S15]. Breakwater crest (+3.0 m), toe (-5 m), front slope (1:1.5), crest width
+(3 m), and A-Jack armour roughness ($\gamma_f = 0.45$) are all **GUESSED** [S15]. Shoaled to
+the toe, 100-year $H_{m0}$ reaches 2.21–2.25 m [S15]. Under EurOtop (2018) design approach,
+mean overtopping is 0.34 l/s/m at MHWS (+0.62 m) and rises to 1.6 l/s/m (mean 0.6 l/s/m)
+at the 100-year SWL (+1.07 m), exceeding the 1.0 l/s/m limit for small boats moored behind
+and the ~0.8 l/s/m limit for people on the crest [S15]. Overtopping is highly sensitive to
+the unknown crest height: 49 l/s/m at +2.0 m versus 0.03 l/s/m at +4.0 m, meeting 1.0 l/s/m
+around +3.1 m (Figure 8) [S15]. On beaches, Stockdon (2006) 100-year run-up reaches
+TWL +2.28 m on Town beach (below guessed +2.5 m berm) and TWL +3.65 m at Cimaja (17 s swell
+on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward) [S15].
+
+| Structure / Beach | Return Period | SWL (m) | Hm0 toe (m) | Freeboard (m) | Ru2% / R2 (m) | q design (l/s/m) / TWL | Source |
+|---|---|---|---|---|---|---|---|
+| PPN west breakwater | 10-yr | +0.62 | 1.97 | 2.38 | 3.15 | q = 0.06 (within 1.0 limit) | [S15] |
+| PPN west breakwater | 100-yr | +0.62 | 2.25 | 2.38 | 3.45 | q = 0.34 (within 1.0 limit) | [S15] |
+| PPN west breakwater | 100-yr | +1.07 | 2.21 | 1.93 | 3.41 | q = 1.6 (exceeds 1.0 boat / 0.8 people) | [S15] |
+| Town beach | 100-yr | +1.07 | (2.17 at 11.5 m) | — | R2 = 1.21 | TWL +2.28 m (vs guessed +2.5 m berm) | [S15] |
+| Cimaja beach | 100-yr | +1.07 | (2.18 at 7.5 m) | — | R2 = 2.58 | TWL +3.65 m (vs guessed +3.0 m berm) | [S15] |
+
+*Table 10.2. EurOtop (2018) structure run-up/overtopping (design approach) and Stockdon (2006) beach run-up. Structure geometry, roughness, beach slopes, and berms are GUESSED [S15].*
+
+![Figure 8. EurOtop overtopping of the PPN west breakwater vs return period (left) and vs unknown crest level under 100-yr Hs at 100-yr SWL (right) [S15].](figures/fig8_overtopping.png)
+
+### 10.3 Cross-Shore Storm Erosion and Armour Stability
+
+> **Status: Not assessed.** Cross-shore storm beach profile erosion and structural armour unit stability (Hudson / Van der Meer) were not computed in this study.
+
+## 11. Assumptions, Limitations and Uncertainty
+
+1. **No in-situ wave or tide measurements:** Satellite altimetry covers open waters >= 15 km
+   offshore and provides no validation inside the bay or harbour [S2, S10]. Local calibration
+   is **Not assessed**.
+2. **Unsurveyed breakwater geometry:** PPN west breakwater crest (+3.0 m), toe (-5 m), slope
+   (1:1.5), crest width (3 m), and roughness ($\gamma_f = 0.45$) are guesses; west-basin Hs
+   varies from 0.34 to 0.10 m and 100-yr overtopping varies from 49 to 0.03 l/s/m between
+   +2 m and +4 m crests [S8, S15].
+3. **Bathymetry & siltation uncertainty:** KKP basin depths (2.5–3.0 m) reflect design specs,
+   whereas a 2017 survey showed 0–3.7 m and 0–4.5 m and fishermen report ~0.5 m at low tide
+   [S8]. GMRT places the coastline 100–200 m east of OpenStreetMap [S10].
+4. **Tide model disagreement:** GTSM tide amplitude at the port is ~17% larger and ~40 min
+   later than STOFS, though daily maxima agree within 6 cm RMS [S9].
+5. **Offshore bias and extrapolation:** ERA5 (and SWAN driven by it) underestimated 8–9 Mar
+   2024 swells by ~0.5 m against altimetry [S2]. The 100-year return period is ~2.1x the
+   47-year ERA5 record, with climate stationarity assumed [S3, S10].
+6. **Parametric boundaries:** Offshore boundaries use parametric JONSWAP spectra rather than
+   full 2D spectra, merging bimodal swell and wind-sea systems [S1, S10].
+7. **Unmodelled hydrodynamics & wave setup:** Wave setup (`SETUP`), ambient currents (`VEL`),
+   harbour resonance/infragravity oscillation, and phase-resolved diffraction through the
+   30 m port mouth are **Not assessed** (Stockdon includes setup implicitly; EurOtop is
+   referenced to SWL) [S8, S10].
+8. **Wave energy limits:** Nearshore maps use 77 stationary states without local wind, tide,
+   or currents on a ~1.1 km grid (lower bound inside the bay); $J_{\theta,\max}$ and WEC AEP
+   are **Not assessed** [S13].
+9. **Sediment transport & empirical scatter:** Longshore rates assume unlimited sand with
+   guessed $D_{50}$ and slope, ignoring rocky headlands, river supply, and harbour moles;
+   bulk formulas differ by a factor 2–5, and EurOtop discharges scatter by a factor 2–3 [S14, S15].
+10. **Cross-shore storm erosion & armour stability:** **Not assessed**; site surveys and
+    detailed structural engineering calculations are required before final design.
+
+## 12. References
+
+1. **IEC TS 62600-101** (2015 / 2024): *Marine energy — Wave, tidal and other water current converters — Part 101: Wave energy resource assessment and characterization*.
+2. **ISO 19901-1** (2015; replaced by ISO 19901-1:2026): *Petroleum and natural gas industries — Specific requirements for offshore structures — Part 1: Metocean design and operating considerations*.
+3. **DNV-RP-C205** (2021): *Environmental conditions and environmental loads*.
+4. **BS 6349-1-1** (2013; replaced by BS 6349-1-1:2025): *Maritime works — Part 1-1: General — Code of practice for planning and design for operations*.
+5. **USACE EM 1110-2-1100** (2002–2011): *Coastal Engineering Manual (CEM)*, Parts II, III (including eq. III-2-7 CERC formula), and VI.
+6. **EurOtop** (Van der Meer et al., 2018): *Manual on wave overtopping of sea defences and related structures*, 2nd ed., www.overtopping-manual.com (Tables 3.1–3.4, 6.2; eq. 5.1–5.2, 5.10–5.13, 5.29, 6.5, 6.8–6.9, 7.1).
+7. **Indonesian PUPR / SNI Coastal Guidelines**: Permen PU No. 09/PRT/M/2010 (*Pedoman Pengamanan Pantai*); SE Menteri PU No. 07/SE/M/2010; SE Dirjen SDA No. 11/SE/D/2021 (*Pedoman Kriteria Perencanaan Pengaman Pantai*); Pd T-26-2004-A; SNI 7646:2010; SNI 7988:2014; SNI 7963:2014.
+8. **SWAN 41.51**: Delft University of Technology, *SWAN Scientific and Technical Documentation*.
+9. **Datasets & Empirical Models**: Hersbach et al. (ERA5 / ARCO-ERA5); Ribal & Young (2019, IMOS Wave-Wind-Altimetry DM00); Ryan et al. (GMRT v4.5.1); NOAA STOFS-2D-Global; Deltares GTSM reanalysis; Kamphuis (1991); Stockdon et al. (2006); Sallenger (2000); Hallermeier (1981); Zanuttigh & Van der Meer (2008).
+
+## 13. Appendices
+
+### Appendix A — Source Register
+
+Paths under `swan-design/`, `swan-site/`, `swan-validation/`, `swan-energy/`, and
+`swan-coastal-impact/` are run outputs archived outside the repository; `docs/` and
+`examples/` paths live inside `swan-agent`.
 
 | Tag | File | What it gives |
 |---|---|---|
-| S1 | `swan-site/pelabuhanratu/README.md`, `results/summary.md`, `results/map_bay_peak.png` | March 2024 single-grid set-up (built by `build_case.py`) and point maxima |
-| S2 | `swan-validation/pelabuhanratu_2024q1/altimetry.md`, `stats.json` | altimetry scores, per-pass bias |
-| S3 | `swan-design/pelabuhanratu/offshore/offshore.txt`, `offshore.json` | offshore GEV and GPD return levels |
-| S4 | `swan-design/pelabuhanratu/water_levels/design_hs.md` | nearshore design Hs with tide and surge, transfer fits |
-| S5 | `swan-design/pelabuhanratu/water_levels/design.json` (`storm_peaks_swan`) | Hs at each point in each SWAN storm |
-| S6 | `swan-design/pelabuhanratu/water_levels/water_levels.md` | tide levels, storm-peak levels, extreme still water level |
-| S7 | `swan-design/pelabuhanratu/water_levels/gtsm/dmax_*.npz`, station 13029 | daily surge maxima |
-| S8 | `docs/coastal.md`, section on PPN Palabuhanratu | port inputs, basin Hs against crest height |
-| S9 | `docs/design-waves.md`, "Pelabuhan Ratu result" | paired-run effect of tide, tide-model caveat |
-| S10 | `docs/notes.md`, section 4 | port point correction, bathymetry offset |
-| S11 | `examples/pelabuhanratu_design.yaml` | design-storm grids and output points |
-| S12 | `swan-energy/pelabuhanratu/offshore/energy.txt`, `energy.md`, `energy.json` | offshore wave power statistics, occurrence tables |
-| S13 | `swan-energy/pelabuhanratu/results/energy_points.md`, `energy_maps.json`, `power_map_seasons_main_map.png` | nearshore wave power and maps; grid in `examples/pelabuhanratu_energy.yaml` |
-| S14 | `swan-coastal-impact/pelabuhanratu/longshore/longshore.md`, `longshore.json`, `longshore_map.png` | longshore transport per station, monthly and yearly, shoreline change |
-| S15 | `swan-coastal-impact/pelabuhanratu/overtopping/overtopping.md`, `overtopping.json`; inputs `examples/pelabuhanratu_structures.yaml` | breakwater overtopping, crest sensitivity, beach run-up |
-| S16 | `swan-coastal-impact/pelabuhanratu/stations/stations.json`, `stations.png`, `template.yaml` | shore stations and the grid they sit on (`examples/pelabuhanratu_coast.yaml`) |
+| S1 | `swan-site/pelabuhanratu/README.md`, `results/summary.md`, `results/map_bay_peak.png` | March 2024 single-grid setup and point maxima |
+| S2 | `swan-validation/pelabuhanratu_2024q1/altimetry.md`, `stats.json` | Altimetry validation scores, per-pass bias |
+| S3 | `swan-design/pelabuhanratu/offshore/offshore.txt`, `offshore.json` | Offshore GEV and GPD return levels |
+| S4 | `swan-design/pelabuhanratu/water_levels/design_hs.md` | Nearshore design Hs with tide and surge, transfer fits |
+| S5 | `swan-design/pelabuhanratu/water_levels/design.json` (`storm_peaks_swan`) | Hs at each point across 37 SWAN storm runs |
+| S6 | `swan-design/pelabuhanratu/water_levels/water_levels.md` | Tide planes, storm-peak levels, extreme still water level |
+| S7 | `swan-design/pelabuhanratu/water_levels/gtsm/dmax_*.npz`, station 13029 | Daily surge maxima (1979–2024) |
+| S8 | `docs/coastal.md` (PPN Palabuhanratu section) | Port inputs, basin Hs across breakwater crest heights |
+| S9 | `docs/design-waves.md` ("Pelabuhan Ratu result") | Paired-run effect of tide/surge, tide-model disagreement |
+| S10 | `docs/notes.md` (Section 4) | Port point correction (`PR 12`), bathymetry & storm caveats |
+| S11 | `examples/pelabuhanratu_design.yaml` | Design-storm grids and output points |
+| S12 | `swan-energy/pelabuhanratu/offshore/energy.txt`, `energy.md`, `energy.json` | Offshore wave power statistics and occurrence tables |
+| S13 | `swan-energy/pelabuhanratu/results/energy_points.md`, `energy_maps.json`, `power_map_seasons_main_map.png` | Nearshore wave power and maps (`examples/pelabuhanratu_energy.yaml`) |
+| S14 | `swan-coastal-impact/pelabuhanratu/longshore/longshore.md`, `longshore.json`, `longshore_map.png` | Longshore transport per station, monthly/yearly rates, shoreline change |
+| S15 | `swan-coastal-impact/pelabuhanratu/overtopping/overtopping.md`, `overtopping.json`, `examples/pelabuhanratu_structures.yaml` | Breakwater overtopping, crest sensitivity, beach run-up |
+| S16 | `swan-coastal-impact/pelabuhanratu/stations/stations.json`, `stations.png`, `template.yaml` | Shore stations and harbour nest (`examples/pelabuhanratu_coast.yaml`) |
 
-Commands, in the order used (see `docs/cheatsheet.md`, sections 2, 9, 10, 16 and 17):
+*Table 13.1. Traceability register linking `[Sn]` tags to source artifacts.*
 
-```
-swanagent request examples/pelabuhanratu_nested.yaml -o runs/march2024   # March 2024 event, nested
-swanagent validate RUNDIR --era5 auto                                # altimetry check
+### Appendix B — Figures Index
+
+- **Figure 1** (Section 5): `figures/fig2_altimetry_scatter.png` — SWAN & ERA5 vs IMOS altimetry [S2].
+- **Figure 2** (Section 6): `figures/fig1_march2024_peak.png` — March 2024 event peak Hs & direction [S1].
+- **Figure 3** (Section 7): `figures/fig3_port_return_levels.png` — Return levels at `PRATU_PORT` [S4].
+- **Figure 4** (Section 8): `figures/fig4_still_water_level.png` — Extreme still water level at port [S6].
+- **Figure 5** (Section 9): `figures/fig5_energy_scatter.png` — Offshore $H_s$–$T_e$ occurrence & energy [S12].
+- **Figure 6** (Section 9): `figures/fig6_power_seasons.png` — Seasonal mean wave power maps [S13].
+- **Figure 7** (Section 10): `figures/fig7_longshore.png` — Net longshore transport & shoreline change [S14].
+- **Figure 8** (Section 10): `figures/fig8_overtopping.png` — Breakwater overtopping & crest sensitivity [S15].
+
+### Appendix C — Reproduction Commands and Provenance
+
+Commands executed in sequence (see `docs/cheatsheet.md`, sections 2, 9, 10, 16, and 17):
+
+```bash
+swanagent request examples/pelabuhanratu_nested.yaml -o runs/march2024
+swanagent validate RUNDIR --era5 auto
 python -m swanagent.fetch era5-record --bbox 105.5 -8.5 107 -7 --start 1979 --end 2025 -o rec/
 python scripts/design_waves.py offshore rec/ --lon 106.25 --lat -7.5 --template examples/pelabuhanratu_design.yaml -o runs/
 python -m swanagent.tide --bbox 106.45 -7.05 106.6 -6.95 --start 2024-01-01 --end 2024-12-31T23 --kind htp -o tide/htp_2024.nc
@@ -274,6 +439,4 @@ python scripts/coastal_impact.py longshore coast/states --stations coast/station
 python scripts/coastal_impact.py overtopping examples/pelabuhanratu_structures.yaml -o coast/overtopping
 ```
 
-*Prepared with swan-agent (commit 865cf97; wave energy section from the feature/wave-energy branch, coastal impact from feature/coastal-impact) and drafted with an AI assistant (Claude); the
-numbers were copied from the source files listed above and need checking by the
-responsible engineer before use.*
+*Prepared with `swan-agent` (model outputs from commit `865cf97`, wave energy from `feature/wave-energy`, coastal impact from `feature/coastal-impact`; formatted with `docs/report_template.md`) and drafted with an AI assistant; all numbers were extracted from the source files in Appendix A and require review by a qualified engineer before use.*
