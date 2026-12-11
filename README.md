@@ -19,6 +19,8 @@ site request (YAML) --swanagent.request--> swangen spec --swangen--> .swn --swan
 
 **New here?** [docs/cheatsheet.md](docs/cheatsheet.md) lists every workflow with an example request,
 the command, its inputs and outputs, and where it runs.
+[docs/methods.md](docs/methods.md) gives the method behind each workflow (equations, defaults,
+primary references, and where the code departs from the papers).
 
 ## Install
 
