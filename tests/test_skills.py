@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import zipfile
 from pathlib import Path
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+KB = ROOT / "docs" / "kb"
 SKILLS = sorted((ROOT / ".agents" / "skills").glob("*/SKILL.md"))
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
@@ -67,10 +69,133 @@ def test_bundled_skill_examples_parse():
         assert "name" in data and "domain" in data
 
 
-def test_install_and_zip(tmp_path: Path):
+def _expected_kb_relpaths(skill_name: str, kb_dir: Path) -> list[str]:
+    workflow_pages = sorted(
+        p for p in kb_dir.glob("*.md")
+        if p.name not in {"README.md", "_template.md"}
+    )
+    selected: list[Path] = []
+    for p in workflow_pages:
+        if skill_name == "swan-site-report":
+            selected.append(p)
+            continue
+        m = re.match(r"^---\r?\n(.*?)\r?\n---\r?\n", p.read_text(encoding="utf-8"), re.S)
+        meta = yaml.safe_load(m.group(1)) if m else {}
+        if isinstance(meta, dict) and skill_name in (meta.get("skills") or []):
+            selected.append(p)
+
+    rels: set[str] = {p.relative_to(kb_dir).as_posix() for p in selected}
+    for p in selected:
+        for site_name in re.findall(r"(?<![A-Za-z0-9_/-])sites/([A-Za-z0-9_.-]+\.md)", p.read_text(encoding="utf-8")):
+            if (kb_dir / "sites" / site_name).is_file():
+                rels.add(f"sites/{site_name}")
+    for common in ("README.md", "references.bib"):
+        if (kb_dir / common).is_file():
+            rels.add(common)
+    return sorted(rels)
+
+
+def test_install_and_zip(tmp_path: Path, capsys):
     install_skills.main([str(tmp_path / "skills")])
-    for p in SKILLS:
-        assert (tmp_path / "skills" / p.parent.name / "SKILL.md").read_bytes() == p.read_bytes()
     install_skills.main([str(tmp_path / "skills")])      # re-run replaces cleanly
     install_skills.main(["zip", "-o", str(tmp_path / "zips")])
     assert len(list((tmp_path / "zips").glob("*.zip"))) == len(SKILLS)
+
+    for p in SKILLS:
+        name = p.parent.name
+        skill_dir = tmp_path / "skills" / name
+        assert (skill_dir / "SKILL.md").read_bytes() == p.read_bytes()
+
+        expected_rels = _expected_kb_relpaths(name, KB)
+        assert "README.md" in expected_rels
+        assert "references.bib" in expected_rels
+
+        kb_dir = skill_dir / "kb"
+        actual_rels = sorted(
+            f.relative_to(kb_dir).as_posix()
+            for f in kb_dir.rglob("*")
+            if f.is_file()
+        )
+        assert actual_rels == expected_rels
+        for rel in expected_rels:
+            assert (kb_dir / rel).read_bytes() == (KB / rel).read_bytes()
+
+        with zipfile.ZipFile(tmp_path / "zips" / f"{name}.zip") as zf:
+            names = set(zf.namelist())
+            assert zf.read(f"{name}/SKILL.md") == p.read_bytes()
+            zip_kb_rels = sorted(
+                n[len(f"{name}/kb/"):]
+                for n in names
+                if n.startswith(f"{name}/kb/") and not n.endswith("/")
+            )
+            assert zip_kb_rels == expected_rels
+            for rel in expected_rels:
+                assert zf.read(f"{name}/kb/{rel}") == (KB / rel).read_bytes()
+
+    capsys.readouterr()
+    assert install_skills.main(["list"]) == 0
+    out = capsys.readouterr().out
+    for p in SKILLS:
+        assert f"{p.parent.name} (" in out
+        assert "KB page" in out
+
+
+def test_install_kb_selection_and_sites(tmp_path: Path, monkeypatch, capsys):
+    """Verify front-matter filtering, linked site pages, swan-site-report all-pages, and list counts."""
+    fake_kb = tmp_path / "kb"
+    (fake_kb / "sites").mkdir(parents=True)
+    (fake_kb / "README.md").write_text("# KB\n", encoding="utf-8")
+    (fake_kb / "_template.md").write_text("---\nworkflow: template\n---\n", encoding="utf-8")
+    (fake_kb / "references.bib").write_text("@misc{ref1, title={Ref}}\n", encoding="utf-8")
+    (fake_kb / "alpha.md").write_text(
+        "---\nworkflow: alpha\nskills: [swan-wave-energy]\n---\nSee [Site A](sites/site_a.md#sec).\n",
+        encoding="utf-8",
+    )
+    (fake_kb / "beta.md").write_text(
+        "---\nworkflow: beta\nskills: [swan-design-waves, swan-coastal-impact]\n---\nNo site link.\n",
+        encoding="utf-8",
+    )
+    (fake_kb / "sites" / "site_a.md").write_text("---\nsite: site_a\n---\nDetails.\n", encoding="utf-8")
+    (fake_kb / "sites" / "unused.md").write_text("---\nsite: unused\n---\nUnused.\n", encoding="utf-8")
+
+    monkeypatch.setattr(install_skills, "KB", fake_kb)
+
+    install_skills.main([str(tmp_path / "skills")])
+    install_skills.main(["zip", "-o", str(tmp_path / "zips")])
+
+    energy_kb = tmp_path / "skills" / "swan-wave-energy" / "kb"
+    assert sorted(f.relative_to(energy_kb).as_posix() for f in energy_kb.rglob("*") if f.is_file()) == [
+        "README.md",
+        "alpha.md",
+        "references.bib",
+        "sites/site_a.md",
+    ]
+    assert (energy_kb / "sites" / "site_a.md").read_bytes() == (fake_kb / "sites" / "site_a.md").read_bytes()
+
+    design_kb = tmp_path / "skills" / "swan-design-waves" / "kb"
+    assert sorted(f.relative_to(design_kb).as_posix() for f in design_kb.rglob("*") if f.is_file()) == [
+        "README.md",
+        "beta.md",
+        "references.bib",
+    ]
+
+    report_kb = tmp_path / "skills" / "swan-site-report" / "kb"
+    assert sorted(f.relative_to(report_kb).as_posix() for f in report_kb.rglob("*") if f.is_file()) == [
+        "README.md",
+        "alpha.md",
+        "beta.md",
+        "references.bib",
+        "sites/site_a.md",
+    ]
+
+    with zipfile.ZipFile(tmp_path / "zips" / "swan-wave-energy.zip") as zf:
+        assert zf.read("swan-wave-energy/kb/sites/site_a.md") == (fake_kb / "sites" / "site_a.md").read_bytes()
+        assert "swan-wave-energy/kb/sites/unused.md" not in zf.namelist()
+        assert "swan-wave-energy/kb/_template.md" not in zf.namelist()
+
+    capsys.readouterr()
+    assert install_skills.main(["list"]) == 0
+    out = capsys.readouterr().out
+    assert "swan-wave-energy (2 KB pages):" in out
+    assert "swan-design-waves (1 KB page):" in out
+    assert "swan-site-report (3 KB pages):" in out

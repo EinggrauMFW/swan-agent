@@ -11,6 +11,11 @@ description: >-
 
 # SWAN Model Validation, Comparisons & Benchmarks
 
+**Knowledge base.** Before running or changing this workflow, read `docs/kb/validation.md`
+and `docs/kb/coastal-structures.md` (installed copies: `kb/` next to this file). Take
+methods, defaults, limits and references from there. If the code and the page disagree,
+the code is right and the page needs a fix: say so to the user.
+
 Use this skill to score the accuracy of a completed SWAN run, compare two runs
 (e.g. with/without tide, breakwaters, or 2D spectra), or verify the SWAN
 installation against analytical and field benchmarks. Always use
@@ -23,7 +28,7 @@ If running from outside the `swan-agent` repository, locate `scripts/` first:
 ## 1. Satellite Altimetry Validation (Real Sites)
 
 Applies to lon/lat (`coordinates: spherical`), time-varying runs with `map: true`.
-Read `docs/validation.md` for full details.
+Method and limits: `docs/kb/validation.md`.
 Requires `pip install -e ".[validate,plot,era5]"`.
 
 ```bash
@@ -79,7 +84,7 @@ between two completed runs (inspect generated tables and plots before replying):
 ## 3. Synthetic Coastal Physics Verification
 
 Verify breakwater transmission, reflection, diffraction, and wave setup against
-textbook analytical solutions (~5 min; reference: `docs/coastal.md`):
+textbook analytical solutions (~5 min; reference: `docs/kb/coastal-structures.md`):
 ```bash
 python scripts/validate_coastal.py -o runs/coastal
 ```
@@ -90,7 +95,7 @@ Read the summary output and inspect the generated figures in `runs/coastal/`.
 Requires `SWAN_REPO` pointing to a local directory containing the SWAN
 test-case tarballs (`refrac.tar.gz`, `shoal.tar.gz`, `slancur.tar.gz`,
 `ring.tar.gz`, `haringvliet.tar.gz`, `f32harin.tar.gz`, not committed to the
-repo). Runs 12 cases (~8 min; reference: `docs/benchmarks.md`):
+repo). Runs 12 cases (~8 min; reference: `docs/kb/validation.md`):
 - **Linux / macOS**:
   ```bash
   SWAN_REPO=/path/to/tarballs python3 -m swanagent bench -o runs/bench
@@ -102,9 +107,8 @@ repo). Runs 12 cases (~8 min; reference: `docs/benchmarks.md`):
 
 - Inspect `runs/bench/report.txt` and `bench_analytic.png` /
   `bench_measured.png`.
-- Expected baseline on SWAN 41.51: 10 PASS, 2 WARN, 0 FAIL (the two Haringvliet
-  field cases warn against legacy 41.41 reference outputs due to 41.51 default
-  `GEN3`/`TRIAD` changes, while remaining within 25% of buoy measurements).
+- Expected baseline on SWAN 41.51: 10 PASS, 2 WARN, 0 FAIL (see `docs/kb/validation.md`
+  for the Haringvliet field-case decision).
 
 Note: `stats.json` includes a `"standards_meta"` block recording `not_assessed` items
 (such as `in_situ_wave_buoy` and `in_situ_tide_gauge`) for `swan-site-report`.

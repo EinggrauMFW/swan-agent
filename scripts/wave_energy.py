@@ -20,7 +20,7 @@
 
 Several record folders can be given (e.g. hourly Hs from the design-wave fetch plus a
 3-hourly te,tp,dir fetch): the series are joined on the hours they share. See
-swanagent.energy for the formulas and docs/wave-energy.md for the method and its limits.
+swanagent.energy for the formulas and docs/kb/wave-energy.md for the method and its limits.
 """
 from __future__ import annotations
 
