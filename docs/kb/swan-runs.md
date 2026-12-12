@@ -24,7 +24,7 @@ tests:
   - tests/test_swn_inputs_folder.py
   - tests/test_request_currents.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-12 f204832
+verified: 2026-12-12 d053401
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -125,14 +125,14 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 ## SWAN quirks and workarounds
 
 - **Quadruplets with zero wind stop SWAN 41.51:** SWAN exits with an error when `QUAD` is active and wind is zero. `request._one_grid()` appends `OFF QUAD` automatically when no `wind` is present. Guarded by `tests/test_swanagent.py`.
-- **Higher-order nonstationary propagation stops above Courant ~10:** SWAN 41.51 aborts on S&L when CFL exceeds ~10. `request._one_grid()` switches to `PROP BSBT` above `cfl > 10` and records an `assumption:` note. Guarded by `tests/test_nonstat_nesting.py`.
+- **Higher-order nonstationary propagation stops above Courant ~10:** SWAN 41.51 does not start a nonstationary S&L run when its rough Courant number exceeds 10 (error "It is inadvisable to use the higher order scheme for nonstationary computation with CFL greater than 10. Consider using PROP BSBT."; `swancom5.ftn` of the 41.51 source). SWAN computes that number from the group speed of the lowest computed frequency at each point, $\Delta t\, c_g(f_{\text{low}}) / \min(\Delta x, \Delta y)$, and its source notes there is no hard stability limit. `request._one_grid()` switches to `PROP BSBT` above `cfl > 10` and records an `assumption:` note. Guarded by `tests/test_nonstat_nesting.py`. Our estimate uses the deep-water group speed at $T_{p,\max}$, which is slower than SWAN's lowest-frequency speed in deep water, so the guard can miss a case SWAN rejects (see Limitations).
 - **One boundary file cannot be opened twice:** SWAN fails with `"File is already opened"` if two `BOUNDSPEC` entries reference the same file. Providers write one `.tpar`/`.sp2` file per point or side.
-- **`NUM STAT` / `NONSTAT` must follow `STOPC` or `ACCUR`:** SWAN ignores `STAT`/`NONSTAT` unless preceded by a stopping-criterion keyword. `swangen.generator.Generator.numerics()` inserts `STOPC` automatically when neither `stopc` nor `accur` is specified. Guarded by `tests/test_swangen.py`.
+- **`NUM STAT` / `NONSTAT` must follow `STOPC` or `ACCUR`:** in the 41.51 syntax `STAT`/`NONSTAT` are options of `STOPC` (or the legacy `ACCUR`); a bare `NUM STAT 50 0.01` gives "Illegal keyword: STAT" and SWAN does not start (checked with SWAN 41.51AB). `swangen.generator.Generator.numerics()` inserts `STOPC` automatically when neither `stopc` nor `accur` is specified. Guarded by `tests/test_swangen.py`.
 - **A `nan` in an input file zeroes the run without an error:** SWAN reads `nan` in a TPAR or other input file, reports `norm_end`, and writes $H_s = 0$ everywhere. `pipeline.run_spec()` adds `nan_output` (FAIL on any `nan` token in output tables) and `no_waves` (FAIL when every point and last-step map cell has $H_s = 0$). Guarded by `tests/test_swanagent.py`.
 - **YAML parses bare `OFF`/`ON`/`YES`/`NO` as booleans:** `swangen` uses `physics.switch_off` instead of `off`, and `request._outputs()` rejects boolean point names. Windows UTF-8 BOMs from PowerShell 5.1/Notepad are stripped via `encoding="utf-8-sig"` in `pipeline.load_spec()` and `batch.read_list()`.
 - **Clearing `-o` when it holds inputs:** `pipeline.run_spec()` calls `_inputs_inside()` before `shutil.rmtree(workdir)` and fails at stage `setup` without deleting anything if `-o` contains the `.swn`, spec, `--inputs`, or reference folder. Guarded by `tests/test_swn_inputs_folder.py`.
 - **SWAN string length limits:** `swangen` enforces project name <= 16 chars, `nr` <= 4, location `SNAME` <= 8, file name `FNAME` <= 36, and line length <= 180 chars (auto-wrapping with ` &`).
-- **Debugging a SWAN NaN:** Build SWAN with `gfortran` in debug mode and add a per-grid-point NaN check after `WINDP3` in `SWOMPU`. Do **not** rely on `-ffpe-trap=invalid`: SWAN routinely produces harmless NaNs in `FAC3WW` and `URSELL` that trip FPE traps before the real failure.
+- **Debugging a SWAN NaN:** Build SWAN with `gfortran` in debug mode and add a per-grid-point NaN check after `WINDP3` in `SWOMPU`. Do **not** rely on `-ffpe-trap=invalid`: SWAN routinely produces harmless NaNs in `FAC3WW` and in the Ursell-number computation that trip FPE traps before the real failure.
 
 ## Checks and validation
 
@@ -148,7 +148,8 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 ## Limitations and open issues
 
 - Unstructured meshes from the request: no nests, no `setup` or `diffraction` ([`meshing.md`](meshing.md)).
-- `numerics.prop` in `swangen` currently only exposes `BSBT` (other schemes use SWAN's default).
+- `numerics.prop` in `swangen` currently only exposes `BSBT` (otherwise SWAN uses its defaults: SORDUP for stationary and S&L for nonstationary runs on structured grids; `PROP` itself only offers `BSBT` and `GSE`).
+- The Courant guard estimates $c_g$ from $T_{p,\max}$ in deep water, while SWAN checks the group speed of the lowest computed frequency ($f_{\text{low}}$, often 0.03 Hz, about twice as fast in deep water). A deep, fine, long-step run can pass our guard and still be refused by SWAN; shorten `time.step` or set `numerics.prop: bsbt` if the `.prt` shows the CFL error.
 - Stationary spin-ups on steep or complex domains can fail to reach 99.5% convergence (blocking child nests); check `accuracy` in `report.txt` and increase `numerics.stat.mxitst` if needed.
 - Uncertainty quantification on SWAN physics settings, bathymetry, or forcing is not implemented.
 - CMIP6 climate wave scenarios are not implemented (weather windows and downtime: [`operations.md`](operations.md)).
@@ -163,6 +164,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Decisions
 
+- **2026-12-12 (Claude):** Checked this page against the SWAN 41.51 user and technical manuals (the same 41.51 text as the official online docs linked from https://delftwaves.github.io/swan-docs/), the 41.51 source (`swanmain.ftn` initial values, `swanpre1.ftn` command parsing) and live SWAN 41.51AB runs. Confirmed: `GEN3` default `WESTH` with $C_{ds} = 5.0 \times 10^{-5}$, $B_r = 1.75 \times 10^{-3}$; `DRAG WU` default; DIA `iquad 2`, $\lambda = 0.25$, $C_{nl4} = 3 \times 10^7$; `BREAKING CONSTANT` $\alpha = 1.0$, $\gamma = 0.73$ (on by default); `FRICTION JONSWAP CONSTANT` 0.038; `TRIAD` default DCTA, `trfac` 4.4 ($p = 4/3$); `STOPC` $npnts = 99.5\%$; string limits. These defaults date from 41.45 (SWAN change log: Westhuysen, Wu drag and DCTA became default then); 41.01 to 41.41 used Komen, the Zijlema (2012) drag fit and LTA. Note the 41.51 technical manual still says the Zijlema fit is used "since version 41.01"; the user manual and the code say `WU`. Corrected the Courant and `NUM STAT` quirks.
 - **2026-12-11 (Claude):** Corrected earlier project overview statements: SWAN 41.51's default `GEN3` is `WESTH` (Van der Westhuysen et al. whitecapping + Yan wind input), not Komen [@komen1984existence]; default triads are `DCTA` [@booij2009distributed], not LTA [@eldeberky1996nonlinear]. `GEN3 KOMEN` and `TRIAD LTA` are only used when written explicitly.
 - **2026-12-10 (Claude):** Added `_inputs_inside()` guard in `pipeline.run_spec()` so `-o DIR --inputs DIR` fails safely instead of deleting inputs.
 - **2026-12-09 (Claude):** Added `nan_output` and `no_waves` FAIL checks, set `nest_boundary` >= 90% median diff to FAIL, and raised `swanagent swn --timeout` default to 6 h.
