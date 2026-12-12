@@ -5,12 +5,18 @@ names, then run the command from [`docs/cheatsheet.md`](../../cheatsheet.md). Th
 methods, defaults, limits and references for code that exists today; the code wins when a page
 disagrees with it (see [How to read and cite](../README.md#how-to-read-and-cite)).
 
+
+Before a run for a real site, ask the user for their project context (purpose, site, project
+stage, structures, standards, data they have) with the
+[template](project-context-template.md); [project-context.md](project-context.md) says, per
+workflow, which inputs make results reliable and what the code falls back to.
+
 ## What is where
 
 | Folder or file | Holds | Read it when |
 |---|---|---|
 | `docs/kb/<workflow>.md` | One page per workflow: scope, inputs and outputs, method, parameter table checked against the code, data sources, SWAN quirks, checks, limitations, decisions, references | Before running or changing that workflow |
-| `docs/kb/guides/` | General guidance not owned by one module: this page, [troubleshooting](troubleshooting.md), [datums and conventions](conventions.md), [weather windows per ocean](weather-windows-global.md) | When starting out, when a run fails, when mixing data sources |
+| `docs/kb/guides/` | General guidance not owned by one module: this page, [troubleshooting](troubleshooting.md), [datums and conventions](conventions.md), [weather windows per ocean](weather-windows-global.md), [project context and input quality](project-context.md) | When starting out, when a run fails, when mixing data sources |
 | `docs/kb/sites/` | Worked examples at real sites (numbers, choices, lessons) | When you want an example of a workflow applied end to end; never as defaults for a new site |
 | `docs/kb/references.bib` | The one bibliography, each entry `verified` or `unverified` | When citing a method |
 | `docs/kb/stale.yaml` | Known-wrong values that tests must not find | When a number looks familiar but suspicious |
