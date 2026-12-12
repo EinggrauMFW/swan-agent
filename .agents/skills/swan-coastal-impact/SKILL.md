@@ -128,6 +128,19 @@ Eq. 7.1-only vertical overtopping.
   `"standards_meta"` (`datum`, `guessed_inputs`, `not_assessed`) from `longshore.json`
   and `overtopping.json`.
 
+## Guesses, defaults and extrapolation
+
+Say it whenever a number rests on something nobody measured. Rule in
+`docs/kb/guides/conventions.md`.
+
+- Read `standards_meta` in every result JSON: `guessed_inputs`, `defaulted_inputs` and
+  `extrapolated`. Carry each item into the reply or report next to the number it affects
+  ("GUESSED", "code default", "extrapolated from 47 years").
+- Never present a code default as the user's input, and never fill a missing input with a guess
+  without saying so. Ask for it first when it drives the answer.
+- Return periods longer than about 3 times the record, and results outside a method's tested
+  range, are extrapolations: name them as such.
+
 ## Tool notes
 
 - **Claude:** look at `stations.png`, `longshore_map.png` and the overtopping figures with

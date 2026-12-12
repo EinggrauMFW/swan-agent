@@ -367,11 +367,15 @@ Just the statistics on your own record (Python):
   (or fill `.agents/skills/swan-site-report/references/report-template.md` per `docs/report_template.md`),
   validate with `python scripts/render_report.py reports/<site>/report.md --check --strict`,
   then render `python scripts/render_report.py reports/<site>/report.md -o reports/<site>/ --strict`.
+  Then check every tagged number against its source files:
+  `python -m swanagent.numcheck reports/<site>/report.md --root . --root <run outputs> -v`,
+  and the references: `python -m swanagent.refcheck lint` (see `docs/kb/guides/references.md`).
 - **Needs:** finished results from any subset of sections 3, 9, 10, 16, and 17 (all 13
   sections remain in place; any unrun workflow is marked `Not assessed`); `pandoc`;
   Chrome, Chromium or Edge for the PDF.
 - **Gives:** a formal 13-section `report.md`, self-contained `report.html` (with TOC), and
-  multi-page `report.pdf`, every number tagged `[Sn]` to Appendix A.
+  multi-page `report.pdf`, every number tagged `[Sn]` to Appendix A; `numcheck` lists any number
+  not found in its cited files and any guessed, defaulted or extrapolated input the text leaves out.
 - **Example:** `docs/examples/pelabuhanratu/report.md` (and `report.pdf`).
 - **Runs:** your computer, seconds.
 

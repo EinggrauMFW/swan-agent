@@ -145,13 +145,14 @@ def offshore(a):
     (out / "report.sh").write_text("# design values at the nearshore points from the storm runs\n"
                                    "pip install -q scipy\n"
                                    f"python scripts/design_waves.py nearshore {out.as_posix()} -o {out.as_posix()}/results\n")
-    from swanagent.standards import standards_meta
+    from swanagent.standards import ev_flags, standards_meta
     meta = {"era5_cell": {"lat": clat, "lon": clon}, "record": [str(t[0]), str(t[-1])],
             "years": EV.record_years(t, hs), "base_threshold": base, "min_gap_h": a.gap,
             "storms": len(pk), "selected": len(sel), "dir_bins": [float(v) for v in bins], "dir_bins_source": bins_src, "window_h": [BEFORE_H, AFTER_H],
             "offshore": {k: res[k].to_dict() for k in ("gev", "gpd")}, "stability": res["stability"],
             "standards_meta": standards_meta(
                 workflow="offshore_extremes",
+                extrapolated=ev_flags({k: res[k] for k in ("gev", "gpd")}, "offshore "),
                 standards=["ISO 19901-1:2015 Cl. 5.5-5.7 & 8", "DNVGL-RP-C205 (2017) Sec. 3.6.2 & 3.7",
                            "BS 6349-1-1:2013 Cl. 10", "USACE EM 1110-2-1100 Part II Ch. II-8"],
                 not_assessed=["environmental_contours", "directional_sector_extremes", "climate_trend"],
@@ -317,7 +318,7 @@ def nearshore(a):
             lines.append(f"- {meta['offshore'][k]['method']}: " + ", ".join(
                 f"{T:g} yr {lv[T]['level']:.2f} m ({lv[T]['lower']:.2f}-{lv[T]['upper']:.2f})" for T in (1, 10, 50, 100)))
     (out / "design_hs.md").write_text("\n".join(lines) + "\n")
-    from swanagent.standards import standards_meta
+    from swanagent.standards import ev_flags, standards_meta
     design_not_assessed = ["environmental_contours", "wave_setup", "ambient_currents"]
     if not has_wl:
         design_not_assessed.append("tide_and_surge")
@@ -330,6 +331,8 @@ def nearshore(a):
                                                  "storm_peaks_swan": sim,
                                                  "standards_meta": standards_meta(
                                                      workflow="nearshore_design_waves",
+                                                     extrapolated=[x for p, r in design.items()
+                                                                   for x in ev_flags(r, f"{p} ")],
                                                      standards=["ISO 19901-1:2015 Cl. 5.7 & 8", "DNVGL-RP-C205 (2017) Sec. 3.4 & 3.7",
                                                                 "BS 6349-1-1:2013 Cl. 10", "SE Dirjen SDA 11/SE/D/2021"],
                                                      datum="as water_levels.json (GTSM MSL 1986-2005 when a GTSM station was used)" if has_wl else "bathymetry MSL",
@@ -433,7 +436,7 @@ def water_levels(a):
     lines += ["", f"{n_req} SWAN requests got water_level: {{series: wl/<storm>.csv}} ("
               + ", ".join(f"{k} {list(srcs.values()).count(k)}" for k in sorted(set(srcs.values()))) + ")."]
     (res_dir / "water_levels.md").write_text("\n".join(lines) + "\n")
-    from swanagent.standards import standards_meta
+    from swanagent.standards import ev_flags, standards_meta
     (res_dir / "water_levels.json").write_text(json.dumps(
         {"station": sl.station, "tide_source": sl.tide_source, "check": chk, "tide_levels": lv, "constituents": amp, "fit_rms": sl.model.rms,
          "msl_year": sl.msl_year, "half_window_h": a.half_window, "spread": spread,
@@ -441,6 +444,7 @@ def water_levels(a):
          "requests": srcs,
          "standards_meta": standards_meta(
              workflow="water_levels",
+             extrapolated=ev_flags({k: swl[k] for k in ("gev", "gpd")}, "still water level ") if swl else [],
              standards=["ISO 19901-1:2015 Cl. 6", "DNVGL-RP-C205 (2017) Sec. 4.2", "BS 6349-1-1:2013 Cl. 8",
                         "USACE EM 1110-2-1100 Part II Ch. II-5", "SE Dirjen SDA 11/SE/D/2021"],
              datum="GTSM MSL 1986-2005" if sl.station else "STOFS MSL",

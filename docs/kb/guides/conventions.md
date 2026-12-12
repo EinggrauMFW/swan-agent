@@ -60,3 +60,29 @@ Check before you mix sources:
   request times in UTC.
 - Hourly ERA5 is the base step for storms and long records; 3-hourly is used for wave-energy
   and coastal-impact sea-state statistics.
+
+## Guesses, defaults and extrapolation
+
+Every result says where it does not rest on measured or user-given data. This is a rule for
+the code, the skills and the reports.
+
+- **Result JSON.** Every workflow JSON carries `standards_meta` built by
+  `swanagent.standards.standards_meta`, with three lists that are always present (an empty
+  list means the workflow checked and found nothing):
+  - `guessed_inputs`: inputs nobody measured (estimated geometry, grain size, example
+    limits), whoever supplied them;
+  - `defaulted_inputs`: inputs the request left out, so the code used its default (for
+    example `foreshore_slope = 0.02 (code default)`, `Tr = 2 x duration`);
+  - `extrapolated`: results outside the range the method was fitted or tested on (return
+    periods beyond about 3 times the record length, weak extreme-value fits, EurOtop
+    factors held at the edge of their tested range). `swanagent.standards.ev_flags` turns
+    the extreme-value notes into these items.
+- **Assistant replies.** A reply that quotes a number built on a guess, a default or an
+  extrapolation says so in the same sentence ("GUESSED", "code default", "extrapolated
+  from 47 years"). Never present a default as if the user had given it.
+- **Reports.** Text that cites a result file carries its items: `python -m swanagent.numcheck`
+  fails a report when a tag's JSON lists guessed, defaulted or extrapolated items and no text
+  citing that tag says GUESSED, default, extrapolated or assumed. The same tool checks that
+  every tagged number is in the cited files within rounding (see `docs/kb/site-report.md`).
+- **References.** A reference is `verified` only with a recorded check (DOI metadata,
+  reference list, title page or full text); see `docs/kb/guides/references.md`.

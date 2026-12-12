@@ -36,7 +36,8 @@ General guidance that is not tied to one workflow module or one site. Installed 
 
 - [Start here](guides/start-here.md): what is where in the knowledge base, which page answers which question, and how skills and installed copies use it.
 - [Troubleshooting](guides/troubleshooting.md): SWAN quirks, data access errors and common failures by symptom, each pointing to the workflow page that records it.
-- [Datums, directions, units and time](guides/conventions.md): vertical datums of each data source, direction conventions, units, constants and time handling.
+- [Datums, directions, units and time](guides/conventions.md): vertical datums of each data source, direction conventions, units, constants time handling, and the rule for disclosing guesses, defaults and extrapolation.
+- [Checking references, DOIs and clauses](guides/references.md): what makes a `references.bib` entry `verified`, the `refcheck` DOI, source and clause checks, and how to check clauses against PDFs Faris supplies.
 - [Weather windows and downtime: what drives them in each ocean](guides/weather-windows-global.md): seasons, swell versus wind sea, limiting factors and tropical cyclone seasons per ocean basin and regime, for the `operations` workflow ([page](operations.md), [spec](../specs/operations.md)).
 
 ## How to read and cite

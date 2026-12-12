@@ -567,6 +567,13 @@ pipeline (about 8 minutes). Last result: 10 PASS, 2 WARN, 0 FAIL; see
 which differ from their 41.41 reference outputs because SWAN 41.51 changed the GEN3 and TRIAD
 defaults; they are within 25% of the buoy measurements.
 
+Two checks guard the written outputs. `python -m swanagent.numcheck REPORT --root DIR` finds
+every number a report tags with `[Sn]` in the files its source register names (within the
+printed rounding), and fails when a result lists guessed, defaulted or extrapolated inputs that
+the report leaves unsaid. `python -m swanagent.refcheck lint` checks that every `verified`
+reference in `docs/kb/references.bib` carries a recorded DOI, source or clause check
+([docs/kb/guides/references.md](docs/kb/guides/references.md)); it runs in `pytest`.
+
 ## Not covered yet
 
 Wave setup on lon/lat grids;
