@@ -91,8 +91,8 @@ Triangle, Easymesh or `fort.14` mesh.
    $1.7 \cdot \tfrac{\sqrt3}{4} h^2$ until no triangle is too large. Markers: open stretches
    1..k counter-clockwise from the south-west corner (names `S`, `E`, `W`, `W2`...), land and
    islands 999 (SWAN `[excmark]` default).
-6. **Quality** (`mesh.quality`): hard rules from the SWAN manual (max angle 143°, 4–10 triangles
-   per interior vertex) [@swanteam2024manual] plus counter-clockwise, unused or duplicate nodes, one connected piece,
+6. **Quality** (`mesh.quality`): hard rules (ours, taken from the SWAN manual, where SWAN itself
+   only warns: max angle 143°, 4–10 triangles per interior vertex) [@swanteam2024manual] plus counter-clockwise, unused or duplicate nodes, one connected piece,
    min angle 20°, and every boundary vertex marked. A constrained Laplacian smoothing pass runs if
    any rule fails; a mesh that still fails is not written.
 7. **Depths at nodes:** bilinear where the element is at most two bathymetry cells, else the
@@ -151,9 +151,12 @@ brings the median size to about 0.97 of the target.
   a `HOTFILE`, and the time loop starts with `INITIAL HOTSTART`. Guarded by
   `tests/test_mesh.py::test_nonstationary_mesh_spins_up_in_separate_run` and the live
   hotstart test.
-- **Bad meshes fail silently or not at all.** A 172° angle gave no SWAN message; 12 triangles
-  round a vertex gave a warning and then SWAN stopped with no output. `mesh.quality` refuses
-  both before the run (`test_quality_catches_bad_meshes`).
+- **Bad meshes fail silently or not at all.** The manual's 143° and 4–10 triangles-per-vertex
+  rules are only warnings in the 41.51 source (`SwanCheckGrid`), and the "fewer than 4" check is
+  commented out outside the ADCIRC build. Here a 172° angle gave no SWAN message; 12 triangles
+  round a vertex gave a warning and then SWAN stopped with no output. Making them hard rules is
+  this project's choice: `mesh.quality` refuses both before the run
+  (`test_quality_catches_bad_meshes`).
 - **Closed sides drain energy in narrow domains.** In a 1.2 km wide flume the mesh gave Hs 11%
   below a regular grid at 3.6 km (lateral numerical diffusion into the absorbing sides); at 4 km
   width the two agree within 0.1% (`test_live_mesh_matches_regular_grid`). Keep domains wide

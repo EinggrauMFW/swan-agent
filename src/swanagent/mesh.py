@@ -469,12 +469,12 @@ def quality(P, T, markers=None) -> dict:
 
     bad = ang.max(axis=1) > SWAN_MAX_ANGLE
     if bad.any():
-        res["hard"].append({"check": f"max angle > {SWAN_MAX_ANGLE:g} deg (SWAN)", "count": int(bad.sum()),
+        res["hard"].append({"check": f"max angle > {SWAN_MAX_ANGLE:g} deg (SWAN manual)", "count": int(bad.sum()),
                             "at": where(bad)})
     lo, hi = SWAN_VALENCE
     badv = interior & ((val < lo) | (val > hi))
     if badv.any():
-        res["hard"].append({"check": f"triangles per interior vertex outside {lo}-{hi} (SWAN)",
+        res["hard"].append({"check": f"triangles per interior vertex outside {lo}-{hi} (SWAN manual)",
                             "count": int(badv.sum()), "at": where(mask_node=badv)})
     if (cross <= 0).any():
         res["hard"].append({"check": "clockwise or zero-area triangles", "count": int((cross <= 0).sum()),
