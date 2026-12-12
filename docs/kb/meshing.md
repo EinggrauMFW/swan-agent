@@ -6,7 +6,7 @@ modules: [src/swanagent/mesh.py, src/swanagent/coast.py]
 scripts: []
 tests: [tests/test_mesh.py]
 related: [swan-runs, forcing, coastal-structures]
-verified: 2026-12-12 f204832
+verified: 2026-12-12 ad46413
 ---
 
 # Unstructured mesh generation (coastline, size function, Triangle, SWAN rules)
@@ -181,10 +181,16 @@ brings the median size to about 0.97 of the target.
   of the analytic Hs for sizes 100–400 m and min angles 20–33°; refraction A11 within 1.0% Hs and
   1.3° for 100–400 m (4.2% at 800 m); graded meshes within 0.4%. Unstructured runs cost about 3.5
   times more per node than regular ones.
-- Pelabuhan Ratu acceptance: see [`sites/pelabuhanratu.md`](sites/pelabuhanratu.md#unstructured-mesh-run).
+- Pelabuhan Ratu acceptance (2026-12-12): over the 6-day March 2024 event the mesh's peak Hs at the
+  three coastal stations is within 1.3% of the harbour nest (RMS 0.03–0.05 m), but the run was not
+  faster than the nests (64 min serial against 61 min): the spec's speed criterion is not met.
+  Details: [`sites/pelabuhanratu.md`](sites/pelabuhanratu.md#unstructured-mesh-run).
 
 ## Limitations and open issues
 
+- Not faster than nesting at equal coastal detail: fewer points, but each costs about 3.5 times
+  as much (Pelabuhan Ratu: 64 min serial against 61 min). The gain is one grid and no nest
+  boundaries, not speed.
 - Every size and cleaning threshold marked `heuristic` above is this project's choice, tuned on
   two sites; check the mesh report and plot.
 - The cleaning thresholds use the global `coast` size, also inside zones with a finer `coast`:

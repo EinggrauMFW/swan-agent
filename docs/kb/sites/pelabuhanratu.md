@@ -79,7 +79,28 @@ Stationary peak test (Hs 4 m, Tp 14 s from 225°, coastal physics, no wind; 2026
 | `CIMAJA` | 2.66 | 2.59 (harbour) | +2.7% |
 | `CISOLOK` | 1.88 | 1.84 (harbour) | +2.2% |
 
-SWAN time 41 s for the mesh against 14 + 33.5 = 47.5 s for the two nests (serial). Lesson: without
+SWAN time 41 s for the mesh against 14 + 33.5 = 47.5 s for the two nests (serial).
+
+Event run 8–14 Mar 2024 (ERA5 wind and TPAR boundary, 20 min steps, same mesh; 2026-12-12), hourly
+Hs against the nested run (bay grid offshore, harbour grid at the coastal stations):
+
+| Point | Peak Hs mesh / nested (m) | Peak diff. | Bias (m) | RMS (m) | Tp bias (s) | Dir bias (deg) |
+|---|---|---|---|---|---|---|
+| `OFFSHORE` (bay) | 4.01 / 4.19 | −4.1% | −0.04 | 0.13 | +0.3 | +1.4 |
+| `BAYCENTRE` (bay) | 3.52 / 3.32 | +6.1% | +0.17 | 0.18 | +0.0 | +2.5 |
+| `UJUNGGENT` (bay) | 3.43 / 3.46 | −1.1% | +0.04 | 0.08 | +0.2 | +2.5 |
+| `PRATU_PORT` (harbour) | 1.83 / 1.82 | +0.4% | +0.02 | 0.03 | +0.1 | +1.6 |
+| `CIMAJA` (harbour) | 1.66 / 1.68 | −1.3% | +0.02 | 0.05 | +0.8 | −1.0 |
+| `CISOLOK` (harbour) | 1.04 / 1.05 | −1.1% | +0.01 | 0.03 | +1.2 | −0.9 |
+
+The three coastal stations, which the harbour nest was built for, agree within 1.3% at the peak.
+The offshore points differ more (−4% and +6%); there the mesh has 165 m elements at the points,
+while the bay grid has 1.1 km cells, so these differences are not mesh errors.
+Run time: 64 min serial (8.9 s per step, measured over the first 97 steps; the serial run was
+stopped there), and 51 min in total on 4 OpenMP threads. The nested run took 61 min serial. So
+the mesh matched the nests at the coast with a third of the points (9,926 against 28,569) but was
+not faster: on a mesh each point costs about 3.5 times as much. Files: project folder
+`swan-site/pelabuhanratu/mesh/`. Lesson: without
 refinement at the output points, `CISOLOK` (12 m deep, 640 m from the coast) sat in 280 m elements
 and read 2.00 m (+8.7%); the bay and harbour grids themselves differ by 15% there, so sheltered
 nearshore points need their own fine elements (`size.points`).
