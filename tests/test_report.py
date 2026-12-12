@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -160,3 +163,28 @@ def test_check_report_separates_whole_and_partial_not_assessed():
     res = render_report.check_report(text)
     assert res["not_assessed"] == ["9. Wave Energy Resource"]
     assert res["partly_assessed"] == ["8. Water Levels", "10. Coastal Impact"]
+
+
+def test_citation_args_only_when_report_cites(tmp_path: Path):
+    bib = ROOT / "docs" / "kb" / "references.bib"
+    assert render_report.citation_args("No citations here.", bib) == []
+    assert render_report.citation_args("Mail me at a@b.org [see a@b.org].", bib) == []
+    assert render_report.citation_args("```\n[@hersbach2020era5]\n```\n", bib) == []
+    assert render_report.citation_args("ERA5 [@hersbach2020era5].", None) == []
+    assert render_report.citation_args("ERA5 [@hersbach2020era5].", tmp_path / "missing.bib") == []
+    new = render_report.citation_args("ERA5 [@hersbach2020era5, sec. 2].", bib, pandoc_version=(3, 1))
+    assert new == ["--citeproc", "--bibliography", str(bib.resolve())]
+    old = render_report.citation_args("ERA5 [@hersbach2020era5].", bib, pandoc_version=(2, 9))
+    assert old[:2] == ["--filter", "pandoc-citeproc"]
+
+
+@pytest.mark.skipif(shutil.which("pandoc") is None, reason="pandoc not installed")
+def test_render_resolves_citations_from_kb_bib(tmp_path: Path):
+    text = "".join(f"## {h}\n\nText for this section.\n\n" for h in render_report.CANONICAL_HEADINGS)
+    text = text.replace("Text for this section.", "ERA5 is the offshore source [@hersbach2020era5].", 1)
+    md = tmp_path / "report.md"
+    md.write_text(text, encoding="utf-8")
+    html = render_report.render(md, tmp_path / "out", pdf=False)[0].read_text(encoding="utf-8")
+    assert "Hersbach" in html and "[@hersbach2020era5]" not in html
+    plain = render_report.render(md, tmp_path / "plain", pdf=False, bibliography=None)[0]
+    assert "@hersbach2020era5" in plain.read_text(encoding="utf-8")

@@ -92,6 +92,8 @@ def _expected_kb_relpaths(skill_name: str, kb_dir: Path) -> list[str]:
     for common in ("README.md", "references.bib"):
         if (kb_dir / common).is_file():
             rels.add(common)
+    for guide in (kb_dir / "guides").glob("*.md"):
+        rels.add(guide.relative_to(kb_dir).as_posix())
     return sorted(rels)
 
 
@@ -109,6 +111,8 @@ def test_install_and_zip(tmp_path: Path, capsys):
         expected_rels = _expected_kb_relpaths(name, KB)
         assert "README.md" in expected_rels
         assert "references.bib" in expected_rels
+        assert "guides/start-here.md" in expected_rels
+        assert "guides/troubleshooting.md" in expected_rels
 
         kb_dir = skill_dir / "kb"
         actual_rels = sorted(

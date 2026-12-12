@@ -67,7 +67,7 @@ def kb_front_matter(md_path: Path) -> dict:
 
 def kb_files_for_skill(skill_name: str, kb_dir: Path | None = None) -> list[Path]:
     """Return docs/kb/ files to bundle into <skill>/kb/: matching workflow pages,
-    site pages linked from them, plus README.md and references.bib."""
+    site pages linked from them, every guide in guides/, plus README.md and references.bib."""
     kb = KB if kb_dir is None else kb_dir
     if not kb.is_dir():
         return []
@@ -95,11 +95,15 @@ def kb_files_for_skill(skill_name: str, kb_dir: Path | None = None) -> list[Path
         p = kb / common
         if p.is_file():
             files[common] = p
+    guides_dir = kb / "guides"
+    if guides_dir.is_dir():
+        for p in sorted(guides_dir.glob("*.md")):
+            files[p.relative_to(kb).as_posix()] = p
     return [files[k] for k in sorted(files)]
 
 
 def kb_page_count(skill_name: str, kb_dir: Path | None = None) -> int:
-    """Count bundled KB workflow and site pages (excluding README.md and references.bib)."""
+    """Count bundled KB workflow, site and guide pages (excluding README.md and references.bib)."""
     return sum(
         1 for p in kb_files_for_skill(skill_name, kb_dir=kb_dir)
         if p.suffix == ".md" and p.name != "README.md"

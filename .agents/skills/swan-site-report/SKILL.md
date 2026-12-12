@@ -15,6 +15,9 @@ and `docs/kb/README.md` (all pages; installed copies: `kb/` next to this file), 
 `docs/report_template.md` for the standards clause matrix. Take methods, defaults, limits
 and references from there. If the code and the page disagree, the code is right and the
 page needs a fix: say so to the user.
+If a run fails or a result looks wrong, read `docs/kb/guides/troubleshooting.md` before
+changing inputs; for datums, directions and time zones see `docs/kb/guides/conventions.md`.
+`docs/kb/guides/start-here.md` maps other questions to the right page.
 
 Turns finished `swan-agent` outputs into a formal, standards-aligned 13-section report
 (Markdown, self-contained HTML, and PDF) on the user's own computer. It writes no new
