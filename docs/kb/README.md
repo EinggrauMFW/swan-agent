@@ -1,5 +1,7 @@
 # swan-agent Knowledge Base (`docs/kb/`)
 
+**New here?** Read [Start here](guides/start-here.md) first: it maps common questions to pages and explains how the skills use this folder. When a run fails, read [Troubleshooting](guides/troubleshooting.md).
+
 Each workflow in `swan-agent` has **one page** here holding what an agent or engineer must know before running or changing it: scope, inputs/outputs, method as coded, parameter table checked against the code, data sources, SWAN quirks, validation, limitations, site lessons, decisions, and references.
 
 ## Workflow pages
@@ -29,13 +31,16 @@ Exempt from single-page ownership: `src/swanagent/cli.py`, package `__init__.py`
 
 ## Guides
 
-General guidance that is not tied to one workflow module or one site:
+General guidance that is not tied to one workflow module or one site. Installed skill copies bundle every page in `guides/`:
 
+- [Start here](guides/start-here.md): what is where in the knowledge base, which page answers which question, and how skills and installed copies use it.
+- [Troubleshooting](guides/troubleshooting.md): SWAN quirks, data access errors and common failures by symptom, each pointing to the workflow page that records it.
+- [Datums, directions, units and time](guides/conventions.md): vertical datums of each data source, direction conventions, units, constants and time handling.
 - [Weather windows and downtime: what drives them in each ocean](guides/weather-windows-global.md): seasons, swell versus wind sea, limiting factors and tropical cyclone seasons per ocean basin and regime, for the planned `operations` workflow ([spec](../specs/operations.md)).
 
 ## How to read and cite
 
 - **Source of truth:** the code wins. If a page disagrees with the code, report it and fix the page (or open an issue if the code disagrees with the literature).
 - **Citations:** pages cite [`references.bib`](references.bib) using pandoc syntax `[@key]` or `[@key, ch. 3]`. Every entry in `references.bib` carries `x-status = {verified}` (checked against a publisher page, library index, SWAN 41.51 manual, or full text) or `x-status = {unverified}` (with `x-note` explaining what is missing). `x-checked` is the date the entry was carried over or last looked at; on an `unverified` entry, `x-checked-against` names where it was looked for, not a confirmation (the `x-note` says what could not be confirmed).
-- **Conventions:** directions are nautical coming-from (clockwise from north, `SET NAUTICAL`), except ambient currents which are oceanographic going-towards. Water levels are positive up from bathymetry datum (MSL for GMRT/GEBCO). $g = 9.81\ \text{m/s}^2$ and $\rho = 1025\ \text{kg/m}^3$ unless stated.
+- **Conventions** (full list in [Datums, directions, units and time](guides/conventions.md)): directions are nautical coming-from (clockwise from north, `SET NAUTICAL`), except ambient currents which are oceanographic going-towards. Water levels are positive up from bathymetry datum (MSL for GMRT/GEBCO). $g = 9.81\ \text{m/s}^2$ and $\rho = 1025\ \text{kg/m}^3$ unless stated.
 - **Consistency checks:** `pytest tests/test_kb.py` verifies page templates, module ownership, skill links, citations, code constants, stale values, sizes, and internal links. New workflows copy [`_template.md`](_template.md).

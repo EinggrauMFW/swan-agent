@@ -15,6 +15,9 @@ description: >-
 (installed copies: `kb/` next to this file). Take methods, defaults, limits and references
 from there. If the code and the page disagree, the code is right and the page needs a fix:
 say so to the user.
+If a run fails or a result looks wrong, read `docs/kb/guides/troubleshooting.md` before
+changing inputs; for datums, directions and time zones see `docs/kb/guides/conventions.md`.
+`docs/kb/guides/start-here.md` maps other questions to the right page.
 
 Offshore wave power statistics from ERA5 and nearshore power maps from SWAN, with
 `swanagent.energy` and `scripts/wave_energy.py`. Everything runs on the user's own computer.

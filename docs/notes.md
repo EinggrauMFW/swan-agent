@@ -64,6 +64,17 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Claude, KB structure fixes)**: added `docs/kb/guides/start-here.md` (what is
+  where, question to page to skill to cheatsheet section, how skills and installed copies use
+  the KB), `docs/kb/guides/troubleshooting.md` (every recorded SWAN quirk and data access error
+  by symptom, each linked to its owning page) and `docs/kb/guides/conventions.md` (datums,
+  directions, units, time). `scripts/install_skills.py` now bundles every `guides/*.md` page
+  into each installed skill's `kb/`; every `SKILL.md` points to troubleshooting, conventions
+  and start-here. `scripts/render_report.py` resolves `[@key]` citations from
+  `docs/kb/references.bib` with pandoc citeproc (`--bibliography`, `--no-citeproc`). New quirks
+  still go on the owning workflow page first, then get a line in troubleshooting. Open:
+  `providers.parse_time` drops a time zone offset without converting it (documented in
+  conventions, not changed).
 - **2026-12-12 (Claude, weather windows for all oceans)**: added
   `docs/kb/guides/weather-windows-global.md`, a site-neutral guide to downtime drivers per
   ocean basin and regime (storm tracks, Southern Ocean, swell coasts, swell pools, trade

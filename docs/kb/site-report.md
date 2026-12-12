@@ -6,7 +6,7 @@ modules: [src/swanagent/standards.py]
 scripts: [scripts/render_report.py]
 tests: [tests/test_report.py]
 related: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact]
-verified: 2026-12-11 14cf811
+verified: 2026-12-12 35d1f87
 ---
 
 # Formal site report
@@ -32,7 +32,7 @@ Questions it does **not** answer:
 - Validate structure offline (no pandoc needed):
   `python scripts/render_report.py REPORT.md --check [--strict]`
 - Render to self-contained HTML and A4 PDF:
-  `python scripts/render_report.py REPORT.md [-o OUTDIR] [--no-pdf] [--no-toc] [--strict] [--fill-missing]`
+  `python scripts/render_report.py REPORT.md [-o OUTDIR] [--no-pdf] [--no-toc] [--strict] [--fill-missing] [--bibliography BIB | --no-citeproc]`
 
 **Outputs:** `<outdir>/<stem>.html` (self-contained HTML5 with embedded figures and A4 print CSS) and `<outdir>/<stem>.pdf` (when Chrome, Chromium, or Edge is found; HTML-only otherwise).
 
@@ -73,7 +73,7 @@ Clause-level verification status (including `[unverified]` markers for paywalled
 
 ### HTML and PDF rendering
 
-`render_report.py` runs `pandoc - -f markdown -t html5 -s` with `cwd=md.parent` so relative figure paths resolve, auto-detecting `--embed-resources` (pandoc $\ge 3$) vs `--self-contained` (pandoc 2.x), adding `--toc --toc-depth=2 --metadata=toc-title:Contents` unless `--no-toc`, and injecting A4 print CSS (`CSS`). For PDF, `find_browser()` checks `REPORT_BROWSER` first, then standard `PATH` names and Windows/macOS install locations for Chrome, Chromium, and Edge, and runs `--headless --disable-gpu --no-sandbox --no-pdf-header-footer --print-to-pdf=...`.
+`render_report.py` runs `pandoc - -f markdown -t html5 -s` with `cwd=md.parent` so relative figure paths resolve, auto-detecting `--embed-resources` (pandoc $\ge 3$) vs `--self-contained` (pandoc 2.x), adding `--toc --toc-depth=2 --metadata=toc-title:Contents` unless `--no-toc`, and injecting A4 print CSS (`CSS`). When the report (outside code blocks) holds a pandoc citation (a bib key after `@` inside square brackets), `citation_args()` adds `--citeproc --bibliography docs/kb/references.bib` (pandoc $\ge 2.11$; older pandoc gets `--filter pandoc-citeproc`), so citations resolve from the KB bibliography and pandoc appends the formatted list at the end of the document; `--bibliography BIB` picks another file and `--no-citeproc` turns it off. Reports without citations get no extra arguments and render as before. For PDF, `find_browser()` checks `REPORT_BROWSER` first, then standard `PATH` names and Windows/macOS install locations for Chrome, Chromium, and Edge, and runs `--headless --disable-gpu --no-sandbox --no-pdf-header-footer --print-to-pdf=...`.
 
 ## Parameters and defaults
 
@@ -96,17 +96,18 @@ None known.
 
 ## Checks and validation
 
-`tests/test_report.py` (7 offline tests, all passing):
+`tests/test_report.py` (10 tests, all passing on 2026-12-12; one needs pandoc and skips without it):
 - `test_canonical_sections_in_sync`: verifies exact 13-heading parity across `scripts/render_report.py`, `docs/report_template.md`, `.agents/skills/swan-site-report/references/report-template.md`, and `docs/examples/pelabuhanratu/report.md`.
 - `test_pelabuhanratu_example_passes_strict_check`: worked example passes `check_report` with zero missing, empty, duplicate, or out-of-order sections.
 - `test_check_report_detects_missing_empty_and_order`, `test_fill_missing_sections_inserts_not_assessed_in_order`, `test_scaffold_report_and_cli_check`, `test_check_report_separates_whole_and_partial_not_assessed`.
 - `test_standards_checklist_portable_and_complete` and `test_standards_meta_helper_and_workflow_emitters`.
+- `test_citation_args_only_when_report_cites` (no citation, code block, e-mail address or missing bib gives no pandoc arguments; old pandoc gets the filter) and `test_render_resolves_citations_from_kb_bib` (pandoc renders a citation of `hersbach2020era5` as Hersbach et al., and leaves it unresolved with `bibliography=None`).
 
 ## Limitations and open issues
 
 - **Stale vs corrected run folders:** when a site has multiple iterations (e.g. a corrected output point or a water-level rerun), pulling from the wrong `design_hs.md` silently reports old numbers; always verify point coordinates and run dates in Section 13 (see [`sites/pelabuhanratu.md#port-point-correction`](sites/pelabuhanratu.md#port-point-correction)).
 - **Edition and paywall status:** DNVGL-RP-C205 is verified only against the August 2017 edition (2019 and 2021 editions unchecked); ISO 19901-1:2015 and BS 6349-1-1:2013 have been superseded (2026 and 2025); paywalled normative text (ISO, IEC) and full Indonesian ministry PDFs remain `[unverified]` — confirm wording before formal regulatory sign-off.
-- **No automated BibTeX citation pass yet:** `render_report.py` does not yet pass `--bibliography docs/kb/references.bib` to pandoc; Section 12 references are written directly in Markdown.
+- **Citations are optional:** `render_report.py` resolves pandoc citations against `docs/kb/references.bib`, but the Pelabuhan Ratu example and the template still write Section 12 references by hand. pandoc places the resolved list at the end of the document (after Section 13) unless the report holds a `::: {#refs}` div, for example inside Section 12.
 - **Unimplemented metocean deliverables:** operational downtime/weather windows, climate-change/SLR projections, directional/joint environmental contours, and cross-shore/armour stability are not computed by `swan-agent` and must be marked `Not assessed` in reports.
 - **Heuristic layout defaults:** TOC depth, A4 margins, max figure height, and default `"unspecified"` datum are project conventions.
 
@@ -119,6 +120,7 @@ None known.
 - 2026-12-09 (Claude): Added `swan-site-report` skill, `scripts/render_report.py` (pandoc + headless browser PDF), and the Pelabuhan Ratu worked example (`docs/examples/pelabuhanratu/`).
 - 2026-12-11 (Antigravity): Standardized the mandatory 13-section structure (`docs/report_template.md`), `"Not assessed"` policy, `standards_meta` helper (`src/swanagent/standards.py`), `--check`/`--strict`/`--fill-missing`/`--scaffold` flags, and `tests/test_report.py`.
 - 2026-12-11 (Claude): Verified DNVGL-RP-C205 (August 2017) and BS 6349-1-1:2013 against full texts supplied by Faris; cited DNV as the 2017 edition (2019/2021 unchecked) and separated whole-section vs partial `Not assessed` in `render_report.py --check`.
+- 2026-12-12 (Claude): `render_report.py` passes `docs/kb/references.bib` to pandoc citeproc when a report holds pandoc citations (KB review structure fix); reports without citations are unchanged.
 
 ## References
 

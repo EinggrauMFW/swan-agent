@@ -14,6 +14,9 @@ description: >-
 and `docs/kb/water-levels.md` (installed copies: `kb/` next to this file). Take methods,
 defaults, limits and references from there. If the code and the page disagree, the code is
 right and the page needs a fix: say so to the user.
+If a run fails or a result looks wrong, read `docs/kb/guides/troubleshooting.md` before
+changing inputs; for datums, directions and time zones see `docs/kb/guides/conventions.md`.
+`docs/kb/guides/start-here.md` maps other questions to the right page.
 
 End-to-end workflow for offshore and nearshore design wave heights (1-, 10-,
 50-, 100-year Hs) using `swanagent.extremes`, `swanagent.transfer`, and

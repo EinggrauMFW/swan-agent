@@ -7,7 +7,9 @@
 Needs pandoc on PATH (https://pandoc.org/installing.html) for HTML/PDF rendering;
 ``--check`` and ``--scaffold`` work without pandoc. The PDF is printed by Chrome,
 Chromium or Microsoft Edge in headless mode; without one you get the self-contained
-HTML only and can print it from any browser.
+HTML only and can print it from any browser. Pandoc citations such as ``[@hersbach2020era5]``
+are resolved against ``docs/kb/references.bib`` (``--bibliography`` to change it,
+``--no-citeproc`` to skip); a report without them renders as before.
 """
 from __future__ import annotations
 
@@ -424,6 +426,37 @@ def _pandoc_embed_flag() -> str:
     return "--self-contained"
 
 
+DEFAULT_BIB = Path(__file__).resolve().parents[1] / "docs" / "kb" / "references.bib"
+_CITE_RE = re.compile(r"\[[^\[\]]*(?<![\w.])@[A-Za-z0-9_]+[^\[\]]*\]")
+
+
+def _pandoc_version() -> tuple[int, int]:
+    try:
+        out = subprocess.check_output(["pandoc", "--version"], text=True, stderr=subprocess.DEVNULL)
+        m = re.search(r"pandoc(?:\.exe)?\s+(\d+)\.(\d+)", out)
+        if m:
+            return int(m.group(1)), int(m.group(2))
+    except Exception:
+        pass
+    return (0, 0)
+
+
+def citation_args(text: str, bib: Path | None, pandoc_version: tuple[int, int] | None = None) -> list[str]:
+    """Pandoc arguments that resolve ``[@key]`` citations against ``bib``.
+
+    Empty when ``bib`` is None or missing, or when the report (outside code blocks) has no
+    pandoc citation, so reports with hand-written references render exactly as before.
+    Pandoc >= 2.11 uses ``--citeproc``; older pandoc needs the ``pandoc-citeproc`` filter.
+    """
+    if bib is None or not Path(bib).is_file():
+        return []
+    if not _CITE_RE.search(re.sub(r"```.*?```", "", text, flags=re.DOTALL)):
+        return []
+    ver = _pandoc_version() if pandoc_version is None else pandoc_version
+    proc = ["--citeproc"] if ver >= (2, 11) else ["--filter", "pandoc-citeproc"]
+    return proc + ["--bibliography", str(Path(bib).resolve())]
+
+
 def render(
     md: Path,
     outdir: Path,
@@ -432,6 +465,7 @@ def render(
     strict: bool = False,
     fill_missing: bool = False,
     toc: bool = True,
+    bibliography: Path | None = DEFAULT_BIB,
 ) -> list[Path]:
     if not shutil.which("pandoc"):
         sys.exit("pandoc not found: install it from https://pandoc.org/installing.html")
@@ -466,6 +500,7 @@ def render(
         ]
         if toc:
             cmd.extend(["--toc", "--toc-depth=2", "--metadata=toc-title:Contents"])
+        cmd.extend(citation_args(render_text, bibliography))
         subprocess.run(cmd, input=render_text.encode("utf-8"), cwd=md.parent, check=True)
 
     made = [html]
@@ -493,6 +528,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--check", action="store_true", help="validate the 13-section structure and exit")
     ap.add_argument("--strict", action="store_true", help="fail if any required section is missing, out of order, or empty")
     ap.add_argument("--fill-missing", action="store_true", help="insert missing required sections as Not assessed before rendering")
+    ap.add_argument("--bibliography", type=Path, default=DEFAULT_BIB, metavar="BIB",
+                    help="BibTeX file for [@key] citations (default: docs/kb/references.bib)")
+    ap.add_argument("--no-citeproc", action="store_true", help="leave [@key] citations unresolved")
     ap.add_argument("--scaffold", type=Path, metavar="OUT_MD", default=None, help="write a blank 13-section report template and exit")
     ap.add_argument("--site", default="<Site name>", help="site label used with --scaffold")
     a = ap.parse_args(argv)
@@ -521,6 +559,7 @@ def main(argv: list[str] | None = None) -> None:
         strict=a.strict,
         fill_missing=a.fill_missing,
         toc=not a.no_toc,
+        bibliography=None if a.no_citeproc else a.bibliography,
     ):
         print(p)
 
