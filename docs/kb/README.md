@@ -27,6 +27,12 @@ Exempt from single-page ownership: `src/swanagent/cli.py`, package `__init__.py`
 | Pelabuhan Ratu | [`sites/pelabuhanratu.md`](sites/pelabuhanratu.md) | West Java, Indonesia | `swan-runs`, `forcing`, `water-levels`, `coastal-structures`, `validation`, `design-waves`, `wave-energy`, `coastal-impact`, `site-report` |
 | Demak | [`sites/demak.md`](sites/demak.md) | Central Java, Indonesia | `swan-runs`, `forcing`, `vegetation-mud-ice` |
 
+## Guides
+
+General guidance that is not tied to one workflow module or one site:
+
+- [Weather windows and downtime: what drives them in each ocean](guides/weather-windows-global.md): seasons, swell versus wind sea, limiting factors and tropical cyclone seasons per ocean basin and regime, for the planned `operations` workflow ([spec](../specs/operations.md)).
+
 ## How to read and cite
 
 - **Source of truth:** the code wins. If a page disagrees with the code, report it and fix the page (or open an issue if the code disagrees with the literature).

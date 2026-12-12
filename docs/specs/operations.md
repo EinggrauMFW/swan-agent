@@ -51,6 +51,10 @@ from site to site is the record and the limits that go into it. The KB page must
 typical regimes below so a user knows what to expect and what to check, and must keep
 site numbers on the site pages (`docs/kb/sites/*.md`) as worked examples only.
 
+The full global version of this guidance, per ocean basin and regime with checked sources,
+is [`../kb/guides/weather-windows-global.md`](../kb/guides/weather-windows-global.md); the
+`operations` KB page links to it. A short summary:
+
 Typical regimes (guidance for the KB page, not code):
 
 - **Open-ocean swell coasts** (for example south-facing coasts on the Indian Ocean, Pacific
