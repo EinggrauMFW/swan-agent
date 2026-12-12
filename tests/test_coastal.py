@@ -3,7 +3,7 @@
 Generator, request-builder, parser and reference-solution tests need no SWAN. Two small
 SWAN runs (a breakwater gap and setup on a beach, about 15 s together) run when a SWAN
 executable is available. The full comparison with reference solutions is
-scripts/validate_coastal.py (docs/coastal.md).
+scripts/validate_coastal.py (docs/kb/coastal-structures.md).
 """
 import math
 import os

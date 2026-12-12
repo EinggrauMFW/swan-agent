@@ -4,18 +4,20 @@ Guide for coding agents (Antigravity, Codex, Claude Code, Cursor and others) wor
 repository. Read these first:
 
 1. [README.md](README.md): what the package does, install, the request format, every command.
-2. [docs/cheatsheet.md](docs/cheatsheet.md): every workflow with an example ask, the command,
+2. [docs/kb/README.md](docs/kb/README.md): per-workflow knowledge base (one page per workflow,
+   single verified bibliography in `docs/kb/references.bib`, site pages under `docs/kb/sites/`).
+3. [docs/cheatsheet.md](docs/cheatsheet.md): every workflow with an example ask, the command,
    inputs, outputs and where it runs.
-3. [docs/notes.md](docs/notes.md): decisions already made, SWAN 41.51 quirks the code works
-   around, data sources and their limits, Pelabuhan Ratu results and caveats, open work.
-4. [.agents/skills/](.agents/skills/): the assistant skills (`swan-wave-model`,
-   `swan-design-waves`, `swan-validate`): how to turn a plain-language ask into a run and
-   report it. Antigravity loads them from here; other assistants get copies with
-   `scripts/install_skills.py` (see the README).
+4. [docs/notes.md](docs/notes.md): project-wide decisions, cross-cutting open work, and the
+   Claude/Antigravity handoff log.
+5. [.agents/skills/](.agents/skills/): the assistant skills (`swan-wave-model`,
+   `swan-design-waves`, `swan-validate`, `swan-wave-energy`, `swan-coastal-impact`,
+   `swan-site-report`): how to turn a plain-language ask into a run and report it. Antigravity
+   loads them from here; other assistants get copies with `scripts/install_skills.py` (see the
+   README).
 
-Topic docs: `docs/benchmarks.md`, `docs/coastal.md`, `docs/validation.md`,
-`docs/design-waves.md`, `docs/site-runs.md`. Methods and references for every workflow:
-`docs/methods.md`.
+Supporting docs: `docs/report_template.md`, `docs/high-resolution-checklist.md`,
+`docs/site-runs.md`, and `docs/methods.md` (stub index redirecting to `docs/kb/`).
 
 ## Working rules
 
@@ -32,13 +34,21 @@ Topic docs: `docs/benchmarks.md`, `docs/coastal.md`, `docs/validation.md`,
 - Never commit SWAN binaries or sources, test-case tarballs, downloaded data, run folders
   (`runs/` is gitignored) or keys (CDS keys live in `~/.cdsapirc` or `CDSAPI_KEY`).
 - Directions are nautical, coming-from. Durations without a unit are minutes.
-- When you add a workflow, update `docs/cheatsheet.md`, the README, `docs/notes.md` and the
-  skill in `.agents/skills/` that covers it.
+- **Knowledge base update rule:** Every PR that changes a method, default, coefficient,
+  data source, SWAN workaround or output of a workflow updates that workflow's page in
+  `docs/kb/` in the same PR, and bumps its `verified` line (checked in CI by
+  `scripts/check_kb_touch.py`; add `KB-skip: <reason>` to the PR body for refactors, typos,
+  or test-only changes). New workflow: copy `docs/kb/_template.md`, add it to
+  `docs/kb/README.md`, own its modules in front matter, and update `docs/cheatsheet.md`,
+  `README.md`, and the skill in `.agents/skills/` that covers it. New citation: add it to
+  `docs/kb/references.bib` with its `x-status` (`verified` or `unverified`).
 - Skills: `.agents/skills/<name>/SKILL.md` is the only copy. Do not add a second one (a
-  `skill/` or `.claude/skills/` folder): install copies with `scripts/install_skills.py`.
+  `skill/` or `.claude/skills/` folder): install copies with `scripts/install_skills.py`
+  (which also bundles each skill's `docs/kb/` pages into `<dest>/<skill>/kb/`).
   Keep them tool-neutral (tool-specific tips go in a short "Tool notes" list), cite repo
-  files as plain paths such as `docs/notes.md` (relative links outside the skill folder break
-  once copied), and keep each `SKILL.md` under 500 lines. `tests/test_skills.py` checks this.
+  files as plain paths such as `docs/kb/swan-runs.md` (relative links outside the skill folder
+  break once copied), and keep each `SKILL.md` under 500 lines. `tests/test_skills.py` and
+  `tests/test_kb.py` check this.
 - **Cross-agent handoff (Claude + Antigravity):** whenever you improve skills, scripts, or
   workflows, record a brief dated note in `docs/notes.md` under *Skill & agent handoff log*
   so the other agent picks it up on its next session. `CLAUDE.md` imports this file for

@@ -19,7 +19,7 @@ Concise operational reference distilled from the SWAN 41.51 User Manual (`swanus
   - Align `INPGRID` and `CGRID` (or make `INPGRID` finer than `CGRID`) over shallow ridges, shoals, and bars so bilinear interpolation does not clip or smear crest depths.
 - **Diffraction & 2D wave-setup caveats (§2.3, §4.5.4)**:
   - `DIFFRACTION` uses a **phase-decoupled** approximation: suitable for headlands, shoals, and isolated breakwaters at `L/10`–`L/5` resolution, but **not suitable** for complex harbours, resonant basins, or in front of reflecting obstacles.
-  - 2D `SETUP` is for **open coasts only** (not enclosed harbours/inlets) and needs **Cartesian** grids (on spherical grids it is computed wrongly, so the request builder refuses it). The manual says it is not supported in parallel runs (MPI or OpenMP); the 41.51 source only refuses it under MPI and this project found an OpenMP build gives the same setup as a serial one (`docs/coastal.md`).
+  - 2D `SETUP` is for **open coasts only** (not enclosed harbours/inlets) and needs **Cartesian** grids (on spherical grids it is computed wrongly, so the request builder refuses it). The manual says it is not supported in parallel runs (MPI or OpenMP); the 41.51 source only refuses it under MPI and this project found an OpenMP build gives the same setup as a serial one (`docs/kb/coastal-structures.md`).
 - **Out-of-grid & out-of-window fallbacks (§2.6.3, §4.4)**:
   - Outside an `INPGRID` footprint: `BOTTOM`, `WLEVEL`, and `FRICTION` extrapolate the nearest edge value; `WIND` and `CURRENT` default to **0**.
   - Outside a `NONSTAT` input time window: before `t_start` forcing is **0**; after `t_end` the last record is **held constant** (with a `.prt` warning).

@@ -10,6 +10,12 @@ description: >-
 
 # SWAN Site Report
 
+**Knowledge base.** Before running or changing this workflow, read `docs/kb/site-report.md`
+and `docs/kb/README.md` (all pages; installed copies: `kb/` next to this file), and keep
+`docs/report_template.md` for the standards clause matrix. Take methods, defaults, limits
+and references from there. If the code and the page disagree, the code is right and the
+page needs a fix: say so to the user.
+
 Turns finished `swan-agent` outputs into a formal, standards-aligned 13-section report
 (Markdown, self-contained HTML, and PDF) on the user's own computer. It writes no new
 model results: if a workflow has not been run, either run it first (skills `swan-wave-model`,
@@ -19,8 +25,9 @@ the section in place and mark it `Not assessed`.
 - **Fill-in-the-blanks skeleton:** [report-template.md](./references/report-template.md)
 - **Standards & `standards_meta` checklist:** [standards-checklist.md](./references/standards-checklist.md)
 - **Standards specification & output mapping (in repo):** `docs/report_template.md`
-- **Methods and references (in repo):** `docs/methods.md` (equations, coefficients, checked
-  references with DOIs, open heuristics to list under Limitations)
+- **Methods and references (in repo):** `docs/kb/README.md` and `docs/kb/references.bib`
+  (equations, defaults, checked references with DOIs, limitations; `docs/methods.md` is a
+  legacy anchor stub)
 - **Worked example (in repo):** `docs/examples/pelabuhanratu/report.md` and `docs/examples/pelabuhanratu/report.pdf`
 - **Renderer & validator:** `python scripts/render_report.py REPORT.md -o OUTDIR`
   (supports `--check`, `--strict`, `--fill-missing`, `--scaffold`, `--no-toc`, `--no-pdf`;
@@ -58,9 +65,9 @@ Every report MUST contain all 13 level-2 headings in this exact order:
 - See `docs/report_template.md` for clause citations from IEC TS 62600-101, ISO 19901-1,
   DNV-RP-C205, BS 6349-1-1, USACE EM 1110-2-1100, EurOtop (2018), and Indonesian PUPR/SNI
   coastal guidelines.
-- Cite methods and literature from `docs/methods.md`, not from older topic docs. Several
-  standards cited there have newer editions (ISO 19901-1:2026, BS 6349-1-1:2025): say which
-  edition the report follows.
+- Cite methods and literature from `docs/kb/` and `docs/kb/references.bib`, not from older
+  topic docs. Several standards cited there have newer editions (ISO 19901-1:2026,
+  BS 6349-1-1:2025): say which edition the report follows.
 
 ## 2. Collect the Sources
 
@@ -72,7 +79,7 @@ List the result files before writing a word. Typical inputs per section:
 | 5 (Calibration & Validation) | `validation/altimetry.md`, `stats.json`, `altimetry_scatter.png` |
 | 7 (Offshore & Nearshore Extremes) | `offshore/offshore.txt`, `offshore.json`; `results/design_hs.md`, `design.json` (`storm_peaks_swan`, `points`), `return_levels_<point>.png` |
 | 8 (Water Levels) | `water_levels.md`, `water_levels.json`, `still_water_level_return_levels.png`, `water_level_response.png` |
-| 6 / 10 (Harbour Structures) | coastal run point table, `obstacles_zoom.png`, `docs/coastal.md` |
+| 6 / 10 (Harbour Structures) | coastal run point table, `obstacles_zoom.png`, `docs/kb/coastal-structures.md` |
 | 9 (Wave Energy Resource) | `energy/offshore/energy.txt`, `energy.md`, `energy.json`, `occurrence_hs_te.png`, `monthly_power.png`; `energy/results/energy_points.md`, `energy_maps.json`, `power_map_seasons_*.png` |
 | 10 (Coastal Impact) | `coast/stations.json`, `stations.png`; `coast/longshore/longshore.md`, `longshore.json`, `longshore_map.png`, `longshore_profile.png`; `coast/overtopping/overtopping.md`, `overtopping.json`, `overtopping_<structure>.png`, `runup_<beach>.png` |
 
@@ -99,7 +106,8 @@ When filling it in:
 - State vertical datum, coordinate system, point roles, and any old-vs-new marker differences
   in figure captions.
 - Copy all `GUESSED` lists from `longshore.md` and `overtopping.md`, and include every
-  site-specific caveat listed in `docs/notes.md`.
+  site-specific caveat listed in `docs/kb/sites/` (and `docs/notes.md` for cross-cutting
+  notes).
 - Record the exact commands run (from `docs/cheatsheet.md`) and `git rev-parse --short HEAD`
   in Section 13 (Appendix C).
 

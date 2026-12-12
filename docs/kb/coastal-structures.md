@@ -1,0 +1,174 @@
+---
+workflow: coastal-structures
+title: Coastal structures, diffraction, wave setup and harbour bathymetry edits
+skills: [swan-wave-model, swan-validate]
+modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py]
+scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py]
+tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py]
+related: [swan-runs, forcing, validation, coastal-impact]
+verified: 2026-12-11 d5311d4
+---
+
+# Coastal structures, diffraction, wave setup and harbour bathymetry edits
+
+Models sub-grid breakwaters and piers (`OBSTACLE`), phase-decoupled diffraction (`DIFFRACTION`), radiation-stress wave setup (`SETUP`), and local harbour-scale bathymetry edits (`bathyedit.py`) inside SWAN 41.51 runs, and verifies them against analytic/reference solutions and A/B comparisons. Do not use a phase-averaged SWAN model for harbour resonance (seiching), wave agitation inside narrow harbour mouths (< 1–2 wavelengths) requiring phase-resolving Boussinesq/mild-slope models, or structural stability/overtopping calculations (use [`coastal-impact`](coastal-impact.md) for EurOtop run-up and overtopping).
+
+## Scope
+
+Answers:
+
+- How much do breakwaters shelter a harbour basin or entrance (`obstacles:`, `scripts/compare_obstacles.py`)?
+- How do waves diffract around a breakwater tip or through a gap (`diffraction: true`)?
+- How much wave setup and setdown develops across an open-coast surf zone (`setup: true`, Cartesian grids only)?
+- How do I refine a coarse global bathymetry (GMRT/GEBCO) with an OpenStreetMap coastline, dredged basins, entrance channels, or spike removal for a harbour nest (`bathymetry.resample` and `bathymetry.edits`)?
+- Do SWAN's obstacle transmission/reflection, diffraction, and setup match reference solutions (`scripts/validate_coastal.py`)?
+
+Does not answer:
+
+- Mean overtopping discharge, crest sensitivity, or beach run-up — use [`coastal-impact`](coastal-impact.md).
+- General SWAN grid setup, nesting, and non-coastal physics — use [`swan-runs`](swan-runs.md).
+- Fetching Overture/OSM breakwaters or global bathymetry — use [`forcing`](forcing.md).
+- Satellite altimetry and SWAN test-bench validation — use [`validation`](validation.md).
+
+## Inputs and outputs
+
+Request keys (full schema in [request-schema.md](../../.agents/skills/swan-wave-model/references/request-schema.md); CLI examples in [cheatsheet.md](../cheatsheet.md)):
+
+- `obstacles`: list of dicts on the top-level request and/or per nest (`_obstacle` and `_coastal` in `src/swanagent/request.py`). Allowed keys: `name`, `line` (at least two `[x, y]` or `[lon, lat]` corners), `transmission` (scalar `0..1`, `"goda"`, `"dangremond"`, or 1D/2D spectral table/list/CSV), `crest` (m above datum), `slope` (deg, for d'Angremond), `width` (m crest width, for d'Angremond), `alpha`, `beta` (Goda coefficients), `reflection` (`0..1`), `diffuse` (`bool` or `RDIFF` factor), `estimated`, `note`.
+- `diffraction`: `true` (auto-smoothed `DIFFRAC 1 0.2 smnum 1`) or a dict `{idiffr, smpar, smnum, cgmod}` (per-grid or inherited by nests).
+- `setup`: `true` or `{supcor: float}` (Cartesian grids only; automatically adds `SETUP` to output tables).
+- `bathymetry.resample` (step in degrees) and `bathymetry.edits`: ordered list of `{land, min_depth, slope}` or `{polygon, depth, mode: set|min|fill}` dicts (`src/swanagent/bathyedit.py`).
+
+Scripts and outputs:
+
+- `python scripts/validate_coastal.py -o runs/coastal [--fig PATH]`: runs four synthetic SWAN cases (`transmission`, `reflection`, `diffraction` with/without `DIFFRACTION`, `setup`) and writes `results.json` (metrics and `verdict: PASS|FAIL`) and `coastal_validation.png`.
+- `python scripts/compare_obstacles.py NO_OBST_GRID OBST_GRID -o OUTDIR`: compares paired runs without and with obstacles and writes `obstacles_points.md`, `obstacles_summary.json`, and `obstacles_compare.png` (three-panel map of $H_s$ without, $H_s$ with, and ratio with/without).
+- `swanagent plot` also renders `obstacles_transmission.png` for `TRANS1D`/`TRANS2D` obstacles.
+
+## Method
+
+### Obstacles (sub-grid breakwaters)
+
+Breakwaters are written as SWAN `OBSTACLE` polylines (`Generator.obstacle` in `src/swangen/generator.py`) [@swanteam2024manual]. Four transmission modes are supported:
+
+1. **Constant (`TRANSM Kt`)**: scalar $K_t \in [0, 1]$ (default `0.0` when neither `transmission` nor `crest` is given).
+2. **Goda (`DAM GODA hgt [alpha beta]`)** (default when `crest` is given): height-dependent transmission over a dam or breakwater crest [@goda1967laboratory; @seelig1980laboratory; @swanteam2024manual, eq. 2.131]:
+   $$K_t = 0.5\left[1 - \sin\left(\frac{\pi}{2\alpha}\left(\frac{F}{H_i} + \beta\right)\right)\right], \qquad -\beta - \alpha \le \frac{F}{H_i} \le \alpha - \beta$$
+   with $K_t = 1$ below the lower bound and $K_t = 0$ above the upper bound, where $F$ is the freeboard (crest minus water level) and $H_i$ is incident $H_s$. Default $\alpha = 2.6$, $\beta = 0.15$ (1:1.5 slope). Valid for slopes gentler than about 1:0.7 [@swanteam2024manual].
+3. **d'Angremond (`DAM DANGREMOND hgt slope Bk`)** [@dangremond1996wave; @swanteam2024manual, eq. 2.132–2.133]:
+   $$K_t = -0.4\frac{F}{H_i} + 0.64\left(\frac{B}{H_i}\right)^{-0.31}\left(1 - e^{-0.5\xi_p}\right)$$
+   clamped to $[0.075, 0.9]$, with crest width $B$ (`width` / `bk`) and $\xi_p = \tan\alpha / \sqrt{H_i / L_{0p}}$; SWAN switches to the wide-crest form when $B > 10 H_i$.
+4. **Frequency- and direction-dependent (`TRANS1D` / `TRANS2D`)** [@swanteam2024manual]: `resolve_obstacle_transmission` in `src/swangen/generator.py` interpolates user frequency/period tables or CSV files onto SWAN's spectral grid (`spectral_grid_bins`), yielding `msc + 1` frequency coefficients for `TRANS1D`, or `mdc` (`CIRCLE`) / `mdc + 1` (`SECTOR`) direction rows × `msc + 1` frequencies for `TRANS2D`. Direction rows match SWAN's internal spectral bin order: `cdir[j] = alpc + (j + 0.5) * 360 / mdc`, mapped to nautical coming-from via $(180 + \text{nor} - \text{cdir}) \bmod 360$.
+
+Reflection writes `REFL coef [RDIFF fac]` (specular by default; diffuse when `diffuse` is set). Energy conservation is enforced per bin: $K_r^2 + \max(K_t)^2 \le 1$, and `REFL` requires a `CIRCLE` spectrum. For rubble mounds under swell, reflection is typically $0.38$–$0.53$ [@zanuttigh2008reflection].
+
+### Diffraction
+
+`diffraction: true` enables SWAN's phase-decoupled refraction–diffraction approximation [@holthuijsen2003phase; @swanteam2024manual]. `_coastal` in `src/swanagent/request.py` writes `DIFFRAC 1 0.2 smnum 1` with:
+
+- smoothing parameter $a = 0.2$ (`smpar`);
+- number of smoothing passes $n = \mathrm{clamp}\!\left(\mathrm{round}\!\left(L^2 / (12\,\Delta x^2)\right),\, 1,\, 20\right)$ (`smnum`), where $L$ is the wavelength at $T_{p,\max}$ and the median wet depth (`_typical_depth`, fallback 10 m), giving a filter width $\varepsilon_x = \tfrac{1}{2}\sqrt{3n}\,\Delta x \approx L/4$;
+- in stationary runs without explicit `numerics.stat`, under-relaxation `NUM STOPC STAT 50 0.01`.
+
+**Departure from the SWAN manual:** the manual suggests under-relaxation first and smoothing as an alternative. `swanagent` always enables smoothing because testing showed under-relaxation alone failed to converge and grew edge spikes (see SWAN quirks). The builder warns when $\Delta x > L/5$ (SWAN recommends $L/10$ to $L/5$ near tips).
+
+### Wave setup
+
+`setup: true` writes `SETUP [supcor]`, adding wave-induced setup from radiation-stress divergence [@longuethiggins1964radiation; @swanteam2024manual] to the water depth during computation (zero at the deepest grid point unless `supcor` is given). Refused on `spherical` grids; intended for open coasts only, not closed basins.
+
+### Harbour bathymetry edits
+
+`src/swanagent/bathyedit.py` refines a coarse elevation grid (positive up) for harbour nests via bilinear resampling (`resample`) and sequential edits (`apply`):
+
+- `land`: cells inside land polygons (GeoJSON or corner lists; `osm_land` converts OSM `natural=coastline` ways keeping land on the left) are raised to at least `LAND_ELEV` (+3.0 m). Wet cells outside the polygons that the source grid marks dry or shallower than `min_depth` (0.5 m) are assigned a chamfer-distance ramp $d = d_{\min} + s \cdot r$ (default $s = 0.02$).
+- `polygon` with `mode: set` (default) sets depth to $D$; `mode: min` deepens cells to at least $D$ (dredged channel); `mode: fill` replaces cells inside the polygon by inverse-distance-weighted ($1/(r^2 + 10^{-6})$) interpolation from wet cells within $2.5\,\max(\Delta x, \Delta y)$ outside it.
+
+All edits are engineering adjustments with no literature formula; every edit is logged in the run notes.
+
+### Reference solutions (`src/swancheck/coastal.py`)
+
+- `transmitted_hs` / `reflected_hs`: $H_{s,t} = K_t H_{s,i}$ and $H_{s,r} = \sqrt{1 + K_r^2}\,H_{s,i}$.
+- `transmitted_hs_1d` / `transmitted_hs_2d`: $H_s = 4\sqrt{\int K_t^2 E\,df}$ (and over direction for 2D).
+- `fresnel_kd`: Fresnel half-plane amplitude averaged in energy over a JONSWAP spectrum ($\gamma = 3.3$) [@hasselmann1973jonswap] and Gaussian directional spread (Goda's random-wave diffraction [@goda2010random]).
+- `bj_setup_1d`: 1D cross-shore Battjes–Janssen energy balance ($\alpha = 1.0$, $\gamma = 0.73$, $T_{m01} \approx T_p/1.2$) [@battjes1978energy] coupled with $dS_{xx}/dx = -\rho g (h + \eta)\,d\eta/dx$ [@longuethiggins1964radiation].
+
+## Parameters and defaults
+
+| Parameter | Value | Code | Source | Status |
+|---|---|---|---|---|
+| Gravity $g$ | 9.81 | `swancheck.coastal.G` | standard | published |
+| Land edit elevation (m) | 3.0 | `swanagent.bathyedit.LAND_ELEV` | this project | heuristic |
+| Land edit minimum wet depth $d_{\min}$ (m) | 0.5 | - | this project | heuristic |
+| Land edit nearshore ramp slope $s$ | 0.02 | - | this project | heuristic |
+| Fill-mode neighbour ring (cells) | 2.5 | - | this project | heuristic |
+| Default obstacle transmission $K_t$ | 0.0 | - | this project | heuristic |
+| Goda transmission default $\alpha, \beta$ | 2.6, 0.15 | - | `seelig1980laboratory` | published |
+| Obstacle grid-line nudge threshold (cells) | 0.05 | - | this project | heuristic |
+| Obstacle grid-line nudge offset (cells) | 0.25 | - | this project | heuristic |
+| Diffraction smoothing `smpar` | 0.2 | - | `swanteam2024manual` | swan-default |
+| Diffraction smoothing passes `smnum` | `clamp(round(L^2/(12 dx^2)), 1, 20)` | - | `swanteam2024manual` | heuristic |
+| Diffraction stationary under-relaxation `mxitst`, `alfa` | 50, 0.01 | - | `swanteam2024manual` | swan-default |
+| Typical depth fallback for diffraction $L$ (m) | 10.0 | - | this project | guess |
+| Rubble-mound reflection guidance $K_r$ | 0.38–0.53 | - | `zanuttigh2008reflection` | published |
+
+## Data sources and access
+
+- **Breakwaters and piers:** Overture Maps (`base/infrastructure`, class `breakwater`/`pier`, derived from OSM) on S3 `overturemaps-us-west-2` (anonymous via `pyarrow`, ~2 s for a coastal bbox); see [`forcing`](forcing.md#data-sources-and-access).
+- **Coastline / land polygons:** OpenStreetMap editing API (`https://api.openstreetmap.org/api/0.6/map?bbox=...`, anonymous, small boxes only, `python -m swanagent.fetch osm-land` -> `bathyedit.osm_land`, ODbL).
+
+## SWAN quirks and workarounds
+
+- **Obstacle on a grid line gets double transmission:** SWAN 41.51 tests every link between neighbouring grid points; a breakwater sitting on a grid row with $K_t = 0.2$ transmitted $0.04$ of $H_s$. `_off_grid_lines` in `src/swanagent/request.py` nudges corners within 0.05 cells of a regular grid line by +0.25 cells and logs a note. Guarded by `tests/test_coastal.py::test_request_obstacles_and_diffraction` and `tests/test_obstacles_trans.py::test_request_trans1d_2d_nudging_and_modes`.
+- **Diffraction without smoothing diverges:** with `NUM STOPC STAT 50 0.01` alone, the breakwater-tip case reached only 55–72% wet convergence after 50 iterations and grew 20–260 m edge spikes. Adding `DIFFRAC 1 0.2 smnum 1` converged in 8 iterations and matched Fresnel. Guarded by `tests/test_coastal.py::test_request_obstacles_and_diffraction` and `scripts/validate_coastal.py`.
+- **`NUM STAT` requires `STOPC`:** SWAN 41.51 rejects `NUM STAT 50 0.01` ("Illegal keyword: STAT"); `swangen` writes `NUM STOPC STAT 50 0.01`. Guarded by `tests/test_coastal.py::test_generator_stat_needs_stopc`.
+- **`OBSTACLE` option order:** SWAN 41.51AB requires `TRANS1D|TRANS2D` -> `REFL` -> `FREEBOARD` -> `LINE` (putting `REFL` before `TRANS1D` fails). `Generator.obstacle` enforces this order and wraps lines at 160 chars (`&`). Guarded by `tests/test_obstacles_trans.py::test_swangen_trans1d_direct_wrapping_and_order`.
+- **`FREEBOARD` with `TRANS1D`/`TRANS2D`:** SWAN warns because freeboard modifiers only apply to constant transmission; `swangen` emits a generator warning. Guarded by `tests/test_obstacles_trans.py::test_swangen_obstacle_validation_and_freeboard_warning`.
+- **`SETUP` on spherical grids and MPI:** SWAN 41.51 does not compute setup correctly on lon/lat grids (warns and runs), so `request.py` refuses `setup` with `coordinates: spherical` (`tests/test_coastal.py::test_setup_request`). Contrary to the manual's parallel caveat, SWAN 41.51 source only refuses `SETUP` under MPI; OpenMP gave identical setup to serial on the 1:50 beach test.
+- **Obstacles past grid edge or shorter than one cell:** SWAN ignores reflection at the grid edge and may miss obstacles shorter than one cell; `_coastal` logs warnings for both.
+
+## Checks and validation
+
+Unit and live-SWAN tests: `tests/test_coastal.py`, `tests/test_obstacles_trans.py` (11 unit + live SWAN 41.51 `TRANS1D` low-pass and `TRANS2D` directional-filter tests matching `transmitted_hs_1d`/`transmitted_hs_2d` and showing behind-breakwater `TM01` increase), and `tests/test_bathyedit.py`.
+
+Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`, ~1.5 min serial SWAN; last run 2026-12-08, SWAN 41.51AB, gfortran 13):
+
+| Case | Reference | SWAN result | Tolerance | Verdict |
+|---|---|---|---|---|
+| `transmission` ($K_t = 0.5$, 15 m) | 0.500 | 0.497 | 5% | PASS |
+| `reflection` ($K_r = 0.5$, $K_t = 0$) | 1.118 | 1.118 | 5% | PASS |
+| `diffraction` (tip, $T_p = 8$ s, spread 10°, 10 m cells) | Fresnel + JONSWAP | RMSE 0.026, 0.014, 0.011 at $3L, 6L, 9L$ (no `DIFFRAC`: 0.068, 0.062, 0.053) | 0.10 | PASS |
+| `setup` (1:50 beach, $H_s = 1.5$ m, $T_p = 8$ s) | 1D Battjes–Janssen + momentum | $H_s$ within 3.3%; setup at $h = 0.5$ m: 0.111 vs 0.110 m; setdown -0.010 vs -0.014 m | 10% $H_s$, 20% setup | PASS |
+
+## Limitations and open issues
+
+- **Phase-averaged diffraction limits:** SWAN's phase-decoupled diffraction does not resolve harbour resonance, standing-wave patterns in front of reflectors, or diffraction through very narrow mouths (~30 m); treat inner-basin $H_s$ as indicative [@holthuijsen2003phase].
+- **Quarter-cell nudging skipped on curvilinear grids:** `_off_grid_lines` returns the line unchanged when `g.is_curvilinear` is true; check obstacle placement manually on curvilinear grids.
+- **Setup unavailable on spherical grids and MPI builds:** open-coast Cartesian runs only.
+- **Engineering heuristics in `bathyedit.py`:** `LAND_ELEV = 3.0` m, `min_depth = 0.5` m, `slope = 0.02`, and the 2.5-cell `fill` ring are arbitrary heuristics, not surveyed bathymetry.
+- **Guessed inputs in typical runs:** breakwater crest elevations, reflection coefficients, and un-surveyed basin depths (e.g. silted harbours) are often guesses; `_typical_depth` falls back to 10.0 m if bathymetry sampling fails.
+
+## Lessons from sites
+
+- **Verify which harbour you are modelling and check basin siltation:** coarse global imagery and bathymetry can confuse neighbouring industrial and fishing harbours, and registry design depths can differ sharply from silted depths; see [sites/pelabuhanratu.md](sites/pelabuhanratu.md#harbour-and-breakwaters).
+- **Run crest-height sensitivity when as-built crest elevation is unknown:** behind a low-crested breakwater, basin $H_s$ scales directly with the assumed crest height; see [sites/pelabuhanratu.md](sites/pelabuhanratu.md#harbour-and-breakwaters).
+- **Directional spreading already fills part of the shadow:** even without `DIFFRACTION`, spreading carries energy behind a breakwater tip, but `DIFFRACTION` with smoothing is needed to avoid ragged shadow edges.
+
+## Decisions
+
+- `2026-12-08 (Claude)`: always enable smoothing (`DIFFRAC 1 0.2 smnum 1`) when `diffraction: true` rather than relying on under-relaxation alone, because the breakwater-tip test diverged without smoothing.
+- `2026-12-08 (Claude)`: automatically nudge obstacle corners lying within 0.05 cells of a regular grid line by 0.25 cells to prevent SWAN 41.51 double transmission.
+- `2026-12-09 (Antigravity)`: support `TRANS1D` and `TRANS2D` spectral obstacle transmission with strict SWAN 41.51AB option ordering (`TRANS1D|TRANS2D` -> `REFL` -> `FREEBOARD` -> `LINE`) and 160-character `&` line wrapping.
+- `2026-12-09 (Claude)`: keep the PLTU coal power plant harbour as its own example (`examples/pelabuhanratu_pltu.yaml`) after separating it from the PPN fishing port.
+
+## References
+
+- [@battjes1978energy]
+- [@dangremond1996wave]
+- [@goda1967laboratory]
+- [@goda2010random]
+- [@hasselmann1973jonswap]
+- [@holthuijsen2003phase]
+- [@longuethiggins1964radiation]
+- [@seelig1980laboratory]
+- [@swanteam2024manual]
+- [@zanuttigh2008reflection]
