@@ -64,6 +64,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Claude, report wording after PR 52)**: `docs/examples/pelabuhanratu/report.md`
+  now states only the method used (no PR numbers, `--legacy`, `ru2 = None` or "replacing the
+  earlier cap" notes), and Table 3.1 lists the run-up beach slopes (1:17 Town, 1:10 Cimaja)
+  next to the 1:20 longshore slope. Numbers unchanged; PDF re-rendered. Keep report prose
+  free of code history; that belongs in this log.
 - **2026-12-12 (Claude, review fixes on PR 48)**: merged main; moved the overtopping docs from
   the deleted `docs/coastal-impact.md` and old `docs/methods.md` §8.4 into
   `docs/kb/coastal-impact.md`; `_toe_hm0` now applies Goda's surf-zone limit even without a

@@ -104,7 +104,7 @@ estimates (`GUESSED`) [S8, S10, S14, S15].
 | Storm surge & MSL | Copernicus CDS GTSM reanalysis | Station 13029, daily max 1979–2024 | MSL 1986–2005 | GTSM tide is ~17% larger and ~40 min later than STOFS; daily peaks agree within 6 cm RMS | [S6, S7, S9] |
 | Satellite waves | IMOS Wave-Wind-Altimetry DM00 | Multi-mission along-track, Jan–Mar 2024 | Calibrated Ku-band Hs | QC flag 1 only; points < 15 km from coast and first 12 h spin-up excluded | [S2] |
 | In-situ wave / tide / current | `Not assessed` | None | — | No site buoy, tide gauge, or ADCP record available | [S10] |
-| Sediment & structure geometry | User / literature estimates | Point values | MSL 1986–2005 (overtopping) | **GUESSED:** D50 (0.3 mm), beach slopes (1:20, 1:10), berms (+2, +2.5, +3 m), BW crest (+3.0 m), toe (-5 m), slope (1:1.5), width (3 m), foreshore slope (0.02), A-Jack gf (0.45) | [S8, S14, S15] |
+| Sediment & structure geometry | User / literature estimates | Point values | MSL 1986–2005 (overtopping) | **GUESSED:** D50 (0.3 mm), beach slopes (longshore 1:20; run-up 1:17 Town, 1:10 Cimaja), berms (+2, +2.5, +3 m), BW crest (+3.0 m), toe (-5 m), slope (1:1.5), width (3 m), foreshore slope (0.02), A-Jack gf (0.45) | [S8, S14, S15] |
 
 *Table 3.1. Data inventory and quality-assurance summary.*
 
@@ -323,25 +323,21 @@ armouring limit sand supply [S14].
 The PPN west breakwater faces 287 deg against 100-year waves arriving from 239 deg (48 deg
 obliquity) [S15]. Breakwater crest (+3.0 m), toe (−5.0 m), front slope (1:1.5), crest width
 (3.0 m), foreshore slope (0.02), and A-Jack armour roughness ($\gamma_f = 0.45$) are all
-**GUESSED** [S15]. Carried from the 12 m design point (`PRATU_PORT`, $T_p = 9.8$ s) using
-Goda's (2000) linear shoaling and surf-zone breaking model (eqs. 3.31–3.34 on guessed
-`foreshore_slope = 0.02`, replacing the earlier `0.55 × h_toe` heuristic cap; legacy values
-also matched here because waves at 6.07 m toe depth are not depth-limited under either rule),
-100-year $H_{m0,\text{toe}}$ reaches 2.21 m at SWL +1.07 m (2.25 m at MHWS +0.62 m) [S15].
-Note that EurOtop (2018) Ch. 7 vertical/steep wall formulas (eqs. 7.1–7.20 + eqs. 5.18–5.19)
-also replace the earlier `1.8 × Hm0` vertical run-up proxy (`ru2 = None`) and Eq. 7.1-only
-discharge across the toolset, while `--legacy` preserves the old heuristics for comparison
-[S15]. For this rubble-mound breakwater under EurOtop (2018) Ch. 6 (`q_rubble_mound`, eqs.
-6.5, 6.8, 6.9), design overtopping discharge is 0.34 l/s/m at MHWS (+0.62 m, within limits)
+**GUESSED** [S15]. Waves are carried from the 12 m design point (`PRATU_PORT`,
+$T_p = 9.8$ s) to the toe with Goda's (2000) linear shoaling and surf-zone breaking model
+(eqs. 3.31–3.34) over the guessed 0.02 foreshore slope; at the 6.07 m toe depth the waves
+are not depth-limited, and the 100-year $H_{m0,\text{toe}}$ reaches 2.21 m at SWL +1.07 m
+(2.25 m at MHWS +0.62 m) [S15]. For this rubble-mound breakwater under EurOtop (2018) Ch. 6 (eqs. 6.5, 6.8,
+6.9), design overtopping discharge is 0.34 l/s/m at MHWS (+0.62 m, within limits)
 and rises to 1.62 l/s/m (mean 0.62 l/s/m) at the 100-year SWL (+1.07 m), exceeding the
 1.00 l/s/m limit for breakwater no-damage / small boats moored behind and the 0.77 l/s/m
 limit for people on the crest [S15]. Overtopping is highly sensitive to the unknown crest
-height: 49 l/s/m at +2.0 m versus 0.029 l/s/m at +4.0 m, requiring exact minimum crests of
-+3.13 m (1.00 l/s/m damage / small-boats limit) and +3.19 m (0.77 l/s/m `people` limit) via
-bisection (Figure 8) [S15]. On beaches, Stockdon (2006) 100-year run-up reaches TWL +2.28 m
-on Town beach (below guessed +2.5 m berm, `swash`) and TWL +3.65 m at Cimaja (17.1 s swell
+height: 49 l/s/m at +2.0 m versus 0.029 l/s/m at +4.0 m, so the crest would need to be at
+least +3.13 m for the 1.00 l/s/m no-damage / small-boats limit and +3.19 m for the
+0.77 l/s/m people limit (Figure 8) [S15]. On beaches, Stockdon (2006) 100-year run-up reaches TWL +2.28 m
+on Town beach (below guessed +2.5 m berm, swash regime) and TWL +3.65 m at Cimaja (17.1 s swell
 on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward,
-`collision`) [S15].
+collision regime) [S15].
 
 | Structure / Beach | Return Period | SWL (m) | Hm0 toe (m) | Freeboard (m) | Ru2% / R2 (m) | q design (l/s/m) / TWL | Source |
 |---|---|---|---|---|---|---|---|
@@ -393,9 +389,8 @@ on guessed 1:10 slope, exceeding guessed +3.0 m berm toe from 10-yr MHWS upward,
    sand with guessed $D_{50}$ and slope, ignoring rocky headlands, river supply, and harbour
    moles; bulk formulas differ by a factor 2–5, and EurOtop discharges scatter by a factor
    2–3 [S14, S15]. Toe wave transformation via Goda (2000) assumes straight parallel
-   foreshore contours (guessed `0.02` slope) and normal incidence when waves are not taken
-   directly from SWAN at the toe; no legacy heuristic (`0.55 × h_toe` cap or `1.8 Hm0`
-   vertical run-up proxy) remains in the default workflow [S15].
+   foreshore contours (guessed 0.02 slope) and no refraction between the 12 m design point
+   and the toe [S15].
 10. **Cross-shore storm erosion & armour stability:** **Not assessed**; site surveys and
     detailed structural engineering calculations are required before final design.
 
@@ -478,4 +473,4 @@ python scripts/coastal_impact.py overtopping examples/pelabuhanratu_structures.y
 python scripts/compare_spectra.py --spec ERA5_SPEC.grib --era5 ERA5.nc --spec-run run_spec/ --param-run run_param/ -o compare_2017
 ```
 
-*Prepared with `swan-agent` (real ERA5 2D-spectra verification from PR #49, EurOtop 2018 Ch. 7 + Goda 2000 overtopping from PR #48, Pelabuhan Ratu `K = 2.27` longshore re-run from PR #51; formatted with `docs/report_template.md`) and drafted with an AI assistant; all numbers were extracted from the source files in Appendix A and require review by a qualified engineer before use.*
+*Prepared with `swan-agent` (model outputs and post-processing from `main` at commit `dee7873`, 12 December 2026; formatted with `docs/report_template.md`) and drafted with an AI assistant; all numbers were extracted from the source files in Appendix A and require review by a qualified engineer before use.*
