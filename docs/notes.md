@@ -80,6 +80,12 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   `NUM STAT` is rejected, not ignored; `PROP` has no SORDUP/S&L keywords; R19 defaults are c2 and
   c4; manual section numbers in `manual-swan.md`. Open: the Courant guard uses Tp_max deep-water
   group speed, SWAN checks the lowest frequency (see `docs/kb/swan-runs.md` Limitations).
+- **2026-12-12 (Claude, project context)**: README disclaimer asks users for full project
+  context; `docs/kb/guides/project-context-template.md` (form), `project-context.md` (per
+  workflow: reliable inputs vs the code's fallbacks) and a filled example in
+  `docs/examples/project-context-pelabuhanratu.md`. AGENTS.md and every SKILL.md: ask once for
+  the context before a real-site run, then carry on and disclose missing items. When a
+  workflow default changes, update its row in `project-context.md` too.
 - **2026-12-12 (Claude, report checks)**: added `swanagent.numcheck` (report numbers vs their
   `[Sn]` source files, plus a disclosure check) and `swanagent.refcheck` (DOI / reference-list /
   title-page / clause evidence in `docs/kb/references.bib`; `lint` runs in pytest). New rule in
