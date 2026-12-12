@@ -401,6 +401,35 @@ outer ring with the coarse run's map at the same times (`nest_boundary` check vi
 above a 10% median difference). The report has one section per run; the overall status is the
 worst of them. Example: `examples/storm_nested.yaml` (12-hour synthetic storm, about 2 minutes).
 
+#### One unstructured mesh instead of nests
+
+`domain.type: unstructured` builds a triangular mesh from the request (needs
+`pip install -e ".[mesh]"`, or `python scripts/setup.py --mesh`): the coastline from Overture
+Maps (OpenStreetMap land, downloaded once), a user GeoJSON, GSHHG or the 0 m depth contour,
+cleaned so the mesher can use it; element sizes from the distance to the coast, the change in
+wavelength and local zones; a Triangle mesh checked against SWAN's rules (angles under 143°,
+4–10 triangles per vertex); depths at the nodes; and boundary markers so the usual `waves.sides`
+work. Every removal (a mole or channel narrower than an element, a tiny island) is listed in
+`mesh/mesh_report.md`.
+
+```yaml
+domain:
+  type: unstructured
+  origin: [105.8, -7.7]
+  length: [1.1, 0.9]
+  mesh:
+    coastline: {source: overture}
+    open_sides: [S, E, W]
+    size: {coast: 1100, max: 1100,              # metres
+           zones: [{name: harbour, polygon: [[106.38, -7.13], [106.60, -7.13], [106.60, -6.94], [106.38, -6.94]], coast: 165}]}
+```
+
+`swanagent mesh build REQUEST -o DIR` builds only the mesh, `swanagent mesh check FILE` checks
+any Triangle, Easymesh or `fort.14` mesh, and `swanagent mesh plot FILE -o mesh.png` draws it.
+SWAN does not allow wave setup, diffraction or nests on meshes. Example:
+`examples/pelabuhanratu_mesh.yaml`; method, limits and results:
+[docs/kb/meshing.md](docs/kb/meshing.md).
+
 ### Figures
 
 With matplotlib installed (`pip install "swan-agent[plot]"`), every run draws its figures
@@ -587,8 +616,7 @@ reference in `docs/kb/references.bib` carries a recorded DOI, source or clause c
 
 ## Not covered yet
 
-Wave setup on lon/lat grids;
-creating unstructured meshes in the request format. A swangen spec (`swanagent run`) or raw `.swn` (`swanagent swn`) can still reach SWAN
+Wave setup on lon/lat grids; wave setup, diffraction and nests on unstructured meshes. A swangen spec (`swanagent run`) or raw `.swn` (`swanagent swn`) can still reach SWAN
 features the request format leaves out (including `INITIAL` / `HOTSTART`, 1D mode, unstructured computational meshes, and alternate `GEN`/`FRICTION` formulations), and `swanagent plot` plots unstructured outputs automatically.
 
 ## Licence

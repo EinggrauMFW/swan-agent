@@ -14,7 +14,7 @@ description: >-
 
 **Knowledge base.** Before running or changing this workflow, read `docs/kb/setup.md`,
 `docs/kb/swan-runs.md`, `docs/kb/forcing.md`, `docs/kb/water-levels.md`,
-`docs/kb/vegetation-mud-ice.md`, and `docs/kb/coastal-structures.md` (installed copies:
+`docs/kb/vegetation-mud-ice.md`, `docs/kb/coastal-structures.md`, and `docs/kb/meshing.md` (installed copies:
 `kb/` next to this file). Take methods, defaults, limits and references from there. If
 the code and the page disagree, the code is right and the page needs a fix: say so to
 the user.
@@ -134,6 +134,13 @@ keys (and `examples/sloping_beach.yaml` as a starter):
 - **Nesting**: keep the main grid coarse and add a `nests` entry inside wet,
   resolved water (typically 3-10x finer; nests can be nested for bay -> harbour
   -> port).
+- **Unstructured mesh** (one grid, fine along the coast, coarse offshore, instead of
+  nests): `domain: {type: unstructured, origin, length, mesh: {coastline: {source:
+  overture}, open_sides: [S, E, W], size: {coast: M, max: M, zones: [...]}}}` (sizes in m,
+  needs `pip install -e .[mesh]`). Check `mesh/mesh_report.md` (what the coastline cleaning
+  removed) and `swanagent mesh plot` before the run. Not with `setup`, `diffraction` or
+  `nests`; ports with moles narrower than one element need a `clean.resolve` zone and a
+  finer `coast` size (`docs/kb/meshing.md`).
 - **Tides / water level**: for lon/lat time-varying runs from 2023 onward, use
   `water_level: {stofs: htp, file: data/stofs_htp.nc}` (`htp` = tide, `cwl` =
   tide + surge); otherwise use a constant, `series`, or `grid`.
@@ -268,8 +275,10 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
   `python -m swangen ...`) to generate a `.swn` directly, and
   `swancheck check RUN_DIR --case NAME [--ref REF_DIR]` (or
   `python -m swancheck ...`) to verify a run against SWAN test-bench references.
+- **Meshes**: `swanagent mesh build REQUEST -o DIR` builds only the mesh;
+  `swanagent mesh check FILE` checks any Triangle, Easymesh or `fort.14` mesh against SWAN's
+  rules; `swanagent mesh plot FILE -o mesh.png` shows sizes, angles and valence. Reuse a mesh
+  with `domain.mesh.file`.
 - **Not supported by the request format**: wave setup on
-  lon/lat grids, and creating unstructured meshes (use `swangen`
-  / `swanagent swn` to run an unstructured mesh; `swanagent plot` plots unstructured
-  Hs maps directly). If asked for an unsupported option, state the limit and offer
+  lon/lat grids, and setup, diffraction or nests on unstructured meshes. If asked for an unsupported option, state the limit and offer
   the closest supported alternative, a direct `swangen` spec, or a raw `.swn` file.

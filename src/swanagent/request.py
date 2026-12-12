@@ -201,8 +201,10 @@ def _grid(dom: dict, spherical: bool = False):
     typ = str(dom.get("type", "regular")).lower()
     if typ == "curvilinear":
         return _build_curvilinear_grid(dom, spherical)
+    if typ == "unstructured":
+        return _bbox_grid(dom, spherical)
     if typ != "regular":
-        raise RequestError(f"domain.type {dom.get('type')!r} unknown; use regular or curvilinear")
+        raise RequestError(f"domain.type {dom.get('type')!r} unknown; use regular, curvilinear or unstructured")
     if "length" not in dom:
         raise RequestError("domain needs length [x, y] (metres; degrees lon/lat when spherical)")
     x0, y0 = dom.get("origin", [0, 0])
@@ -217,6 +219,112 @@ def _grid(dom: dict, spherical: bool = False):
     else:
         raise RequestError("domain needs resolution, resolution_m or cells")
     return PV.Grid(float(x0), float(y0), float(lx), float(ly), int(mx), int(my), float(dom.get("angle", 0)))
+
+
+def _bbox_grid(dom: dict, spherical: bool) -> PV.Grid:
+    """Regular grid over an unstructured domain's bounding box, at about the mesh's largest
+    element size: forcing providers (wind, waves, levels, zones) cover this box."""
+    if "polygon" in dom:
+        pts = np.asarray(dom["polygon"], float)
+        (x0, y0), (lx, ly) = pts.min(axis=0), np.ptp(pts, axis=0)
+    elif "origin" in dom and "length" in dom:
+        (x0, y0), (lx, ly) = dom["origin"], dom["length"]
+    else:
+        raise RequestError("unstructured domain needs origin + length (box) or polygon")
+    hmax = float(((dom.get("mesh") or {}).get("size") or {}).get("max", 2000.0))
+    step = hmax / (M_PER_DEG * math.cos(math.radians(y0 + ly / 2))) if spherical else hmax
+    return PV.Grid(float(x0), float(y0), float(lx), float(ly), max(1, round(lx / step)), max(1, round(ly / step)))
+
+
+def _is_unstructured(g) -> bool:
+    return bool(getattr(g, "is_unstructured", False))
+
+
+def _mesh_grid(request: dict, dom: dict, coords: str, bathy, folder: Path, stem: str, notes: list[str]):
+    """Build the request's unstructured mesh (swanagent.mesh) and return its grid."""
+    from . import mesh as MS
+    pts = [(p.get("x", p.get("lon")), p.get("y", p.get("lat"))) for p in (request.get("points") or [])]
+    msgs: list[str] = []
+    try:
+        g = MS.build_for_request(dom, coords, bathy, folder, stem, period_auto=_tp_max(request.get("waves")),
+                                 points=pts, log=msgs.append)
+    except (MS.MeshError, ValueError, RuntimeError, FileNotFoundError) as e:
+        raise RequestError(f"domain (unstructured): {e}") from None
+    except ImportError as e:
+        raise RequestError(f"domain (unstructured) needs the mesh extra (pip install -e .[mesh]): {e}") from None
+    notes += [m.strip() for m in msgs if m.strip() and not m.strip().startswith("pass ")]
+    return g
+
+
+def _unstructured_boundary(b_spec: dict, g, folder: Path) -> dict:
+    """Box-side boundary conditions (S/E/N/W from the providers) -> numeric mesh sides.
+
+    Each open stretch of the mesh (``sides.json``) takes the conditions of its box side.
+    VARIABLE ``len`` values are measured from the box corner; they are shifted to the start of
+    the stretch, and points outside the stretch are dropped except the nearest one on each end,
+    which is clipped onto it. A boundary file used twice is copied (SWAN opens each file once)."""
+    import shutil
+    if not isinstance(b_spec, dict) or not b_spec.get("conditions"):
+        return b_spec
+    by_side: dict = {}
+    for c in b_spec["conditions"]:
+        if "side" not in c:
+            raise RequestError("unstructured mesh: boundary segments are not supported, use sides")
+        by_side.setdefault(str(c["side"]).upper(), []).append(c)
+    corner = {"S": (g.x0, g.y0), "E": (g.x0 + g.lx, g.y0), "N": (g.x0 + g.lx, g.y0 + g.ly), "W": (g.x0, g.y0 + g.ly)}
+    used: dict = {}
+    out = []
+    for st in g.sides:
+        cs = by_side.get(st["box_side"])
+        if not cs:
+            continue
+        cx, cy = corner.get(st["box_side"], st["start"])
+        off = math.hypot(st["start"][0] - cx, st["start"][1] - cy)
+        Ls = float(st["length"][-1])
+        for c in cs:
+            c2 = {k: v for k, v in c.items() if k not in ("side", "direction")}
+            c2["side"] = int(st["marker"])
+            c2["direction"] = "ccw"
+            if "variable" in c:
+                items = sorted(c["variable"], key=lambda it: it["len"])
+                sh = [dict(it, len=float(it["len"]) - off) for it in items]
+                inside = [i for i, it in enumerate(sh) if -1e-9 <= it["len"] <= Ls + 1e-9]
+                lo = max([i for i, it in enumerate(sh) if it["len"] < 0], default=None)
+                hi = min([i for i, it in enumerate(sh) if it["len"] > Ls], default=None)
+                keep = ([lo] if lo is not None else []) + inside + ([hi] if hi is not None else [])
+                vv = []
+                for i in keep:
+                    it = dict(sh[i])
+                    it["len"] = round(min(max(it["len"], 0.0), Ls), 8)
+                    if vv and abs(it["len"] - vv[-1]["len"]) < 1e-9:
+                        continue
+                    vv.append(it)
+                c2["variable"] = vv
+                items_with_files = vv
+            elif "constant" in c:
+                items_with_files = [c2["constant"]] if isinstance(c2["constant"], dict) else []
+            else:
+                items_with_files = []
+            for it in items_with_files:
+                f = it.get("file") if isinstance(it, dict) else None
+                if not f:
+                    continue
+                n = used.get(f, 0)
+                used[f] = n + 1
+                if n:
+                    src = Path(folder) / f
+                    new = f"{Path(f).stem}_{st['marker']}{Path(f).suffix}"
+                    if src.exists():
+                        shutil.copyfile(src, Path(folder) / new)
+                    it["file"] = new
+            out.append(c2)
+    missing = sorted(set(by_side) - {s["box_side"] for s in g.sides})
+    if missing:
+        raise RequestError(f"boundary waves on side(s) {missing}, but the mesh has no open sea there "
+                           f"(open: {[s['name'] for s in g.sides]}); set domain.mesh.open_sides or waves.sides")
+    if not out:
+        raise RequestError("no boundary condition falls on an open side of the mesh")
+    return dict(b_spec, conditions=out)
 
 
 def _metres(g, spherical: bool) -> tuple[float, float]:
@@ -1601,7 +1709,7 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
         mq = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq + eq
         mreq = [{"table": {"header": True, "file": f"{stem}_map.tab", "quantities": mq,
                            **_out_times(tm, "map_output")}}]
-        if getattr(g, "is_curvilinear", False):
+        if getattr(g, "is_curvilinear", False) or getattr(g, "is_unstructured", False):
             outs.append({"predefined": "COMPGRID", "requests": mreq})
         else:
             outs.append({"frame": {"name": "MAP", "origin": [g.x0, g.y0], "angle": g.angle, "length": [g.lx, g.ly],
@@ -1634,7 +1742,11 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     spec["coordinates"] = coords
     wv = base.get("waves")
     sp = _spectrum(wv, req.get("spectrum", base.get("spectrum")))
-    if getattr(g, "is_curvilinear", False):
+    if _is_unstructured(g):
+        spec["grid"] = {"type": "unstructured", "read": {"format": "triangle", "file": g.mesh_file},
+                        "spectrum": sp}
+        gkind = None
+    elif getattr(g, "is_curvilinear", False):
         spec["grid"] = {"type": "curvilinear", "cells": [g.mx, g.my],
                         "read": g.write_coords(folder, stem), "spectrum": sp}
         if g.exception is not None:
@@ -1646,10 +1758,21 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         gkind = f"grid (angle {g.angle:g} deg)" if g.angle else "grid"
     dxm, dym = _metres(g, coords == "spherical")
     unit = "deg" if coords == "spherical" else "m"
-    notes.append(f"{gkind} {g.mx}x{g.my} cells of {g.dx:g} x {g.dy:g} {unit}"
+    if gkind is None:
+        notes.append(f"unstructured mesh {g.mesh_file}.node/.ele: {g.report['nodes']} nodes, "
+                     f"{g.report['triangles']} triangles (see mesh/mesh_report.md); spectrum {sp}")
+    else:
+        notes.append(f"{gkind} {g.mx}x{g.my} cells of {g.dx:g} x {g.dy:g} {unit}"
                  + (f" (about {dxm:.0f} x {dym:.0f} m)" if coords == "spherical" else "")
                  + f"; spectrum {spec['grid']['spectrum']}")
-    spec["inputs"] = [bathy.write(g, folder, stem)]
+    if _is_unstructured(g):
+        if g.depth is None:
+            raise RequestError("unstructured mesh: bathymetry is required")
+        spec["inputs"] = [{"quantity": "bottom", "grid": {"type": "unstructured", "exception": -99.0},
+                           "read": {"fac": 1, "file": f"{g.mesh_file}.bot", "idla": 1, "nhedf": 0,
+                                    "format": "free"}}]
+    else:
+        spec["inputs"] = [bathy.write(g, folder, stem)]
     notes += getattr(bathy, "notes", None) or []
 
     if wlp is not None:
@@ -1710,6 +1833,10 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
                 else:
                     conv.append(c)
             b_spec["conditions"] = conv
+        if _is_unstructured(g):
+            b_spec = _unstructured_boundary(b_spec, g, folder)
+            notes.append("boundary waves on mesh side(s) " + ", ".join(
+                f"{s['name']} (marker {s['marker']})" for s in g.sides if s["box_side"] in sides))
         spec["boundary"] = b_spec
     elif not w:
         raise RequestError("need boundary waves, wind or both")
@@ -1725,6 +1852,11 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         # SWAN 41.51 stops with "not recommended to use quadruplets in combination with zero wind"
         ph = dict(ph, switch_off=list(ph.get("switch_off", [])) + ["quadrupl"])
         notes.append("no wind: quadruplets switched off (SWAN 41.51 refuses them with zero wind)")
+    if _is_unstructured(g):
+        for k in ("setup", "diffraction"):
+            if req.get(k) or base.get(k):
+                raise RequestError(f"{k}: SWAN 41.51 cannot do this on an unstructured mesh "
+                                   "(SETUP not allowed; DIFFRACTION smoothing not available); use a regular grid")
     coastal = _coastal(req, base, g, bathy, wv, tm, coords, dxm, dym, notes, nest_file is not None,
                        grid_spec=spec["grid"], set_cfg=spec["set"])
     if coastal:
@@ -1750,7 +1882,7 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         # manual, DIFFRACTION: without under-relaxation the iterations often do not converge
         num["stat"] = {"mxitst": 50, "alfa": 0.01}
         notes.append("diffraction: under-relaxation NUM STAT 50 0.01 (manual's advice for convergence)")
-    if tm and "prop" not in num:
+    if tm and "prop" not in num and not _is_unstructured(g):
         # SWAN 41.51 stops on the default higher-order scheme (S&L) at Courant numbers above ~10
         cg = G * _tp_max(wv) / (4 * math.pi)
         min_cell = min(_min_metres(g, coords == "spherical"))
@@ -1805,6 +1937,8 @@ class PlannedRun:
     folder: Path                    # input files written by the builder
     parent: str | None = None       # run whose NESTOUT file this run reads
     nest_file: str | None = None
+    spinup: dict | None = None      # stationary spin-up spec run first (unstructured meshes)
+    hot_file: str | None = None     # hot file the spin-up writes and this run starts from
 
 
 def resolve_paths(request: dict, base: str | Path) -> dict:
@@ -1828,6 +1962,9 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
         if isinstance(dom, dict):
             fix(dom, "file")
             fix(dom.get("read"), "file")
+            if isinstance(dom.get("mesh"), dict):
+                fix(dom["mesh"], "file")
+                fix(dom["mesh"].get("coastline"), "path")
         b = part.get("bathymetry")
         if isinstance(b, dict):
             if isinstance(b.get("esri"), str):
@@ -1898,9 +2035,28 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
     request = _resolve_stofs(request, g, tm, folder, notes)
     main_dir = folder / stem if nests else folder
     main_dir.mkdir(parents=True, exist_ok=True)
+    if str(request["domain"].get("type", "regular")).lower() == "unstructured":
+        if nests:
+            raise RequestError("unstructured domain: nests are not supported yet (docs/specs/meshing.md, "
+                               "section 12); refine with domain.mesh.size.zones instead")
+        g = _mesh_grid(request, request["domain"], coords, bathy, main_dir, stem, notes)
     spec = _one_grid(request, request, g, bathy, main_dir, stem, name, tm, notes)
 
     runs = [PlannedRun(name, spec, notes, main_dir)]
+    if getattr(g, "is_unstructured", False) and (spec.get("compute") or {}).get("stationary_start"):
+        # SWAN 41.51 aborts on a second COMPUTE on an unstructured mesh ("Attempting to allocate
+        # already allocated variable 'nfront'"), so the stationary start is its own run that
+        # writes a hot file, and the time loop starts from it (INITIAL HOTSTART).
+        import copy
+        hot = f"{stem}_spin.hot"[:36]
+        spin = copy.deepcopy(spec)
+        spin["project"] = dict(spin.get("project") or {}, nr="S")
+        spin["compute"] = dict(spin["compute"], stationary_only=True, hotfile=hot)
+        spec["compute"] = dict(spec["compute"], stationary_start=False)
+        spec.setdefault("boundary", {})["initial"] = {"hotstart": hot}
+        runs[0].spinup, runs[0].hot_file = spin, hot
+        notes.append(f"unstructured mesh: the stationary start runs separately (folder spinup/) and the time "
+                     f"loop starts from its hot file {hot} (SWAN 41.51 allows one COMPUTE per mesh run)")
     seen = {stem}
 
     def _perimeter_samples(ng, pg) -> list[tuple[float, float]]:
@@ -1970,6 +2126,25 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
 
     add_nests(nests, spec, g, bathy, name, stem, main_dir)
     return runs
+
+
+def build_mesh_only(request: dict, folder: str | Path):
+    """Build only the unstructured mesh of a request (``swanagent mesh build``)."""
+    dom = request.get("domain") or {}
+    if str(dom.get("type", "regular")).lower() != "unstructured":
+        raise RequestError("domain.type must be unstructured to build a mesh")
+    coords = request.get("coordinates", "cartesian")
+    sph = coords == "spherical"
+    g = _grid(dom, sph)
+    bathy = _bathy(request.get("bathymetry"), g)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    notes: list[str] = []
+    stem = str(request.get("name", "site"))[:16].lower()[:12]
+    mg = _mesh_grid(request, dom, coords, bathy, folder, stem, notes)
+    for n in notes:
+        print(f"  {n}")
+    return mg
 
 
 def build(request: dict, folder: str | Path) -> tuple[dict, list[str]]:

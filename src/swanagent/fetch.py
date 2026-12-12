@@ -4,6 +4,7 @@
   python -m swanagent.fetch gmrt --bbox LON0 LAT0 LON1 LAT1 -o gmrt.asc
   python -m swanagent.fetch osm-land --bbox LON0 LAT0 LON1 LAT1 -o land.geojson
   python -m swanagent.fetch landcover --bbox LON0 LAT0 LON1 LAT1 [--kind mangrove] -o mangroves.geojson
+  python -m swanagent.fetch coast --bbox LON0 LAT0 LON1 LAT1 -o land.geojson
   python -m swanagent.fetch tide --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 [--kind htp] -o tide.nc
   python -m swanagent.fetch era5-record --bbox LON0 LAT0 LON1 LAT1 --start 1979 --end 2025 [--every 1] -o rec/
   python -m swanagent.fetch era5-spectra --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o spec.grib
@@ -22,6 +23,11 @@ landcover  land-cover polygons (GeoJSON) from Overture Maps (base theme, land_co
       the polygons for ``vegetation: {zones: [{polygon: FILE, nstems: N}]}``; other kinds:
       wetland, forest, shrub, grass, crop, barren, urban, moss, snow (comma list). Needs
       pyarrow and shapely (extra ``landcover``).
+coast  land polygons (GeoJSON) from Overture Maps base/land (subtype land: the OpenStreetMap
+      coastline as polygons, ODbL) on AWS S3, anonymous, for unstructured meshes
+      (``domain: {type: unstructured, mesh: {coastline: {source: overture}}}``, which fetches
+      it itself). Any box size (osm-land is for small boxes). Needs pyarrow and shapely
+      (extra ``mesh``).
 era5-record  decades of hourly ERA5 Hs (or any ARCO variable) in a small box, for
       extreme-value statistics. ARCO stores one global field per hour, so this reads the
       chunks directly in parallel (~130 hours/s) and keeps only the box; one .npz per
@@ -171,31 +177,24 @@ def gmrt(bbox, out, resolution: str = "max", log=print):
     return out
 
 
-def landcover(bbox, out, kinds=("mangrove",), release: str | None = None, log=print):
-    """Overture Maps land_cover polygons of the given subtypes that touch bbox -> GeoJSON.
+def _overture_read(type_: str, bbox, columns, release: str | None = None, row_filter=None, log=print):
+    """Rows of Overture Maps ``theme=base/type=<type_>`` whose bbox overlaps ``bbox`` -> (table, release).
 
     Reads only the row groups whose bbox statistics overlap the box (pruned by hand from each
-    file's footer), so a coastal box takes a minute or two whatever the pyarrow version. Polygons are written whole (not clipped). Data: Overture Maps
-    Foundation, land_cover from ESA WorldCover (CC BY 4.0).
-    """
-    import json
+    file's footer: pyarrow's dataset filter on a nested struct does not prune on every version
+    and would then read the whole theme). ``row_filter(table) -> mask`` narrows further."""
+    import pyarrow as pa
     import pyarrow.compute as pc
     import pyarrow.fs as pfs
-    import shapely
-    import shapely.geometry
-    import pyarrow as pa
     import pyarrow.parquet as pq
     s3 = pfs.S3FileSystem(anonymous=True, region="us-west-2")
     if release is None:
         infos = s3.get_file_info(pfs.FileSelector(f"{OVERTURE_BUCKET}/release"))
         release = sorted(i.base_name for i in infos if i.type == pfs.FileType.Directory)[-1]
     lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
-    kinds = [k.strip() for k in kinds if k.strip()]
-    root = f"{OVERTURE_BUCKET}/release/{release}/theme=base/type=land_cover"
+    root = f"{OVERTURE_BUCKET}/release/{release}/theme=base/type={type_}"
     files = sorted(i.path for i in s3.get_file_info(pfs.FileSelector(root)) if i.path.endswith(".parquet")
                    or i.type == pfs.FileType.File)
-    # Prune row groups by their bbox column statistics ourselves: pyarrow's dataset filter on a
-    # nested struct does not prune on every version and then reads all ~100 GB of land_cover.
     tables, n_rg = [], 0
     for k, path in enumerate(files):
         pf = pq.ParquetFile(s3.open_input_file(path))
@@ -213,15 +212,35 @@ def landcover(bbox, out, kinds=("mangrove",), release: str | None = None, log=pr
             keep.append(r)
         if keep:
             n_rg += len(keep)
-            t = pf.read_row_groups(keep, columns=["id", "subtype", "geometry", "bbox"])
+            t = pf.read_row_groups(keep, columns=list(columns) + ["bbox"])
             bb = t.column("bbox").combine_chunks()
             m = pc.and_(pc.and_(pc.less(bb.field("xmin"), lon1), pc.greater(bb.field("xmax"), lon0)),
                         pc.and_(pc.less(bb.field("ymin"), lat1), pc.greater(bb.field("ymax"), lat0)))
-            m = pc.and_(m, pc.is_in(t.column("subtype"), value_set=pa.array(kinds)))
-            tables.append(t.filter(m).select(["id", "subtype", "geometry"]))
+            if row_filter is not None:
+                m = pc.and_(m, row_filter(t))
+            tables.append(t.filter(m).select(list(columns)))
         if (k + 1) % 16 == 0 or k + 1 == len(files):
             log(f"  {k + 1}/{len(files)} files checked, {n_rg} row group(s) in the box read")
-    tb = pa.concat_tables(tables) if tables else pa.table({"id": [], "subtype": [], "geometry": []})
+    tb = pa.concat_tables(tables) if tables else pa.table({c: [] for c in columns})
+    return tb, release
+
+
+def landcover(bbox, out, kinds=("mangrove",), release: str | None = None, log=print):
+    """Overture Maps land_cover polygons of the given subtypes that touch bbox -> GeoJSON.
+
+    Reads only the row groups whose bbox statistics overlap the box (pruned by hand from each
+    file's footer), so a coastal box takes a minute or two whatever the pyarrow version. Polygons are written whole (not clipped). Data: Overture Maps
+    Foundation, land_cover from ESA WorldCover (CC BY 4.0).
+    """
+    import json
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import shapely
+    import shapely.geometry
+    lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
+    kinds = [k.strip() for k in kinds if k.strip()]
+    tb, release = _overture_read("land_cover", bbox, ["id", "subtype", "geometry"], release,
+                                 lambda t: pc.is_in(t.column("subtype"), value_set=pa.array(kinds)), log=log)
     feats, area = [], 0.0
     for r in tb.to_pylist():
         g = shapely.from_wkb(r["geometry"])
@@ -241,10 +260,41 @@ def landcover(bbox, out, kinds=("mangrove",), release: str | None = None, log=pr
     return out
 
 
+def coast(bbox, out, release: str | None = None, log=print):
+    """Land polygons (GeoJSON) from Overture Maps ``base/land``, subtype ``land`` (derived from
+    the OpenStreetMap coastline: classes land, island, islet), for unstructured meshes.
+
+    Same row-group pruning as ``landcover``; a 1 x 1 degree coastal box takes about 30 s
+    (2026-12-12). Polygons are written whole (not clipped). Data: Overture Maps Foundation,
+    from OpenStreetMap (ODbL)."""
+    import json
+    import pyarrow.compute as pc
+    import shapely
+    import shapely.geometry
+    tb, release = _overture_read("land", bbox, ["id", "subtype", "class", "geometry"], release,
+                                 lambda t: pc.equal(t.column("subtype"), "land"), log=log)
+    feats = []
+    for r in tb.to_pylist():
+        g = shapely.from_wkb(r["geometry"])
+        if g.is_empty or g.geom_type not in ("Polygon", "MultiPolygon"):
+            continue
+        geom = json.loads(json.dumps(shapely.geometry.mapping(shapely.set_precision(g, 1e-7))))
+        feats.append({"type": "Feature", "geometry": geom,
+                      "properties": {"subtype": r["subtype"], "class": r["class"], "id": r["id"],
+                                     "source": f"Overture Maps {release} base/land (OpenStreetMap, ODbL)"}})
+    if not feats:
+        raise RuntimeError("no Overture land polygons in the box (open sea only?): use coastline source "
+                           "contour or file")
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    log(f"wrote {out}: {len(feats)} land polygon(s) (Overture {release} base/land)")
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m swanagent.fetch", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "osm-land", "landcover", "tide", "era5-spectra", "altimetry", "gtsm"])
+    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "osm-land", "landcover", "coast", "tide", "era5-spectra", "altimetry", "gtsm"])
     ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("LON0", "LAT0", "LON1", "LAT1"))
     ap.add_argument("--start")
     ap.add_argument("--end")
@@ -282,6 +332,8 @@ def main(argv=None) -> int:
         gmrt(a.bbox, a.out)
     elif a.what == "landcover":
         landcover(a.bbox, a.out, kinds=(a.kind or "mangrove").split(","))
+    elif a.what == "coast":
+        coast(a.bbox, a.out)
     elif a.what == "osm-land":
         from .bathyedit import osm_land
         osm_land(a.bbox, a.out)

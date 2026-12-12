@@ -407,7 +407,27 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
             _finish(out)
             return out
         main = plan[0]
-        out = run_spec(main.spec, workdir, input_dir=main.folder, name=main.name, **kw)
+        spin = None
+        if main.spinup:
+            spin = run_spec(main.spinup, workdir / "spinup", input_dir=main.folder, name=f"{main.name}_spin", **kw)
+        hot = (workdir / "spinup" / main.hot_file) if main.hot_file else None
+        if hot is not None and not hot.exists():
+            out = RunOutcome(name=main.name, workdir=workdir, stage="run",
+                             error=f"stationary spin-up did not write {main.hot_file} (see {workdir / 'spinup'})")
+            _finish(out)
+            return out
+        if hot is not None:
+            # run_spec clears workdir: keep the spin-up outside it until the main run is done
+            keep = Path(tempfile.mkdtemp(prefix="swanspin_")) / "spinup"
+            shutil.copytree(workdir / "spinup", keep)
+            hot = keep / main.hot_file
+        out = run_spec(main.spec, workdir, input_dir=main.folder, name=main.name,
+                       input_files=[hot] if hot is not None else (), **kw)
+        if hot is not None:
+            if not (workdir / "spinup").exists():
+                shutil.copytree(keep, workdir / "spinup")
+            shutil.rmtree(keep.parent, ignore_errors=True)
+            out.notes.append(f"stationary spin-up: {spin.status} ({workdir / 'spinup'})")
         out.notes = [f"assumption: {n}" for n in main.notes] + out.notes
         done = {main.name: out}
         plan_by_name = {p.name: p for p in plan}

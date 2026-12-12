@@ -6,7 +6,7 @@ modules: [src/swanagent/providers.py, src/swanagent/fetch.py, src/swanagent/era5
 scripts: [scripts/compare_spectra.py]
 tests: [tests/test_era5spec.py, tests/test_gebco_ww3.py]
 related: [swan-runs, water-levels, vegetation-mud-ice, coastal-structures]
-verified: 2026-12-11 PR 49
+verified: 2026-12-12 f204832
 ---
 
 # Boundary, wind, current, and bathymetry forcing
@@ -45,6 +45,7 @@ CLI fetchers (`python -m swanagent.fetch <what> --bbox LON0 LAT0 LON1 LAT1 ... -
 - `gmrt`: ESRI ASCII elevation grid from GMRT GridServer.
 - `osm-land`: OpenStreetMap coastline land polygons GeoJSON (delegates to `swanagent.bathyedit.osm_land`).
 - `landcover`: Overture Maps `base/land_cover` (ESA WorldCover) polygons GeoJSON (`--kind mangrove` default).
+- `coast`: Overture Maps `base/land` polygons (subtype `land`: OSM-derived land, islands and islets) for mesh coastlines ([`meshing.md`](meshing.md)); shares the row-group pruning of `landcover` (`fetch._overture_read`), about 30 s for a site box.
 - `tide`, `gtsm`, `altimetry`: delegated to [water-levels.md](water-levels.md) and [validation.md](validation.md).
 
 Comparison script (`scripts/compare_spectra.py --era5 ERA5.nc --spectra SPEC.grib --bbox LON0 LAT0 LON1 LAT1 -o OUTDIR [--param-run A --spectra-run B]`): writes `boundary_check.md`, `boundary_spectrum.png`, `spectra_summary.json`, and (when runs are supplied) `points_compare.md` and `spectra_compare_<grid>.png`.
@@ -110,7 +111,7 @@ Conventions: depths are positive below datum (negative on land); wave and wind d
 - **ERA5 2D spectra:** Copernicus CDS `reanalysis-era5-complete`, parameter `251.140`, free CDS key (`~/.cdsapirc` or `CDSAPI_KEY`). CDS limits (Dec 2026): **one queued `era5-complete` request per account** (a second is rejected); 17,280 fields per request (1 day hourly) is accepted, while 6 days hourly (103,680 fields) fails with "cost limits exceeded". `fetch_cds` chunks requests, keeps `max_queued = 1`, re-attaches to existing jobs via `cds_jobs`, and raises `StillQueued` after `max_wait_min` (default 320 min). **Measured reality (2026-12-08/09):** after ~18 h of attempts no `era5-complete` spectra request ever completed on the CDS; Faris stopped the download. A later 3-hourly request for 28 Nov - 2 Dec 2017 did complete (2026-12-11).
 - **Bathymetry (GMRT / GEBCO):** GMRT GridServer (`https://www.gmrt.org/services/GridServer`, `format=esriascii`, `resolution=max`, anonymous, CC BY 4.0) serves ~0.00055 deg (~61 m) max resolution. GEBCO NetCDF (`bathymetry: {gebco}`) and ESRI ASCII exports are user-supplied local files.
 - **WAVEWATCH III 2D spectra:** User-supplied local WW3 NetCDF or ASCII files (`waves: {ww3}`).
-- **Coastline and land cover:** OpenStreetMap coastline (`fetch osm-land`). Overture Maps on AWS S3 `overturemaps-us-west-2` (anonymous, `pyarrow`): `base/infrastructure` (breakwaters/piers, ~2 s with bbox filter) and `base/land_cover` (ESA WorldCover 10 m generalised, 128 parquet files, ~100 GB total). `fetch.landcover` prunes row groups manually from parquet footer bbox statistics because pyarrow's nested-struct filter failed to prune on Windows; a coastal box reads ~3 row groups in 1–2 min. Overture `base/bathymetry` has only coarse depth bands and is not used.
+- **Coastline and land cover:** OpenStreetMap coastline (`fetch osm-land`). Overture Maps on AWS S3 `overturemaps-us-west-2` (anonymous, `pyarrow`): `base/infrastructure` (breakwaters/piers, ~2 s with bbox filter), `base/land` (coastline land polygons, release `2026-11-18.0`, 0.4–0.65 GB files, ~30 s per site box on 2026-12-12) and `base/land_cover` (ESA WorldCover 10 m generalised, 128 parquet files, ~100 GB total). `fetch.landcover` prunes row groups manually from parquet footer bbox statistics because pyarrow's nested-struct filter failed to prune on Windows; a coastal box reads ~3 row groups in 1–2 min. Overture `base/bathymetry` has only coarse depth bands and is not used.
 
 ## SWAN quirks and workarounds
 

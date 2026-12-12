@@ -7,7 +7,7 @@ examples:
   - examples/operations_demak.yaml
 periods:
   - "2025-01-26 to 2025-02-01 (NW-monsoon storm)"
-workflows: [swan-runs, forcing, vegetation-mud-ice, operations]
+workflows: [swan-runs, forcing, vegetation-mud-ice, operations, meshing]
 ---
 
 # Demak (Central Java, Indonesia)
@@ -57,6 +57,17 @@ Worked example of [`../operations.md`](../operations.md) on a sheltered monsoon 
 
 - **Two monsoon peaks:** the NW monsoon (Dec–Feb) dominates; a smaller SE-monsoon peak comes in Jul–Aug, and it shows mainly once a wind limit or a lower Hs limit is set. P90 waiting time for `small_craft` is 426 h in January and 203 h in February, 0–35 h from March to November. `coastal_barge`: longest stoppage per year median 444 h, max 954 h.
 - **Wind limits matter only when strict:** adding wind ≤ 10 m/s to $H_s \le 0.8$ m changed nothing (Hs and wind rise together in this fetch-limited sea); wind ≤ 6 m/s cut workable hours from 91% to 86% and raised Jul–Aug downtime from 1–3% to 29–34%. Run with and without the wind limit to see whether it binds.
+
+## Unstructured mesh
+
+Early mesh test R1 (2026-12-12, [`meshing.md`](../meshing.md)): the Overture `base/land` coastline of
+the box (fishponds, river mouths, eroded mangrove fringes) meshed with no hand edits at coast
+size 110 m and largest element 550 m: 20,498 nodes, every SWAN rule passed. The cleaning removed
+8–10 land features thinner than one element and closed 3–4 channels narrower than two; the open
+sides were chosen automatically (N and W, the sides that are mostly water). No Demak bathymetry
+was at hand, so the mesh was not run in SWAN. Lesson: on a fragmented muddy coast, read the
+cleaning log in `mesh/mesh_report.md` before trusting nearshore points; fishpond bunds narrower
+than an element disappear.
 
 ## What went wrong and lessons learned
 
