@@ -6,7 +6,7 @@ modules: [src/swanagent/sediment.py, src/swanagent/overtopping.py]
 scripts: [scripts/coastal_impact.py]
 tests: [tests/test_coastal_impact.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures]
-verified: 2026-12-12 adb59f6
+verified: 2026-12-12 f204832
 ---
 
 # Coastal impact (longshore transport, shoreline change, run-up and overtopping)
@@ -82,7 +82,7 @@ Follows EurOtop (2018) [@eurotop2018] with $L_{m-1,0} = g T_{m-1,0}^2 / (2\pi)$,
 | `rubble_mound` | same as `slope` | $0.09\exp\!\left[-\left(\frac{1.5 R_c}{H_{m0}\gamma_f\gamma_\beta}\right)^{1.3}\right] C_r$ (design 0.1035/1.35), $C_r = \min(1,\,3.06\,e^{-1.5 G_c/H_{m0}})$ | 6.5, 6.8 |
 | `vertical` | none (EurOtop ch. 7 gives no $R_{u2\%}$ for vertical walls; shown as `-`) | Ch. 7 decision chart (fig. 7.2), `q_vertical_eurotop`: no influencing foreshore $0.047\exp[-(2.35 R_c/H_{m0})^{1.3}]$ (design $0.054$ / $2.12$), battered walls eq. 5.18–5.19; influencing foreshore, impulsiveness $h^2/(H_{m0} L_{m-1,0}) \le 0.23$ (composite: $(d/H_{m0})(h/L_{m-1,0}) \le 0.65$ when mound depth $d < 0.6\,h$); non-impulsive $0.05\exp(-2.78 R_c/H_{m0})$ (design $0.062$ / $2.61$); impulsive $0.011\sqrt{H_{m0}/(h s_{m-1,0})}\exp(-2.2 R_c/H_{m0})$ for $R_c/H_{m0} < 1.35$ and $0.0014\sqrt{H_{m0}/(h s_{m-1,0})}(R_c/H_{m0})^{-3}$ above (design $0.0155$ / $0.0020$); composite impulsive $\times 1.3\sqrt{d/h}$; battered impulsive $\times 1.3$ (10:1) to $\times 1.9$ (5:1), held at 1.9 for flatter batters; oblique waves $\gamma_\beta = \max(0.72,\ 1 - 0.0062|\beta|)$ (non-impulsive) and $k_\beta$ (impulsive) | 7.1–7.20 |
 
-Obliquity: $\gamma_\beta = 1 - 0.0063|\beta|$ for rubble mounds (eq. 6.9), $1 - 0.0033|\beta|$ for slopes (eq. 5.29), $|\beta|$ capped at 80° (0 if $|\beta| \ge 90°$). Surging roughness: $\gamma_{f,\text{surg}} = \min(1, \gamma_f + (\xi - 1.8)(1 - \gamma_f)/8.2)$ for $\xi > 1.8$. **Departures:** `runup(..., approach="design")` raises the breaking coefficient from 1.65 to 1.75 but keeps the mean-value surging cap $(4 - 1.5/\sqrt{\gamma_b\xi})$; vertical walls report no run-up. `required_crest` solves by bisection for the lowest crest level at which the design discharge meets each tolerable limit (`required_crest_m` in `checks`). `crest_sensitivity` evaluates design $q$ across $\pm 1.5$ m (13 points) at the largest return period and highest water level. Tolerable limits (`LIMITS`, `people_limit`, `cars_limit`) follow EurOtop Tables 3.1–3.4.
+Obliquity: $\gamma_\beta = 1 - 0.0063|\beta|$ for rubble mounds (eq. 6.9), $1 - 0.0033|\beta|$ for slopes (eq. 5.29), $|\beta|$ capped at 80° (0 if $|\beta| \ge 90°$). Surging roughness: $\gamma_{f,\text{surg}} = \min(1, \gamma_f + (\xi - 1.8)(1 - \gamma_f)/8.2)$ for $\xi > 1.8$. **Departures:** `runup(..., approach="design")` raises the breaking coefficient from 1.65 to 1.75 but keeps the mean-value surging cap $(4 - 1.5/\sqrt{\gamma_b\xi})$; vertical walls report no run-up. `required_crest` solves by bisection for the lowest crest level at which the design discharge meets each tolerable limit (`required_crest_m` in `checks`). `crest_sensitivity` evaluates design $q$ across $\pm 1.5$ m (13 points) at the largest return period and highest water level. Tolerable limits (`LIMITS`, `people_limit`, `cars_limit`) follow EurOtop Tables 3.1–3.3.
 
 ### 5. Beach run-up (Stockdon 2006 / Sallenger 2000)
 
@@ -160,6 +160,7 @@ No field calibration against measured dredging volumes, shoreline surveys, or ph
 - `2026-12-12 (Antigravity, PR 51)`: re-ran all 77 Pelabuhan Ratu longshore sea states with `K = 2.27` (46 GMRT v4.5.1 stations `S001..S046`), regenerated Figure 7 and Table 10.1 in `docs/examples/pelabuhanratu/`, and added `K_kamphuis` to `longshore.json` / `longshore.md`.
 - `2026-12-12 (Antigravity, PR 48)`: replaced the $0.55\,h_{\text{toe}}$ toe cap with Goda (2000) eqs. 3.30–3.34 (`goda_hm0_toe` default unless `toe_method="swan"` / `at_toe=True`), replaced the $1.8 H_{m0}$ vertical run-up proxy (`ru2 = None`) and eq. 7.1-only vertical overtopping with EurOtop (2018) Ch. 7 (`q_vertical_eurotop`, eqs. 7.1–7.20 + eqs. 5.18–5.19), and added `required_crest` bisection; legacy heuristics kept behind `legacy=True` / `--legacy`.
 - `2026-12-12 (Claude, review of PR 48)`: Goda's surf-zone limit now also applies when the design point has no depth or is shallower than the toe (it used to pass the wave through unlimited); the eq. 7.11 batter factor is held at 1.9 beyond 5:1 instead of extrapolated.
+- 2026-12-12 (Claude): `standards_meta` now also lists `defaulted_inputs` (overtopping: `foreshore_slope = 0.02 (code default)`, `waves.depth` missing so Hs is taken at the toe, code-default `gamma_f`; longshore: sediment and profile inputs left to `SD.GUESS`) and `extrapolated` (EurOtop equations flagged as extrapolated or held at a range limit); `overtopping.md` prints both. EurOtop (2018) has no table numbered 3.4: tolerable limits cite Tables 3.1–3.3 (checked against the full text).
 
 ## References
 

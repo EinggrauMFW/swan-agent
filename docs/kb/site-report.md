@@ -2,11 +2,11 @@
 workflow: site-report
 title: Formal site report
 skills: [swan-site-report]
-modules: [src/swanagent/standards.py]
+modules: [src/swanagent/standards.py, src/swanagent/numcheck.py, src/swanagent/refcheck.py]
 scripts: [scripts/render_report.py]
-tests: [tests/test_report.py]
+tests: [tests/test_report.py, tests/test_numcheck.py, tests/test_refcheck.py, tests/test_disclosure.py]
 related: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact]
-verified: 2026-12-12 35d1f87
+verified: 2026-12-12 f204832
 ---
 
 # Formal site report
@@ -103,6 +103,26 @@ None known.
 - `test_standards_checklist_portable_and_complete` and `test_standards_meta_helper_and_workflow_emitters`.
 - `test_citation_args_only_when_report_cites` (no citation, code block, e-mail address or missing bib gives no pandoc arguments; old pandoc gets the filter) and `test_render_resolves_citations_from_kb_bib` (pandoc renders a citation of `hersbach2020era5` as Hersbach et al., and leaves it unresolved with `bibliography=None`).
 
+**Number check (`python -m swanagent.numcheck REPORT --root DIR [--root DIR] [-v] [--strict] [--mutants]`).**
+Reads the Appendix A source register, finds every number in a block that cites a tag, and looks
+for it in that tag's files (text lines, JSON values, `.npz` arrays) within the rounding the
+report prints. Table rows and short blocks that name one point (`PRATU_PORT`, `S022`) must match
+on a line or JSON object that names the same point; a value found only in bulk arrays or at
+another point is "weak". Units are rescaled only when the text hints them (%, cm, mm, kW,
+million, 1:N), and S/W coordinates are negative. Integers below 10, years, dates, clause,
+figure and table numbers are skipped. Results: found, weak, accepted (by a
+`<!-- numcheck: ok N (sum) -->` comment in the block), NOT FOUND (fails), unverifiable (a cited
+file is missing, or the tag is marked `<!-- numcheck: stale Sn (reason) -->` in the register).
+It also fails when a tag's JSON lists guessed, defaulted or extrapolated items that no text
+citing the tag mentions. `--mutants` nudges each found number by a few units in its last digit
+and reports how many wrong values still pass (39% on the Pelabuhan Ratu report on 2026-12-12:
+33% in tables, 46% in prose; a value from the same point's other row can still pass).
+`tests/test_numcheck.py` (13 tests) and `tests/test_disclosure.py` (6 tests).
+
+**Reference check (`python -m swanagent.refcheck lint|cited|doi|source|clauses`).** Process in
+[Checking references, DOIs and clauses](guides/references.md); `lint` runs in CI through
+`tests/test_refcheck.py` (8 tests).
+
 ## Limitations and open issues
 
 - **Stale vs corrected run folders:** when a site has multiple iterations (e.g. a corrected output point or a water-level rerun), pulling from the wrong `design_hs.md` silently reports old numbers; always verify point coordinates and run dates in Section 13 (see [`sites/pelabuhanratu.md#port-point-correction`](sites/pelabuhanratu.md#port-point-correction)).
@@ -121,6 +141,8 @@ None known.
 - 2026-12-11 (Antigravity): Standardized the mandatory 13-section structure (`docs/report_template.md`), `"Not assessed"` policy, `standards_meta` helper (`src/swanagent/standards.py`), `--check`/`--strict`/`--fill-missing`/`--scaffold` flags, and `tests/test_report.py`.
 - 2026-12-11 (Claude): Verified DNVGL-RP-C205 (August 2017) and BS 6349-1-1:2013 against full texts supplied by Faris; cited DNV as the 2017 edition (2019/2021 unchecked) and separated whole-section vs partial `Not assessed` in `render_report.py --check`.
 - 2026-12-12 (Claude): `render_report.py` passes `docs/kb/references.bib` to pandoc citeproc when a report holds pandoc citations (KB review structure fix); reports without citations are unchanged.
+
+- 2026-12-12 (Claude): Added `swanagent.numcheck` (every tagged number against its cited files, plus the guesses/defaults/extrapolation disclosure check) and `swanagent.refcheck` (DOI metadata, reference-list, title-page and clause evidence in `references.bib`). Ran both on the Pelabuhan Ratu example: fixed wrong or unsupported numbers and tags, marked the unarchived `K = 2.27` longshore run (S14) stale, and found that EurOtop (2018) has no table numbered 3.4 (people limits are in its Table 3.3). `standards_meta` gained `defaulted_inputs` and `extrapolated`.
 
 ## References
 

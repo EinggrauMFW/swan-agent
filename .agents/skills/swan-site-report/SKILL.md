@@ -36,6 +36,19 @@ the section in place and mark it `Not assessed`.
   (supports `--check`, `--strict`, `--fill-missing`, `--scaffold`, `--no-toc`, `--no-pdf`;
   needs `pandoc` plus Chrome, Chromium, or Edge for PDF).
 
+## Guesses, defaults and extrapolation
+
+Say it whenever a number rests on something nobody measured. Rule in
+`docs/kb/guides/conventions.md`.
+
+- Read `standards_meta` in every result JSON: `guessed_inputs`, `defaulted_inputs` and
+  `extrapolated`. Carry each item into the reply or report next to the number it affects
+  ("GUESSED", "code default", "extrapolated from 47 years").
+- Never present a code default as the user's input, and never fill a missing input with a guess
+  without saying so. Ask for it first when it drives the answer.
+- Return periods longer than about 3 times the record, and results outside a method's tested
+  range, are extrapolations: name them as such.
+
 ## Tool notes
 
 - **Claude:** look at every figure with the Read tool before citing it; inspect rendered PDF
@@ -131,6 +144,23 @@ Run the structure validator first, then render HTML and PDF:
 python scripts/render_report.py reports/<site>/report.md --check --strict
 python scripts/render_report.py reports/<site>/report.md -o reports/<site>/ --strict
 ```
+
+Then check every tagged number against the files in Appendix A, with the folders the register
+paths are relative to:
+
+```bash
+python -m swanagent.numcheck reports/<site>/report.md --root . --root <run outputs folder> -v
+```
+
+It fails on a number not found in its cited files (within the printed rounding), on a tag
+missing from the register, and on a tag whose JSON lists guessed, defaulted or extrapolated
+inputs that the text citing it does not mention. Fix the text, not the check. Numbers it
+cannot reach (files not archived) are reported as unverifiable: say so in the report. Mark a
+tag whose archived files are not the run you used with
+`<!-- numcheck: stale S14 (reason) -->` in its register row, and accept a derived number
+(a ratio, a difference) with `<!-- numcheck: ok 80 (3.36/4.20) -->` in the same paragraph,
+showing the sum. Check reference status with `python -m swanagent.refcheck lint`: only mark a
+reference ✓ when its entry in `docs/kb/references.bib` is `verified`.
 
 If an earlier draft omits sections, `--fill-missing` injects `Not assessed` placeholders
 into the rendered output and prints a warning. After rendering, inspect the PDF pages as

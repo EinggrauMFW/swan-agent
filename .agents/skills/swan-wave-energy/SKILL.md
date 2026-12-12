@@ -118,6 +118,19 @@ year in Hs x Te bins) with a device power matrix (kW) on the same bins, or on it
 centres with `matrix_hs`/`matrix_te`. Use the occurrence table of a nearshore point
 (`points/<NAME>/energy.json`, key `occurrence`) for a device placed there.
 
+## Guesses, defaults and extrapolation
+
+Say it whenever a number rests on something nobody measured. Rule in
+`docs/kb/guides/conventions.md`.
+
+- Read `standards_meta` in every result JSON: `guessed_inputs`, `defaulted_inputs` and
+  `extrapolated`. Carry each item into the reply or report next to the number it affects
+  ("GUESSED", "code default", "extrapolated from 47 years").
+- Never present a code default as the user's input, and never fill a missing input with a guess
+  without saying so. Ask for it first when it drives the answer.
+- Return periods longer than about 3 times the record, and results outside a method's tested
+  range, are extrapolations: name them as such.
+
 ## Tool notes
 
 - **Claude:** look at `occurrence_hs_te.png` and the power maps with the Read tool before

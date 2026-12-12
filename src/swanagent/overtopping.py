@@ -36,7 +36,7 @@ front slope, ``xi = tan a / sqrt(Hm0 / L0)`` with ``L0 = g Tm-1,0^2 / (2 pi)``:
   depth-limited breaking when shoaling from a deeper point, or direct SWAN output at the toe
   (``toe_method="swan"``). Legacy ``0.55 * h`` cap + ``1.8 * Hm0`` run-up + Eq. 7.1-only
   remains available via ``legacy=True``.
-* **Tolerable discharges** (EurOtop 2018 tables 3.1-3.4): ``LIMITS`` and ``people_limit``.
+* **Tolerable discharges** (EurOtop 2018 tables 3.1-3.3): ``LIMITS`` and ``people_limit``.
 
 Beaches, Stockdon et al. (2006): ``R2 = 1.1 (0.35 bf sqrt(H0 L0) + sqrt(H0 L0 (0.563 bf^2 +
 0.004)) / 2)``, and ``R2 = 0.043 sqrt(H0 L0)`` on dissipative beaches (``xi0 < 0.3``); ``H0``
@@ -66,7 +66,7 @@ GAMMA_F = {                # EurOtop 2018 table 6.2 (and 5.x for smooth slopes)
     "cubipod_1_layer": 0.49, "cubipod_2_layers": 0.47,
 }
 
-# EurOtop 2018 tolerable mean discharges, l/s per m (tables 3.1, 3.2, 3.4; lower bound of a range)
+# EurOtop 2018 tolerable mean discharges, l/s per m (tables 3.1, 3.2, 3.3; lower bound of a range)
 LIMITS = {
     "breakwater_no_damage": (1.0, "rubble mound breakwater, no damage (Hm0 > 5 m)"),
     "breakwater_rear_designed": (5.0, "rubble mound breakwater, rear side designed for overtopping (5-10)"),
@@ -82,7 +82,7 @@ LIMITS = {
 
 
 def people_limit(hm0) -> float:
-    """EurOtop 2018 table 3.4: tolerable q (l/s/m) for trained people on a crest, by Hm0
+    """EurOtop 2018 table 3.3: tolerable q (l/s/m) for people on a seawall or dike crest (clear view of the sea), by Hm0
     (log-interpolated between 1 m: 10, 2 m: 1, 3 m: 0.3; no limit below 0.5 m)."""
     if hm0 < 0.5:
         return float("inf")
@@ -535,7 +535,8 @@ def _mound_depth(s: dict, swl: float) -> float | None:
     return None
 
 
-def _toe_hm0(s: dict, waves: dict, tp: float, h_toe: float, legacy: bool = False, est: set | None = None):
+def _toe_hm0(s: dict, waves: dict, tp: float, h_toe: float, legacy: bool = False, est: set | None = None,
+             dflt: set | None = None):
     """Determine toe Hm0 (m), depth-limited flag, and toe_method tag.
 
     ``toe_method: swan`` / ``at_toe: true``: the given Hs is SWAN output at the toe and is used
@@ -554,12 +555,16 @@ def _toe_hm0(s: dict, waves: dict, tp: float, h_toe: float, legacy: bool = False
         depth_from = h_toe
         if est is not None and waves.get("depth") is None:
             est.add("waves.depth")
+            if dflt is not None:
+                dflt.add("waves.depth (Hs taken at the toe)")
     if s.get("foreshore_slope") is not None:
         m = float(s["foreshore_slope"])
     else:
         m = DEFAULT_FORESHORE_SLOPE
         if est is not None:
             est.add("foreshore_slope")
+        if dflt is not None:
+            dflt.add(f"foreshore_slope = {DEFAULT_FORESHORE_SLOPE} (code default)")
     hm0, capped, _ = goda_hm0_toe(waves["hs"], tp, float(depth_from), h_toe, m)
     return hm0, capped, "goda"
 
@@ -598,12 +603,16 @@ def assess_structure(s: dict, waves: dict, levels: dict, legacy: bool = False) -
     """Run-up and overtopping of one structure for every (return period, water level)."""
     kind = s.get("type", "rubble_mound")
     est = set(s.get("estimated") or [])
+    dflt: set = set()
     rows = []
     gf = s.get("gamma_f")
     if isinstance(gf, str):
         gf = GAMMA_F[gf]
     if gf is None:
         gf = GAMMA_F["rock_2_layers_permeable"] if kind == "rubble_mound" else 1.0
+        if kind != "beach":
+            dflt.add(f"gamma_f = {gf} (code default, " + ("rock 2 layers permeable)" if kind == "rubble_mound"
+                                                          else "smooth)"))
     tan_a = 1.0 / float(s["slope"]) if s.get("slope") else None
     beta = 0.0
     if s.get("faces") is not None and waves.get("dir") is not None:
@@ -619,6 +628,7 @@ def assess_structure(s: dict, waves: dict, levels: dict, legacy: bool = False) -
     tp = float(s.get("tp") or waves.get("tp"))
     tm = tp / TP_OVER_TM10
     toe_methods = set()
+    extrap: list = []
     for lev_name, swl in levels.items():
         for w in waves["levels"]:
             r = {"T": w["T"], "level": lev_name, "swl": float(swl), "hs_point": w["hs"], "tp": tp, "tm10": tm,
@@ -632,7 +642,7 @@ def assess_structure(s: dict, waves: dict, levels: dict, legacy: bool = False) -
                 continue
             h_toe = swl - float(s["toe"])
             w_in = {"hs": w["hs"], "depth": waves.get("depth")}
-            hm0, capped, toe_method = _toe_hm0(s, w_in, tp, h_toe, legacy=legacy, est=est)
+            hm0, capped, toe_method = _toe_hm0(s, w_in, tp, h_toe, legacy=legacy, est=est, dflt=dflt)
             toe_methods.add(toe_method)
             rc = float(s["crest"]) - swl
             r.update({"toe_depth": h_toe, "hm0": hm0, "depth_limited": capped, "toe_method": toe_method, "rc": rc})
@@ -641,6 +651,9 @@ def assess_structure(s: dict, waves: dict, levels: dict, legacy: bool = False) -
             if ru_d is not None:
                 r["ru2_design"] = ru_d
             r.update(extra)
+            eq = str(extra.get("eurotop_eq") or "")
+            if "extrapolated" in eq or "held at" in eq:
+                extrap.append(f"T={w['T']:g} yr at {lev_name}: {eq.split('(')[-1].rstrip(')')}")
             r.update({"xi": xi, "ru2": ru, "q_mean_l": q_m * 1000, "q_design_l": None if q_d is None else q_d * 1000})
 
             def _q_crest(rc_val, _hm0=hm0, _h_toe=h_toe, _swl=swl):
@@ -661,7 +674,8 @@ def assess_structure(s: dict, waves: dict, levels: dict, legacy: bool = False) -
     geo = {k: s.get(k) for k in geo_keys if s.get(k) is not None}
     if "goda" in toe_methods and "foreshore_slope" not in geo:
         geo["foreshore_slope"] = DEFAULT_FORESHORE_SLOPE
-    out = {"name": s["name"], "type": kind, "estimated": sorted(est), "gamma_f": gf, "beta": beta,
+    out = {"name": s["name"], "type": kind, "estimated": sorted(est), "defaulted": sorted(dflt),
+           "extrapolated": list(dict.fromkeys(extrap)), "gamma_f": gf, "beta": beta,
            "gamma_beta": gbeta, "note": s.get("note", ""), "rows": rows, "geometry": geo,
            "toe_method": sorted(toe_methods)[0] if len(toe_methods) == 1 else sorted(toe_methods)}
     if kind != "beach" and s.get("crest") is not None:
@@ -717,7 +731,7 @@ def assess_config(cfg: dict, base: Path | None = None, legacy: bool = False) -> 
         out["structures"].append(r)
     from .standards import standards_meta
     guessed = [f"{s['name']}:{g}" for s in out["structures"] for g in (s.get("estimated") or [])]
-    stds = ["EurOtop 2018 Ch. 2-7 (Tables 3.1-3.4, 6.2)",
+    stds = ["EurOtop 2018 Ch. 2-7 (Tables 3.1-3.3, 6.2)",
             "USACE EM 1110-2-1100 Part II Ch. II-4 & Part VI Ch. VI-5",
             "SE Menteri PU 07/SE/M/2010", "SE Dirjen SDA 11/SE/D/2021"]
     if not legacy:
@@ -727,6 +741,8 @@ def assess_config(cfg: dict, base: Path | None = None, legacy: bool = False) -> 
         standards=stds,
         datum=out.get("datum") or "bathymetry MSL",
         guessed_inputs=guessed,
+        defaulted_inputs=[f"{s['name']}: {d}" for s in out["structures"] for d in s.get("defaulted", [])],
+        extrapolated=[f"{s['name']}: {x}" for s in out["structures"] for x in s.get("extrapolated", [])],
         not_assessed=["armour_unit_stability_hudson_vandermeer", "cross_shore_storm_erosion"],
         caveats=["EurOtop empirical discharges scatter by factor 2-3 around mean; verify guessed geometry by survey"],
     )
@@ -753,6 +769,11 @@ def to_markdown(res: dict) -> str:
         L += [f"## {s['name']} ({s['type'].replace('_', ' ')})", ""]
         geo = ", ".join(f"{k} {v}" for k, v in s["geometry"].items())
         L.append(f"Geometry: {geo}. Guessed: **{', '.join(s['estimated']) or 'none'}**.")
+        if s.get("defaulted"):
+            L.append(f"Code defaults used (not given in the request): **{', '.join(s['defaulted'])}**.")
+        if s.get("extrapolated"):
+            L.append("EXTRAPOLATED (outside the tested range of the method): **"
+                     + "; ".join(s["extrapolated"]) + "**.")
         if s.get("note"):
             L.append(s["note"])
         L.append(f"Waves: return-period Hs at {w['point']} ({w['method']}), Tp {w['tp']:.1f} s ({w['tp_source']})"

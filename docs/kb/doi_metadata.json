@@ -1,0 +1,952 @@
+{
+ "10.1002/qj.3803": {
+  "title": [
+   "The ERA5 global reanalysis"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Hersbach"
+   },
+   {
+    "family": "Bell"
+   }
+  ],
+  "container-title": [
+   "Quarterly Journal of the Royal Meteorological Society"
+  ],
+  "volume": "146",
+  "page": "1999-2049",
+  "issued": {
+   "date-parts": [
+    [
+     2020,
+     6,
+     15
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2020,
+     7
+    ]
+   ]
+  },
+  "published-online": {
+   "date-parts": [
+    [
+     2020,
+     6,
+     15
+    ]
+   ]
+  },
+  "DOI": "10.1002/qj.3803",
+  "type": "journal-article"
+ },
+ "10.1007/978-1-4471-3675-0": {
+  "title": [
+   "An Introduction to Statistical Modeling of Extreme Values"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Coles"
+   }
+  ],
+  "container-title": [
+   "Springer Series in Statistics"
+  ],
+  "issued": {
+   "date-parts": [
+    [
+     2001
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2001
+    ]
+   ]
+  },
+  "DOI": "10.1007/978-1-4471-3675-0",
+  "type": "book"
+ },
+ "10.1016/0011-7471(64)90001-4": {
+  "title": [
+   "Radiation stresses in water waves; a physical discussion, with applications"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Longuet-Higgins"
+   },
+   {
+    "family": "Stewart"
+   }
+  ],
+  "container-title": [
+   "Deep Sea Research and Oceanographic Abstracts"
+  ],
+  "volume": "11",
+  "page": "529-562",
+  "issued": {
+   "date-parts": [
+    [
+     1964,
+     8
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     1964,
+     8
+    ]
+   ]
+  },
+  "DOI": "10.1016/0011-7471(64)90001-4",
+  "type": "journal-article"
+ },
+ "10.1016/0378-3839(80)90022-8": {
+  "title": [
+   "A profile zonation for seasonal sand beaches from wave climate"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Hallermeier"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering"
+  ],
+  "volume": "4",
+  "page": "253-277",
+  "issued": {
+   "date-parts": [
+    [
+     1980,
+     1
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     1980,
+     1
+    ]
+   ]
+  },
+  "DOI": "10.1016/0378-3839(80)90022-8",
+  "type": "journal-article"
+ },
+ "10.1016/S0378-3839(00)00012-0": {
+  "title": [
+   "Water waves over a muddy bed: a two-layer Stokes' boundary layer model"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Ng"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering"
+  ],
+  "volume": "40",
+  "page": "221-242",
+  "issued": {
+   "date-parts": [
+    [
+     2000,
+     6
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2000,
+     6
+    ]
+   ]
+  },
+  "DOI": "10.1016/s0378-3839(00)00012-0",
+  "type": "journal-article"
+ },
+ "10.1016/S0378-3839(02)00039-X": {
+  "title": [
+   "Simple and explicit solution of wave dispersion equation"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Guo"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering"
+  ],
+  "volume": "45",
+  "page": "71-74",
+  "issued": {
+   "date-parts": [
+    [
+     2002,
+     4
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2002,
+     4
+    ]
+   ]
+  },
+  "DOI": "10.1016/s0378-3839(02)00039-x",
+  "type": "journal-article"
+ },
+ "10.1016/S0378-3839(03)00065-6": {
+  "title": [
+   "Phase-decoupled refraction–diffraction for spectral wave models"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Holthuijsen"
+   },
+   {
+    "family": "Herman"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering"
+  ],
+  "volume": "49",
+  "page": "291-305",
+  "issued": {
+   "date-parts": [
+    [
+     2003,
+     10
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2003,
+     10
+    ]
+   ]
+  },
+  "DOI": "10.1016/s0378-3839(03)00065-6",
+  "type": "journal-article"
+ },
+ "10.1016/j.coastaleng.2005.12.005": {
+  "title": [
+   "Empirical parameterization of setup, swash, and runup"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Stockdon"
+   },
+   {
+    "family": "Holman"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering"
+  ],
+  "volume": "53",
+  "page": "573-588",
+  "issued": {
+   "date-parts": [
+    [
+     2006,
+     5
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2006,
+     5
+    ]
+   ]
+  },
+  "DOI": "10.1016/j.coastaleng.2005.12.005",
+  "type": "journal-article"
+ },
+ "10.1016/j.coastaleng.2006.08.006": {
+  "title": [
+   "Nonlinear saturation-based whitecapping dissipation in SWAN for deep and shallow water"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "van der Westhuysen"
+   },
+   {
+    "family": "Zijlema"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering"
+  ],
+  "volume": "54",
+  "page": "151-170",
+  "issued": {
+   "date-parts": [
+    [
+     2007,
+     2
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2007,
+     2
+    ]
+   ]
+  },
+  "DOI": "10.1016/j.coastaleng.2006.08.006",
+  "type": "journal-article"
+ },
+ "10.1016/j.coastaleng.2011.07.006": {
+  "title": [
+   "Wave dissipation by vegetation with layer schematization in SWAN"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Suzuki"
+   },
+   {
+    "family": "Zijlema"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering"
+  ],
+  "volume": "59",
+  "page": "64-71",
+  "issued": {
+   "date-parts": [
+    [
+     2012,
+     1
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2012,
+     1
+    ]
+   ]
+  },
+  "DOI": "10.1016/j.coastaleng.2011.07.006",
+  "type": "journal-article"
+ },
+ "10.1016/j.coastaleng.2012.03.002": {
+  "title": [
+   "Bottom friction and wind drag for wave models"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Zijlema"
+   },
+   {
+    "family": "van Vledder"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering"
+  ],
+  "volume": "65",
+  "page": "19-26",
+  "issued": {
+   "date-parts": [
+    [
+     2012,
+     7
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2012,
+     7
+    ]
+   ]
+  },
+  "DOI": "10.1016/j.coastaleng.2012.03.002",
+  "type": "journal-article"
+ },
+ "10.1016/j.coastaleng.2013.01.004": {
+  "title": [
+   "Re-evaluation and improvement of three commonly used bulk longshore sediment transport formulas"
+  ],
+  "author": [
+   {
+    "family": "Mil-Homens"
+   },
+   {
+    "family": "Ranasinghe"
+   },
+   {
+    "family": "van Thiel de Vries"
+   },
+   {
+    "family": "Stive"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering"
+  ],
+  "volume": "75",
+  "page": "29-39",
+  "issued": {
+   "date-parts": [
+    [
+     2013,
+     5
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2013,
+     5
+    ]
+   ]
+  }
+ },
+ "10.1016/j.renene.2012.01.101": {
+  "title": [
+   "Quantifying the global wave power resource"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Gunn"
+   },
+   {
+    "family": "Stock-Williams"
+   }
+  ],
+  "container-title": [
+   "Renewable Energy"
+  ],
+  "volume": "44",
+  "page": "296-304",
+  "issued": {
+   "date-parts": [
+    [
+     2012,
+     8
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2012,
+     8
+    ]
+   ]
+  },
+  "DOI": "10.1016/j.renene.2012.01.101",
+  "type": "journal-article"
+ },
+ "10.1029/1998JC900123": {
+  "title": [
+   "A third‐generation wave model for coastal regions: 2. Verification"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Ris"
+   },
+   {
+    "family": "Holthuijsen"
+   }
+  ],
+  "container-title": [
+   "Journal of Geophysical Research: Oceans"
+  ],
+  "volume": "104",
+  "page": "7667-7681",
+  "issued": {
+   "date-parts": [
+    [
+     1999,
+     4,
+     15
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     1999,
+     4,
+     15
+    ]
+   ]
+  },
+  "published-online": {
+   "date-parts": [
+    [
+     1999,
+     4,
+     15
+    ]
+   ]
+  },
+  "DOI": "10.1029/1998jc900123",
+  "type": "journal-article"
+ },
+ "10.1029/98JC02622": {
+  "title": [
+   "A third‐generation wave model for coastal regions: 1. Model description and validation"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Booij"
+   },
+   {
+    "family": "Ris"
+   }
+  ],
+  "container-title": [
+   "Journal of Geophysical Research: Oceans"
+  ],
+  "volume": "104",
+  "page": "7649-7666",
+  "issued": {
+   "date-parts": [
+    [
+     1999,
+     4,
+     15
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     1999,
+     4,
+     15
+    ]
+   ]
+  },
+  "published-online": {
+   "date-parts": [
+    [
+     1999,
+     4,
+     15
+    ]
+   ]
+  },
+  "DOI": "10.1029/98jc02622",
+  "type": "journal-article"
+ },
+ "10.1038/ncomms11969": {
+  "title": [
+   "A global reanalysis of storm surges and extreme sea levels"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Muis"
+   },
+   {
+    "family": "Verlaan"
+   }
+  ],
+  "container-title": [
+   "Nature Communications"
+  ],
+  "volume": "7",
+  "issued": {
+   "date-parts": [
+    [
+     2016,
+     6,
+     27
+    ]
+   ]
+  },
+  "published-online": {
+   "date-parts": [
+    [
+     2016,
+     6,
+     27
+    ]
+   ]
+  },
+  "DOI": "10.1038/ncomms11969",
+  "type": "journal-article"
+ },
+ "10.1038/s41597-019-0083-9": {
+  "title": [
+   "33 years of globally calibrated wave height and wind speed data based on altimeter observations"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Ribal"
+   },
+   {
+    "family": "Young"
+   }
+  ],
+  "container-title": [
+   "Scientific Data"
+  ],
+  "volume": "6",
+  "issued": {
+   "date-parts": [
+    [
+     2019,
+     5,
+     29
+    ]
+   ]
+  },
+  "published-online": {
+   "date-parts": [
+    [
+     2019,
+     5,
+     29
+    ]
+   ]
+  },
+  "DOI": "10.1038/s41597-019-0083-9",
+  "type": "journal-article"
+ },
+ "10.1061/(ASCE)0733-950X(1991)117:6(624)": {
+  "title": [
+   "Alongshore Sediment Transport Rate"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Kamphuis"
+   }
+  ],
+  "container-title": [
+   "Journal of Waterway, Port, Coastal, and Ocean Engineering"
+  ],
+  "volume": "117",
+  "page": "624-640",
+  "issued": {
+   "date-parts": [
+    [
+     1991,
+     11
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     1991,
+     11
+    ]
+   ]
+  },
+  "DOI": "10.1061/(asce)0733-950x(1991)117:6(624)",
+  "type": "journal-article"
+ },
+ "10.1080/00401706.1985.10488049": {
+  "title": [
+   "Estimation of the Generalized Extreme-Value Distribution by the Method of Probability-Weighted Moments"
+  ],
+  "author": [
+   {
+    "family": "Hosking"
+   },
+   {
+    "family": "Wallis"
+   },
+   {
+    "family": "Wood"
+   }
+  ],
+  "container-title": [
+   "Technometrics"
+  ],
+  "volume": "27",
+  "page": "251-261",
+  "issued": {
+   "date-parts": [
+    [
+     1985,
+     8
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     1985,
+     8
+    ]
+   ]
+  }
+ },
+ "10.1142/9789814282475_0006": {
+  "title": [
+   "<b>3.</b> A DISTRIBUTED COLLINEAR TRIAD APPROXIMATION IN SWAN"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Booij"
+   },
+   {
+    "family": "Holthuijsen"
+   }
+  ],
+  "container-title": [
+   "Proceedings of Coastal Dynamics 2009"
+  ],
+  "page": "1-10",
+  "issued": {
+   "date-parts": [
+    [
+     2009,
+     8
+    ]
+   ]
+  },
+  "published-print": {
+   "date-parts": [
+    [
+     2009,
+     8
+    ]
+   ]
+  },
+  "published-online": {
+   "date-parts": [
+    [
+     2012,
+     1,
+     17
+    ]
+   ]
+  },
+  "DOI": "10.1142/9789814282475_0006",
+  "type": "proceedings-article"
+ },
+ "10.24381/cds.a6d42d60": {
+  "registry": "datacite",
+  "title": [
+   "Global sea level change time series from 1950 to 2050 derived from reanalysis and high resolution CMIP6 climate projections"
+  ],
+  "author": [
+   {
+    "name": "Copernicus Climate Change Service"
+   }
+  ],
+  "container-title": [],
+  "publisher": "ECMWF",
+  "issued": {
+   "date-parts": [
+    [
+     2022
+    ]
+   ]
+  },
+  "type": "Dataset"
+ },
+ "10.25923/y34r-z463": {
+  "registry": "datacite",
+  "title": [
+   "NOAA's Surge and Tide Operational Forecast System 2D Global (STOFS-2D-Global) Version 2"
+  ],
+  "author": [
+   {
+    "family": "Funakoshi"
+   },
+   {
+    "family": "Seroka"
+   }
+  ],
+  "container-title": [],
+  "publisher": "Coast Survey Development Laboratory (U.S.)",
+  "issued": {
+   "date-parts": [
+    [
+     2025
+    ]
+   ]
+  },
+  "type": "Text"
+ },
+ "10.3389/fmars.2020.00263": {
+  "title": [
+   "A High-Resolution Global Dataset of Extreme Sea Levels, Tides, and Storm Surges, Including Future Projections"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Muis"
+   },
+   {
+    "family": "Apecechea"
+   }
+  ],
+  "container-title": [
+   "Frontiers in Marine Science"
+  ],
+  "volume": "7",
+  "issued": {
+   "date-parts": [
+    [
+     2020,
+     4,
+     29
+    ]
+   ]
+  },
+  "published-online": {
+   "date-parts": [
+    [
+     2020,
+     4,
+     29
+    ]
+   ]
+  },
+  "DOI": "10.3389/fmars.2020.00263",
+  "type": "journal-article"
+ },
+ "10.4233/uuid:f7703aba-2760-47b1-99c2-a076a84d9b0f": {
+  "registry": "datacite",
+  "title": [
+   "Longshore sediment transport"
+  ],
+  "subtitle": [
+   "Bulk formulas and process based models"
+  ],
+  "author": [
+   {
+    "family": "Mil-Homens"
+   }
+  ],
+  "container-title": [],
+  "publisher": "Delft University of Technology",
+  "issued": {
+   "date-parts": [
+    [
+     2016
+    ]
+   ]
+  },
+  "type": "Thesis"
+ },
+ "10.5194/gmd-14-1125-2021": {
+  "title": [
+   "Global storm tide modeling with ADCIRC v55: unstructured mesh design and performance"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Pringle"
+   },
+   {
+    "family": "Wirasaet"
+   }
+  ],
+  "container-title": [
+   "Geoscientific Model Development"
+  ],
+  "volume": "14",
+  "page": "1125-1145",
+  "issued": {
+   "date-parts": [
+    [
+     2021,
+     2,
+     25
+    ]
+   ]
+  },
+  "published-online": {
+   "date-parts": [
+    [
+     2021,
+     2,
+     25
+    ]
+   ]
+  },
+  "DOI": "10.5194/gmd-14-1125-2021",
+  "type": "journal-article"
+ },
+ "10.9753/icce.v16.32": {
+  "title": [
+   "ENERGY LOSS AND SET-UP DUE TO BREAKING OF RANDOM WAVES"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "family": "Battjes"
+   },
+   {
+    "family": "Janssen"
+   }
+  ],
+  "container-title": [
+   "Coastal Engineering Proceedings"
+  ],
+  "page": "32",
+  "issued": {
+   "date-parts": [
+    [
+     1978,
+     1,
+     29
+    ]
+   ]
+  },
+  "published-online": {
+   "date-parts": [
+    [
+     1978,
+     1,
+     29
+    ]
+   ]
+  },
+  "DOI": "10.9753/icce.v16.32",
+  "type": "journal-article"
+ }
+}
