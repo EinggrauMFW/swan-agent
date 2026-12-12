@@ -64,6 +64,12 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Claude, pre-publish check)**: fresh clone on Linux, `python scripts/setup.py`
+  in a new venv installed SWAN 41.51 (SourceForge mirror), test run and A21 benchmark OK;
+  `examples/sloping_beach.yaml` demo PASS in ~10 s; `pytest -q` 357 passed, 20 skipped.
+  README gained a status/limitations note, venv + demo lines in Install, and a note that
+  setup uses the prebuilt Linux/macOS tarball. `scripts/setup.py --help` now prints help
+  instead of starting the pip install.
 - **2026-12-12 (Claude, EurOtop ch. 7 check)**: `overtopping.py` checked against the EurOtop
   2018 full text: eqs. 7.1-7.20 and 5.18-5.19 match. `q_vertical_eurotop` now adds
   `k_beta extrapolated` to `eq` when an oblique impulsive case is outside 1.35 <= Rc/Hm0 <= 4.

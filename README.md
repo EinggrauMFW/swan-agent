@@ -29,6 +29,14 @@ overtopping, every number traced to the run that produced it. It is a demonstrat
 open global data with no local measurements and guessed structure and beach inputs, so it is not
 for design.
 
+> **Status: research and demonstration tool, not for engineering design.** swan-agent sets up
+> and checks SWAN runs; it does not replace a coastal engineer's judgement. Its checks are the
+> SWAN test bench (analytical cases and the Haringvliet buoys) and, for real sites, offshore
+> satellite altimetry at one site (Pelabuhan Ratu, Jan-Mar 2024). It has not been calibrated
+> against a wave buoy, tide gauge or survey at any real site. Inputs you do not give are
+> guessed and marked as such in every output. Check the results before you rely on them;
+> the software comes with no warranty (see [Licence](#licence)).
+
 ## Install
 
 Everything runs on your own computer (Windows, Linux or macOS): SWAN, data downloads,
@@ -36,8 +44,19 @@ figures and long jobs. Needs Python 3.10+ and git. One command after the clone s
 
 ```bash
 git clone https://github.com/EinggrauMFW/swan-agent && cd swan-agent
+python -m venv .venv               # optional but recommended: keeps the packages separate
+#   then activate it: .venv\Scripts\activate (Windows) or source .venv/bin/activate (Linux/macOS)
 python scripts/setup.py            # python3 on Linux/macOS; add --spectra for the CDS packages
 ```
+
+Then try the demo, a 4 km sloping beach with a 2 m swell (about 10 seconds):
+
+```bash
+python -m swanagent request examples/sloping_beach.yaml -o runs/beach
+```
+
+It prints `PASS`, Hs, period and direction at three points and along a transect, the
+assumptions it made, and draws five figures in `runs/beach/figures/`.
 
 It pip-installs the package with its extras, then runs `python -m swanagent setup`, which
 
@@ -91,8 +110,10 @@ for you. By hand:
   dependencies, a few MB from [repo.msys2.org](https://repo.msys2.org/mingw/ucrt64/)) and
   copies their DLLs next to `swan.exe`. A `swan.exe` under Program Files needs an
   administrator shell for that.
-- **Linux / macOS:** build from the source `swan4151.tar.gz` with `gfortran`, `make` and
-  `perl` (`apt install gfortran make perl`, or `brew install gcc`):
+- **Linux / macOS:** `swanagent setup` unpacks the official prebuilt tarball (Linux x86-64,
+  macOS Intel or Apple Silicon). On other systems, or to build it yourself, build from the
+  source `swan4151.tar.gz` with `gfortran`, `make` and `perl` (`apt install gfortran make
+  perl`, or `brew install gcc`):
 
   ```bash
   scripts/build_swan.sh swan4151.tar.gz omp      # OpenMP; no 2nd argument = serial, 'mpi' = MPI
