@@ -169,13 +169,15 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
   - **Normal/operational wave climate:** long-term mean, median, and percentile $H_s$, $T_p$/$T_e$, directional roses/sectors, and seasonal/monthly variability (e.g., monsoon regimes) offshore and at coastal points.
   - **Joint wave height–period & directional characteristics:** summary of dominant sea-state populations (e.g., swell vs wind sea), $H_s$–$T_e$ / $H_s$–$T_p$ occurrence distribution, and exceedance probabilities (weather windows / operational thresholds).
   - **Representative event / storm hindcast:** spatial transformation from offshore to bay/coast/harbour points ($H_s$ attenuation ratios, peak periods, directions, peak UTC timestamps) and map/time-series/spectra figures.
+  - **Operational downtime (where operations are in scope):** for each operation, its limits and their source, the reference period TR, and by month the workable %, operability for TR %, median and P90 waiting time, with P10–P90 across years, offshore and at the work site (`scripts/operations.py`). Name the regime and what decides downtime there (`docs/kb/guides/weather-windows-global.md`).
   - **Harbour / lee calmness (where applicable):** operational/design wave height inside basins with and without breakwaters across plausible crest/geometry bounds.
 - **Filled by `swanagent` outputs:**
   - `summary.md` / `swanagent summary RUNDIR`, `report.txt`, `outcome.json`
   - `figures/hs_map_peak.png`, `figures/hs_map_max.png`, `figures/hs_map_nested.png`, `figures/timeseries.png`, `figures/spectra_polar.png`, `figures/spectrogram.png`, `figures/obstacles_zoom.png`
   - `energy/offshore/energy.txt`, `energy/offshore/energy.json` (monthly/seasonal stats, exceedance, directional distribution, $H_s$–$T_p$ / $H_s$–$T_e$ occurrence)
   - `docs/kb/sites/<site>.md` (harbour basin calmness tables)
-- **If not assessed:** Mark `Not assessed` if neither an event hindcast nor a long-term climate record was processed; mark operational downtime / persistence windows `Not assessed` if threshold downtime durations were not computed.
+  - `ops/<operation>/<point>/operations.md`, `operations.json` (`standards_meta`), `ops/operations_summary.md`, figures `monthly_operability.png`, `waiting_time.png`, `window_lengths.png`
+- **If not assessed:** Mark `Not assessed` if neither an event hindcast nor a long-term climate record was processed; mark operational downtime / persistence windows `Not assessed` if `scripts/operations.py` was not run (no operation limits given).
 
 ---
 

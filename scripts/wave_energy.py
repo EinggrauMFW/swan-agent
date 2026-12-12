@@ -146,9 +146,11 @@ def maps(a):
                 pw = EN.power_from_table(pdat.var)[0]
                 for j, nm in enumerate(pdat.names):
                     d = pts.setdefault(nm, {"xy": pdat.xy[j].tolist(), "depth": float(pdat.var["DEP"][0, j]),
-                                            "p": {}, "hs": {}, "te": {}})
+                                            "p": {}, "hs": {}, "te": {}, "dir": {}})
                     d["p"][k] = float(pw[j]); d["hs"][k] = float(pdat.var["HS"][0, j])
                     d["te"][k] = float(pdat.var["TMM10"][0, j])
+                    if "DIR" in pdat.var:
+                        d["dir"][k] = float(pdat.var["DIR"][0, j])
         ok_states.append(k)
     if not ok_states:
         raise SystemExit("no finished state runs")
@@ -203,6 +205,16 @@ def maps(a):
         res = EN.analyse(t, hh, te=tt, depth=d["depth"], site=nm, p=np.where(dry, 0.0, pp))
         res["xy"] = d["xy"]
         EN.write_outputs(res, out / "points" / nm, plots=not a.no_plot)
+        # per-state transfer and the transferred series, for scripts/operations.py nearshore
+        kd = np.full(len(states), np.nan)
+        for k, v in d["dir"].items():
+            kd[k] = v
+        np.savez_compressed(out / "points" / nm / "transfer.npz",
+                            state_hs=np.array([s["hs"] for s in states]),
+                            state_te=np.array([s["te"] for s in states]),
+                            state_dir=np.array([s["dir"] for s in states]),
+                            kh=kh, kt=kt, near_dir=kd, ran=np.isin(np.arange(len(states)), ks), depth=d["depth"],
+                            time=t, hs=np.where(dry, np.nan, hh), te=tt, dir=kd[assign], dry=dry)
         summary["points"][nm] = {k: res[k] for k in ("mean_power_kw", "median_power_kw", "p90_kw",
                                                     "annual_energy_mwh_per_m", "seasonal_mean_kw",
                                                     "mean_hs", "mean_te", "cov_annual")}

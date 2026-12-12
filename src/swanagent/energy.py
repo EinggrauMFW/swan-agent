@@ -411,6 +411,17 @@ def select_states(hs, te, direction, p=None, hs_edges=STATE_HS_EDGES, dte: float
         states.append({"hs": float(np.sqrt(np.mean(hs[sel] ** 2))),          # rms: keeps mean Hs^2
                        "te": float(np.sum(w * te[sel]) / np.sum(w)), "dir": md,
                        "n": int(sel.sum()), "energy_share": float(e[b] / total)})
+    assign = assign_states(hs, te, d, states, dte=dte, ddir=ddir)
+    return {"states": states, "assign": assign, "coverage": float(cum / total) if total else 0.0}
+
+
+def assign_states(hs, te, direction, states, dte: float = 2.0, ddir: float = 22.5) -> np.ndarray:
+    """Index of the nearest state for every sample: distance in (Hs / 0.5 m, Te / dte, dir / ddir).
+
+    Used by ``select_states`` and to map another record (e.g. an hourly one) onto the same
+    SWAN states (``scripts/operations.py nearshore --record``).
+    """
+    hs = np.asarray(hs, float); te = np.asarray(te, float); d = np.asarray(direction, float) % 360
     sh = np.array([s["hs"] for s in states]); st = np.array([s["te"] for s in states])
     sd = np.array([s["dir"] for s in states])
     assign = np.empty(len(hs), int)
@@ -419,7 +430,7 @@ def select_states(hs, te, direction, p=None, hs_edges=STATE_HS_EDGES, dte: float
         dd = np.abs(((d[sl, None] - sd[None, :]) + 180) % 360 - 180)
         dist = ((hs[sl, None] - sh[None, :]) / 0.5) ** 2 + ((te[sl, None] - st[None, :]) / dte) ** 2 + (dd / ddir) ** 2
         assign[sl] = np.argmin(dist, axis=1)
-    return {"states": states, "assign": assign, "coverage": float(cum / total) if total else 0.0}
+    return assign
 
 
 def weighted_maps(state_power, p_off, assign, state_p_off, time, groups=("year", "season", "month")) -> dict:

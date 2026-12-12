@@ -431,6 +431,34 @@ Just the statistics on your own record (Python):
 
 ---
 
+## 18. Weather windows and downtime
+
+- **Ask:** "How many days a month can the crane barge work at the port entrance?",
+  "Which months are best for dredging?" or "How long do we wait for a 24-hour window in
+  August?"
+- **Commands, offshore:**
+  1. `python -m swanagent.fetch era5-record --bbox LON0 LAT0 LON1 LAT1 --start 2006 --end 2025 --vars hs,tp,u10,v10 -o rec_ops/`
+     (hourly; only the variables your limits need: `tp` or `te` for a period limit, `dir`
+     for a sector, `u10,v10` for wind; about 10 to 20 minutes per year per variable)
+  2. `python scripts/operations.py offshore rec_ops/ --lon LON --lat LAT --ops ops.yaml -o ops/`
+- **Command, nearshore** (after the wave-energy states of section 16 and `wave_energy.py maps`):
+  `python scripts/operations.py nearshore energy/results --record rec_ops/ --ops ops.yaml -o ops_near/`
+- **Needs:** an operations file with each operation's limits (Hs, Tp or Te, wind, direction
+  sector), its duration and contingency, and where the limits come from. There are no
+  default limits. Examples: `examples/operations_pelabuhanratu.yaml`,
+  `examples/operations_demak.yaml` (guessed limits).
+- **Gives:** per operation and point, `operations.md` (by month: workable %, operability for
+  the reference period %, downtime %, windows per month, median and P90 wait, P10-P90 across
+  years), `operations.json`, and figures of monthly operability, waiting time and window
+  lengths; `operations_summary.md` for all of them.
+- **Assumptions:** ERA5 is the truth offshore; nearshore values come from stationary SWAN
+  sea states with the offshore wind; persistence needs hourly data. What drives downtime in
+  each ocean: `docs/kb/guides/weather-windows-global.md`. Details and limits:
+  `docs/kb/operations.md`.
+- **Runs:** your computer.
+
+---
+
 ## Not covered yet
 
 Wave setup on lon/lat grids; creating unstructured meshes in

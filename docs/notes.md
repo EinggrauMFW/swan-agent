@@ -75,6 +75,13 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   still go on the owning workflow page first, then get a line in troubleshooting. Open:
   `providers.parse_time` drops a time zone offset without converting it (documented in
   conventions, not changed).
+- **2026-12-12 (Claude, operations workflow built)**: new workflow `operations` (weather
+  windows and downtime): `src/swanagent/operations.py`, `scripts/operations.py offshore|nearshore`,
+  `tests/test_operations.py`, KB page `docs/kb/operations.md`, skill `.agents/skills/swan-operations/`,
+  examples `examples/operations_{pelabuhanratu,demak}.yaml`, cheatsheet section 18. Limits are
+  always user input with a required `source`; no default limits or alpha tables. `wave_energy.py
+  maps` now also writes `points/<NAME>/transfer.npz` (read by `operations.py nearshore`), and
+  `energy.assign_states` was split out of `select_states` (same results).
 - **2026-12-12 (Claude, weather windows for all oceans)**: added
   `docs/kb/guides/weather-windows-global.md`, a site-neutral guide to downtime drivers per
   ocean basin and regime (storm tracks, Southern Ocean, swell coasts, swell pools, trade

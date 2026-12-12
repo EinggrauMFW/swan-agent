@@ -6,7 +6,7 @@ modules: [src/swanagent/energy.py]
 scripts: [scripts/wave_energy.py]
 tests: [tests/test_energy.py]
 related: [swan-runs, forcing, coastal-impact, site-report]
-verified: 2026-12-11 14cf811
+verified: 2026-12-12 35d1f87
 ---
 
 # Wave energy resource
@@ -24,7 +24,7 @@ Questions this workflow answers:
 Questions it does **not** answer:
 - Return-period extreme wave heights (use [`design-waves.md`](design-waves.md)).
 - Longshore sediment transport or structure overtopping (use [`coastal-impact.md`](coastal-impact.md), which reuses the sea-state library built here).
-- Directionally resolved power $J_{\theta,\max}$, spectral width $\epsilon_0$, Measure-Correlate-Predict (MCP) against site buoys, operational downtime windows, or named WEC power matrices.
+- Directionally resolved power $J_{\theta,\max}$, spectral width $\epsilon_0$, Measure-Correlate-Predict (MCP) against site buoys, or named WEC power matrices. Operational downtime windows: use [`operations.md`](operations.md), which reads the point series this workflow writes.
 
 ## Inputs and outputs
 
@@ -38,7 +38,7 @@ Full CLI examples are in [`../cheatsheet.md`](../cheatsheet.md); request keys ar
 **Step 2 — Batch SWAN runs:** `python -m swanagent batch <out>/requests.txt -o <out>/out` (resumable). Request key `energy: true` adds `TMM10` ($T_e$) and `TRANSP` to every point, transect, and map table.
 
 **Step 3 — Nearshore power maps and point statistics** (`scripts/wave_energy.py maps <out> -o <out>/results`):
-- Outputs in `<out>/results/`: `energy_maps.json` (with `standards_meta`), `energy_points.md`, per-grid `power_maps_<tag>.npz` (`year`, `DJF`/`MAM`/`JJA`/`SON`, `Jan`..`Dec`), `net_power_map_<tag>.npz` (`year`, when `TRANSP` is present), figures `power_map_year_<tag>.png`, `power_map_seasons_<tag>.png`, `power_map_months_<tag>.png`, and per-point folders `points/<NAME>/` with the full `energy.write_outputs` suite.
+- Outputs in `<out>/results/`: `energy_maps.json` (with `standards_meta`), `energy_points.md`, per-grid `power_maps_<tag>.npz` (`year`, `DJF`/`MAM`/`JJA`/`SON`, `Jan`..`Dec`), `net_power_map_<tag>.npz` (`year`, when `TRANSP` is present), figures `power_map_year_<tag>.png`, `power_map_seasons_<tag>.png`, `power_map_months_<tag>.png`, and per-point folders `points/<NAME>/` with the full `energy.write_outputs` suite plus `transfer.npz` (per-state `kh` = nearshore/state Hs, `kt` = nearshore/state Te, nearshore direction, `ran` mask, state Hs/Te/direction, and the transferred record series `time`, `hs`, `te`, `dir`, `dry`), read by [`operations.md`](operations.md). `energy.assign_states` maps any other record (e.g. hourly) onto the same states with the distance used by `energy.select_states`.
 
 **`standards_meta` fields:**
 - `energy.analyse` emits `workflow: "wave_energy_offshore"`, `standards: ["IEC TS 62600-101 Cl. 5, 9, 10"]`, `iec_class` (default `"Class 1 (Reconnaissance)"`, caller-overridable), `not_assessed: ["directionally_resolved_power_J_theta_max", "wec_aep"]`.
@@ -118,7 +118,7 @@ Offshore wave records come from ARCO-ERA5 [@hersbach2020era5] via `python -m swa
 - **Linear scaling within sea-state bins:** nearshore breaking and bottom friction are nonlinear in $H_s$; scaling by $P_{\text{off}}(t)/P_{\text{off,state}}$ is an unquantified approximation inside each bin.
 - **Unimodal JONSWAP states and heuristic binning:** fixed 25° spreading, $T_p = T_e / 0.90$, 99% coverage / 80-state cap, 2 s / 22.5° bins, 16 rose sectors, and 90% year completeness are project heuristics.
 - **Paywalled standard wording:** IEC TS 62600-101 [@iects62600_101_2015] clause titles were checked against public tables of contents (Ed. 1 2015 and Ed. 2 2024), but normative wording (including the 0.5 m $\times$ 1 s scatter bin size and $T_e/T_p$ ratios) is paywalled and unverified.
-- **Not implemented:** named WEC power matrices (only the generic `energy.device_yield` hook), directionally resolved power $J_{\theta,\max}$, spectral width $\epsilon_0$, Measure-Correlate-Predict (MCP), operational weather windows, and climate-change projections (the linear trend is descriptive only).
+- **Not implemented:** named WEC power matrices (only the generic `energy.device_yield` hook), directionally resolved power $J_{\theta,\max}$, spectral width $\epsilon_0$, Measure-Correlate-Predict (MCP), and climate-change projections (the linear trend is descriptive only).
 
 ## Lessons from sites
 

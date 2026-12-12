@@ -11,12 +11,13 @@ examples:
   - examples/pelabuhanratu_energy.yaml
   - examples/pelabuhanratu_coast.yaml
   - examples/pelabuhanratu_structures.yaml
+  - examples/operations_pelabuhanratu.yaml
 periods:
   - "2024-03-08 to 2024-03-14 (March 2024 swell event)"
   - "2024-01-01 to 2024-03-31 (Q1 2024 altimetry validation)"
   - "1979 to 2025 (47-year ERA5 design waves, wave energy, and longshore transport)"
   - "1979 to 2024 (GTSM v3 water levels and surge)"
-workflows: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, site-report]
+workflows: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, operations, site-report]
 ---
 
 # Pelabuhan Ratu (West Java, Indonesia)
@@ -123,6 +124,23 @@ Scaled to the 100-yr entrance $H_s$, `KOLAM2` is roughly **0.2 m** (0.1–0.4 m 
 ERA5 1979–2025, 3-hourly, cell **7.50°S, 106.25°E** ($T_e =$ `mwp`; 47-yr `te,tp,dir` fetch took ~65 min with 8 processes):
 - Offshore: mean **19.0 kW/m**, median 16.4, P90 33.0, annual energy **167 MWh/m/yr**; July 27.9 kW/m, December 12.7 kW/m; CoV of annual means 0.09; 77% of energy from 169–214°.
 - Nearshore (77 stationary SWAN states holding 99% of energy, no wind, bay grid `examples/pelabuhanratu_energy.yaml`, 15–20 s each; `PRATU_PORT` dry on the 1.1 km grid and omitted): `UJUNGGENT` (29 m) **16.4 kW/m**, `BAYCENTRE` **9.8 kW/m** (sheltered from S swell, flat seasons), `CIMAJA` **3.7 kW/m**, `CISOLOK` **2.8 kW/m**. Results stored outside repo in `swan-energy/pelabuhanratu/`.
+
+## Weather windows
+
+Worked example of [`../operations.md`](../operations.md) on a swell coast facing the Southern Ocean (run 2026-12-12; outputs kept outside the repo). Limits are acceptance checks or **GUESSED** examples (`examples/operations_pelabuhanratu.yaml`), not vessel criteria.
+
+- **Offshore, single limit $H_s \le 2.0$ m**, hourly ERA5 1979–2025 at 7.75°S, 106.25°E: share of hours **not** workable, Jan to Dec: 21, 23, 18, 22, 50, 72, 86, 85, 74, 45, 17, 15%. Operability for a 12 h reference period 73–82% in Nov–Mar and 10% in Jul–Aug; P90 wait 32–70 h in Nov–Apr but 494–818 h in Jun–Aug; longest stoppage per year median 576 h, max 1394 h.
+- **Nearshore** (the 77 wave-energy SWAN states, 3-hourly energy record with `--allow-coarse`, so window lengths are approximate): workable share for $H_s \le 2.0$ m is higher than offshore in every month at every point (e.g. `UJUNGGENT` 67–97%, `BAYCENTRE` 87–99%, `CIMAJA` and `CISOLOK` 100%). For $H_s \le 1.0$ m:
+
+  | Point | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | `OFFSHORE` (SWAN, 7.55°S) | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
+  | `BAYCENTRE` | 10 | 11 | 13 | 11 | 9 | 3 | 4 | 4 | 4 | 6 | 10 | 13 |
+  | `CIMAJA` (26 m) | 64 | 62 | 76 | 86 | 86 | 82 | 83 | 87 | 87 | 88 | 89 | 78 |
+  | `CISOLOK` (10 m) | 91 | 89 | 92 | 96 | 91 | 87 | 87 | 89 | 90 | 93 | 97 | 94 |
+
+  (% of hours workable.) **The season flips inside the bay:** offshore the worst months are Jun–Aug (southern swell), but at `CIMAJA` the worst are Jan–Feb, when west-monsoon seas enter the bay while the southern swell is refracted and sheltered.
+- **GUESSED crane barge** ($H_s \le 1.0$ m, $T_p \le 14$ s, 12 h + 12 h): never workable offshore; at `CIMAJA` 81% of hours workable, downtime for TR 29% for the year, 48–51% in Jan–Feb with P90 wait 293 h.
 
 ## Coastal impact
 

@@ -475,9 +475,20 @@ tolerable limits and a crest-level sensitivity (`swanagent.overtopping`). Inputs
 not give (grain size, beach slope, crest level, armour) are marked as guessed in every
 output. See [docs/kb/coastal-impact.md](docs/kb/coastal-impact.md).
 
+#### Weather windows and downtime
+
+`swanagent.operations` counts, for operations whose limits you give (Hs, Tp or Te, wind,
+direction sector, with their source), the workable hours per month, windows and stoppages,
+the share of start times from which an operation of a given length can finish, and the
+waiting time, with the spread across years. `scripts/operations.py offshore` runs it on an
+hourly ERA5 record; `scripts/operations.py nearshore` runs it at the output points of the
+wave-energy SWAN sea states. There are no default limits. See
+[docs/kb/operations.md](docs/kb/operations.md) and, for what drives downtime in each ocean,
+[docs/kb/guides/weather-windows-global.md](docs/kb/guides/weather-windows-global.md).
+
 ## Use it from an AI assistant (Antigravity, Claude and others)
 
-Six skills tell an assistant how to turn a plain-language ask ("what are the waves at the
+Seven skills tell an assistant how to turn a plain-language ask ("what are the waves at the
 harbour mouth for a 3 m swell from the south-west?") into a run and report the result with
 its assumptions. They live in one place, `.agents/skills/`, in the open `SKILL.md` format
 that Antigravity and Claude both read:
@@ -488,6 +499,7 @@ that Antigravity and Claude both read:
 | `.agents/skills/swan-design-waves/` | 1-, 10-, 50- and 100-year design wave heights offshore and nearshore (ERA5 record, GEV/GPD, SWAN storm transfer). |
 | `.agents/skills/swan-wave-energy/` | Wave energy resource: wave power statistics, occurrence tables, monthly and seasonal means, exceedance, SWAN power maps. |
 | `.agents/skills/swan-coastal-impact/` | Longshore sediment transport and shoreline change hotspots; run-up and overtopping of breakwaters, seawalls and beaches (EurOtop 2018, Stockdon). |
+| `.agents/skills/swan-operations/` | Weather windows and downtime: workable hours, windows, operability and waiting time by month, offshore and nearshore, for limits the user gives. |
 | `.agents/skills/swan-validate/` | Satellite altimetry validation, coastal-physics checks, SWAN test-bench benchmarks. |
 | `.agents/skills/swan-site-report/` | Formal 13-section site report (Markdown, HTML, PDF) aligned with coastal/metocean standards (`docs/report_template.md`), every number traced `[Sn]` and unrun sections marked `Not assessed`. Example: `docs/examples/pelabuhanratu/`. |
 

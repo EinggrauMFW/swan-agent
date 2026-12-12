@@ -24,7 +24,7 @@ tests:
   - tests/test_swn_inputs_folder.py
   - tests/test_request_currents.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-11 d5311d4
+verified: 2026-12-12 35d1f87
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -151,7 +151,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 - `numerics.prop` in `swangen` currently only exposes `BSBT` (other schemes use SWAN's default).
 - Stationary spin-ups on steep or complex domains can fail to reach 99.5% convergence (blocking child nests); check `accuracy` in `report.txt` and increase `numerics.stat.mxitst` if needed.
 - Uncertainty quantification on SWAN physics settings, bathymetry, or forcing is not implemented.
-- Operational weather-window / downtime statistics and CMIP6 climate wave scenarios are not implemented.
+- CMIP6 climate wave scenarios are not implemented (weather windows and downtime: [`operations.md`](operations.md)).
 - Heuristic defaults in the Parameters table (`mdc`, `fhigh`, `75°` side angle, `0.5 m` wet depth, `CFL = 10`, check tolerances) may need site-specific adjustment for narrow swell or fine harbour grids (see [`../high-resolution-checklist.md`](../high-resolution-checklist.md)).
 
 ## Lessons from sites
