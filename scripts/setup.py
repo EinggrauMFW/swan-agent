@@ -14,6 +14,7 @@
 Uses the Python you start it with; to keep things separate, make and activate a virtual
 environment first (python -m venv .venv).
 """
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +27,14 @@ def main(argv) -> int:
     if sys.version_info < (3, 10):
         print(f"swan-agent needs Python 3.10 or newer; this is {sys.version.split()[0]}")
         return 1
+    if "-h" in argv or "--help" in argv:
+        print(__doc__)
+        if importlib.util.find_spec("swanagent") is None:
+            print("Options of step 2: python -m swanagent setup --help (after step 1 has run).")
+        else:
+            print("Options of step 2 (python -m swanagent setup):\n", flush=True)
+            subprocess.run([sys.executable, "-m", "swanagent", "setup", "--help"], cwd=ROOT)
+        return 0
     extras = EXTRAS + (["spectra"] if "--spectra" in argv else [])
     rest = [a for a in argv if a not in ("--spectra", "--no-pip")]
     if "--no-pip" not in argv:
