@@ -140,7 +140,8 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   needs `pip install -e .[mesh]`). Check `mesh/mesh_report.md` (what the coastline cleaning
   removed) and `swanagent mesh plot` before the run. Not with `setup`, `diffraction` or
   `nests`; ports with moles narrower than one element need a `clean.resolve` zone and a
-  finer `coast` size (`docs/kb/meshing.md`).
+  finer `coast` size (`docs/kb/meshing.md`). For speed, let elements grow offshore (`max` a few
+  km) and use 30-40 min steps on meshes (implicit scheme, no CFL limit).
 - **Tides / water level**: for lon/lat time-varying runs from 2023 onward, use
   `water_level: {stofs: htp, file: data/stofs_htp.nc}` (`htp` = tide, `cwl` =
   tide + surge); otherwise use a constant, `series`, or `grid`.
