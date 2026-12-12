@@ -46,7 +46,7 @@ JSON (`stats.json`, `offshore.json`, `water_levels.json`, `design.json`, `energy
   - Part III (Ch. III-1 to III-3): sediment properties, longshore transport (CERC eq. III-2-7 verified in `docs/kb/coastal-impact.md`), cross-shore erosion (`Not assessed` if omitted) `[unverified]`.
   - Part VI (Ch. VI-2, VI-3, VI-5, VI-6): structure types, site design conditions, stability/overtopping, reliability/uncertainty `[unverified]`.
 - **EurOtop** (2nd Ed., 2018) — Wave run-up & overtopping:
-  - Ch. 2 (water levels and wave conditions: SWL, toe $H_{m0}$ & $T_{m-1,0}$), Ch. 3 (tolerable wave overtopping, Tables 3.1–3.4 verified), Ch. 4 (overtopping tools in perspective); mean value vs design-or-assessment approach as coded in `docs/methods.md` §8.4.
+  - Ch. 2 (water levels and wave conditions: SWL, toe $H_{m0}$ & $T_{m-1,0}$), Ch. 3 (tolerable wave overtopping, Tables 3.1–3.4 verified), Ch. 4 (overtopping tools in perspective); mean value vs design-or-assessment approach as coded (see `docs/kb/coastal-impact.md`).
   - Ch. 5–7: dikes/slopes (eq. 5.1–5.2, 5.10–5.13, 5.18–5.19, 5.29 verified), rubble mounds (Table 6.2, eq. 6.5, 6.8, 6.9 verified), vertical/battered/composite walls (Fig. 7.2, eq. 7.1–7.20 verified); other sub-clauses `[unverified]`.
 - **Indonesian PU(PR) / SNI** coastal guidelines:
   - Permen PU No. 09/PRT/M/2010 (*Pedoman Pengamanan Pantai*), SE Menteri PU No. 07/SE/M/2010 & 01/SE/M/2011, SE Dirjen SDA No. 11/SE/D/2021 (*Kriteria Perencanaan Pengaman Pantai*, title confirmed: SID/DED hydro-oceanography, wave transformation, extreme water level, overtopping, stability) `[unverified — full Indonesian texts not directly inspected]`.

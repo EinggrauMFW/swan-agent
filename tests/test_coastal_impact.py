@@ -315,6 +315,38 @@ def test_goda_and_swan_toe_and_legacy():
     assert res_swan["rows"][0]["depth_limited"] is False
 
 
+def test_toe_waves_are_depth_limited_without_a_deeper_point():
+    """Without a design-point depth (or with one shallower than the toe), the Hs given is taken
+    at the toe and Goda's surf-zone limit still applies (review of PR 48: a 4 m wave used to
+    pass a 2 m deep toe unchanged, labelled "swan")."""
+    s = {"name": "Wall", "type": "vertical", "crest": 3.0, "toe": -1.0}
+    levels = {"SWL": 1.0}                                    # toe depth 2 m
+    for depth in (None, 1.5):
+        wv = {"point": "P", "depth": depth, "tp": 10.0, "levels": [{"T": 100.0, "hs": 4.0}]}
+        res = OT.assess_structure(s, wv, levels)
+        row = res["rows"][0]
+        assert res["toe_method"] == "goda"
+        assert row["depth_limited"] is True
+        assert row["hm0"] < 0.8 * 2.0
+        if depth is None:
+            assert "waves.depth" in res["estimated"]
+    # small waves at a deep toe are not changed by the limit
+    wv = {"point": "P", "depth": None, "tp": 8.0, "levels": [{"T": 1.0, "hs": 0.5}]}
+    row = OT.assess_structure({**s, "toe": -9.0}, wv, levels)["rows"][0]
+    assert row["hm0"] == pytest.approx(0.5, rel=1e-6) and row["depth_limited"] is False
+
+
+def test_batter_factor_held_beyond_five_to_one():
+    """Eq. 7.11 gives x1.3 for 10:1 and x1.9 for 5:1 walls; flatter batters are not extrapolated."""
+    assert OT._batter_factor_impulsive(OT._parse_batter("10:1")) == pytest.approx(1.3)
+    assert OT._batter_factor_impulsive(OT._parse_batter("5:1")) == pytest.approx(1.9)
+    assert OT._batter_factor_impulsive(OT._parse_batter("3:1")) == pytest.approx(1.9)
+    q51, _ = OT.q_vertical_eurotop(2.0, 8.0, 1.0, 4.0, batter="5:1")
+    q31, info = OT.q_vertical_eurotop(2.0, 8.0, 1.0, 4.0, batter="3:1")
+    assert info["regime"] == "impulsive"
+    assert q31 == pytest.approx(q51) and "held at 1.9" in info["eq"]
+
+
 def test_shore_stations_min_distance_keeps_points_off_the_shore():
     lon = np.linspace(0, 0.1, 101); lat = np.linspace(-0.05, 0.02, 71)
     LON, LAT = np.meshgrid(lon, lat)

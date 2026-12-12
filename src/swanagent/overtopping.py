@@ -179,13 +179,19 @@ def _parse_batter(batter) -> float:
     return 1.0 / val if val >= 1.0 else val
 
 
+DEFAULT_FORESHORE_SLOPE = 0.02  # Goda toe waves when the structure gives no foreshore_slope (a guess)
+BATTER_MAX_COT = 0.2       # EurOtop 2018 eq. 7.11 gives factors for 10:1 and 5:1 walls only
+
+
 def _batter_factor_impulsive(cot_alpha: float) -> float:
-    """EurOtop 2018 eq. 7.11: 10:1 (cot 0.1) -> 1.3, 5:1 (cot 0.2) -> 1.9."""
+    """EurOtop 2018 eq. 7.11: 10:1 (cot 0.1) -> 1.3, 5:1 (cot 0.2) -> 1.9, linear in between.
+    Flatter batters than 5:1 are outside the tested range: the factor is held at 1.9 instead
+    of extrapolated (``q_vertical_eurotop`` notes this in ``eq``)."""
     if cot_alpha <= 0.0:
         return 1.0
     if cot_alpha <= 0.1:
         return 1.0 + (cot_alpha / 0.1) * 0.3
-    return 1.3 + ((cot_alpha - 0.1) / 0.1) * 0.6
+    return 1.3 + ((min(cot_alpha, BATTER_MAX_COT) - 0.1) / 0.1) * 0.6
 
 
 def _q_steep_no_foreshore(hm0, rc, cot_alpha, beta=0.0, approach="mean"):
@@ -315,7 +321,7 @@ def q_vertical_eurotop(hm0, tm10, rc, h_toe, d_mound=None, foreshore=True, batte
 
     if cot_alpha > 0.0:
         q0 *= _batter_factor_impulsive(cot_alpha)
-        eq += ", Eq. 7.11"
+        eq += ", Eq. 7.11" + (" (batter flatter than 5:1, factor held at 1.9)" if cot_alpha > BATTER_MAX_COT else "")
 
     if abs_beta == 0.0:
         return q0, {"regime": regime, "impulsive_param": imp_param, "eq": eq}
@@ -526,7 +532,12 @@ def _mound_depth(s: dict, swl: float) -> float | None:
 
 
 def _toe_hm0(s: dict, waves: dict, tp: float, h_toe: float, legacy: bool = False, est: set | None = None):
-    """Determine toe Hm0 (m), depth-limited flag, and toe_method tag."""
+    """Determine toe Hm0 (m), depth-limited flag, and toe_method tag.
+
+    ``toe_method: swan`` / ``at_toe: true``: the given Hs is SWAN output at the toe and is used
+    as is (SWAN already limits it by depth). Otherwise Goda (2000) is applied: shoaling from the
+    design point depth when it is deeper than the toe, and in every case the surf-zone limit
+    at the toe depth, so a wave height never passes the toe unlimited by depth."""
     if legacy:
         hm0, capped = to_toe(waves["hs"], tp, float(waves.get("depth") or h_toe), h_toe, s.get("breaker", 0.55))
         return hm0, capped, "legacy_0.55"
@@ -534,16 +545,19 @@ def _toe_hm0(s: dict, waves: dict, tp: float, h_toe: float, legacy: bool = False
     if s.get("at_toe") or req_method == "swan":
         return float(waves["hs"]), False, "swan"
     depth_from = waves.get("depth")
-    if req_method == "goda" or (depth_from is not None and float(depth_from) > h_toe):
-        if s.get("foreshore_slope") is not None:
-            m = float(s["foreshore_slope"])
-        else:
-            m = 0.02
-            if est is not None:
-                est.add("foreshore_slope")
-        hm0, capped, _ = goda_hm0_toe(waves["hs"], tp, float(depth_from) if depth_from is not None else h_toe, h_toe, m)
-        return hm0, capped, "goda"
-    return float(waves["hs"]), False, "swan"
+    if depth_from is None or float(depth_from) <= h_toe:
+        # no deeper point to shoal from: treat Hs as given at the toe, keep the breaking limit
+        depth_from = h_toe
+        if est is not None and waves.get("depth") is None:
+            est.add("waves.depth")
+    if s.get("foreshore_slope") is not None:
+        m = float(s["foreshore_slope"])
+    else:
+        m = DEFAULT_FORESHORE_SLOPE
+        if est is not None:
+            est.add("foreshore_slope")
+    hm0, capped, _ = goda_hm0_toe(waves["hs"], tp, float(depth_from), h_toe, m)
+    return hm0, capped, "goda"
 
 
 def _eval_structure_q(s: dict, kind: str, hm0: float, tm: float, rc: float, h_toe: float, swl: float,
@@ -642,7 +656,7 @@ def assess_structure(s: dict, waves: dict, levels: dict, legacy: bool = False) -
                 "mound_depth", "mound_crest", "batter", "beach_slope", "dune_toe", "dune_crest")
     geo = {k: s.get(k) for k in geo_keys if s.get(k) is not None}
     if "goda" in toe_methods and "foreshore_slope" not in geo:
-        geo["foreshore_slope"] = 0.02
+        geo["foreshore_slope"] = DEFAULT_FORESHORE_SLOPE
     out = {"name": s["name"], "type": kind, "estimated": sorted(est), "gamma_f": gf, "beta": beta,
            "gamma_beta": gbeta, "note": s.get("note", ""), "rows": rows, "geometry": geo,
            "toe_method": sorted(toe_methods)[0] if len(toe_methods) == 1 else sorted(toe_methods)}
