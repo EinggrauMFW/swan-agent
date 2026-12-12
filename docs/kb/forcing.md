@@ -130,7 +130,7 @@ Conventions: depths are positive below datum (negative on land); wave and wind d
 ## Limitations and open issues
 
 - **ERA5 2D spectra checked at one site and storm only:** the real-data check above covers Pelabuhan Ratu, 28 Nov - 2 Dec 2017. Coastal corner cells can be biased by the WAM-to-0.25 deg grid padding; prefer open-ocean cells for boundaries.
-- **Single-peak parametric forcing:** `ERA5BoundaryTPAR` forces bimodal seas (swell + wind sea) as one JONSWAP peak; at Pelabuhan Ratu (Nov-Dec 2017) this gave storm-peak $H_s$ within 6% of the 2D-spectra run but 12-20% higher 4-day mean $H_s$ in the harbour.
+- **Single-peak parametric forcing:** `ERA5BoundaryTPAR` forces bimodal seas (swell + wind sea) as one JONSWAP peak; at Pelabuhan Ratu (Nov-Dec 2017) this gave storm-peak $H_s$ within 6% of the 2D-spectra run but a 4-day mean $H_s$ in the harbour 14-25% higher than the 2D-spectra run (which is 12.3-20.0% lower).
 - **WW3 site validation and rotated grids:** `WW3Spectra` has no site validation yet and currently refuses rotated grids (`angle != 0`) and curvilinear grids (unlike `ERA5BoundaryTPAR` and `ERA5SpectraBoundary`).
 - **Heuristic defaults:** Default spreading ($25^\circ$), ERA5 boundary spacing ($0.25^\circ$), `min_dspr` ($10^\circ$), missing-$T_p$ ratio ($1.15$), CDS chunk size (`17280` fields), ARCO bbox padding ($0.6^\circ$), and GEBCO crop padding (3 cells) are project heuristics.
 - **`compare_spectra.py` open sides:** `boundary_check` checks only the S, E, and W sides of `--bbox` (inherited from Pelabuhan Ratu) rather than detecting open sides automatically.
