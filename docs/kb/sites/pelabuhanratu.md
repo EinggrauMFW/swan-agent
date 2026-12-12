@@ -63,6 +63,7 @@ IMOS delayed-mode altimetry (QC flag 1, $\ge 15$ km from coast, 12 h spin-up):
 - **1-week run** (2 passes, 15 points): SWAN bias −0.49 m, SI 0.21 — too few passes to judge.
 - **Q1 2024** (33 passes, 274 points): SWAN bias **+0.03 m**, RMSE **0.24 m**, SI **0.14**, $r = 0.91$ (ERA5 bias −0.05 m, SI 0.16). Using QC flags 1–2 degraded SI to 0.26.
 - **Large-swell bias:** during the 8–9 Mar swell (altimeter 3.0–3.9 m), both SWAN and ERA5 underestimated $H_s$ by ~0.5 m.
+- **Real ERA5 2D-spectra check (28 Nov – 2 Dec 2017 storm):** CDS `reanalysis-era5-complete` (`param 251.140`, 11 boundary cells / 451 cell-hours) matched ARCO-ERA5 open-ocean $H_s$ within −0.13% to −0.47% (−2.74% overall with −19.9% WAM-padded coastal corner `105.80°E, 6.95°S`), $T_{m-1,0}$ −0.44%, mean direction −0.5°; 50% of hours were bimodal. Paired SWAN runs (`bay` + `harb`) matched TPAR storm-peak $H_s$ within 0.3–5.7% (`OFFSHORE` 5.33 vs 5.31 m, `PRATU_PORT` 1.92 vs 1.91 m), while 4-day mean $H_s$ inside `harb` was 12.3–20.0% lower (see [`forcing`](../forcing.md)).
 
 ## Design waves and water levels
 
@@ -125,14 +126,13 @@ ERA5 1979–2025, 3-hourly, cell **7.50°S, 106.25°E** ($T_e =$ `mwp`; 47-yr `t
 
 ## Coastal impact
 
-- **Longshore transport (`examples/pelabuhanratu_coast.yaml`):** 45 shore stations, 1 km apart on the 10 m contour of the 165 m harbour nest, kept $\ge 2$ cells (330 m) off the GMRT shoreline (closer stations returned SWAN exception values); 77 energy states rerun (~0.7 min each, 45 min with 2 jobs × 2 threads). Potential Kamphuis drift ($D_{50} = 0.3$ mm, slope 1:20, both **GUESSED**): eastwards along the north shore, mostly 0.9–1.5 million $\text{m}^3/\text{yr}$ (up to 3 west of Cisolok); northwards along the east shore, 0.5–1.1 million $\text{m}^3/\text{yr}$; the two converge at the PPN fishing port corner (`S022`), consistent with basin siltation. One-line rates are tens of m/yr (potential only; read for pattern).
+- **Longshore transport (`examples/pelabuhanratu_coast.yaml`):** 46 shore stations (`S001`–`S046`, GMRT v4.5.1), 1 km apart on the 10 m contour of the 165 m harbour nest, kept $\ge 2$ cells (330 m) off the GMRT shoreline (closer stations returned SWAN exception values); 77 energy states rerun (~0.45 min each, ~35 min with 2 jobs × 4 threads). Potential Kamphuis drift ($C = 2.27$, $D_{50} = 0.3$ mm, slope 1:20, grain size and slope **GUESSED**): eastwards along the north shore, mostly 0.9–1.5 million $\text{m}^3/\text{yr}$ (up to +2.72 west of Cisolok); northwards along the east shore, 0.4–1.0 million $\text{m}^3/\text{yr}$; the two converge at the PPN fishing port corner (`S022` +0.43 / `S023` −0.77 million $\text{m}^3/\text{yr}$), consistent with basin siltation. One-line rates are tens of m/yr (potential only; read for pattern).
 - **Run-up and overtopping (`examples/pelabuhanratu_structures.yaml`):**
-  - PPN west breakwater (crest +3.0 m, toe −5.0 m, 1:1.5, crest width 3.0 m, A-Jack $\gamma_f = 0.45$, all **GUESSED**): 100-yr $H_s$ at +1.07 m SWL gives **1.6 l/s/m** (design approach), at MHWS (+0.62 m) **0.34 l/s/m**; crest ~+3.1 m meets 1 l/s/m.
+  - PPN west breakwater (crest +3.0 m, toe −5.0 m, 1:1.5, crest width 3.0 m, A-Jack $\gamma_f = 0.45$, foreshore slope 0.02, all **GUESSED**): under Goda (2000) eqs. 3.31–3.34, 100-yr $H_s$ at +1.07 m SWL is not depth-limited ($H_{m0,\text{toe}} = 2.21$ m) and gives **1.62 l/s/m** design (`q_mean` = 0.62 l/s/m), at MHWS (+0.62 m) **0.34 l/s/m**; exact required crest is **+3.13 m** (`1.0 l/s/m` damage/small-boats limit) and **+3.19 m** (`people` limit).
   - Cimaja beach run-up ($T_p = 17.1$ s, slope 1:10 **GUESSED**) reaches **+3.2–3.7 m** at 100 yr. Results stored outside repo in `swan-coastal-impact/pelabuhanratu/`.
 
 ## Worked example report and caveats
 
-`docs/examples/pelabuhanratu/report.md` and `report.pdf` (13-section format) cite archived run outputs (`S1`–`S11`, kept outside the repo):
-- **Figure 1** still shows the old `PRATU_PORT` position (from the March 2024 run).
-- **Figure 7** still comes from the $K = 2.33$ Kamphuis run; **Table 10.1** Kamphuis values were scaled by $2.27/2.33$ after the 2026-12-11 `K_KAMPHUIS` fix. Full re-run of the longshore states and Figure 7 remains open.
+`docs/examples/pelabuhanratu/report.md` and `report.pdf` (13-section format, Rev 2.1) cite archived run outputs (`S1`–`S17`, kept outside the repo):
+- **Figure 2** still shows the old `PRATU_PORT` position (from the March 2024 run).
 - **Guessed inputs across studies:** PPN and PLTU breakwater crest heights, toe depths, slopes, crest widths, and A-Jack $\gamma_f$; entrance channel alignment/width; sediment $D_{50}$, beach slopes, berm and dune levels; harbour depths assumed MSL without recent multibeam sounding.

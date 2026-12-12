@@ -90,9 +90,11 @@ spacing, the grid that holds the stations, and the run time.
 Write a structures file (copy `examples/pelabuhanratu_structures.yaml`): water levels
 (for example MHWS and the 100-yr still water level from `swan-design-waves` /
 `water_levels.md`), then per structure `type` (`rubble_mound`, `slope` for dikes and
-revetments, `vertical`, `beach`), geometry, `estimated: [...]`, tolerable `limits`
-(keys in `swanagent.overtopping.LIMITS`, e.g. `breakwater_no_damage`, `people`,
-`small_boats`), and `waves`: return-period Hs at the nearest design point with Tp,
+revetments, `vertical` with optional `foreshore`, `mound_crest`/`mound_depth`, `batter`,
+or `beach`), geometry, `estimated: [...]`, optional `foreshore_slope` (default `0.02` for
+Goda 2000 toe breaking, or `toe_method: swan` / `at_toe: true` for direct SWAN toe waves),
+tolerable `limits` (keys in `swanagent.overtopping.LIMITS`, e.g. `breakwater_no_damage`,
+`people`, `small_boats`), and `waves`: return-period Hs at the nearest design point with Tp,
 direction and point depth, or `design_json: PATH, point: NAME` to read them from
 `design.json` of `scripts/design_waves.py`.
 
@@ -101,9 +103,11 @@ python scripts/coastal_impact.py overtopping structures.yaml -o coast/overtoppin
 ```
 
 Gives `overtopping.md` / `.json` (per return period and water level: toe Hm0, freeboard,
-Ru2%, mean overtopping for the mean-value and design approaches, limit checks; crest
-sensitivity; beach R2, total water level and Sallenger regime) and figures
-`overtopping_<name>.png`, `runup_<name>.png`.
+Ru2% for slopes/rubble mounds and `-` for vertical walls, mean and design-approach
+overtopping, limit checks with `required_crest_m`; crest sensitivity; beach R2, total water
+level and Sallenger regime) and figures `overtopping_<name>.png`, `runup_<name>.png`. Pass
+`--legacy` to reproduce the earlier `0.55*h` toe cap, `1.8*Hm0` vertical run-up proxy, and
+Eq. 7.1-only vertical overtopping.
 
 ## Reporting
 

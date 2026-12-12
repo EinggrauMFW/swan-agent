@@ -8,6 +8,7 @@ and checks that Hs and direction agree.
 """
 import math
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -331,3 +332,84 @@ def test_fetch_cds_resubmits_deleted_job(tmp_path):
     E5.fetch_cds(bbox, "2024-03-08T00:00", "2024-03-14T00:00", tmp_path / "s.grib", step_h=3,
                  client=c, poll_s=0, log=lambda *a: None)
     assert c.submitted[0] == "2024-03-08/to/2024-03-10"
+
+
+# ---------------------------------------------------------------- real CDS ERA5 spectrum fixture
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+def test_real_era5_spectrum_fixture_matches_era5_params(tmp_path):
+    """Regression test on real CDS ERA5 2D spectra (Pelabuhan Ratu, 2017-11-30 storm peak).
+
+    Confirms log10 decoding, m2/Hz/rad -> m2/Hz/deg conversion, going-to -> nautical
+    coming-from direction flip, frequency bin integration (Hs, Tm-1,0, mwd) within 5% of
+    ERA5's own swh, mwp, and mwd, and lossless SWAN .sp2 round-trip."""
+    import json
+    nc = FIXTURES / "era5_spec_pratu_sample.nc"
+    ref = json.loads((FIXTURES / "era5_spec_pratu_ref.json").read_text())
+    ds = E5.open_spectra(nc)
+    assert ds.efth.shape[3:] == (30, 24)
+    assert ds.wet.values.all()
+    assert ds.dir.attrs["convention"] == "nautical, coming from"
+    assert np.all(np.diff(ds.freq.values) > 0)
+    assert np.all(np.diff(ds.dir.values) > 0)
+
+    by_time = {}
+    for rec in ref["records"]:
+        by_time.setdefault(rec["time"], []).append(rec)
+
+    for ti, t in enumerate(ds.time.values):
+        tkey = str(t)[:19]
+        recs = by_time[tkey]
+        p_all = E5.integrate(ds.efth.values[ti], ds.freq.values, ds.dir.values)
+        swh_mean = float(np.mean([r["swh"] for r in recs]))
+        mwp_mean = float(np.mean([r["mwp"] for r in recs]))
+        mwd_rad = np.radians([r["mwd"] for r in recs])
+        mwd_mean = float(np.degrees(np.arctan2(np.sin(mwd_rad).mean(), np.cos(mwd_rad).mean())) % 360.0)
+        hs_mean = float(p_all["hs"].mean())
+        tm10_mean = float(p_all["tm10"].mean())
+        dir_rad = np.radians(p_all["dir"].ravel())
+        dir_mean = float(np.degrees(np.arctan2(np.sin(dir_rad).mean(), np.cos(dir_rad).mean())) % 360.0)
+
+        assert abs(hs_mean - swh_mean) / swh_mean < 0.05
+        assert abs(tm10_mean - mwp_mean) / mwp_mean < 0.05
+        dir_diff = abs(((dir_mean - mwd_mean + 180.0) % 360.0) - 180.0)
+        assert dir_diff < 5.0
+
+    # Round-trip one real storm cell through SWAN .sp2
+    sp2 = E5.write_sp2(tmp_path / "real_pratu.sp2", ds.time.values,
+                       float(ds.longitude.values[1]), float(ds.latitude.values[1]),
+                       ds.freq.values, ds.dir.values, ds.efth.values[:, 1, 1])
+    times, f, d, back = E5.read_sp2(sp2)
+    assert len(times) == ds.sizes["time"]
+    p0 = E5.integrate(ds.efth.values[:, 1, 1], ds.freq.values, ds.dir.values)
+    p1 = E5.integrate(back[:, 0], f, d)
+    np.testing.assert_allclose(p1["hs"], p0["hs"], rtol=0.005)
+    np.testing.assert_allclose(p1["tm10"], p0["tm10"], rtol=0.005)
+    assert np.all(np.abs(((p1["dir"] - p0["dir"] + 180.0) % 360.0) - 180.0) < 0.5)
+
+
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_real_era5_spectrum_fixture_runs_in_swan(tmp_path):
+    """SWAN ingests a real CDS ERA5 2D spectral boundary and preserves boundary Hs and direction."""
+    from swanagent.pipeline import run_request
+    nc = FIXTURES / "era5_spec_pratu_sample.nc"
+    ds = E5.open_spectra(nc)
+    p0 = E5.integrate(ds.efth.values[:, 1, 1], ds.freq.values, ds.dir.values)
+    req = {
+        "name": "real_spec_smoke",
+        "coordinates": "spherical",
+        "domain": {"origin": [105.8, -7.7], "length": [0.3, 0.3], "resolution": 0.05},
+        "bathymetry": {"depth": 1000},
+        "time": {"start": "2017-11-30T00:00", "end": "2017-11-30T09:00", "step": "20 min", "output": "3 hr"},
+        "physics": "propagation",
+        "waves": {"era5_spectra": str(nc), "sides": ["S", "W", "N"]},
+        "map": False,
+        "points": [{"name": "MID", "lon": 105.95, "lat": -7.55}],
+    }
+    res = run_request(req, tmp_path / "run")
+    assert res.status in ("PASS", "WARN"), res.report_text()
+    row = res.summary[0].rows[0]
+    assert row.peak["hs"] == pytest.approx(float(p0["hs"].max()), rel=0.10)
+    assert abs(((row.direction - float(p0["dir"][2]) + 180.0) % 360.0) - 180.0) < 15.0

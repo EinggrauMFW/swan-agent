@@ -56,7 +56,10 @@ structures:
 notes:
   - Overtopping from the design/assessment approach (one standard deviation above the mean) is
     the value to compare with the tolerable limits; the mean value approach is the best estimate.
-  - Waves at the toe are carried from the design point by linear shoaling and capped at 0.55 x
-    the toe depth (depth-limited irregular waves); no refraction or diffraction at the head.
+  - >-
+    Waves at the toe are carried from the design point using Goda (2000) linear shoaling and
+    surf-zone breaking over the foreshore slope (default 0.02, marked estimated; ~0.035 from
+    the 12 m to 5 m bed slope over 200 m off PRATU_PORT; set toe_method=swan or at_toe=true
+    when waves are taken directly at the toe); no refraction or diffraction at the head.
   - Beach run-up uses Stockdon et al. (2006), which was fitted on sandy beaches with slopes up to
     about 1:10; on cobble or very steep beaches it is a rough guide.

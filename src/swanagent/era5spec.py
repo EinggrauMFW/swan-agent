@@ -63,12 +63,22 @@ def open_spectra(path, start=None, end=None):
     if "time" not in da.dims:                      # a single time
         t = da.coords.get("valid_time", da.coords.get("time"))
         da = da.expand_dims(time=np.atleast_1d(t.values))
-    for c in ("number", "step", "surface", "valid_time"):
+    for c in ("number", "step", "surface", "meanSea", "valid_time"):
         if c in da.coords and c not in da.dims:
             da = da.drop_vars(c)
     da = da.sortby("time")
+    if "frequency" in da.coords:
+        da = da.sortby("frequency")
+    if "direction" in da.coords:
+        da = da.sortby("direction")
     if start is not None or end is not None:
-        da = da.sel(time=slice(start, end))
+        import pandas as pd
+        tv = pd.DatetimeIndex(da.time.values)
+        t0 = pd.Timestamp(start) if start is not None else None
+        t1 = pd.Timestamp(end) if end is not None else None
+        i0 = 0 if t0 is None else max(0, int(np.searchsorted(tv, t0, "right")) - 1)
+        i1 = len(tv) if t1 is None else min(len(tv), int(np.searchsorted(tv, t1, "left")) + 1)
+        da = da.isel(time=slice(i0, i1))
     da = da.transpose("time", "latitude", "longitude", "frequency", "direction")
     nf, nd = da.sizes["frequency"], da.sizes["direction"]
     logv = da.values.astype("float64")
@@ -93,7 +103,7 @@ def open_spectra(path, start=None, end=None):
 
 def integrate(efth, freqs, dirs):
     """Integral parameters of spectra (..., freq, dir) in m2/Hz/deg: Hs, Tp (from the
-    frequency bin with most energy), Tm01, mean direction (nautical, coming from)."""
+    frequency bin with most energy), Tm01, Tm-1,0, mean direction (nautical, coming from)."""
     efth = np.asarray(efth, float)
     f = np.asarray(freqs, float)
     df = np.gradient(f)
@@ -101,15 +111,17 @@ def integrate(efth, freqs, dirs):
     ef = (efth * dd).sum(-1)                         # m2/Hz
     m0 = (ef * df).sum(-1)
     m1 = (ef * df * f).sum(-1)
+    m_1 = (ef * df / f).sum(-1)
     hs = 4 * np.sqrt(m0)
     tp = 1.0 / f[np.argmax(ef, axis=-1)]
     with np.errstate(invalid="ignore", divide="ignore"):
         tm01 = np.where(m1 > 0, m0 / np.where(m1 > 0, m1, 1), np.nan)
+        tm10 = np.where(m0 > 0, m_1 / np.where(m0 > 0, m0, 1), np.nan)
     rad = np.radians(np.asarray(dirs, float))
     ed = (efth * df[:, None]).sum(-2)                # energy per direction
     s, c = (ed * np.sin(rad)).sum(-1), (ed * np.cos(rad)).sum(-1)
     mdir = np.degrees(np.arctan2(s, c)) % 360.0
-    return {"hs": hs, "tp": tp, "tm01": tm01, "dir": mdir}
+    return {"hs": hs, "tp": tp, "tm01": tm01, "tm10": tm10, "dir": mdir}
 
 
 def _swan_time(t) -> str:

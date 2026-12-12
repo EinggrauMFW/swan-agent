@@ -154,16 +154,165 @@ def test_people_limit():
 
 def test_overtopping_cli_on_the_example(tmp_path):
     cfg = ROOT / "examples" / "pelabuhanratu_structures.yaml"
+    out_new = tmp_path / "new"
+    out_old = tmp_path / "old"
     r = subprocess.run([sys.executable, str(ROOT / "scripts" / "coastal_impact.py"), "overtopping", str(cfg),
-                        "-o", str(tmp_path), "--no-plot"], capture_output=True, text=True)
+                        "-o", str(out_new), "--no-plot"], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    res = json.loads((tmp_path / "overtopping.json").read_text())
+    res = json.loads((out_new / "overtopping.json").read_text())
+    assert res["legacy"] is False
     bw = res["structures"][0]
     assert bw["type"] == "rubble_mound" and "crest" in bw["estimated"]
+    assert "foreshore_slope" in bw["estimated"]
+    assert bw["toe_method"] == "goda"
     q = [row["q_design_l"] for row in bw["rows"] if row["level"] == "MHWS"]
     assert q == sorted(q)                              # rises with the return period
-    md = (tmp_path / "overtopping.md").read_text()
-    assert "Guessed" in md and "Crest sensitivity" in md
+    assert bw["rows"][0]["checks"]["breakwater_no_damage"]["required_crest_m"] is not None
+    md = (out_new / "overtopping.md").read_text()
+    assert "Guessed" in md and "Crest sensitivity" in md and "Required crest" in md
+
+    r_old = subprocess.run([sys.executable, str(ROOT / "scripts" / "coastal_impact.py"), "overtopping", str(cfg),
+                            "--legacy", "-o", str(out_old), "--no-plot"], capture_output=True, text=True)
+    assert r_old.returncode == 0, r_old.stderr
+    res_old = json.loads((out_old / "overtopping.json").read_text())
+    assert res_old["legacy"] is True
+    assert res_old["structures"][0]["toe_method"] == "legacy_0.55"
+
+
+def test_eurotop_vertical_all_regimes():
+    # 1. No influencing foreshore: Eq. 7.1 (mean) & Eq. 7.2 (design)
+    qm, im = OT.q_vertical_eurotop(2.0, 8.0, 2.0, 20.0, foreshore=False, approach="mean")
+    qd, id_ = OT.q_vertical_eurotop(2.0, 8.0, 2.0, 20.0, foreshore=False, approach="design")
+    assert im["eq"] == "Eq. 7.1" and id_["eq"] == "Eq. 7.2"
+    assert qm == pytest.approx(0.047 * math.exp(-((2.35 * 1.0) ** 1.3)) * math.sqrt(9.81 * 8.0), rel=1e-9)
+    assert qd == pytest.approx(0.054 * math.exp(-((2.12 * 1.0) ** 1.3)) * math.sqrt(9.81 * 8.0), rel=1e-9)
+    assert OT.q_vertical(2.0, 2.0, approach="design") == pytest.approx(qd, rel=1e-9)
+
+    # 2. Influencing foreshore, non-impulsive (h^2/(Hm0 Lm-1,0) > 0.23): Eq. 7.5 & Eq. 7.6
+    # Tm-1,0 = 6.0 -> L0 = 56.21 m; h = 8.0, Hm0 = 2.0 -> h^2/(Hm0 L0) = 64/112.4 = 0.569 > 0.23
+    qm, im = OT.q_vertical_eurotop(2.0, 6.0, 2.5, 8.0, foreshore=True, approach="mean")
+    qd, id_ = OT.q_vertical_eurotop(2.0, 6.0, 2.5, 8.0, foreshore=True, approach="design")
+    assert im["regime"] == "non_impulsive" and im["impulsive_param"] > 0.23
+    assert im["eq"] == "Eq. 7.5" and id_["eq"] == "Eq. 7.6"
+    assert qm == pytest.approx(0.05 * math.exp(-2.78 * 1.25) * math.sqrt(9.81 * 8.0), rel=1e-9)
+    assert qd == pytest.approx(0.062 * math.exp(-2.61 * 1.25) * math.sqrt(9.81 * 8.0), rel=1e-9)
+
+    # 3. Influencing foreshore, impulsive (h^2/(Hm0 Lm-1,0) <= 0.23): Eqs. 7.7/7.9 (low) & 7.8/7.10 (high)
+    # Tm-1,0 = 10.0 -> L0 = 156.13 m; h = 4.0, Hm0 = 2.0 -> param = 16/312.26 = 0.051 <= 0.23
+    l0 = 9.81 * 100.0 / (2 * math.pi)
+    imp_scale = math.sqrt(l0 / 4.0)
+    # Low freeboard Rc/Hm0 = 1.0 < 1.35
+    qm_lo, im_lo = OT.q_vertical_eurotop(2.0, 10.0, 2.0, 4.0, approach="mean")
+    qd_lo, id_lo = OT.q_vertical_eurotop(2.0, 10.0, 2.0, 4.0, approach="design")
+    assert im_lo["eq"] == "Eq. 7.7" and id_lo["eq"] == "Eq. 7.9"
+    assert qm_lo == pytest.approx(0.011 * imp_scale * math.exp(-2.2 * 1.0) * math.sqrt(9.81 * 8.0), rel=1e-9)
+    assert qd_lo == pytest.approx(0.0155 * imp_scale * math.exp(-2.2 * 1.0) * math.sqrt(9.81 * 8.0), rel=1e-9)
+    # High freeboard Rc/Hm0 = 2.0 >= 1.35
+    qm_hi, im_hi = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, approach="mean")
+    qd_hi, id_hi = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, approach="design")
+    assert im_hi["eq"] == "Eq. 7.8" and id_hi["eq"] == "Eq. 7.10"
+    assert qm_hi == pytest.approx(0.0014 * imp_scale * (2.0 ** -3) * math.sqrt(9.81 * 8.0), rel=1e-9)
+    assert qd_hi == pytest.approx(0.0020 * imp_scale * (2.0 ** -3) * math.sqrt(9.81 * 8.0), rel=1e-9)
+
+
+def test_eurotop_vertical_composite_batter_and_oblique():
+    l0 = 9.81 * 100.0 / (2 * math.pi)
+    imp_scale = math.sqrt(l0 / 5.0)
+    # Composite mound d = 2.0 < 0.6 * 5.0 = 3.0 -> d/h = 0.4; param = (2/2)*(5/l0) = 0.032 <= 0.65
+    qm_c_lo, im_c_lo = OT.q_vertical_eurotop(2.0, 10.0, 2.0, 5.0, d_mound=2.0, approach="mean")
+    qd_c_lo, id_c_lo = OT.q_vertical_eurotop(2.0, 10.0, 2.0, 5.0, d_mound=2.0, approach="design")
+    assert im_c_lo["regime"] == "composite_impulsive" and im_c_lo["eq"] == "Eq. 7.15"
+    assert qm_c_lo == pytest.approx(1.3 * math.sqrt(0.4) * 0.011 * imp_scale * math.exp(-2.2) * math.sqrt(9.81 * 8.0), rel=1e-9)
+    assert qd_c_lo == pytest.approx(1.3 * math.sqrt(0.4) * 0.0155 * imp_scale * math.exp(-2.2) * math.sqrt(9.81 * 8.0), rel=1e-9)
+
+    qm_c_hi, im_c_hi = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 5.0, d_mound=2.0, approach="mean")
+    assert im_c_hi["eq"] == "Eq. 7.14"
+    assert qm_c_hi == pytest.approx(1.3 * math.sqrt(0.4) * 0.0014 * imp_scale * (2.0 ** -3) * math.sqrt(9.81 * 8.0), rel=1e-9)
+
+    # Mound with d >= 0.6*h has no significant influence (Eq. 7.3) -> plain vertical
+    _, info_nomound = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 5.0, d_mound=3.5, approach="mean")
+    assert info_nomound["regime"] == "impulsive" and info_nomound["eq"] == "Eq. 7.8"
+
+    # Battered wall under impulsive conditions: Eq. 7.11 (10:1 -> 1.3x, 5:1 -> 1.9x)
+    q0, _ = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, approach="mean")
+    q10, i10 = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, batter="10:1", approach="mean")
+    q5, i5 = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, batter="5:1", approach="mean")
+    assert q10 == pytest.approx(1.3 * q0, rel=1e-9) and "Eq. 7.11" in i10["eq"]
+    assert q5 == pytest.approx(1.9 * q0, rel=1e-9) and "Eq. 7.11" in i5["eq"]
+
+    # Oblique non-impulsive: Eq. 7.16 + Eq. 7.17
+    assert OT.gamma_beta(20, "vertical") == pytest.approx(1.0 - 0.0062 * 20)
+    assert OT.gamma_beta(60, "vertical") == pytest.approx(0.72)
+    q_ni_30, i_ni_30 = OT.q_vertical_eurotop(2.0, 6.0, 2.5, 8.0, beta=30.0, approach="mean")
+    gb30 = 1.0 - 0.0062 * 30.0
+    assert i_ni_30["eq"] == "Eq. 7.16, Eq. 7.17"
+    assert q_ni_30 == pytest.approx(0.05 * math.exp(-2.78 * 1.25 / gb30) * math.sqrt(9.81 * 8.0), rel=1e-9)
+
+    # Oblique impulsive: Eq. 7.18 (15 deg), Eq. 7.19 (30 deg), Eq. 7.20 (design)
+    q_imp0, _ = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, beta=0.0, approach="mean")
+    q_imp15, i15 = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, beta=15.0, approach="mean")
+    q_imp30, i30 = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, beta=30.0, approach="mean")
+    imp_p = 16.0 / (2.0 * l0)
+    k15 = min(1.0, max(0.375 * (imp_p * 2.0) ** -0.46, math.exp(-0.267 * 2.0)))
+    k30 = min(1.0, max(0.0454 * (imp_p * 2.0) ** -0.96, math.exp(-0.495 * 2.0)))
+    assert q_imp15 == pytest.approx(q_imp0 * k15, rel=1e-9) and "Eq. 7.18" in i15["eq"]
+    assert q_imp30 == pytest.approx(q_imp0 * k30, rel=1e-9) and "Eq. 7.19" in i30["eq"]
+    qd_imp0, _ = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, beta=0.0, approach="design")
+    qd_imp15, id15 = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, beta=15.0, approach="design")
+    qd_imp30, id30 = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, beta=30.0, approach="design")
+    assert qd_imp15 == pytest.approx(qd_imp0, rel=1e-9) and "Eq. 7.20" in id15["eq"]
+    assert qd_imp30 == pytest.approx(qd_imp0 * k15, rel=1e-9) and "Eq. 7.20" in id30["eq"]
+
+
+def test_goda_and_swan_toe_and_legacy():
+    # Goda Eq. 3.30
+    l0 = 9.81 * 100.0 / (2 * math.pi)
+    hb = OT.goda_hb(4.0, l0, slope=0.02)
+    ref_hb = 0.17 * l0 * (1.0 - math.exp(-1.5 * math.pi * (4.0 / l0) * (1.0 + 15.0 * (0.02 ** (4.0 / 3.0)))))
+    assert hb == pytest.approx(ref_hb, rel=1e-9)
+
+    # Goda Eqs. 3.31-3.34: shallow surf zone breaking caps a large wave
+    hm0_toe, limited, meta = OT.goda_hm0_toe(4.0, 10.0, 20.0, 3.0, foreshore_slope=0.02)
+    assert limited is True and hm0_toe < 3.0 and meta["beta0"] is not None
+    # Deep toe (h / L0 >= 0.2): pure shoaling, not depth-limited
+    hm0_deep, lim_deep, meta_deep = OT.goda_hm0_toe(2.0, 5.0, 30.0, 15.0, foreshore_slope=0.02)
+    assert lim_deep is False and meta_deep["beta0"] is None
+    assert hm0_deep == pytest.approx(meta_deep["h_shoal"], rel=1e-9)
+
+    # assess_structure: vertical wall new vs legacy, and toe_method="swan"
+    s_vert = {"name": "Seawall", "type": "vertical", "crest": 3.5, "toe": -3.0, "limits": ["buildings"]}
+    wv = {"point": "P1", "depth": 12.0, "tp": 10.0, "levels": [{"T": 100.0, "hs": 3.0}]}
+    levels = {"SWL": 1.0}
+    res_new = OT.assess_structure(s_vert, wv, levels, legacy=False)
+    row_new = res_new["rows"][0]
+    assert row_new["ru2"] is None
+    assert row_new["q_design_l"] is not None and row_new["q_design_l"] > row_new["q_mean_l"]
+    assert res_new["toe_method"] == "goda"
+    assert "foreshore_slope" in res_new["estimated"]
+    req_c = row_new["checks"]["buildings"]["required_crest_m"]
+    assert req_c is not None
+    # Verify bisection solution meets the limit
+    q_at_req, _ = OT.q_vertical_eurotop(row_new["hm0"], row_new["tm10"], req_c - 1.0, 4.0, approach="design")
+    assert q_at_req * 1000.0 == pytest.approx(1.0, rel=1e-3)
+    # Markdown renders "-" for Ru2% when None
+    md = OT.to_markdown({"site": "Test", "water_levels": levels, "structures": [{**res_new, "waves": {**wv, "method": "given", "tp_source": "given"}}]})
+    assert "| - |" in md
+
+    # Legacy mode restores 0.55*h cap, 1.8*Hm0 Ru2%, and Eq. 7.1-only (q_design_l is None)
+    res_leg = OT.assess_structure(s_vert, wv, levels, legacy=True)
+    row_leg = res_leg["rows"][0]
+    assert row_leg["hm0"] == pytest.approx(0.55 * 4.0, rel=1e-9)
+    assert row_leg["depth_limited"] is True
+    assert row_leg["ru2"] == pytest.approx(1.8 * row_leg["hm0"], rel=1e-9)
+    assert row_leg["q_design_l"] is None
+    assert res_leg["toe_method"] == "legacy_0.55"
+
+    # SWAN directly at toe: no shoaling or 0.55 cap
+    s_swan = {"name": "Seawall", "type": "vertical", "crest": 3.5, "toe": -3.0, "toe_method": "swan"}
+    res_swan = OT.assess_structure(s_swan, wv, levels, legacy=False)
+    assert res_swan["toe_method"] == "swan"
+    assert res_swan["rows"][0]["hm0"] == pytest.approx(3.0)
+    assert res_swan["rows"][0]["depth_limited"] is False
 
 
 def test_shore_stations_min_distance_keeps_points_off_the_shore():
