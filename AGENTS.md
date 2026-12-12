@@ -19,6 +19,16 @@ repository. Read these first:
 Supporting docs: `docs/report_template.md`, `docs/high-resolution-checklist.md`,
 `docs/site-runs.md`, and `docs/methods.md` (stub index redirecting to `docs/kb/`).
 
+## Project context from the user
+
+Before a run for a real site, ask for the user's project context (purpose, site and key
+points, project stage and structures, standards and criteria, data they have) if they have
+not given it: point them to `docs/kb/guides/project-context-template.md`, or read their filled
+`project-context.md` if they name one. Ask once, then carry on with what you have. Every
+item they could not give is a guess or default and must be disclosed as such
+(`docs/kb/guides/project-context.md` lists, per workflow, the reliable inputs and the code's
+fallbacks).
+
 ## Working rules
 
 - Layout: `src/swanagent` (pipeline, CLI, providers, plots, fetch, extremes),

@@ -37,6 +37,17 @@ for design.
 > guessed and marked as such in every output. Check the results before you rely on them;
 > the software comes with no warranty (see [Licence](#licence)).
 
+> **Tell the agent what you are really working on.** Without full context the agent fills
+> every gap with open global data and code defaults: global bathymetry (GMRT about 61 m,
+> GEBCO about 450 m), ERA5 waves and wind, a global tide model, a 0.3 mm grain size, a 1:20
+> beach, guessed structure crests. The run still works and the guesses are listed, but the
+> numbers answer a generic question, not yours. Before your first request, fill in
+> [docs/kb/guides/project-context-template.md](docs/kb/guides/project-context-template.md)
+> (purpose, site and key points, project stage and structures, standards and criteria, the
+> data you have) and give it to the agent. See a [filled example](docs/examples/project-context-pelabuhanratu.md)
+> and, for every workflow, which high-resolution or measured inputs make results reliable
+> and what the agent falls back to: [docs/kb/guides/project-context.md](docs/kb/guides/project-context.md).
+
 ## Install
 
 Everything runs on your own computer (Windows, Linux or macOS): SWAN, data downloads,
