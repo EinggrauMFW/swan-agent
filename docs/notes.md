@@ -71,6 +71,15 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   `size`. SWAN 41.51 aborts on a second `COMPUTE` on a mesh, so time-varying mesh runs do the
   stationary start as a separate run (`spinup/`, `HOTFILE` + `INITIAL HOTSTART`; `PlannedRun.spinup`,
   handled in `pipeline.run_request`). Docs: `docs/kb/meshing.md`, skill + request schema updated.
+- **2026-12-12 (Claude, report checks)**: added `swanagent.numcheck` (report numbers vs their
+  `[Sn]` source files, plus a disclosure check) and `swanagent.refcheck` (DOI / reference-list /
+  title-page / clause evidence in `docs/kb/references.bib`; `lint` runs in pytest). New rule in
+  AGENTS.md and every SKILL.md: say when a number rests on a guess, a code default or an
+  extrapolation; `standards_meta` gained `defaulted_inputs` and `extrapolated`. When you add a
+  reference, add its evidence (`docs/kb/guides/references.md`) or leave it `unverified`; when
+  you cite a new ISO/IEC clause without the full text, `lint` fails until it is listed in
+  `docs/kb/unchecked_clauses.txt` (that list may only shrink). EurOtop 2018 has no table numbered 3.4 (people limits are in its Table 3.3).
+
 - **2026-12-12 (Claude, meshing spec)**: proposed `docs/specs/meshing.md`: unstructured mesh
   generation from a request (`grid.type: unstructured`): Overture/OSM/GSHHG coastline + cleaning,
   size function (distance, wavelength change, shallow floor, zones, gradient limit), Triangle

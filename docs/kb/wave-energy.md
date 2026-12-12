@@ -6,7 +6,7 @@ modules: [src/swanagent/energy.py]
 scripts: [scripts/wave_energy.py]
 tests: [tests/test_energy.py]
 related: [swan-runs, forcing, coastal-impact, site-report]
-verified: 2026-12-12 35d1f87
+verified: 2026-12-12 f204832
 ---
 
 # Wave energy resource
@@ -129,6 +129,7 @@ Offshore wave records come from ARCO-ERA5 [@hersbach2020era5] via `python -m swa
 
 - 2026-12-10 (Claude): Added `swanagent.energy` and `scripts/wave_energy.py` using IEC TS 62600-101 omnidirectional power, 0.5 m $\times$ 1 s scatter bins, and stationary representative sea states (99% energy, max 80 states) with linear offshore-power scaling.
 - 2026-12-11 (Claude): Added caller-overridable `iec_class` to `energy.analyse` (default `"Class 1 (Reconnaissance)"`) and corrected `standards_meta` IEC clauses to Cl. 5, 9, 10 (offshore) and Cl. 5, 7.4, 9, 10 (nearshore; Cl. 8 is MCP).
+- 2026-12-12 (Claude): offshore `standards_meta.defaulted_inputs` records the energy period when it is estimated from Tp (`Te = k x Tp`) instead of computed from the spectrum.
 
 ## References
 

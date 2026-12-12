@@ -163,7 +163,7 @@ Rules:
 
 ### 10.2 Wave Run-up and Overtopping
 
-- `<Structure type, orientation, GUESSED vs surveyed geometry, toe Hs & Tm-1,0, mean vs design-approach discharge q against EurOtop Tables 3.1-3.4 tolerable limits, crest sensitivity; Stockdon beach run-up R2 and Sallenger regime [S].>`
+- `<Structure type, orientation, GUESSED vs surveyed geometry, toe Hs & Tm-1,0, mean vs design-approach discharge q against EurOtop Tables 3.1-3.3 tolerable limits, crest sensitivity; Stockdon beach run-up R2 and Sallenger regime [S].>`
 
 | Structure / Beach | Return Period | SWL (m) | Hm0 toe (m) | Freeboard (m) | Ru2% / R2 (m) | q design (l/s/m) & Limit | Source |
 |---|---|---|---|---|---|---|---|

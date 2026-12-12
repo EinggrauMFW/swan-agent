@@ -6,7 +6,7 @@ modules: [src/swanagent/extremes.py, src/swanagent/transfer.py]
 scripts: [scripts/design_waves.py]
 tests: [tests/test_extremes.py]
 related: [water-levels, swan-runs, forcing]
-verified: 2026-12-11 14cf811
+verified: 2026-12-12 f204832
 ---
 
 # Design waves (return periods)
@@ -132,6 +132,7 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 - **2026-12-11 (Claude):** Replaced hard-coded Pelabuhan Ratu direction bins `(150, 195, 215, 235, 255, 300)°` in `transfer.select_storms` with site-adaptive equal-count `direction_bins` (unwrapped at the largest empty arc); `--dir-bins` retains manual override.
 - **2026-12-09 (Claude):** Added paired-run water-level response (`transfer.level_response`, `--msl-runs`) after unpaired regression produced a spurious +9% per 0.5 m water-level term at Pelabuhan Ratu.
 - **2026-12 (Project):** Unified GEV and POT/GPD on the mean-time-between-exceedances return-period convention ($F = e^{-1/T}$ for GEV) so 1-year levels are defined and both methods are directly comparable.
+- 2026-12-12 (Claude): offshore, nearshore and water-level `standards_meta` blocks list `extrapolated` items from the extreme-value notes (`swanagent.standards.ev_flags`: return levels beyond 3x the record, GEV on fewer than 20 maxima, return periods below the threshold rate), so reports must say when a level is extrapolated.
 
 ## References
 

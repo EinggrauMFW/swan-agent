@@ -360,6 +360,7 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
     from .standards import standards_meta
     res["standards_meta"] = standards_meta(
         workflow="wave_energy_offshore",
+        defaulted_inputs=[te_src] if "x Tp" in te_src else [],
         standards=["IEC TS 62600-101 Cl. 5, 9, 10"],
         datum="bathymetry MSL" if depth is not None else "deep water",
         iec_class=iec_class,

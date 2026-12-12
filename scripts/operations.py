@@ -37,8 +37,10 @@ NOT_ASSESSED = ["vessel_motions_and_mooring", "water_level_and_under_keel_limits
 
 
 def _meta(op, caveats, guessed):
+    dflt = [f"{op.name}: reference period Tr = 2 x duration (no contingency given)"] if op.tr_defaulted else []
     return standards_meta(workflow="operations", standards=STANDARDS, datum="n/a",
                           guessed_inputs=[f"{op.name} limits"] if guessed else [],
+                          defaulted_inputs=dflt,
                           not_assessed=NOT_ASSESSED, caveats=caveats)
 
 

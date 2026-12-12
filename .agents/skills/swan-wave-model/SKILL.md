@@ -41,6 +41,19 @@ SWAN, data downloads, figures, and long jobs. Always use `python -m swanagent ..
 - **Repo docs** (paths relative to the `swan-agent` clone): `docs/cheatsheet.md`
   (all workflows at a glance) and `docs/notes.md` (project-wide decisions and handoff log).
 
+## Guesses, defaults and extrapolation
+
+Say it whenever a number rests on something nobody measured. Rule in
+`docs/kb/guides/conventions.md`.
+
+- Read `standards_meta` in every result JSON: `guessed_inputs`, `defaulted_inputs` and
+  `extrapolated`. Carry each item into the reply or report next to the number it affects
+  ("GUESSED", "code default", "extrapolated from 47 years").
+- Never present a code default as the user's input, and never fill a missing input with a guess
+  without saying so. Ask for it first when it drives the answer.
+- Return periods longer than about 3 times the record, and results outside a method's tested
+  range, are extrapolations: name them as such.
+
 ## Tool notes
 
 - **Antigravity:** open images with `read_file`; for a command that may take more than

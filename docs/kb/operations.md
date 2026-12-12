@@ -6,7 +6,7 @@ modules: [src/swanagent/operations.py]
 scripts: [scripts/operations.py]
 tests: [tests/test_operations.py]
 related: [wave-energy, design-waves, water-levels, site-report]
-verified: 2026-12-12 35d1f87
+verified: 2026-12-12 f204832
 ---
 
 # Operational weather windows and downtime
@@ -113,6 +113,7 @@ None known (no SWAN run of its own; nearshore values come from the wave-energy s
 
 - 2026-12-12 (Faris): build the weather-window workflow first among the KB additions; one method for any site, regional behaviour as general guidance ([`guides/weather-windows-global.md`](guides/weather-windows-global.md)), project sites as worked examples only.
 - 2026-12-12 (Claude, per spec): no default limits, vessel tables or alpha tables in code; `source` is required; persistence from hourly data only; design-wave storm transfer not used for operations (no skill in calm seas).
+- 2026-12-12 (Claude): `standards_meta.defaulted_inputs` records `Tr = 2 x duration` when an operation gives no contingency.
 
 ## References
 

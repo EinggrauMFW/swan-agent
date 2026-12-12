@@ -1,0 +1,41 @@
+# Clause citations not yet checked against the standard's full text (python -m swanagent.refcheck lint).
+# Each line: <bib key>: <clause>. This list may only shrink: a new citation of an unchecked
+# clause fails CI. To remove a line, check the clause against the full text with
+#   python -m swanagent.refcheck clauses --key KEY --doc FULLTEXT.pdf --name "..." --write
+# after adding it to the entry's x-clauses (see docs/kb/guides/references.md).
+#
+# ISO 19901-1:2015 and IEC TS 62600-101 are paywalled: their clause titles were read from public
+# tables of contents on 2026-12-11, which is not recorded evidence, so every cited clause is listed.
+iects62600_101_2015: Annex A
+iects62600_101_2015: Annex B
+iects62600_101_2015: Annex D
+iects62600_101_2015: Cl 10
+iects62600_101_2015: Cl 10.3
+iects62600_101_2015: Cl 10.4
+iects62600_101_2015: Cl 10.5
+iects62600_101_2015: Cl 5
+iects62600_101_2015: Cl 6
+iects62600_101_2015: Cl 6.2
+iects62600_101_2015: Cl 6.3
+iects62600_101_2015: Cl 7
+iects62600_101_2015: Cl 7.4
+iects62600_101_2015: Cl 7.6
+iects62600_101_2015: Cl 7.7
+iects62600_101_2015: Cl 8
+iects62600_101_2015: Cl 9
+iects62600_101_2015: Cl 9.5
+iso19901_1_2015: Annex G
+iso19901_1_2015: Cl 11
+iso19901_1_2015: Cl 5.1
+iso19901_1_2015: Cl 5.10
+iso19901_1_2015: Cl 5.2
+iso19901_1_2015: Cl 5.3
+iso19901_1_2015: Cl 5.4
+iso19901_1_2015: Cl 5.5
+iso19901_1_2015: Cl 5.6
+iso19901_1_2015: Cl 5.7
+iso19901_1_2015: Cl 5.8
+iso19901_1_2015: Cl 5.9
+iso19901_1_2015: Cl 6
+iso19901_1_2015: Cl 6.1
+iso19901_1_2015: Cl 8

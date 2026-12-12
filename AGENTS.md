@@ -42,6 +42,14 @@ Supporting docs: `docs/report_template.md`, `docs/high-resolution-checklist.md`,
   `docs/kb/README.md`, own its modules in front matter, and update `docs/cheatsheet.md`,
   `README.md`, and the skill in `.agents/skills/` that covers it. New citation: add it to
   `docs/kb/references.bib` with its `x-status` (`verified` or `unverified`).
+- **Guesses, defaults and extrapolation:** every result says where it does not rest on
+  measured or user-given data. Workflow JSONs build `standards_meta` with
+  `swanagent.standards.standards_meta` (lists `guessed_inputs`, `defaulted_inputs`,
+  `extrapolated`, always present); skills and reports carry each item next to the number it
+  affects. Reports must pass `python -m swanagent.numcheck`; references are `verified` only
+  with recorded evidence (`python -m swanagent.refcheck lint`). See
+  `docs/kb/guides/conventions.md` and `docs/kb/guides/references.md`. Never invent a DOI,
+  clause or number.
 - Skills: `.agents/skills/<name>/SKILL.md` is the only copy. Do not add a second one (a
   `skill/` or `.claude/skills/` folder): install copies with `scripts/install_skills.py`
   (which also bundles each skill's `docs/kb/` pages into `<dest>/<skill>/kb/`).

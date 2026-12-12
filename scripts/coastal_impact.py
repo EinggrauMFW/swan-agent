@@ -339,6 +339,7 @@ def longshore(a):
         standards=["USACE EM 1110-2-1100 Part III Ch. III-1 to III-3", "SE Dirjen SDA 11/SE/D/2021"],
         datum="bathymetry MSL",
         guessed_inputs=res.get("guessed", []),
+        defaulted_inputs=[f"{k} = {SD.GUESS[k]} (code default)" for k in res.get("guessed", [])],
         not_assessed=["cross_shore_storm_erosion", "sediment_budget_calibration", "river_sediment_supply"],
         caveats=["Potential transport assuming unlimited sand; bulk formulas differ by factor 2-5"],
     )
