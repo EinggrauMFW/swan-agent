@@ -70,12 +70,53 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   deeper design point (a 4 m wave used to pass a 2 m toe unchanged); eq. 7.11 batter factor
   held at 1.9 beyond 5:1; 2 new tests. Composite (7.14-7.15) and oblique impulsive (7.18-7.20)
   coefficients still need a second check against the manual.
-- **2026-12-11 (Antigravity, EurOtop 2018 Ch. 7 + Goda 2000 overtopping, PR 48)**: replaced the
-  `0.55*h` toe cap, `1.8*Hm0` vertical run-up and eq. 7.1-only vertical discharge with
-  `goda_hm0_toe` (default `toe_method: goda`, or `swan` / `at_toe`) and `q_vertical_eurotop`
-  (all ch. 7 regimes, mean and design); `required_crest` per tolerable limit; old behaviour
-  behind `--legacy`. Pelabuhan Ratu PPN west breakwater unchanged (rubble mound, not depth-limited).
-
+- **2026-12-12 (Antigravity, unified Pelabuhan Ratu site report refresh)**:
+  - Integrated PR #49 (`feature/era5-spectra-real`), PR #48 (`feature/eurotop-2018-vertical-goda`),
+    and PR #51 (`fix/pratu-longshore-k227`) onto `main`, regenerated `fig8_overtopping.png`
+    from the merged code, updated `docs/examples/pelabuhanratu/report.md` (Rev 2.1) and
+    `docs/kb/sites/pelabuhanratu.md`, and re-rendered `docs/examples/pelabuhanratu/report.pdf`.
+- **2026-12-11 (Claude, review fixes on PR 49)**: merged main into the branch, moved the
+  real-data results from the old `docs/methods.md` §2.3 into `docs/kb/forcing.md`, and
+  re-saved `tests/fixtures/era5_spec_pratu_sample.nc` without the scalar `step`, `number` and
+  `meanSea` coordinates (xarray 2025.6 refused the `dtype` attribute cfgrib left on `step`,
+  which failed CI on Python 3.10).
+- **2026-12-11 (Antigravity, real ERA5 2D-spectra verification, PR 49)**: real CDS
+  `reanalysis-era5-complete` spectra for the Pelabuhan Ratu storm of 28 Nov - 2 Dec 2017
+  match ERA5 `swh` / `mwp` / `mwd` (Hs -2.7 %, Tm-1,0 -0.4 %, direction -0.5 deg mean);
+  reader fixes in `era5spec.open_spectra` (`meanSea`, sorted axes, bracketing time slice),
+  `tm10` from `integrate()`, `compare_spectra.py` reports Tm-1,0; SWAN side-by-side in
+  `docs/kb/forcing.md`. Fixture + 2 regression tests in `tests/test_era5spec.py`.
+- **2026-12-11 (Antigravity, EurOtop 2018 Ch. 7 + Goda 2000 overtopping)**:
+  - Verified EurOtop (2018) Ch. 7 against `EurOtop_II_2018_Final_version.pdf` and replaced
+    the old `0.55*h` toe cap, `1.8*Hm0` vertical run-up proxy, and Eq. 7.1-only vertical
+    wall discharge in `src/swanagent/overtopping.py` and `scripts/coastal_impact.py`:
+    - Added `goda_hb` (Goda 2000 Eq. 3.30) and `goda_hm0_toe` (Eqs. 3.31–3.34) as the
+      default `toe_method="goda"` when shoaling from a deeper point (with `foreshore_slope`,
+      default `0.02` marked in `estimated`), plus `toe_method="swan"` / `at_toe=True` for
+      direct SWAN output at the toe.
+    - Added `q_vertical_eurotop` covering all Ch. 7 regimes (Eqs. 7.1–7.20 + Eq. 5.18/5.19),
+      both mean and design/assessment approaches, `mound_crest`/`mound_depth`, `foreshore`,
+      and `batter`, with `ru2 = None` (`"-"` in markdown) for vertical walls.
+    - Added `required_crest` bisection solver (`required_crest_m` per limit in `checks`,
+      `overtopping.md`, and `overtopping.json`).
+    - Retained the old heuristics behind `legacy=True` / `--legacy`.
+    - Re-ran Pelabuhan Ratu (`examples/pelabuhanratu_structures.yaml`): PPN west breakwater
+      at 100-yr SWL (+1.07 m) is non-depth-limited under Goda (2000) (`Hm0,toe = 2.21 m`,
+      `q_design = 1.62 l/s/m`), with exact `required_crest` `+3.13 m` (`1.0 l/s/m`) and
+      `+3.19 m` (`people`).
+  - Updated `docs/kb/coastal-impact.md`, `docs/kb/references.bib` (`goda2000random`),
+    `docs/kb/sites/pelabuhanratu.md`, `docs/report_template.md`, `standards-checklist.md`,
+    `swan-coastal-impact/SKILL.md`, and `tests/test_coastal_impact.py`.
+- **2026-12-11 (Antigravity, Pelabuhan Ratu longshore re-run with `K = 2.27`)**:
+  - Re-ran all 77 coastal sea states and `scripts/coastal_impact.py longshore` for Pelabuhan
+    Ratu with `K_KAMPHUIS = 2.27` (46 stations `S001..S046` on GMRT v4.5.1, 1979–2025 3-hourly
+    ERA5 reconstructed at `7.50S, 106.25E` from CDS `reanalysis-era5-single-levels-timeseries`).
+  - Regenerated `docs/examples/pelabuhanratu/figures/fig7_longshore.png`, updated Table 10.1
+    and Section 10.1 in `docs/examples/pelabuhanratu/report.md`, removed the old 2.33/unscaled-figure
+    note, updated `docs/kb/coastal-impact.md` and `docs/kb/sites/pelabuhanratu.md`, and
+    re-rendered `report.pdf`.
+  - Added `K_kamphuis` to `longshore.json` `inputs` and `longshore.md` summary in
+    `scripts/coastal_impact.py`.
 - **2026-12-11 (Claude, review of the knowledge base, PR 47)**: all 11 acceptance criteria
   hold; DOIs and ✓/○ marks match the old `methods.md`. Fixes: `validation.md` called
   `IWIND 3` "Wu drag" (it is Snyder/Komen wind input); restored facts dropped in the move
