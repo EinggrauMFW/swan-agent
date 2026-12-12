@@ -182,15 +182,18 @@ brings the median size to about 0.97 of the target.
   1.3° for 100–400 m (4.2% at 800 m); graded meshes within 0.4%. Unstructured runs cost about 3.5
   times more per node than regular ones.
 - Pelabuhan Ratu acceptance (2026-12-12): over the 6-day March 2024 event the mesh's peak Hs at the
-  three coastal stations is within 1.3% of the harbour nest (RMS 0.03–0.05 m), but the run was not
-  faster than the nests (64 min serial against 61 min): the spec's speed criterion is not met.
+  three coastal stations is within 1.3% of the harbour nest (RMS 0.03–0.05 m) with the nests'
+  sizes and 20 min steps, which took 64 min serial (nests 61 min). With 3 km offshore elements
+  and 40 min steps the coastal peaks stay within 2.4% (RMS ≤ 0.04 m) and the run takes 16 min
+  serial, 3.8 times faster than the nests: the spec's criteria are met.
   Details: [`sites/pelabuhanratu.md`](sites/pelabuhanratu.md#unstructured-mesh-run).
 
 ## Limitations and open issues
 
-- Not faster than nesting at equal coastal detail: fewer points, but each costs about 3.5 times
-  as much (Pelabuhan Ratu: 64 min serial against 61 min). The gain is one grid and no nest
-  boundaries, not speed.
+- Each mesh point costs about 3.5 times a regular grid point, so a mesh only beats nesting when it
+  has far fewer points: let elements grow offshore (`size.max` well above the coast size) and use
+  longer steps than a regular grid would allow (implicit scheme, no CFL limit; 40 min worked at
+  Pelabuhan Ratu, check against a shorter step for a new site).
 - Every size and cleaning threshold marked `heuristic` above is this project's choice, tuned on
   two sites; check the mesh report and plot.
 - The cleaning thresholds use the global `coast` size, also inside zones with a finer `coast`:
