@@ -64,6 +64,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Claude, meshing spec)**: proposed `docs/specs/meshing.md`: unstructured mesh
+  generation from a request (`grid.type: unstructured`): Overture/OSM/GSHHG coastline + cleaning,
+  size function (distance, wavelength change, shallow floor, zones, gradient limit), Triangle
+  mesher, SWAN hard rules (max angle 143 deg, 4-10 triangles per vertex), markers, node depths.
+  Spec only, no code yet; build starts after Faris merges it, with early tests R1/R2 first.
 - **2026-12-12 (Claude, pre-publish check)**: fresh clone on Linux, `python scripts/setup.py`
   in a new venv installed SWAN 41.51 (SourceForge mirror), test run and A21 benchmark OK;
   `examples/sloping_beach.yaml` demo PASS in ~10 s; `pytest -q` 357 passed, 20 skipped.
