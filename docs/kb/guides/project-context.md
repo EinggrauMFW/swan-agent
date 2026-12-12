@@ -150,11 +150,13 @@ the tested range of a formula are marked extrapolated.
 | Reference period | Duration plus contingency from the method statement | 2 x the duration, listed as defaulted | Changes operability for a reference period |
 | Wave and wind record | Hourly record checked against local measurements | Hourly ERA5; a coarser record only with `--allow-coarse` | Short windows are missed in coarse records |
 
-### Meshing (in progress, [spec](../../specs/meshing.md))
+### Unstructured meshes ([meshing](../meshing.md))
 
-The unstructured mesh workflow builds the mesh from the coastline and bathymetry. A mesh can
-be refined to metres, but it is only as good as the coastline and seabed data underneath: the
-same rows as SWAN runs above apply.
+| Input | Gives reliable results | Fallback without it | Effect |
+|---|---|---|---|
+| Coastline | Surveyed coastline file or imagery-traced shoreline | Overture Maps land (or OSM, GSHHG, a depth contour) | Small features below the coast size are cleaned away and logged; a wrong coast puts mesh refinement in the wrong place |
+| Seabed under the mesh | Survey data as for SWAN runs above | The request's bathymetry (often GMRT or GEBCO) | A fine mesh on coarse data adds no seabed detail |
+| Size zones | Zones where your key points and structures are | Coast size and any zones the request gives | Points left in coarse elements can be off by several percent |
 
 ### Site reports ([site-report](../site-report.md))
 
