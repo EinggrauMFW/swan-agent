@@ -64,6 +64,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Claude, EurOtop ch. 7 check)**: `overtopping.py` checked against the EurOtop
+  2018 full text: eqs. 7.1-7.20 and 5.18-5.19 match. `q_vertical_eurotop` now adds
+  `k_beta extrapolated` to `eq` when an oblique impulsive case is outside 1.35 <= Rc/Hm0 <= 4.
+  `eurotop2018` in `references.bib` is now `verified`.
 - **2026-12-12 (Claude, KB structure fixes)**: added `docs/kb/guides/start-here.md` (what is
   where, question to page to skill to cheatsheet section, how skills and installed copies use
   the KB), `docs/kb/guides/troubleshooting.md` (every recorded SWAN quirk and data access error
