@@ -262,6 +262,12 @@ def test_eurotop_vertical_composite_batter_and_oblique():
     qd_imp30, id30 = OT.q_vertical_eurotop(2.0, 10.0, 4.0, 4.0, beta=30.0, approach="design")
     assert qd_imp15 == pytest.approx(qd_imp0, rel=1e-9) and "Eq. 7.20" in id15["eq"]
     assert qd_imp30 == pytest.approx(qd_imp0 * k15, rel=1e-9) and "Eq. 7.20" in id30["eq"]
+    # Eqs. 7.18-7.19 are given for 1.35 <= Rc/Hm0 <= 4; outside that the result says so
+    assert "extrapolated" not in i15["eq"]
+    _, i_low = OT.q_vertical_eurotop(2.0, 10.0, 2.0, 4.0, beta=15.0, approach="mean")
+    assert "k_beta extrapolated" in i_low["eq"]
+    _, i_60 = OT.q_vertical_eurotop(2.0, 10.0, 2.0, 4.0, beta=60.0, approach="mean")
+    assert "extrapolated" not in i_60["eq"]
 
 
 def test_goda_and_swan_toe_and_legacy():
