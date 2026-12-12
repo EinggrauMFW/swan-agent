@@ -64,6 +64,15 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Claude, SWAN statements vs official docs)**: checked every SWAN default and
+  quirk in `docs/kb/`, the skills and the README against the 41.51 user/technical/implementation
+  manuals (same text as the official online docs behind https://delftwaves.github.io/swan-docs/),
+  the 41.51 source and small live SWAN 41.51AB runs. Fixed: Westhuysen/`WU`/DCTA became default in
+  41.45, not 41.51; `swaninit` highest unit is 99999, not 99; `smpar` 0.2 and `alfa` 0.01 are
+  manual advice, not defaults; `SETUP` on spherical grids stops SWAN (error level 2); bare
+  `NUM STAT` is rejected, not ignored; `PROP` has no SORDUP/S&L keywords; R19 defaults are c2 and
+  c4; manual section numbers in `manual-swan.md`. Open: the Courant guard uses Tp_max deep-water
+  group speed, SWAN checks the lowest frequency (see `docs/kb/swan-runs.md` Limitations).
 - **2026-12-12 (Claude, report checks)**: added `swanagent.numcheck` (report numbers vs their
   `[Sn]` source files, plus a disclosure check) and `swanagent.refcheck` (DOI / reference-list /
   title-page / clause evidence in `docs/kb/references.bib`; `lint` runs in pytest). New rule in

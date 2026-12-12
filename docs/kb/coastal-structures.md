@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py]
 scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-11 d5311d4
+verified: 2026-12-12 d053401
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits
@@ -105,9 +105,9 @@ All edits are engineering adjustments with no literature formula; every edit is 
 | Goda transmission default $\alpha, \beta$ | 2.6, 0.15 | - | `seelig1980laboratory` | published |
 | Obstacle grid-line nudge threshold (cells) | 0.05 | - | this project | heuristic |
 | Obstacle grid-line nudge offset (cells) | 0.25 | - | this project | heuristic |
-| Diffraction smoothing `smpar` | 0.2 | - | `swanteam2024manual` | swan-default |
+| Diffraction smoothing `smpar` (SWAN default 0 = no smoothing; manual recommends 0.2) | 0.2 | - | `swanteam2024manual` | published |
 | Diffraction smoothing passes `smnum` | `clamp(round(L^2/(12 dx^2)), 1, 20)` | - | `swanteam2024manual` | heuristic |
-| Diffraction stationary under-relaxation `mxitst`, `alfa` | 50, 0.01 | - | `swanteam2024manual` | swan-default |
+| Diffraction stationary under-relaxation `mxitst`, `alfa` (SWAN defaults 50, 0.00; manual suggests `alfa` 0.01 for diffraction) | 50, 0.01 | - | `swanteam2024manual` | published |
 | Typical depth fallback for diffraction $L$ (m) | 10.0 | - | this project | guess |
 | Rubble-mound reflection guidance $K_r$ | 0.38–0.53 | - | `zanuttigh2008reflection` | published |
 
@@ -123,7 +123,7 @@ All edits are engineering adjustments with no literature formula; every edit is 
 - **`NUM STAT` requires `STOPC`:** SWAN 41.51 rejects `NUM STAT 50 0.01` ("Illegal keyword: STAT"); `swangen` writes `NUM STOPC STAT 50 0.01`. Guarded by `tests/test_coastal.py::test_generator_stat_needs_stopc`.
 - **`OBSTACLE` option order:** SWAN 41.51AB requires `TRANS1D|TRANS2D` -> `REFL` -> `FREEBOARD` -> `LINE` (putting `REFL` before `TRANS1D` fails). `Generator.obstacle` enforces this order and wraps lines at 160 chars (`&`). Guarded by `tests/test_obstacles_trans.py::test_swangen_trans1d_direct_wrapping_and_order`.
 - **`FREEBOARD` with `TRANS1D`/`TRANS2D`:** SWAN warns because freeboard modifiers only apply to constant transmission; `swangen` emits a generator warning. Guarded by `tests/test_obstacles_trans.py::test_swangen_obstacle_validation_and_freeboard_warning`.
-- **`SETUP` on spherical grids and MPI:** SWAN 41.51 does not compute setup correctly on lon/lat grids (warns and runs), so `request.py` refuses `setup` with `coordinates: spherical` (`tests/test_coastal.py::test_setup_request`). Contrary to the manual's parallel caveat, SWAN 41.51 source only refuses `SETUP` under MPI; OpenMP gave identical setup to serial on the 1:50 beach test.
+- **`SETUP` on spherical grids and MPI:** SWAN 41.51 does not compute setup correctly on lon/lat grids and flags it as an error (level 2: "setup will not be compute correctly with spherical coordinates"), so with the default `SET MAXERR 1` it does not start the computation (checked with SWAN 41.51AB); so `request.py` refuses `setup` with `coordinates: spherical` (`tests/test_coastal.py::test_setup_request`). Contrary to the manual's parallel caveat, SWAN 41.51 source only refuses `SETUP` under MPI; OpenMP gave identical setup to serial on the 1:50 beach test.
 - **Obstacles past grid edge or shorter than one cell:** SWAN ignores reflection at the grid edge and may miss obstacles shorter than one cell; `_coastal` logs warnings for both.
 
 ## Checks and validation
@@ -155,6 +155,7 @@ Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`,
 
 ## Decisions
 
+- `2026-12-12 (Claude)`: checked against the SWAN 41.51 manual, source and a live 41.51AB run: `smpar` 0.2 and `alfa` 0.01 are the manual's recommendations, not SWAN defaults (defaults are 0 and 0.00); `SETUP` on a spherical grid stops SWAN before computing (error level 2) instead of warning and running; `SETUP` is refused only under MPI in the source (`PARLL`), and on unstructured grids it is switched off with an error.
 - `2026-12-08 (Claude)`: always enable smoothing (`DIFFRAC 1 0.2 smnum 1`) when `diffraction: true` rather than relying on under-relaxation alone, because the breakwater-tip test diverged without smoothing.
 - `2026-12-08 (Claude)`: automatically nudge obstacle corners lying within 0.05 cells of a regular grid line by 0.25 cells to prevent SWAN 41.51 double transmission.
 - `2026-12-09 (Antigravity)`: support `TRANS1D` and `TRANS2D` spectral obstacle transmission with strict SWAN 41.51AB option ordering (`TRANS1D|TRANS2D` -> `REFL` -> `FREEBOARD` -> `LINE`) and 160-character `&` line wrapping.

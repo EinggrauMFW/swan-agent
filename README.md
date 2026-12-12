@@ -564,8 +564,8 @@ and figure tests run on synthetic data. Two more groups switch on by themselves:
 `SWAN_REPO=... swanagent bench -o runs/bench` runs all 12 test-bench runs through the full
 pipeline (about 8 minutes). Last result: 10 PASS, 2 WARN, 0 FAIL; see
 [docs/kb/validation.md](docs/kb/validation.md). The two warnings are the Haringvliet field runs,
-which differ from their 41.41 reference outputs because SWAN 41.51 changed the GEN3 and TRIAD
-defaults; they are within 25% of the buoy measurements.
+which differ from their 41.41 reference outputs because SWAN changed the GEN3, wind drag and TRIAD
+defaults in 41.45; they are within 25% of the buoy measurements.
 
 Two checks guard the written outputs. `python -m swanagent.numcheck REPORT --root DIR` finds
 every number a report tags with `[Sn]` in the files its source register names (within the

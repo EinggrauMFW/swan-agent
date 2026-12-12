@@ -102,7 +102,7 @@ Global grids (GMRT ~61 m, GEBCO 15 arc-sec ≈ 450 m) miss dredged basins, entra
 
 - [ ] **Physics preset & SWAN 41.51 defaults:**
   - Use `physics: coastal` for nearshore/harbour domains (enables depth-induced breaking, bottom friction, and triads).
-  - Remember SWAN 41.51 defaults: plain `GEN3` is **Westhuysen** and `TRIAD` is **DCTA** (41.41 used Komen + LTA).
+  - Remember SWAN 41.51 defaults: plain `GEN3` is **Westhuysen** and `TRIAD` is **DCTA** (41.41 used Komen, the Zijlema fit drag and LTA; the change came in 41.45).
 - [ ] **Breakwaters & obstacles (`obstacles:`):**
   - Trace crest lines from as-built drawings, high-res imagery, or OSM/Overture Maps.
   - Mark any unverified geometry or crest height with `estimated: true` and a `note:`.
@@ -114,14 +114,14 @@ Global grids (GMRT ~61 m, GEBCO 15 arc-sec ≈ 450 m) miss dredged basins, entra
   - Confirm smoothing and under-relaxation are active (`swanagent` adds `DIFFRAC 1 0.2 n 1` and stationary `NUM STOPC STAT 50 0.01` automatically to prevent non-convergence and edge spikes).
   - Respect phase-averaged limits: SWAN's phase-decoupled diffraction is **indicative** inside narrow harbour mouths and does **not** resolve harbour resonance or standing-wave patterns in front of reflective walls.
 - [ ] **Wave setup (`setup: true`):**
-  - Use only on **open coasts** (not enclosed harbours/lakes), on **Cartesian** grids, with **serial or OpenMP** SWAN.
+  - Use only on **open coasts** (not closed basins such as lakes; the manual also warns against estuaries in the `SETUP` command), on **Cartesian** grids, on regular or curvilinear grids (not unstructured), with **serial or OpenMP** SWAN.
 
 ---
 
 ## 6. Numerics, Time Stepping & Performance
 
 - [ ] **Check Courant number (`CFL = c_g * dt / dx`) in non-stationary runs:**
-  - Above `CFL ~ 10`, SWAN's default higher-order propagation can fail, so `swanagent` automatically switches to first-order `PROP BSBT` (logged as an `assumption:`).
+  - Above `CFL ~ 10` (SWAN uses the group speed of the lowest computed frequency), SWAN refuses its default higher-order S&L scheme, so `swanagent` automatically switches to first-order `PROP BSBT` (logged as an `assumption:`).
   - If you want to preserve higher-order accuracy on a fine time-varying nest, shorten `time.step` to keep `CFL <= 10`.
 - [ ] **Spin-up & restarts:**
   - Keep `time.spinup: true` for non-stationary runs, and discard the initial ~12 h when validating against observations.

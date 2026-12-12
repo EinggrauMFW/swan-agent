@@ -10,7 +10,7 @@ tests:
   - tests/test_mud_nonstat.py
   - tests/test_second_site.py
 related: [swan-runs, forcing, water-levels]
-verified: 2026-12-11 14cf811
+verified: 2026-12-12 d053401
 ---
 
 # Vegetation, mud, and sea ice
@@ -68,7 +68,8 @@ Writes `MUD` using SWAN 41.51's Ng (2000) two-layer viscous Stokes boundary-laye
 - Physics block `(e)` writes `SICE <method> [...]` [@swanteam2024manual]:
   - `R19` (default): empirical polynomial attenuation with 7 coefficients $c_0 \dots c_6$ (does not require `hice`).
   - `D15`, `M18`: ice-thickness-dependent formulations accepting optional `chf` (require `hice`).
-  - `R21B`: accepts optional `chf` (default `2.9` inserted by `swangen` when only `npf` is given) and `npf` (requires `hice`).
+  - `R21B`: accepts optional `chf` (default `2.9` inserted by `swangen` when only `npf` is given) and `npf` (SWAN default 4.5; requires `hice`).
+  - SWAN defaults for `D15` and `M18` are `chf` 0.1 and 0.059.
   - `method: none`: suppresses `SICE` so sea ice acts only through `SET ICEWIND` wind scaling.
 
 ## Parameters and defaults
@@ -93,7 +94,7 @@ Writes `MUD` using SWAN 41.51's Ng (2000) two-layer viscous Stokes boundary-laye
 - **`VEGETATION` requires integer `iveg` and integer `nstems`:** SWAN 41.51 raises `Wrong type of data` if `iveg` is omitted before floats or if `nstems` has a decimal point (`100.`), and rejects multiple layers for `iveg=2`. `swangen.generator._vegetation()` always writes integer `iveg` and `nstems` and validates single-layer for `iveg=2`. Guarded by `tests/test_swangen_veg_mud_ice.py`.
 - **`MUD` reads `[layer]` as its first positional argument:** With `INPGRID MUDLAYER`, writing `MUD 1300. 0.0076` silently sets `layer=1300` and `rhom=0.0076`. `swangen.generator._mud()` writes bare `MUD` or keyworded `MUD RHOM ... VISCM ...` whenever `layer` is omitted. Guarded by `tests/test_swangen_veg_mud_ice.py`.
 - **`MUD` (Ng 2000) blows up with silent `Hs = 0` when mud is thicker than water:** A 0.3 m layer turns $k_{\text{mud}}$ negative below ~0.1 m water depth; NaN spreads over all wet cells within one time step while SWAN still writes `norm_end`. In time-varying runs, SWAN's bilinear interpolation of the bottom grid can flood a node next to a 1-pixel island to a few cm on a rising tide. `request._cap_mud()` uses `Bathymetry.min_depth_around()` across a $3 \times 3$ cell neighbourhood at `wl_min`, and `pipeline.run_spec()` adds `nan_output` and `no_waves` FAIL checks. Guarded by `tests/test_mud_nonstat.py`.
-- **`ICE` vs `SICE` placement and `R19` coefficient padding:** `ICE [aice] [hice]` belongs in input block `(c)` and requires both numbers even when one is gridded or unused (`swangen` writes `0.`). `SICE` belongs in physics block `(e)`, and partial `R19` coefficients leave SWAN's built-in `c4 = 0.023` active unless all 7 slots are written (`swangen` pads unspecified slots with `0.`). `SET ... ICEWIND` must appear after `NAUTICAL`/`CARTESIAN`. Guarded by `tests/test_swangen_veg_mud_ice.py`.
+- **`ICE` vs `SICE` placement and `R19` coefficient padding:** `ICE [aice] [hice]` belongs in input block `(c)` and requires both numbers even when one is gridded or unused (`swangen` writes `0.`). `SICE` belongs in physics block `(e)`, and partial `R19` coefficients leave SWAN's built-in defaults ($c_2 = 1.06 \times 10^{-3}$, $c_4 = 2.3 \times 10^{-2}$, Meylan et al. 2014 polynomial; user manual, `SICE`) active unless all 7 slots are written (`swangen` pads unspecified slots with `0.`). `SET ... ICEWIND` must appear after `NAUTICAL`/`CARTESIAN`. Guarded by `tests/test_swangen_veg_mud_ice.py`.
 
 ## Checks and validation
 
@@ -115,6 +116,7 @@ Writes `MUD` using SWAN 41.51's Ng (2000) two-layer viscous Stokes boundary-laye
 
 ## Decisions
 
+- **2026-12-12 (Claude):** Checked against the SWAN 41.51 user manual: `MUD` defaults ($\rho_m$ 1300, $\nu_m$ 0.0076), `VEGETATION` `iveg` default 1 and `nstems` default 1 (multiplied by `NPLANTS`), Jacobsen method single-layer only, and `SICE` defaults (R19 $c_2$/$c_4$, D15 0.1, M18 0.059, R21B 2.9/4.5). The R19 quirk now names both non-zero defaults.
 - **2026-12-11 (Claude):** Confirmed that only Ng (2000) [@ng2000water] is implemented for fluid mud (SWAN 41.51's `MUD` command); earlier chat overview mention of Dalrymple & Liu (1978) was removed as unsupported.
 - **2026-12-09 (Claude):** Set `MUD_MAX_FRACTION = 0.5` and switched `_cap_mud()` to `Bathymetry.min_depth_around()` across a $3 \times 3$ cell neighbourhood after diagnosing the Demak rising-tide NaN with an instrumented SWAN build.
 
