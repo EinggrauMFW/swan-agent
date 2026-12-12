@@ -1,10 +1,11 @@
 # Pelabuhan Ratu (West Java), 8-14 Mar 2024 on ONE unstructured mesh instead of the bay +
-# harbour nests of pelabuhanratu_nested.yaml: ~1.1 km elements offshore, ~165 m along the
-# coast in the harbour box, same ERA5 wind and boundary waves and GMRT bathymetry. Needs the
+# harbour nests of pelabuhanratu_nested.yaml: elements up to ~3 km offshore, 1.1 km along the
+# open coast, ~165 m along the harbour-box coast and at the points; 40 min steps (meshes use an
+# implicit scheme with no CFL limit). Same ERA5 wind and boundary waves and GMRT bathymetry. Needs the
 # mesh extra (pip install -e ".[mesh]") and the data files of pelabuhanratu_nested.yaml in
 # ../data. The coastline (Overture base/land, ~30 s) is downloaded on the first run.
 #   swanagent mesh build pelabuhanratu_mesh.yaml -o mesh     (mesh only, check mesh/mesh_report.md)
-#   swanagent request pelabuhanratu_mesh.yaml -o run          (about 1 hour serial)
+#   swanagent request pelabuhanratu_mesh.yaml -o run          (about 16 min serial)
 name: pratu_mesh
 title: "Pelabuhan Ratu 8-14 Mar 2024: ERA5-forced unstructured mesh"
 coordinates: spherical
@@ -17,12 +18,12 @@ domain:
     open_sides: [S, E, W]
     size:
       coast: 1100
-      max: 1100
+      max: 3000
       points: 165                # also 165 m at every output point
       zones:
         - {name: harbour_box, polygon: [[106.38, -7.13], [106.60, -7.13], [106.60, -6.94], [106.38, -6.94]], coast: 165}
 bathymetry: {esri: {path: ../data/gmrt_pelabuhanratu.asc, stride: 1}}
-time: {start: 2024-03-08T00:00, end: 2024-03-14T00:00, step: 20 min, output: 1 hr, map_output: 6 hr}
+time: {start: 2024-03-08T00:00, end: 2024-03-14T00:00, step: 40 min, output: 2 hr, map_output: 6 hr}
 wind: {era5: ../data/era5_pelabuhanratu_202403.nc}
 waves: {era5: ../data/era5_pelabuhanratu_202403.nc, spacing: 0.25, sides: [S, E, W]}
 points:

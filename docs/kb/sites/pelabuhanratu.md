@@ -99,8 +99,25 @@ while the bay grid has 1.1 km cells, so these differences are not mesh errors.
 Run time: 64 min serial (8.9 s per step, measured over the first 97 steps; the serial run was
 stopped there), and 51 min in total on 4 OpenMP threads. The nested run took 61 min serial. So
 the mesh matched the nests at the coast with a third of the points (9,926 against 28,569) but was
-not faster: on a mesh each point costs about 3.5 times as much. Files: project folder
-`swan-site/pelabuhanratu/mesh/`. Lesson: without
+not faster: on a mesh each point costs about 3.5 times as much.
+
+Faster setting (now `examples/pelabuhanratu_mesh.yaml`): largest element 3 km instead of 1.1 km
+(5,529 nodes) and 40 min steps instead of 20 (the mesh scheme is implicit, so there is no CFL
+limit). Whole event in **16 min serial** (15 min time loop + 1 min stationary start), against
+61 min for the nests, with the same coastal answer (2-hourly values, 73 times):
+
+| Point | Peak Hs fast mesh / nested (m) | Peak diff. | Bias (m) | RMS (m) | Tp bias (s) | Dir bias (deg) |
+|---|---|---|---|---|---|---|
+| `OFFSHORE` (bay) | 3.99 / 4.17 | −4.2% | −0.05 | 0.13 | +0.4 | +1.1 |
+| `BAYCENTRE` (bay) | 3.47 / 3.32 | +4.7% | +0.14 | 0.15 | +0.1 | +3.4 |
+| `UJUNGGENT` (bay) | 3.38 / 3.45 | −2.0% | +0.02 | 0.09 | +0.4 | +1.9 |
+| `PRATU_PORT` (harbour) | 1.81 / 1.82 | −0.9% | +0.00 | 0.03 | +0.2 | +1.9 |
+| `CIMAJA` (harbour) | 1.63 / 1.67 | −2.4% | +0.00 | 0.04 | +0.9 | −1.1 |
+| `CISOLOK` (harbour) | 1.05 / 1.05 | −0.1% | +0.02 | 0.03 | +1.1 | +0.5 |
+
+A 60 min step on 10–12 Mar changed the coastal peaks by less than 0.3% more but moved the offshore
+series further from the 20 min mesh run (RMS 0.06 against 0.04 m), so 40 min was kept. Files:
+project folder `swan-site/pelabuhanratu/mesh/` (`fast/` for this setting). Lesson: without
 refinement at the output points, `CISOLOK` (12 m deep, 640 m from the coast) sat in 280 m elements
 and read 2.00 m (+8.7%); the bay and harbour grids themselves differ by 15% there, so sheltered
 nearshore points need their own fine elements (`size.points`).
