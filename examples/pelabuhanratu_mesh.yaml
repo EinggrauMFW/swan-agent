@@ -4,7 +4,7 @@
 # mesh extra (pip install -e ".[mesh]") and the data files of pelabuhanratu_nested.yaml in
 # ../data. The coastline (Overture base/land, ~30 s) is downloaded on the first run.
 #   swanagent mesh build pelabuhanratu_mesh.yaml -o mesh     (mesh only, check mesh/mesh_report.md)
-#   swanagent request pelabuhanratu_mesh.yaml -o run          (about 25 min serial)
+#   swanagent request pelabuhanratu_mesh.yaml -o run          (about 1 hour serial)
 name: pratu_mesh
 title: "Pelabuhan Ratu 8-14 Mar 2024: ERA5-forced unstructured mesh"
 coordinates: spherical

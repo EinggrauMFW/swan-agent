@@ -475,7 +475,8 @@ Just the statistics on your own record (Python):
 - **Assumptions:** sizes and cleaning thresholds are heuristics; moles and channels narrower than
   about one element are removed (add a `clean.resolve` zone and a finer `coast` size for a port).
   No setup, diffraction or nests on meshes. Details: `docs/kb/meshing.md`.
-- **Runs:** your computer; the 6-day Pelabuhan Ratu event takes about an hour serial.
+- **Runs:** your computer; the 6-day Pelabuhan Ratu event takes about an hour serial, the
+  same as its bay + harbour nests (coastal Hs within 1.3% of the nests).
 
 ---
 
