@@ -3,8 +3,8 @@ name: swan-wave-model
 description: >-
   Run the SWAN 41.51 spectral wave model from a plain-language request (site,
   bathymetry, waves, wind, currents, output points, time-varying storms, nested
-  grids, lon/lat spherical domains, tides, breakwaters, harbour bathymetry
-  edits, diffraction, wave setup) on the user's own computer and report Hs,
+  grids, unstructured meshes, lon/lat spherical domains, tides, breakwaters,
+  harbour bathymetry edits, diffraction, wave setup) on the user's own computer and report Hs,
   period, direction, and figures. Use when the user asks to model waves,
   nearshore wave transformation, harbour agitation, storm hindcasts, or run a
   SWAN simulation.
@@ -134,14 +134,21 @@ keys (and `examples/sloping_beach.yaml` as a starter):
 - **Nesting**: keep the main grid coarse and add a `nests` entry inside wet,
   resolved water (typically 3-10x finer; nests can be nested for bay -> harbour
   -> port).
-- **Unstructured mesh** (one grid, fine along the coast, coarse offshore, instead of
-  nests): `domain: {type: unstructured, origin, length, mesh: {coastline: {source:
-  overture}, open_sides: [S, E, W], size: {coast: M, max: M, zones: [...]}}}` (sizes in m,
-  needs `pip install -e .[mesh]`). Check `mesh/mesh_report.md` (what the coastline cleaning
-  removed) and `swanagent mesh plot` before the run. Not with `setup`, `diffraction` or
-  `nests`; ports with moles narrower than one element need a `clean.resolve` zone and a
-  finer `coast` size (`docs/kb/meshing.md`). For speed, let elements grow offshore (`max` a few
-  km) and use 30-40 min steps on meshes (implicit scheme, no CFL limit).
+- **Unstructured mesh or nests?** Offer a mesh when the user wants coastal detail along a
+  long or irregular coast, several harbours or points far apart, or a faster time-varying run
+  than nests; it needs `pip install -e .[mesh]` (or `python scripts/setup.py --mesh`). Keep
+  regular grids/nests when the run needs `setup`, `diffraction`, nests, boundary
+  `segments`, the MPI build, or a narrow flume-like domain (closed mesh sides drain energy).
+  Request: `domain: {type: unstructured, origin, length, mesh: {coastline: {source:
+  overture}, open_sides: [S, E, W], size: {coast: M, max: M, points: M, zones: [...]}}}`
+  (sizes in metres, also on lon/lat runs; template `examples/pelabuhanratu_mesh.yaml`).
+  Starting sizes: `coast` near the wanted coastal detail (fine `coast` only inside a
+  `zones` polygon around the area of interest), `max` 2-3 km offshore, `points` equal to the
+  finest coast size (sheltered nearshore points read 5-10% off without it). Time-varying
+  runs: 30-40 min steps (implicit scheme, no CFL limit); at a new site, rerun the peak days
+  with half the step and report the difference. Ports with moles narrower than one element
+  need a `clean.resolve` zone and a finer `coast`, or the user's own coastline file
+  (`docs/kb/meshing.md`).
 - **Tides / water level**: for lon/lat time-varying runs from 2023 onward, use
   `water_level: {stofs: htp, file: data/stofs_htp.nc}` (`htp` = tide, `cwl` =
   tide + surge); otherwise use a constant, `series`, or `grid`.
@@ -182,6 +189,12 @@ keys (and `examples/sloping_beach.yaml` as a starter):
    - Cell size meets `L/10` to `L/5` near breakwaters/diffraction zones.
    - Check whether the builder switched to `PROP BSBT` (Courant > ~10) and
      shorten `time.step` if higher-order propagation is needed.
+   - Unstructured mesh: `python -m swanagent mesh build REQUEST.yaml -o tmp/mesh`, then
+     read `tmp/mesh/mesh/mesh_report.md` (what the coastline cleaning removed, node count,
+     angles) and look at `swanagent mesh plot tmp/mesh/<name>.node -o tmp/mesh.png`. A
+     mesh that breaks SWAN's rules is refused before the run. Tell the user what the
+     cleaning removed near their points (a mole or channel gone changes the answer), and
+     report the coastline source and its licence (Overture/OSM: ODbL).
 2. **Run**:
    ```bash
    python -m swanagent request REQUEST.yaml -o RUNDIR
