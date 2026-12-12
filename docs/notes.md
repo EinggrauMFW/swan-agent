@@ -64,6 +64,12 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Claude, weather windows for all oceans)**: added
+  `docs/kb/guides/weather-windows-global.md`, a site-neutral guide to downtime drivers per
+  ocean basin and regime (storm tracks, Southern Ocean, swell coasts, swell pools, trade
+  winds, monsoon seas, enclosed seas, cyclone basins, ice seas) with checked sources, linked
+  from `docs/kb/README.md` (Guides) and `docs/specs/operations.md`. References are plain text
+  for now; move them into `references.bib` when the `operations` KB page is written.
 - **2026-12-12 (Claude, report wording after PR 52)**: `docs/examples/pelabuhanratu/report.md`
   now states only the method used (no PR numbers, `--legacy`, `ru2 = None` or "replacing the
   earlier cap" notes), and Table 3.1 lists the run-up beach slopes (1:17 Town, 1:10 Cimaja)
