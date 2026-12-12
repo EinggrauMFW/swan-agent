@@ -24,7 +24,7 @@ tests:
   - tests/test_swn_inputs_folder.py
   - tests/test_request_currents.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-12 35d1f87
+verified: 2026-12-12 f204832
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -84,7 +84,7 @@ The SWAN 41.51 defaults active under those bare keywords are:
 ### Grids, boundaries, nesting, and numerics
 
 - **Conventions:** Requests always write `SET NAUTICAL` (coming-from, clockwise from north), except ambient `currents` which use oceanographic going-towards (`u` east, `v` north). Spherical runs with `ElevationGrid` bathymetry set `SET DEPMIN 0.05`. Bare numeric durations default to minutes (`providers.parse_duration`). Relative paths resolve from the request file's directory (`request.resolve_paths`).
-- **Computational grid (`request._grid`):** Supports `regular` (optionally rotated in Cartesian; unrotated in spherical) and `curvilinear` (from external coordinate file, inline 2D `x`/`y`, 4 `corners`, or stretched box; validated for positive CCW cell Jacobian). Unstructured grids are supported in `swangen` (`CGRID UNSTRUCTURED` + `READGRID UNSTRUC`), `swancheck`, and `plots` (triangulated rendering), but not created from request YAML.
+- **Computational grid (`request._grid`):** Supports `regular` (optionally rotated in Cartesian; unrotated in spherical) and `curvilinear` (from external coordinate file, inline 2D `x`/`y`, 4 `corners`, or stretched box; validated for positive CCW cell Jacobian). Unstructured meshes: `domain.type: unstructured` builds a Triangle mesh from the request (coastline, size function, SWAN rules; [`meshing.md`](meshing.md)), or reuses one (`domain.mesh.file`). The builder maps box-side boundary conditions to the mesh markers (`BOUN SIDE k CCW`, `VARIABLE` lengths shifted to each stretch), reads depths per node (`INPGRID BOTTOM UNSTRUCTURED`), writes map output on `COMPGRID`, refuses `setup`, `diffraction` and nests, and runs the stationary start of a time-varying run as a separate hotstart run (`spinup/`), because SWAN 41.51 aborts on a second `COMPUTE` on a mesh. `swangen`, `swancheck` and `plots` also take hand-made meshes.
 - **Spectral grid (`request._spectrum`):** Full circle, `mdc = 36` (10°), $f_{\text{low}} = \min(0.03,\ 0.5/T_{p,\max})\ \text{Hz}$ (with $T_{p,\max} = 15\ \text{s}$ fallback for ERA5/file forcing, $8\ \text{s}$ if no waves), $f_{\text{high}} = 1.0\ \text{Hz}$, $msc = \mathrm{round}(\ln(f_{\text{high}}/f_{\text{low}})/\ln 1.1)$ (~10% frequency step required by DIA [@swanteam2024manual]).
 - **Open boundary sides (`request.pick_sides`):** Selects every grid side whose outward normal is within `75°` of the incoming mean wave direction and is at least `50%` wet (`depth > 0.5 m`). On curvilinear grids, `BOUNDSPEC SIDE` is converted to `SEGMENT XY`.
 - **Nesting (`request.build_runs`):** Multi-level nests are checked to lie inside their parent (`_inside`) with cells no coarser than the parent (`_too_coarse`, tolerance 1%). Regular rectangular nests inside regular parents use `NGRID` + `NESTOUT`; curvilinear parents or non-rectangular nests use perimeter `POINTS` + `SPECOUT`. Children read `BOUNDNEST1 NEST '<file>' CLOSED` and inherit parent wind, water levels, currents, time, and default physics.
@@ -147,7 +147,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Limitations and open issues
 
-- Creating unstructured meshes is not supported in request YAML (use a `swangen` spec or raw `.swn`; `swanagent plot` renders unstructured maps directly).
+- Unstructured meshes from the request: no nests, no `setup` or `diffraction` ([`meshing.md`](meshing.md)).
 - `numerics.prop` in `swangen` currently only exposes `BSBT` (other schemes use SWAN's default).
 - Stationary spin-ups on steep or complex domains can fail to reach 99.5% convergence (blocking child nests); check `accuracy` in `report.txt` and increase `numerics.stat.mxitst` if needed.
 - Uncertainty quantification on SWAN physics settings, bathymetry, or forcing is not implemented.

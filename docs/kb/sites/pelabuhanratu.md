@@ -4,6 +4,7 @@ region: West Java, Indonesia
 bbox: [105.8, -7.7, 106.9, -6.8]
 examples:
   - examples/pelabuhanratu_nested.yaml
+  - examples/pelabuhanratu_mesh.yaml
   - examples/pelabuhanratu_tide.yaml
   - examples/pelabuhanratu_design.yaml
   - examples/pelabuhanratu_port.yaml
@@ -17,7 +18,7 @@ periods:
   - "2024-01-01 to 2024-03-31 (Q1 2024 altimetry validation)"
   - "1979 to 2025 (47-year ERA5 design waves, wave energy, and longshore transport)"
   - "1979 to 2024 (GTSM v3 water levels and surge)"
-workflows: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, operations, site-report]
+workflows: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, operations, site-report, meshing]
 ---
 
 # Pelabuhan Ratu (West Java, Indonesia)
@@ -57,6 +58,31 @@ Event 8–14 Mar 2024 (`examples/pelabuhanratu_nested.yaml`), chosen as the larg
 
 - **SWAN peaks (11 Mar 23 UTC):** `OFFSHORE` 4.2 m, `UJUNGGENT` 3.5 m, `PRATU_OLD` ~1.8 m, `CIMAJA` ~1.65–1.68 m, `CISOLOK` ~1.05–1.1 m. Nest edge vs coarse grid: **0.05%** median difference.
 - **Tide sensitivity (`examples/pelabuhanratu_tide.yaml`):** spring tide range ~1.2 m. Tide changes $H_s$ by $< 1\%$ in 6–23 m depth, ~10% in 2–5 m, and 30–50% in 0–2 m; the largest patch is the east-bay flat (106.54°E, 7.04°S, ±0.2 m). NOAA STOFS `cwl` carried a steady ~+0.35 m offset here, which led to making `htp` (astronomical tide) the default.
+
+## Unstructured mesh run
+
+One mesh (`examples/pelabuhanratu_mesh.yaml`, [`meshing.md`](../meshing.md)) instead of the bay
+(0.01°) + harbour (0.0015°) nests: Overture coastline, 1.1 km elements offshore, 165 m along the
+coast inside the harbour box and at every output point. The cleaning removed one thin land strip
+(2.8 km long, 0.56 km², near 106.40°E 7.37°S) and 6 islets under 0.002 km²; Overture land has no
+port moles here (breakwaters are in `base/infrastructure`). 696 coastal nodes that GMRT shows dry
+were set to the 0.5 m + 2% ramp. Mesh: 9,926 nodes, angles 30–120°, every SWAN rule passed.
+
+Stationary peak test (Hs 4 m, Tp 14 s from 225°, coastal physics, no wind; 2026-12-12), Hs in m:
+
+| Point | Mesh | Nested (grid used) | Difference |
+|---|---|---|---|
+| `OFFSHORE` | 4.01 | 4.00 (bay) | +0.3% |
+| `BAYCENTRE` | 3.82 | 3.72 (harbour) | +2.7% |
+| `UJUNGGENT` | 3.75 | 3.75 (bay) | 0% |
+| `PRATU_PORT` | 2.14 | 2.16 (harbour) | −0.9% |
+| `CIMAJA` | 2.66 | 2.59 (harbour) | +2.7% |
+| `CISOLOK` | 1.88 | 1.84 (harbour) | +2.2% |
+
+SWAN time 41 s for the mesh against 14 + 33.5 = 47.5 s for the two nests (serial). Lesson: without
+refinement at the output points, `CISOLOK` (12 m deep, 640 m from the coast) sat in 280 m elements
+and read 2.00 m (+8.7%); the bay and harbour grids themselves differ by 15% there, so sheltered
+nearshore points need their own fine elements (`size.points`).
 
 ## Satellite validation
 

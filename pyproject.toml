@@ -20,6 +20,7 @@ tide = ["xarray", "netCDF4", "h5py", "fsspec", "s3fs", "scipy", "utide"]
 extremes = ["scipy"]
 landcover = ["pyarrow", "shapely>=2"]
 validate = ["xarray", "netCDF4"]
+mesh = ["triangle", "shapely>=2", "pyarrow", "scipy", "pyshp"]
 test = ["pytest"]
 
 [project.scripts]

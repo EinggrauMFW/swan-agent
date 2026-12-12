@@ -64,6 +64,13 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Claude, meshing build)**: `domain.type: unstructured` now builds a mesh from the
+  request (`src/swanagent/mesh.py`, `src/swanagent/coast.py`, `fetch coast`, extra `mesh`,
+  `setup.py --mesh`, CLI `swanagent mesh build|check|plot`). Departs from the spec: the key is
+  `domain.type` (not `grid.type`), size zones take `coast` (coast-only refinement) as well as
+  `size`. SWAN 41.51 aborts on a second `COMPUTE` on a mesh, so time-varying mesh runs do the
+  stationary start as a separate run (`spinup/`, `HOTFILE` + `INITIAL HOTSTART`; `PlannedRun.spinup`,
+  handled in `pipeline.run_request`). Docs: `docs/kb/meshing.md`, skill + request schema updated.
 - **2026-12-12 (Claude, meshing spec)**: proposed `docs/specs/meshing.md`: unstructured mesh
   generation from a request (`grid.type: unstructured`): Overture/OSM/GSHHG coastline + cleaning,
   size function (distance, wavelength change, shallow floor, zones, gradient limit), Triangle

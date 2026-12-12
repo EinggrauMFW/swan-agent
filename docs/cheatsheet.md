@@ -457,13 +457,28 @@ Just the statistics on your own record (Python):
   `docs/kb/operations.md`.
 - **Runs:** your computer.
 
+## 19. One mesh instead of nested grids (unstructured)
+
+- **Ask:** "Run the bay on one mesh: about 1 km offshore and 150 m along the harbour coast."
+- **Commands:** `swanagent mesh build examples/pelabuhanratu_mesh.yaml -o mesh` (mesh only,
+  under a minute), then `swanagent request examples/pelabuhanratu_mesh.yaml -o runs/mesh`;
+  `swanagent mesh check FILE` and `swanagent mesh plot FILE -o mesh.png` for any mesh.
+- **Needs:** `pip install -e ".[mesh]"` (or `python scripts/setup.py --mesh`); a request with
+  `domain.type: unstructured`, the open sea sides, sizes in metres (`coast`, `max`, optional
+  `zones`), and a coastline (Overture download by default, or your own GeoJSON).
+- **Gives:** `<name>.node/.ele/.bot`, `mesh/mesh_report.md` (what the coastline cleaning removed,
+  sizes, angles, triangles per vertex), `mesh/sides.json`, and the usual run outputs and figures.
+- **Assumptions:** sizes and cleaning thresholds are heuristics; moles and channels narrower than
+  about one element are removed (add a `clean.resolve` zone and a finer `coast` size for a port).
+  No setup, diffraction or nests on meshes. Details: `docs/kb/meshing.md`.
+- **Runs:** your computer; the 6-day Pelabuhan Ratu event takes about an hour serial.
+
 ---
 
 ## Not covered yet
 
-Wave setup on lon/lat grids; creating unstructured meshes in
-the request format (use a `swangen` spec via `swanagent run` or raw `.swn` via `swanagent swn`;
-`swanagent plot` plots unstructured map outputs automatically).
+Wave setup on lon/lat grids; wave setup, diffraction and nests on unstructured meshes (use a
+regular grid for those).
 
 ## Words used here
 

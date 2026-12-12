@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py]
 scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-11 d5311d4
+verified: 2026-12-12 f204832
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits
@@ -120,6 +120,7 @@ All edits are engineering adjustments with no literature formula; every edit is 
 
 - **Obstacle on a grid line gets double transmission:** SWAN 41.51 tests every link between neighbouring grid points; a breakwater sitting on a grid row with $K_t = 0.2$ transmitted $0.04$ of $H_s$. `_off_grid_lines` in `src/swanagent/request.py` nudges corners within 0.05 cells of a regular grid line by +0.25 cells and logs a note. Guarded by `tests/test_coastal.py::test_request_obstacles_and_diffraction` and `tests/test_obstacles_trans.py::test_request_trans1d_2d_nudging_and_modes`.
 - **Diffraction without smoothing diverges:** with `NUM STOPC STAT 50 0.01` alone, the breakwater-tip case reached only 55–72% wet convergence after 50 iterations and grew 20–260 m edge spikes. Adding `DIFFRAC 1 0.2 smnum 1` converged in 8 iterations and matched Fresnel. Guarded by `tests/test_coastal.py::test_request_obstacles_and_diffraction` and `scripts/validate_coastal.py`.
+- **No setup or diffraction on unstructured meshes:** SWAN 41.51 does not support `SETUP` or diffraction smoothing on meshes and does not move obstacles off mesh vertices, so `request.py` refuses `setup` and `diffraction` with `domain.type: unstructured` ([`meshing.md`](meshing.md); `tests/test_mesh.py::test_request_refuses_setup_and_diffraction`). Use a regular harbour grid for them.
 - **`NUM STAT` requires `STOPC`:** SWAN 41.51 rejects `NUM STAT 50 0.01` ("Illegal keyword: STAT"); `swangen` writes `NUM STOPC STAT 50 0.01`. Guarded by `tests/test_coastal.py::test_generator_stat_needs_stopc`.
 - **`OBSTACLE` option order:** SWAN 41.51AB requires `TRANS1D|TRANS2D` -> `REFL` -> `FREEBOARD` -> `LINE` (putting `REFL` before `TRANS1D` fails). `Generator.obstacle` enforces this order and wraps lines at 160 chars (`&`). Guarded by `tests/test_obstacles_trans.py::test_swangen_trans1d_direct_wrapping_and_order`.
 - **`FREEBOARD` with `TRANS1D`/`TRANS2D`:** SWAN warns because freeboard modifiers only apply to constant transmission; `swangen` emits a generator warning. Guarded by `tests/test_obstacles_trans.py::test_swangen_obstacle_validation_and_freeboard_warning`.
