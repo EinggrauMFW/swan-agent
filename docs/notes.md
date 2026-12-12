@@ -69,6 +69,12 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   earlier cap" notes), and Table 3.1 lists the run-up beach slopes (1:17 Town, 1:10 Cimaja)
   next to the 1:20 longshore slope. Numbers unchanged; PDF re-rendered. Keep report prose
   free of code history; that belongs in this log.
+- **2026-12-12 (Claude, review fixes on PR 48)**: merged main; moved the overtopping docs from
+  the deleted `docs/coastal-impact.md` and old `docs/methods.md` §8.4 into
+  `docs/kb/coastal-impact.md`; `_toe_hm0` now applies Goda's surf-zone limit even without a
+  deeper design point (a 4 m wave used to pass a 2 m toe unchanged); eq. 7.11 batter factor
+  held at 1.9 beyond 5:1; 2 new tests. Composite (7.14-7.15) and oblique impulsive (7.18-7.20)
+  coefficients still need a second check against the manual.
 - **2026-12-12 (Antigravity, unified Pelabuhan Ratu site report refresh)**:
   - Integrated PR #49 (`feature/era5-spectra-real`), PR #48 (`feature/eurotop-2018-vertical-goda`),
     and PR #51 (`fix/pratu-longshore-k227`) onto `main`, regenerated `fig8_overtopping.png`
