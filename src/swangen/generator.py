@@ -1393,10 +1393,12 @@ class Generator:
         if t:
             lines.append(f"TEST {I(t.get('itest', 1))},{I(t.get('itrace', 0))}")
         c = self.spec.get("compute", {}) or {}
-        if c.get("nonstationary") and c.get("stationary_start"):
+        if c.get("nonstationary") and (c.get("stationary_start") or c.get("stationary_only")):
             # stationary spin-up at the start time, then the time loop
             lines.append(f"{self.kw('COMPUTE')} STAT {c['start']}")
-        if c.get("nonstationary"):
+        if c.get("stationary_only"):
+            pass        # spin-up run only (it writes a HOTFILE for the time loop's INITIAL HOTSTART)
+        elif c.get("nonstationary"):
             lines.append(" ".join([self.kw("COMPUTE"), "NONSTAT", c["start"],
                                    R(c["step"]), c.get("unit", "HR").upper(), c["end"]]))
         else:

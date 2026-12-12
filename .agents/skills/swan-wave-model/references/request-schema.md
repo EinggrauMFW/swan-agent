@@ -176,3 +176,34 @@ numerics:
     - 4 quad corners: `corners: [[x_sw, y_sw], [x_se, y_se], [x_ne, y_ne], [x_nw, y_nw]]` (+ optional `stretch: [rx, ry]`)
     - graded rectangular box: `origin: [...], length: [...], angle?: 0, stretch: [rx, ry]`
   - Regular and exact-rectangle curvilinear nests inside a regular parent write `NGRID` + `NESTOUT`; warped curvilinear nests or nests inside a curvilinear parent write perimeter `POINTS` + `SPECOUT` (read by `BOUN NEST`). Top-level curvilinear grids emit `BOUN SEGMENT XY`, `INPGRID ... CURVILINEAR`, and `TABLE 'COMPGRID'`.
+- **Unstructured meshes** (`docs/kb/meshing.md`; needs `pip install -e .[mesh]`):
+  ```yaml
+  domain:
+    type: unstructured
+    origin: [105.8, -7.7]          # or polygon: [[x, y], ...]
+    length: [1.1, 0.9]
+    mesh:
+      coastline: {source: overture}  # overture (default) | osm | gshhg (path) | file (path, GeoJSON) | contour (level)
+                                     #   path on overture/osm = cache file to reuse
+      open_sides: [S, E, W]          # box sides (polygon: edge numbers) that are open sea; auto = mostly water
+      size:                          # metres, also on spherical runs; every default is a heuristic
+        coast: 150                   #   size at the shoreline
+        max: 2000                    #   largest element
+        min: 50                      #   smallest element
+        growth: 0.15                 #   size growth with distance from the coast
+        wave: {period: auto, change: 0.15}   # wavelength-change criterion; null = off
+        shallow: {depth: 5, size: null}      # floor in shallow water (size null = coast); null = off
+        grade: 0.2                   #   gradient limit
+        zones:                       #   local refinement: polygon or center (problem units) + radius (m)
+          - {name: harbour, polygon: [[...], ...], coast: 165}   # coast: only the coast inside the zone
+          - {name: port, center: [106.542, -6.989], radius: 1500, size: 40}   # size: the whole zone
+        points: 100                  #   size at every output point (optional)
+      clean:                         # optional; defaults: islands < (2 coast)^2, moles < coast,
+        resolve: [[[x, y], ...]]     #   channels < 2 coast, simplify coast/4; resolve = keep-zones
+      min_angle: 30                  # Triangle quality (deg)
+      # or reuse a mesh: file: path/to/stem.node (sides.json next to it or in mesh/)
+  ```
+  The run writes `<stem>.node/.ele/.bot` and `mesh/` (`sides.json`, `mesh_report.md`). Box-side
+  boundary conditions (`waves.sides`, ERA5/TPAR, `variable`) go to the matching open stretches
+  (`BOUN SIDE k CCW`). Time-varying runs do the stationary start as a separate run (`spinup/`,
+  hot file). Not allowed: `setup`, `diffraction`, `nests`, boundary `segments`.

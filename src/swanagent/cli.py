@@ -13,6 +13,9 @@
   swanagent setup [--yes] [--check]                  first-time setup: install SWAN (+ Windows DLLs),
                                                      run a benchmark, check the CDS key
   swanagent setup --cds-key                          type your CDS token (hidden), saved to ~/.cdsapirc
+  swanagent mesh build REQUEST.yaml -o DIR           only build the unstructured mesh of a request
+  swanagent mesh check MESH [--json]                 SWAN rules + quality of any .node/.ele, .n/.e or fort.14
+  swanagent mesh plot MESH [-o FILE.png]             draw a mesh coloured by element size
 
 Runs draw their figures into RUNDIR/figures when matplotlib is installed
 (pip install "swan-agent[plot]"): Hs maps with direction arrows, point time series,
@@ -105,10 +108,42 @@ def main(argv=None) -> int:
     p.add_argument("--no-plot", action="store_true")
     p = sub.add_parser("summary"); p.add_argument("rundir"); p.add_argument("-v", "--verbose", action="store_true")
     p = sub.add_parser("spec"); p.add_argument("request"); p.add_argument("-o", "--out", default=".")
+    p = sub.add_parser("mesh", help="unstructured meshes: build from a request, check, plot")
+    p.add_argument("action", choices=["build", "check", "plot"])
+    p.add_argument("target", help="request YAML (build) or mesh basename / file (check, plot)")
+    p.add_argument("-o", "--out", default=None, help="build: output folder; plot: PNG file")
+    p.add_argument("--json", action="store_true", help="check: print the full JSON report")
 
     a = ap.parse_args(argv)
     from . import pipeline as PL
 
+    if a.cmd == "mesh":
+        from . import mesh as MS
+        if a.action == "check":
+            res = MS.check_file(a.target)
+            if a.json:
+                print(json.dumps(res, indent=1))
+            else:
+                print(MS.check_text(res))
+            return 0 if res["ok"] else 1
+        if a.action == "plot":
+            out = MS.plot_mesh(a.target, a.out)
+            print(f"wrote {out}")
+            return 0
+        from . import request as RQ
+        req = RQ.resolve_paths(PL.load_spec(a.target), Path(a.target).resolve().parent)
+        out = Path(a.out or "mesh_out")
+        try:
+            g = RQ.build_mesh_only(req, out)
+        except RQ.RequestError as e:
+            print(f"mesh build failed: {e}", file=sys.stderr)
+            return 1
+        print((out / "mesh" / "mesh_report.md").read_text())
+        try:
+            print(f"wrote {MS.plot_mesh(out / g.mesh_file, out / 'mesh' / 'mesh.png')}")
+        except ImportError:
+            pass
+        return 0
     if a.cmd == "doctor":
         from .doctor import doctor
         return doctor(fix=a.fix_dlls, threads=a.threads)
@@ -159,6 +194,10 @@ def main(argv=None) -> int:
             return 1
         for r in runs:
             Path(r.folder, "spec.yaml").write_text(yaml.safe_dump(r.spec, sort_keys=False))
+            if r.spinup:
+                Path(r.folder, "spec_spinup.yaml").write_text(yaml.safe_dump(r.spinup, sort_keys=False))
+                print(f"# ===== stationary spin-up of '{r.name}' (writes {r.hot_file})")
+                print(yaml.safe_dump(r.spinup, sort_keys=False))
             if len(runs) > 1:
                 print(f"# ===== run '{r.name}' (inputs in {r.folder})" + (f", nested in '{r.parent}'" if r.parent else ""))
             print(yaml.safe_dump(r.spec, sort_keys=False))

@@ -6,7 +6,7 @@ modules: [src/swanagent/setup.py, src/swanagent/doctor.py, src/swanagent/paths.p
 scripts: [scripts/setup.py, scripts/build_swan.sh]
 tests: [tests/test_setup.py, tests/test_local.py]
 related: [swan-runs, validation]
-verified: 2026-12-11 14cf811
+verified: 2026-12-12 f204832
 ---
 
 # Machine setup and SWAN installation
@@ -30,7 +30,7 @@ Does not cover:
 ## Inputs and outputs
 
 CLI entry points (see [`../cheatsheet.md`](../cheatsheet.md)):
-- `python scripts/setup.py [--yes] [--spectra] [--no-pip] [--check] [--swan-from FILE|conda] [--bench full]`: installs the package with `BASE_EXTRAS` (`plot,era5,tide,validate,extremes,test`, plus `spectra` with `--spectra`), then calls `python -m swanagent setup`. Requires Python >= 3.10.
+- `python scripts/setup.py [--yes] [--spectra] [--mesh] [--no-pip] [--check] [--swan-from FILE|conda] [--bench full]`: installs the package with `BASE_EXTRAS` (`plot,era5,tide,validate,extremes,test`, plus `spectra` with `--spectra` and `mesh` with `--mesh`; `mesh` is optional because `triangle` has no Intel macOS wheel), then calls `python -m swanagent setup`. Requires Python >= 3.10.
 - `python -m swanagent setup [--yes] [--check] [--swan-from FILE|conda] [--cds-key] [--bench small|full] [--threads N]`: runs the 5-step check/install sequence. Without a TTY (e.g. an assistant shell), nothing is installed unless `--yes` is passed.
 - `python -m swanagent doctor [--fix-dlls] [--threads N]`: checks `swan.exe`, optionally copies MSYS2 runtime DLLs on Windows, and runs `doctor.TEST_REQUEST`.
 - `scripts/build_swan.sh <swan4151.tar.gz> [ser|omp|mpi] [prefix]`: builds SWAN from the official source tarball and installs `swan.exe` (and `swanrun` if present) into `<prefix>/bin` (default `${SWANAGENT_HOME:-~/.local/share/swanagent}/bin`).
