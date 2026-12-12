@@ -22,6 +22,13 @@ the command, its inputs and outputs, and where it runs.
 [docs/methods.md](docs/methods.md) gives the method behind each workflow (equations, defaults,
 primary references, and where the code departs from the papers).
 
+**Example output:** a full site report for Pelabuhan Ratu, West Java
+([PDF](docs/examples/pelabuhanratu/report.pdf), [Markdown](docs/examples/pelabuhanratu/report.md)):
+wave climate, 100-year design waves and water levels, wave energy, longshore drift and breakwater
+overtopping, every number traced to the run that produced it. It is a demonstration built from
+open global data with no local measurements and guessed structure and beach inputs, so it is not
+for design.
+
 ## Install
 
 Everything runs on your own computer (Windows, Linux or macOS): SWAN, data downloads,

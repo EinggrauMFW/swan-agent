@@ -15,7 +15,12 @@ reviewed_by: "Not reviewed"
 | Vertical Datum | Mean Sea Level (GTSM MSL 1986–2005 for water levels; GMRT/KKP MSL for depths) |
 | Local Measurements | None — no in-situ wave buoy or tide gauge record used; offshore IMOS satellite altimetry only |
 | IEC 62600-101 Class | Class 1 (Reconnaissance) for wave energy screening |
-| Status / Revision | Draft model study, Rev 2.0 — pending review by a qualified coastal/metocean engineer |
+| Status / Revision | Draft model study, Rev 2.1 — pending review by a qualified coastal/metocean engineer |
+
+> **Demonstration only, not for design.** This is a worked example of what `swan-agent` produces
+> from open global data. It has not been calibrated against local measurements or reviewed by an
+> engineer, and several inputs (grain size, beach slopes, breakwater geometry) are guesses marked
+> **GUESSED**. Do not use these numbers for design, construction, navigation or safety decisions.
 
 ## 1. Executive Summary
 
@@ -47,7 +52,7 @@ are **GUESSED** [S8, S10, S14, S15].
 | In-situ wave buoy / tide-gauge calibration | `Not assessed` (no local gauges available) | [S10] |
 | Mean wave power offshore (ERA5 7.50S 106.25E, 1979–2025) | 19.0 kW/m; 167 MWh/m/yr; months 12.7 (Dec)–27.9 (Jul) kW/m | [S12] |
 | Mean wave power nearshore (Ujung Genteng 29 m / Cimaja 26 m) | 16.4 kW/m (0.86 of offshore) / 3.7 kW/m (0.20) | [S13] |
-| Potential net longshore drift, north shore (Cisolok to town) | 0.9–1.5 million m3/yr eastwards (Kamphuis; CERC 0.7–1.4; up to 3.0 west of Cisolok) | [S14] |
+| Potential net longshore drift, north shore (Cisolok to town) | 0.9–1.5 million m3/yr eastwards (Kamphuis; up to 3.0 west of Cisolok; CERC mostly 0.7–1.4) | [S14] |
 | Potential net longshore drift, east shore (Cimandiri to town) | 0.6–1.0 million m3/yr northwards; converges at PPN port (`S022` +0.43 / `S023` -0.77) | [S14] |
 | Overtopping, PPN west breakwater (100-yr Hs at +1.07 m SWL) | 1.62 l/s/m design (mean 0.62) vs 1.00 l/s/m boat / 0.77 l/s/m people limit; Goda 2000 toe Hm0 = 2.21 m; req. crest +3.13 m / +3.19 m (+3.0 m GUESSED) | [S15] |
 | Beach run-up, 100-yr at +1.07 m SWL (Town / Cimaja) | R2 1.21 m (TWL +2.28 m) / R2 2.58 m (TWL +3.65 m); slopes/berms GUESSED | [S15] |
@@ -137,8 +142,8 @@ south, east, and west open boundaries [S1, S10, S11].
 - **Offshore satellite altimetry validation:** Across January–March 2024 (33 satellite
   passes, 274 colocated points >= 15 km from the coast, QC flag 1, after 12 h spin-up), SWAN
   achieved bias +0.03 m, RMSE 0.24 m, scatter index (SI) 0.14, and Pearson correlation
-  r = 0.91 [S2]. Over the same points, the ERA5 boundary forcing scored bias -0.05 m and SI
-  0.16 [S2]. Both SWAN and ERA5 underestimated the large swell of 8–9 March 2024 (altimeter
+  r = 0.91 [S2]. Over the same points, the ERA5 boundary forcing scored bias -0.05 m, RMSE 0.27 m,
+  SI 0.16 and r = 0.89 [S2]. Both SWAN and ERA5 underestimated the large swell of 8–9 March 2024 (altimeter
   3.0–3.9 m) by roughly 0.5 m (Figure 1, [S2]). A 1-week check alone (15 points, 2 passes)
   was too small for reliable statistics (bias -0.49 m, SI 0.21) [S10].
 - **Real ERA5 2D-spectra forcing verification (28 Nov – 2 Dec 2017 storm):** Real CDS
@@ -163,7 +168,7 @@ south, east, and west open boundaries [S1, S10, S11].
 | Dataset | N points (passes) | Bias (m) | RMSE (m) | Scatter Index | Pearson r | Source |
 |---|---|---|---|---|---|---|
 | SWAN vs IMOS altimetry (Q1 2024, >= 15 km offshore) | 274 (33) | +0.03 | 0.24 | 0.14 | 0.91 | [S2] |
-| ERA5 vs IMOS altimetry (Q1 2024, >= 15 km offshore) | 274 (33) | -0.05 | — | 0.16 | — | [S2] |
+| ERA5 vs IMOS altimetry (Q1 2024, >= 15 km offshore) | 274 (33) | -0.05 | 0.27 | 0.16 | 0.89 | [S2] |
 | In-situ wave buoy / tide gauge | `Not assessed` | `Not assessed` | `Not assessed` | `Not assessed` | `Not assessed` | [S10] |
 
 *Table 5.1. Validation metrics against IMOS satellite altimetry (Jan–Mar 2024).*
@@ -188,8 +193,8 @@ south, east, and west open boundaries [S1, S10, S11].
   at +3 m crest, and 0.10 m at +4 m crest, compared with 1.60 m without the west breakwater
   [S8]. The sheltered east basin (`KOLAM1`) remained near 0.09 m across all crest heights
   [S8].
-- **Operational downtime / weather-window durations:** **Not assessed** (threshold
-  persistence statistics were not computed).
+- **Operational downtime / weather-window durations:** **Not assessed** in this report.
+  `swan-agent` now has a weather-window workflow (`docs/kb/operations.md`) that can add this.
 
 ![Figure 2. Hs and mean direction at the March 2024 peak, 12 Mar 00:00 UTC, ~550 m grid [S1]. The `PRATU_PORT` marker shows the pre-Dec 2026 (`PRATU_OLD`) location.](figures/fig1_march2024_peak.png)
 
@@ -217,7 +222,7 @@ south, east, and west open boundaries [S1, S10, S11].
 | `CIMAJA` | 1.62 | 1.94 | 2.14 (2.02–2.29) | Within 0.15 m | [S4] |
 | `CISOLOK` | 1.20 | 1.43 | 1.59 (1.48–1.73) | Within 0.15 m | [S4] |
 
-*Table 7.1. Nearshore design significant wave heights (m), GEV on annual maxima with tide and surge included. GPD values lie within 0.15 m of GEV across all points and return periods [S4]. Note: pre-Dec 2026 results (`PRATU_OLD`, 2.26 m GEV / 2.42 m GPD at 100 yr) are superseded by `PRATU_PORT` [S10].*
+*Table 7.1. Nearshore design significant wave heights (m), GEV on annual maxima with tide and surge included. GPD values lie within 0.15 m of GEV across all points and return periods [S4]. Note: pre-Dec 2026 results (`PRATU_OLD`, 2.27 m GEV / 2.43 m GPD at 100 yr with tide and surge) are superseded by `PRATU_PORT` [S10].*
 
 - **Joint environmental contours & directional-sector extremes:** **Not assessed**
   (omnidirectional univariate extremes with empirical peak-storm $T_p$/direction were used).
@@ -291,8 +296,8 @@ cover ~45.5 km of coastline from west of Cisolok around the bay head to the sout
 are **GUESSED** [S14].
 
 Along the north shore (Cisolok past Cimaja to town), oblique south swell drives potential
-eastward drift of mostly 0.9–1.5 million m3/yr (Kamphuis; CERC 0.7–1.4 million m3/yr,
-reaching up to 3.0 million m3/yr west of Cisolok) [S14]. Along the east shore (past the
+eastward drift of mostly 0.9–1.5 million m3/yr (Kamphuis, rising to 3.0 million m3/yr at
+`S002` west of Cisolok; CERC mostly 0.7–1.4 million m3/yr) [S14]. Along the east shore (past the
 Cimandiri mouth and PLTU harbour), potential drift runs northwards at mostly 0.6–1.0 million
 m3/yr [S14]. Both streams converge directly at the PPN fishing port entrance between
 `S022` (+0.43 million m3/yr) and `S023` (-0.77 million m3/yr), consistent with observed
@@ -323,8 +328,8 @@ armouring limit sand supply [S14].
 The PPN west breakwater faces 287 deg against 100-year waves arriving from 239 deg (48 deg
 obliquity) [S15]. Breakwater crest (+3.0 m), toe (−5.0 m), front slope (1:1.5), crest width
 (3.0 m), foreshore slope (0.02), and A-Jack armour roughness ($\gamma_f = 0.45$) are all
-**GUESSED** [S15]. Waves are carried from the 12 m design point (`PRATU_PORT`,
-$T_p = 9.8$ s) to the toe with Goda's (2000) linear shoaling and surf-zone breaking model
+**GUESSED** [S15]. Waves are carried from the design point (`PRATU_PORT`, taken as 12 m deep in
+`examples/pelabuhanratu_structures.yaml`; $T_p = 9.8$ s) to the toe with Goda's (2000) linear shoaling and surf-zone breaking model
 (eqs. 3.31–3.34) over the guessed 0.02 foreshore slope; at the 6.07 m toe depth the waves
 are not depth-limited, and the 100-year $H_{m0,\text{toe}}$ reaches 2.21 m at SWL +1.07 m
 (2.25 m at MHWS +0.62 m) [S15]. For this rubble-mound breakwater under EurOtop (2018) Ch. 6 (eqs. 6.5, 6.8,
@@ -396,15 +401,19 @@ collision regime) [S15].
 
 ## 12. References
 
-1. **IEC TS 62600-101** (2015 / 2024): *Marine energy — Wave, tidal and other water current converters — Part 101: Wave energy resource assessment and characterization*.
-2. **ISO 19901-1** (2015; replaced by ISO 19901-1:2026): *Petroleum and natural gas industries — Specific requirements for offshore structures — Part 1: Metocean design and operating considerations*.
-3. **DNVGL-RP-C205** (August 2017): *Environmental conditions and environmental loads*.
-4. **BS 6349-1-1** (2013; replaced by BS 6349-1-1:2025): *Maritime works — Part 1-1: General — Code of practice for planning and design for operations*.
-5. **USACE EM 1110-2-1100** (2002–2011): *Coastal Engineering Manual (CEM)*, Parts II, III (including eq. III-2-7 CERC formula), and VI.
-6. **EurOtop** (Van der Meer et al., 2018): *Manual on wave overtopping of sea defences and related structures*, 2nd ed., www.overtopping-manual.com (Tables 3.1–3.4, 6.2; eq. 5.1–5.2, 5.10–5.13, 5.18–5.19, 5.29, 6.5, 6.8–6.9, 7.1–7.20).
-7. **Indonesian PUPR / SNI Coastal Guidelines**: Permen PU No. 09/PRT/M/2010 (*Pedoman Pengamanan Pantai*); SE Menteri PU No. 07/SE/M/2010; SE Dirjen SDA No. 11/SE/D/2021 (*Pedoman Kriteria Perencanaan Pengaman Pantai*); Pd T-26-2004-A; SNI 7646:2010; SNI 7988:2014; SNI 7963:2014.
-8. **SWAN 41.51**: Delft University of Technology, *SWAN Scientific and Technical Documentation*.
-9. **Datasets & Empirical Models**: Hersbach et al. (ERA5 / ARCO-ERA5); Ribal & Young (2019, IMOS Wave-Wind-Altimetry DM00); Ryan et al. (GMRT v4.5.1); NOAA STOFS-2D-Global; Deltares GTSM reanalysis; Kamphuis (1991); Goda (2000, *Random Seas and Design of Maritime Structures*, 2nd ed., Ch. 3 eqs. 3.30–3.34); Stockdon et al. (2006); Sallenger (2000); Hallermeier (1981); Zanuttigh & Van der Meer (2008).
+Verification status follows `docs/kb/references.bib`: ✓ = checked against the source (title
+page, table of contents or full text), ○ = not yet checked. Standards marked ✓ from a table of
+contents only had their clause titles checked; the normative text was not read.
+
+1. ✓ **IEC TS 62600-101** (2015 / 2024): *Marine energy — Wave, tidal and other water current converters — Part 101: Wave energy resource assessment and characterization*.
+2. ○ **ISO 19901-1** (2015; replaced by ISO 19901-1:2026): *Petroleum and natural gas industries — Specific requirements for offshore structures — Part 1: Metocean design and operating considerations*.
+3. ✓ **DNVGL-RP-C205** (August 2017): *Environmental conditions and environmental loads*.
+4. ✓ **BS 6349-1-1** (2013; replaced by BS 6349-1-1:2025): *Maritime works — Part 1-1: General — Code of practice for planning and design for operations*.
+5. ○ **USACE EM 1110-2-1100** (2002–2011): *Coastal Engineering Manual (CEM)*, Parts II, III (including eq. III-2-7 CERC formula), and VI.
+6. ✓ **EurOtop** (Van der Meer et al., 2018): *Manual on wave overtopping of sea defences and related structures*, 2nd ed., www.overtopping-manual.com (Tables 3.1–3.4, 6.2; eq. 5.1–5.2, 5.10–5.13, 5.18–5.19, 5.29, 6.5, 6.8–6.9, 7.1–7.20).
+7. ○ **Indonesian PUPR / SNI Coastal Guidelines**: Permen PU No. 09/PRT/M/2010 (*Pedoman Pengamanan Pantai*); SE Menteri PU No. 07/SE/M/2010; SE Dirjen SDA No. 11/SE/D/2021 (*Pedoman Kriteria Perencanaan Pengaman Pantai*); Pd T-26-2004-A; SNI 7646:2010; SNI 7988:2014; SNI 7963:2014.
+8. ✓ **SWAN 41.51**: Delft University of Technology, *SWAN Scientific and Technical Documentation*.
+9. **Datasets & Empirical Models**: ✓ Ribal & Young (2019, IMOS Wave-Wind-Altimetry DM00); ✓ NOAA STOFS-2D-Global; ✓ Deltares GTSM reanalysis (Muis et al. 2020); ✓ Kamphuis (1991); ✓ Stockdon et al. (2006); ✓ Hallermeier (1981); ○ Hersbach et al. (2020, ERA5 / ARCO-ERA5); ○ Ryan et al. (GMRT v4.5.1); ○ Goda (2000, *Random Seas and Design of Maritime Structures*, 2nd ed., Ch. 3 eqs. 3.30–3.34); ○ Sallenger (2000); ○ Zanuttigh & Van der Meer (2008).
 
 ## 13. Appendices
 
@@ -473,4 +482,4 @@ python scripts/coastal_impact.py overtopping examples/pelabuhanratu_structures.y
 python scripts/compare_spectra.py --spec ERA5_SPEC.grib --era5 ERA5.nc --spec-run run_spec/ --param-run run_param/ -o compare_2017
 ```
 
-*Prepared with `swan-agent` (model outputs and post-processing from `main` at commit `dee7873`, 12 December 2026; formatted with `docs/report_template.md`) and drafted with an AI assistant; all numbers were extracted from the source files in Appendix A and require review by a qualified engineer before use.*
+*Prepared with `swan-agent` (model outputs and post-processing from `main` at commit `dee7873`, 12 December 2026; formatted with `docs/report_template.md`) and drafted with an AI assistant; all numbers were extracted from the source files in Appendix A and require review by a qualified engineer before use. Demonstration only, not for design.*
