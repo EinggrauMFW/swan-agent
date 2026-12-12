@@ -64,6 +64,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-12 (Claude, mesh skill guidance)**: `swan-wave-model` SKILL.md now says when to offer a
+  mesh instead of nests (and when not), starting sizes (`coast`, `max` 2-3 km, `points`),
+  30-40 min steps with a half-step check at a new site, and a pre-flight `mesh build` + report
+  + plot step. Reinstall installed skill copies (`scripts/install_skills.py`).
 - **2026-12-12 (Claude, meshing build)**: `domain.type: unstructured` now builds a mesh from the
   request (`src/swanagent/mesh.py`, `src/swanagent/coast.py`, `fetch coast`, extra `mesh`,
   `setup.py --mesh`, CLI `swanagent mesh build|check|plot`). Departs from the spec: the key is
