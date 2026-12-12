@@ -326,7 +326,8 @@ def q_vertical_eurotop(hm0, tm10, rc, h_toe, d_mound=None, foreshore=True, batte
     if abs_beta == 0.0:
         return q0, {"regime": regime, "impulsive_param": imp_param, "eq": eq}
 
-    # Oblique wave attack under impulsive conditions (Sec. 7.3.5, Eqs. 7.18-7.20)
+    # Oblique wave attack under impulsive conditions (Sec. 7.3.5, Eqs. 7.18-7.20). Data exist
+    # only at 15, 30 and 60 deg; the linear interpolation between them is this project's choice.
     k15 = _impulsive_k_oblique(rel_rc, imp_plain, 15.0)
     k30 = _impulsive_k_oblique(rel_rc, imp_plain, 30.0)
     if approach == "design":
@@ -360,6 +361,9 @@ def q_vertical_eurotop(hm0, tm10, rc, h_toe, d_mound=None, foreshore=True, batte
         else:
             q = q_nonimp_60
             eq = "Eq. 7.16, Eq. 7.17"
+    if abs_beta < 60.0 and not 1.35 <= rel_rc <= 4.0:
+        # EurOtop 2018 gives eqs. 7.18-7.19 for 1.35 <= Rc/Hm0 <= 4 only
+        eq += " (k_beta extrapolated outside 1.35 <= Rc/Hm0 <= 4)"
     return q, {"regime": regime, "impulsive_param": imp_param, "eq": eq}
 
 
