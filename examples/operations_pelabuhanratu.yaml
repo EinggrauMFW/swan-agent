@@ -1,0 +1,26 @@
+# Weather-window example for Pelabuhan Ratu (scripts/operations.py). Every limit below is a
+# GUESSED illustration, not a vessel specification: replace limits and `source` with the real
+# criteria of the vessel or equipment before using the results.
+# The project record is hourly Hs plus 3-hourly Te/Tp/dir, so the period limit needs --allow-coarse
+# (fetch hourly tp for exact persistence).
+#   python scripts/operations.py offshore rec_hs/ rec_te_tp_dir/ --lon 106.25 --lat -7.75 --ops examples/operations_pelabuhanratu.yaml -o ops/ --allow-coarse
+#   python scripts/operations.py nearshore energy/results --record rec/ --ops examples/operations_pelabuhanratu.yaml -o ops_near/
+site: Pelabuhan Ratu
+operations:
+  - name: workboat_transfer
+    limits: {hs_max: 1.5}                       # swell coast: Hs and period decide; add wind_max with u10,v10
+    duration_h: 4
+    contingency_h: 4
+    source: "GUESSED example (small workboat crew transfer)"
+  - name: crane_barge
+    limits: {hs_max: 1.0, tp_max: 14.0}          # floating plant: long swell is the problem
+    duration_h: 12
+    contingency_h: 12
+    source: "GUESSED example (crane barge at the breakwater)"
+  - name: dredger
+    limits: {hs_max: 2.0}
+    duration_h: 24
+    contingency_h: 12
+    source: "GUESSED example (trailing suction hopper dredger)"
+points: [OFFSHORE, BAYCENTRE, CIMAJA, CISOLOK]
+months: all

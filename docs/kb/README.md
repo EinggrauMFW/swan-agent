@@ -18,6 +18,7 @@ Each workflow in `swan-agent` has **one page** here holding what an agent or eng
 | [`design-waves`](design-waves.md) | ERA5 long record, GEV/GPD, bootstrap, storm selection, offshore-to-nearshore transfer | `src/swanagent/extremes.py`, `src/swanagent/transfer.py` | `scripts/design_waves.py` | `tests/test_extremes.py` | `swan-design-waves` |
 | [`wave-energy`](wave-energy.md) | wave power, statistics, occurrence tables, sea-state selection, power maps, device yield hook | `src/swanagent/energy.py` | `scripts/wave_energy.py` | `tests/test_energy.py` | `swan-wave-energy` |
 | [`coastal-impact`](coastal-impact.md) | shore stations, longshore transport (CERC, Kamphuis), shoreline change, EurOtop overtopping, Stockdon run-up | `src/swanagent/sediment.py`, `src/swanagent/overtopping.py` | `scripts/coastal_impact.py` | `tests/test_coastal_impact.py` | `swan-coastal-impact` |
+| [`operations`](operations.md) | weather windows, persistence, operability for a reference period, waiting time, offshore and nearshore | `src/swanagent/operations.py` | `scripts/operations.py` | `tests/test_operations.py` | `swan-operations` |
 | [`site-report`](site-report.md) | 13-section report, `standards_meta`, renderer, "Not assessed" rule | `src/swanagent/standards.py` | `scripts/render_report.py` | `tests/test_report.py` | `swan-site-report` |
 
 Exempt from single-page ownership: `src/swanagent/cli.py`, package `__init__.py` (except `src/swan_runner/__init__.py`) and `__main__.py`, `scripts/install_skills.py`, and `scripts/check_kb_touch.py`.
@@ -36,7 +37,7 @@ General guidance that is not tied to one workflow module or one site. Installed 
 - [Start here](guides/start-here.md): what is where in the knowledge base, which page answers which question, and how skills and installed copies use it.
 - [Troubleshooting](guides/troubleshooting.md): SWAN quirks, data access errors and common failures by symptom, each pointing to the workflow page that records it.
 - [Datums, directions, units and time](guides/conventions.md): vertical datums of each data source, direction conventions, units, constants and time handling.
-- [Weather windows and downtime: what drives them in each ocean](guides/weather-windows-global.md): seasons, swell versus wind sea, limiting factors and tropical cyclone seasons per ocean basin and regime, for the planned `operations` workflow ([spec](../specs/operations.md)).
+- [Weather windows and downtime: what drives them in each ocean](guides/weather-windows-global.md): seasons, swell versus wind sea, limiting factors and tropical cyclone seasons per ocean basin and regime, for the `operations` workflow ([page](operations.md), [spec](../specs/operations.md)).
 
 ## How to read and cite
 

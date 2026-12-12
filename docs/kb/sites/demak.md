@@ -4,9 +4,10 @@ region: Central Java, Indonesia
 bbox: [110.1, -7.0, 110.8, -6.4]
 examples:
   - examples/demak_mangrove.yaml
+  - examples/operations_demak.yaml
 periods:
   - "2025-01-26 to 2025-02-01 (NW-monsoon storm)"
-workflows: [swan-runs, forcing, vegetation-mud-ice]
+workflows: [swan-runs, forcing, vegetation-mud-ice, operations]
 ---
 
 # Demak (Central Java, Indonesia)
@@ -40,6 +41,22 @@ Peak occurred on **29 Jan 2025 20–21 UTC**. Nest edge vs coarse grid median di
 
 - **Mud attenuation:** with the 0.3 m fluid-mud layer (6,403 s nest run, no NaN after the PR 37 fix), nearshore $H_s$ is **60–70% lower** than without mud, and nearshore $T_p$ drops below 2 s (a stationary test hour showed 70–75% reduction at 2 m points), showing high sensitivity to guessed mud thickness and viscosity.
 - **Mangrove effect on GMRT:** only **142 of 1,961** mangrove nest cells (7%) are wet on GMRT (93% dry), so vegetation had almost no effect.
+
+## Weather windows
+
+Worked example of [`../operations.md`](../operations.md) on a sheltered monsoon sea (run 2026-12-12; outputs kept outside the repo). Record: hourly ARCO-ERA5 2016–2025 (`hs`, `tp`, `u10`, `v10`, no gaps) at the cell 6.50°S, 110.25°E. Limits are **GUESSED** small-craft examples (`examples/operations_demak.yaml`), not vessel criteria.
+
+- **Climate:** monthly mean $H_s$ 0.70 m in January down to 0.25 m in November; maximum 2.50 m; median $T_p$ 2.8–5.4 s. A 2 m limit almost never stops work.
+- **Downtime for the reference period (%), Jan to Dec:**
+
+  | Operation | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec | Workable |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | `hs_only_0p8` ($H_s \le 0.8$ m, 6+6 h) | 43 | 42 | 15 | 2 | 0 | 1 | 1 | 3 | 1 | 0 | 2 | 27 | 91% |
+  | `small_craft` (+ wind ≤ 6 m/s) | 56 | 59 | 25 | 6 | 9 | 16 | 29 | 34 | 22 | 7 | 6 | 38 | 86% |
+  | `coastal_barge` ($H_s \le 0.5$ m, wind ≤ 8 m/s, 12+12 h) | 69 | 70 | 35 | 10 | 16 | 21 | 41 | 42 | 25 | 8 | 11 | 53 | 78% |
+
+- **Two monsoon peaks:** the NW monsoon (Dec–Feb) dominates; a smaller SE-monsoon peak comes in Jul–Aug, and it shows mainly once a wind limit or a lower Hs limit is set. P90 waiting time for `small_craft` is 426 h in January and 203 h in February, 0–35 h from March to November. `coastal_barge`: longest stoppage per year median 444 h, max 954 h.
+- **Wind limits matter only when strict:** adding wind ≤ 10 m/s to $H_s \le 0.8$ m changed nothing (Hs and wind rise together in this fetch-limited sea); wind ≤ 6 m/s cut workable hours from 91% to 86% and raised Jul–Aug downtime from 1–3% to 29–34%. Run with and without the wind limit to see whether it binds.
 
 ## What went wrong and lessons learned
 

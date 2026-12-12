@@ -11,7 +11,7 @@ repository. Read these first:
 4. [docs/notes.md](docs/notes.md): project-wide decisions, cross-cutting open work, and the
    Claude/Antigravity handoff log.
 5. [.agents/skills/](.agents/skills/): the assistant skills (`swan-wave-model`,
-   `swan-design-waves`, `swan-validate`, `swan-wave-energy`, `swan-coastal-impact`,
+   `swan-design-waves`, `swan-validate`, `swan-wave-energy`, `swan-coastal-impact`, `swan-operations`,
    `swan-site-report`): how to turn a plain-language ask into a run and report it. Antigravity
    loads them from here; other assistants get copies with `scripts/install_skills.py` (see the
    README).

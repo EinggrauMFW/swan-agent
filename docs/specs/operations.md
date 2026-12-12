@@ -1,6 +1,6 @@
 # Spec: operational weather windows and downtime (`operations`)
 
-Status: **proposed** (2026-12-12). Written against `main` at `a2fa85d` (after PR 53).
+Status: **implemented** (2026-12-12; see `docs/kb/operations.md`). Proposed 2026-12-12. Written against `main` at `a2fa85d` (after PR 53).
 Owner: Faris. Intended builder: any coding agent (Antigravity orchestrator, Claude Code).
 This file is a self-contained brief: an agent should not need the project chat or Claude's
 project memory to build it.
@@ -64,8 +64,9 @@ Typical regimes (guidance for the KB page, not code):
   so a `tp_min` or `tp_max` limit often matters as much as `hs_max`.
 - **Sheltered or enclosed seas with monsoon wind sea** (for example inner seas of island
   archipelagos, large bays, lakes). Waves are short-period and fetch-limited and follow the
-  local wind. Downtime comes in monsoon seasons or wind events, wind limits and low
-  small-craft limits often decide it, and Hs alone underestimates it.
+  local wind. Downtime comes in monsoon seasons or wind events and low small-craft Hs limits
+  often decide it. Hs and wind are coupled, so a wind limit adds downtime only when it is
+  stricter than the Hs limit implies (Demak check, 2026-12-12).
 - **Tropical-cyclone coasts.** Long calm spells broken by short severe events. Mean
   workable share looks high, but stoppages are long and the year-to-year spread is wide, so
   the P90 waiting time and interannual P10 matter more than the mean. ERA5 may not resolve
@@ -94,7 +95,8 @@ Worked examples, used only as test cases (section 11), on the two project sites:
 - **Demak** (sheltered Java Sea, monsoon wind sea): the largest ERA5 Hs in 2023–2025 was
   about 2.0 m (Tp 6.5 s, 29 Jan 2025, `docs/kb/sites/demak.md`), so a 2 m limit almost never
   stops work. Downtime is expected in the NW monsoon (December to February) and to be set
-  partly by wind and small-craft limits.
+  partly by wind and small-craft limits. Result (2026-12-12): confirmed for the season and the
+  small-craft Hs limits; the wind limit mattered only when strict (see `docs/kb/sites/demak.md`).
 
 ---
 

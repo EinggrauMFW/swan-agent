@@ -34,7 +34,7 @@ disagrees with it (see [How to read and cite](../README.md#how-to-read-and-cite)
 | "How much wave power is there, and in which months?" | [`wave-energy`](../wave-energy.md) | `swan-wave-energy` | 16 |
 | "Which way does the sand move?" / "is this breakwater overtopped?" / "how high is the run-up?" | [`coastal-impact`](../coastal-impact.md) | `swan-coastal-impact` | 17 |
 | "Write a formal site report" | [`site-report`](../site-report.md) | `swan-site-report` | 15 |
-| "How many workable days at Hs below x?" | Not built yet: spec [`docs/specs/operations.md`](../../specs/operations.md) and guide [weather windows per ocean](weather-windows-global.md) | none yet | none |
+| "How many workable days at Hs below x?" / "how long do I wait for a 24 h window?" | [`operations`](../operations.md), with the guide [weather windows per ocean](weather-windows-global.md) | `swan-operations` | 18 |
 | "Run this `.swn` file I have" | [`swan-runs`](../swan-runs.md) | `swan-wave-model` | 13 |
 
 Most studies chain workflows. A typical coastal study reads `setup`, then `forcing` and

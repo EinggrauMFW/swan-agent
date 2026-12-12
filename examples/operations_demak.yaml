@@ -1,0 +1,24 @@
+# Weather-window example for Demak, Java Sea (scripts/operations.py). Every limit below is a
+# GUESSED illustration, not a vessel specification: replace limits and `source` with the real
+# criteria before using the results. In a fetch-limited sea Hs and wind rise together, so a wind
+# limit only adds downtime where it is stricter than the wave limit implies (compare small_craft
+# with hs_only_0p8; docs/kb/sites/demak.md#weather-windows).
+#   python scripts/operations.py offshore rec/ --lon 110.30 --lat -6.50 --ops examples/operations_demak.yaml -o ops/
+site: Demak
+operations:
+  - name: small_craft
+    limits: {hs_max: 0.8, wind_max: 6.0}
+    duration_h: 6
+    contingency_h: 6
+    source: "GUESSED example (small craft for mangrove and mudflat work)"
+  - name: coastal_barge
+    limits: {hs_max: 0.5, wind_max: 8.0}
+    duration_h: 12
+    contingency_h: 12
+    source: "GUESSED example (flat-top barge placing coastal protection)"
+  - name: hs_only_0p8
+    limits: {hs_max: 0.8}
+    duration_h: 6
+    contingency_h: 6
+    source: "GUESSED example (same Hs limit as small_craft, no wind limit, to show the wind effect)"
+months: all

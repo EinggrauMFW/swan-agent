@@ -108,7 +108,7 @@ None known.
 - **Stale vs corrected run folders:** when a site has multiple iterations (e.g. a corrected output point or a water-level rerun), pulling from the wrong `design_hs.md` silently reports old numbers; always verify point coordinates and run dates in Section 13 (see [`sites/pelabuhanratu.md#port-point-correction`](sites/pelabuhanratu.md#port-point-correction)).
 - **Edition and paywall status:** DNVGL-RP-C205 is verified only against the August 2017 edition (2019 and 2021 editions unchecked); ISO 19901-1:2015 and BS 6349-1-1:2013 have been superseded (2026 and 2025); paywalled normative text (ISO, IEC) and full Indonesian ministry PDFs remain `[unverified]` — confirm wording before formal regulatory sign-off.
 - **Citations are optional:** `render_report.py` resolves pandoc citations against `docs/kb/references.bib`, but the Pelabuhan Ratu example and the template still write Section 12 references by hand. pandoc places the resolved list at the end of the document (after Section 13) unless the report holds a `::: {#refs}` div, for example inside Section 12.
-- **Unimplemented metocean deliverables:** operational downtime/weather windows, climate-change/SLR projections, directional/joint environmental contours, and cross-shore/armour stability are not computed by `swan-agent` and must be marked `Not assessed` in reports.
+- **Unimplemented metocean deliverables:** climate-change/SLR projections, directional/joint environmental contours, and cross-shore/armour stability are not computed by `swan-agent` and must be marked `Not assessed` in reports.
 - **Heuristic layout defaults:** TOC depth, A4 margins, max figure height, and default `"unspecified"` datum are project conventions.
 
 ## Lessons from sites
