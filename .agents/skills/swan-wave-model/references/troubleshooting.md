@@ -27,15 +27,15 @@ Then invoke helper scripts as `python "$SWAN_ROOT/scripts/compare_tide.py" ...` 
 
 ## SWAN 41.51 Quirks (Handled Automatically by `swanagent`)
 - **Zero wind + quadruplets**: SWAN stops if `QUAD` is active with zero wind; the builder turns `QUAD` off automatically.
-- **Courant > ~10 in non-stationary runs**: SWAN's default higher-order propagation stops; the builder switches to `PROP BSBT` and logs an `assumption:` line. Use a shorter `time.step` to keep the higher-order scheme.
+- **Courant > ~10 in non-stationary runs**: SWAN refuses its default higher-order S&L scheme (it checks the lowest computed frequency, so it can trip before our `T_p`-based estimate does); the builder switches to `PROP BSBT` and logs an `assumption:` line. Use a shorter `time.step` to keep the higher-order scheme.
 - **Obstacles on grid lines**: SWAN applies transmission twice along a grid line (`0.2 -> 0.04`); the builder nudges corners a quarter-cell off grid lines.
 - **Diffraction instability**: `diffraction: true` automatically adds smoothing (`DIFFRAC 1 0.2 n 1`) and stationary under-relaxation (`NUM STOPC STAT 50 0.01`). Keep cells `L/10` to `L/5` near breakwater tips.
-- **`SETUP` restrictions**: Works with serial and OpenMP on Cartesian grids only (refused on spherical grids and incompatible with MPI).
+- **`SETUP` restrictions**: Works with serial and OpenMP on Cartesian regular/curvilinear grids only (SWAN stops before computing on spherical grids, switches it off on unstructured meshes, and refuses it under MPI).
 - **Hs = 0 everywhere but SWAN "normal end"**: a `nan` in an input (e.g. a TPAR boundary file) or
   NaN from the mud model. The report now FAILs this as `no_waves`. Causes fixed in the builder:
   ERA5 cells without a peak period (shallow seas such as the Java Sea; filled from the mean
   period) and a mud layer much thicker than the water (capped by `mud.max_fraction`).
-- **Defaults changed in 41.51**: Plain `GEN3` is Westhuysen and `TRIAD` is DCTA (41.41 used Komen + LTA), which explains expected `WARN` diffs against legacy 41.41 reference outputs in Haringvliet benchmarks.
+- **Defaults changed in 41.45 (still in 41.51)**: Plain `GEN3` is Westhuysen, wind drag is `WU` and `TRIAD` is DCTA (41.41 used Komen, the Zijlema 2012 drag fit and LTA), which explains expected `WARN` diffs against legacy 41.41 reference outputs in Haringvliet benchmarks.
 
 ## Copernicus CDS (`era5-spectra`) Operational Limits
 - Requires `pip install -e ".[spectra]"` and the user's own CDS key in `~/.cdsapirc` (`%USERPROFILE%\.cdsapirc`) or `CDSAPI_KEY`. Never ask for the key in chat and never print `~/.cdsapirc`.

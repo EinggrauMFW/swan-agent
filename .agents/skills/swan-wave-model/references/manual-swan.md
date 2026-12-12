@@ -1,34 +1,34 @@
 # SWAN 41.51 Manual Rules, `swangen` Specs & Raw `.swn` Playbook
 
-Concise operational reference distilled from the SWAN 41.51 User Manual (`swanuse.pdf`), Implementation Manual (`swanimp.pdf`), and `src/swangen/generator.py`. Use this when tuning grids/physics, stepping up from a site request to a full `swangen` spec, or dropping down to raw `.swn`.
+Concise operational reference distilled from the SWAN 41.51 User Manual (`swanuse.pdf`), Implementation Manual (`swanimp.pdf`), and `src/swangen/generator.py`. Section numbers are those of the 41.51 user manual, the same text as the official online docs (https://delftwaves.github.io/swan-docs/ links to https://swanmodel.sourceforge.io/online_doc/). Checked against the manuals and the 41.51 source on 2026-12-12. Use this when tuning grids/physics, stepping up from a site request to a full `swangen` spec, or dropping down to raw `.swn`.
 
 ---
 
 ## 1. SWAN 41.51 Modeling Rules of Thumb (`swanuse.pdf` Ch. 2–3)
 
-- **Lateral boundary shadow zone (§2.5, Fig. 2.1)**:
+- **Lateral boundary shadow zone (§2.6.3, Fig. 2.1)**:
   - Leaving lateral open boundaries unforced creates an energy-deficient shadow wedge spreading inward from the up-wave corners at **~30°–45°** from the mean wave direction for **wind sea** (broad directional spread), and **narrower** for **swell**.
   - Place lateral boundaries well outside the area of interest, or nest inside a larger coarse grid.
-- **Spectral resolution (§2.6.2, §4.4)**:
-  - Lowest frequency: `flow < 0.7 * f_peak_min` (typically `0.03–0.04 Hz` for ocean swell).
-  - Highest frequency: `fhigh >= 2.5–3 * f_peak_max`, usually capped at `<= 1.0 Hz` (for exact nonlinear interactions `XNL`, the manual advises up to `~6 * f_peak`).
-  - Frequency spacing: logarithmic with `df / f ~ 0.1` (`msc = ceil(ln(fhigh/flow) / ln(1.1))`), required by the DIA quadruplet approximation.
+- **Spectral resolution (§2.6.3, §4.5.1 `CGRID`)**:
+  - Lowest frequency: somewhat below `0.7 * f_peak_min` (typically `0.03–0.04 Hz` for ocean swell).
+  - Highest frequency: `fhigh >= 2.5–3 * f_peak_max`, usually `<= 1.0 Hz` (for exact nonlinear interactions `XNL` the manual asks for `6 * f_peak_max`).
+  - Frequency spacing: logarithmic with `df / f ~ 0.1` (`msc = round(ln(fhigh/flow) / ln(1.1))`, as `request._spectrum` does), which the DIA quadruplet approximation assumes; SWAN warns when df/f deviates more than 5% from 10%.
   - Directional resolution (`mdc`): **10°–15°** (`mdc = 24–36` for `CIRCLE`) for **wind sea**; **2°–5°** (`mdc = 72–180`, or `SECTOR` if there is no reflection) for **narrow swell**.
-- **Spatial/spectral balance & bathymetry alignment (§2.6)**:
+- **Spatial/spectral balance & bathymetry alignment (§2.6.2)**:
   - Over steep slopes, strong refraction can cause numerical focusing or instability if spatial and directional grids are mismatched—refine spatial resolution and `mdc` together.
   - Align `INPGRID` and `CGRID` (or make `INPGRID` finer than `CGRID`) over shallow ridges, shoals, and bars so bilinear interpolation does not clip or smear crest depths.
-- **Diffraction & 2D wave-setup caveats (§2.3, §4.5.4)**:
-  - `DIFFRACTION` uses a **phase-decoupled** approximation: suitable for headlands, shoals, and isolated breakwaters at `L/10`–`L/5` resolution, but **not suitable** for complex harbours, resonant basins, or in front of reflecting obstacles.
-  - 2D `SETUP` is for **open coasts only** (not enclosed harbours/inlets) and needs **Cartesian** grids (on spherical grids it is computed wrongly, so the request builder refuses it). The manual says it is not supported in parallel runs (MPI or OpenMP); the 41.51 source only refuses it under MPI and this project found an OpenMP build gives the same setup as a serial one (`docs/kb/coastal-structures.md`).
-- **Out-of-grid & out-of-window fallbacks (§2.6.3, §4.4)**:
-  - Outside an `INPGRID` footprint: `BOTTOM`, `WLEVEL`, and `FRICTION` extrapolate the nearest edge value; `WIND` and `CURRENT` default to **0**.
-  - Outside a `NONSTAT` input time window: before `t_start` forcing is **0**; after `t_end` the last record is **held constant** (with a `.prt` warning).
-- **`INPGRID BOTTOM EXCEPTION` filtering (§4.4)**:
-  - Masking dry/land cells with `EXCEPTION <val>` excludes inactive cells from computation, automatically filters out isolated **1-cell-wide wet channels**, and is required for balanced **MPI** domain decomposition.
+- **Diffraction & 2D wave-setup caveats (§2.3, §4.5.4 `DIFFRACTION`, `SETUP`)**:
+  - `DIFFRACTION` uses a **phase-decoupled** approximation: the manual finds results reasonable behind breakwaters with a down-wave beach, with `L/10`–`L/5` resolution near the tip, but it does **not** properly handle diffraction in harbours or in front of reflecting obstacles. Smoothing (`smpar`, `smnum`) is not available on unstructured meshes.
+  - 2D `SETUP` is for **open coasts only** (not closed basins such as lakes; the `SETUP` command text also names estuaries), cannot be used on unstructured meshes, and needs **Cartesian** grids (on spherical grids SWAN flags an error and does not start, and the request builder refuses it). The manual says it is not supported in parallel runs (MPI or OpenMP); the 41.51 source only refuses it under MPI and this project found an OpenMP build gives the same setup as a serial one (`docs/kb/coastal-structures.md`).
+- **Out-of-grid & out-of-window fallbacks (§2.6.2)**:
+  - Outside an `INPGRID` footprint: bottom, water level, friction, vegetation, mud and ice take the value at the nearest input-grid edge (nearest corner in the corner quadrants); `WIND` and `CURRENT` are **0 m/s**.
+  - Outside a `NONSTAT` input time window: before the earliest input begin time forcing is **0**; after each input's end time its last record is **held constant**.
+- **`INPGRID BOTTOM EXCEPTION` filtering (§2.6.3)**:
+  - Masking dry/land cells with `EXCEPTION <val>` excludes those cells from computation and switches on a filter that removes **one-cell-wide wet features** (results there would be unrealistic); for **MPI** runs the manual asks for it to get good load balancing.
 - **File & syntax limits (§4.3)**:
   - **180-character** max line length (use `&` for continuation; `$` for comments).
   - **36-character** max filename length (`'fname'`); **8-character** max location set name (`POINTS`, `CURVE`, `FRAME`, `NGRID`).
-  - **99** default max open file units (raise `highest file ref. number` in `swaninit` if exceeded).
+  - The default `swaninit` sets the **highest file reference number** to `99999` (`swanimp.pdf` §4), so many open forcing/output files are not normally a problem.
   - **ISO date-time format**: `YYYYMMDD.HHMMSS` (e.g. `20240308.000000`).
 
 ---
@@ -89,7 +89,7 @@ python -m swanagent swn FILE.swn -o RUNDIR --inputs DIR
   - `TURBULENCE`, `BRAGG`, `SURFBEAT` (infragravity / IEM), `SSWELL` (swell dissipation), `NEGATINP` (opposing wind).
 - **Source-term & limiter tuning**: explicit `WCAPPING`, `QUADRUPL` (including exact nonlinear `XNL`), and `LIMITER`.
 - **Advanced obstacles**: `OBSTACLE FIG`.
-- **Propagation schemes beyond `BSBT`**: `PROP SORDUP`, `PROP S&L`, `PROP GSE` (garden-sprinkler alleviation).
+- **Propagation options beyond `BSBT`**: `PROP GSE [waveage]` (garden-sprinkler alleviation, S&L or unstructured only). SORDUP (stationary) and S&L (nonstationary) are SWAN's defaults on structured grids and have no `PROP` keyword of their own; unstructured meshes always use a lowest-order upwind scheme.
 - **Additional output sets & formats**: `GROUP`, `RAY`, `ISOLINE`; `QUANTITY` (custom exception values, units, frequency-band `FMIN`/`FMAX`); `OUTPUT OPTIONS`; `BLOCK` directly to **netCDF (`.nc`)**, **VTK (`.vtk`)**, or **Matlab (`.mat`)** (`.nc` requires a NetCDF-enabled SWAN build).
 
 ---
@@ -107,4 +107,4 @@ python -m swanagent swn FILE.swn -o RUNDIR --inputs DIR
 - **CMake build options**:
   - Build SWAN 41.51 with CMake (`cmake .. -G Ninja`, then `cmake --build .`) and switch options on with `-DNETCDF=ON` (netCDF output), `-DMPI=ON`, `-DOPENMP=ON`, `-DMETIS=ON` (unstructured MPI); all are OFF by default. A netCDF library in a custom folder is found through the environment variable `NetCDF_ROOT`. The `swan4151.tar.gz` used in this project is the Makefile release (`scripts/build_swan.sh`), not CMake.
 - **`swaninit`**:
-  - Created automatically in the working directory if missing. Controls default `INPUT`/`PRINT` filenames, comment symbol (`$`), date format (`IOPT = 1` -> `YYYYMMDD.HHMMSS`), and the **highest file reference number** (raise above `99` when opening many forcing/output files).
+  - Created automatically in the working directory if missing. Controls default `INPUT`/`PRINT` filenames, comment symbol (`$`), date format (`IOPT = 1` -> `YYYYMMDD.HHMMSS`), and the **highest file reference number** (`99999` in the shipped file).
