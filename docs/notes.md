@@ -68,6 +68,23 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   `zones.json` in the run folder, `summary.zone_stats` adds mean/p90/max Hs per zone to
   `report.txt` and `outcome.json` (`summary[].zones`). Zones switch the grid's map on.
   Skill `swan-wave-model` section 2 tells agents to add zones for basins.
+- **2026-12-15 (Claude, sweep command)**: `swanagent sweep BASE.yaml --set PATH=V1,V2 -o OUT`
+  (`src/swanagent/sweep.py`): variant requests in OUT/variants, runs via `batch` (resume), and
+  `sweep.md/csv/json` comparing Hs/period/direction per point and grid. Paths take list item
+  names and find a unique nest. Skill `swan-wave-model` section 5 tells agents to use it.
+- **2026-12-15 (Antigravity, Phase 2 P1 figure catalogue)**:
+  - Implemented all 16 Phase 2 (P1) new figures using `swanagent.style` only:
+    `B1` (`plot_setup_domain`), `B3` (`plot_tp_map`, `plot_dir_map`), `B4` (`plot_hs_ratio_map`),
+    `D1` (`plot_agitation_map`) in `src/swanagent/plots.py`; `A1` (`plot_wave_rose`), `A2`
+    (`plot_wind_rose`), `A3` (`plot_scatter_hs_tp`), `A4` (`plot_env_contours`, IFORM), `A5`
+    (`plot_monthly_box`), `E3` (`plot_design_spectrum`) in `src/swanagent/extremes.py`; `D4`
+    (`plot_berth_operability`), `E6` (`plot_operability_heatmap`) in `src/swanagent/operations.py`;
+    `D6` (`plot_crest_design`), `H4` (`plot_twl_timeseries`) in `src/swanagent/overtopping.py`;
+    `G2` (`plot_qq`, auto-drawn in `validate_run`) and `G3` (`plot_validation_timeseries`) in
+    `src/swanagent/validate.py`.
+  - Added 17 synthetic `forthewave` gallery PNGs (`docs/kb/figures/p1_*.png`), updated
+    `docs/kb/figures.md` and `style.FIGURES`, and added `tests/test_phase2_figures.py`.
+
 - **2026-12-15 (Antigravity, Phase 1 figure style system)**:
   - Added `src/swanagent/style.py` and 6 built-in themes in `src/swanagent/themes/`
     (`swan`, `journal` targeting Elsevier 90/190 mm 8 pt sans-serif, `report`, `slides`,

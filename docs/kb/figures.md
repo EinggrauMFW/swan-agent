@@ -4,7 +4,7 @@ title: Figure style system and catalogue
 skills: [swan-site-report]
 modules: [src/swanagent/style.py]
 scripts: []
-tests: [tests/test_style.py]
+tests: [tests/test_style.py, tests/test_phase2_figures.py]
 related: [swan-runs, validation, design-waves, wave-energy, coastal-impact, operations, meshing, site-report]
 verified: 2026-12-15 c3a1ae0
 ---
@@ -105,10 +105,15 @@ All images below are generated from synthetic data (no site measurements).
 - Operations: [monthly operability](figures/example_monthly_operability.png) · [waiting time](figures/example_waiting_time.png) · [window lengths](figures/example_window_lengths.png)
 - Coastal impact: [EurOtop overtopping](figures/example_overtopping.png) · [Stockdon beach run-up](figures/example_runup.png)
 
+**Phase 2 P1 catalogue figures (rendered with `forthewave`):**
+- Domain, period, direction, transformation & agitation: [B1 setup domain](figures/p1_setup_domain.png) · [B3 Tp map](figures/p1_tp_map.png) · [B3 direction map](figures/p1_dir_map.png) · [B4 Hs ratio](figures/p1_hs_ratio_map.png) · [D1 harbour agitation](figures/p1_agitation_map.png)
+- Metocean climate & contours: [A1 wave rose](figures/p1_wave_rose.png) · [A2 wind rose](figures/p1_wind_rose.png) · [A3 Hs–Tp scatter](figures/p1_scatter_hs_tp.png) · [A4 IFORM environmental contours](figures/p1_env_contours.png) · [A5 monthly Hs box](figures/p1_monthly_box.png) · [E3 design JONSWAP spectrum](figures/p1_design_spectrum.png)
+- Operations, crest design, TWL & validation: [D4 berth operability](figures/p1_berth_operability.png) · [E6 operability heatmap](figures/p1_operability_heatmap.png) · [D6 crest design chart](figures/p1_crest_design.png) · [H4 TWL time series](figures/p1_twl_timeseries.png) · [G2 Q–Q plot](figures/p1_qq_hs.png) · [G3 validation time series](figures/p1_validation_timeseries.png)
+
 ## Limitations and open issues
 
 - Default `swan` series colour 4 (`#e09f00`) has WCAG contrast 2.30:1 against white (above 2.0:1, below 3.0:1); `check_theme` reports this as a warning rather than an error to preserve the 8-colour categorical palette.
-- Phase 2–4 new figures (roses, environmental contours, domain setup map, agitation map, Q-Q plot, TWL time series, etc.) are registered in `style.FIGURES` with `status: "N"` and will be implemented incrementally.
+- Phase 3–4 figures (directional extremes, GPD threshold stability, Taylor/target diagrams, breaking/dissipation maps, Ubot/Shields mobility, armour stability, joint Hs–SWL copula, SLR sensitivity, solver convergence) are planned for follow-up PRs.
 - Candidate bibliography entries for plotting/colour theory (Thyng et al. 2016 `cmocean`, Crameri et al. 2020) are not yet added to `references.bib` pending `swanagent.refcheck`.
 
 ## Lessons from sites

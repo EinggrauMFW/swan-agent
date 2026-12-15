@@ -148,6 +148,7 @@ swanagent spec    examples/sloping_beach.yaml -o tmp/          # show the spec a
 swanagent run  SPEC.yaml -o runs/x --inputs DIR                # full swangen spec
 swanagent swn  FILE.swn  -o runs/x --inputs DIR                # existing command file
 swanagent batch runs/requests.txt -o runs/out                  # many requests; rerun to resume
+swanagent sweep base.yaml --set obstacles.west_bw.crest=2,3,4 -o runs/sw   # sensitivity sweep + table
 swanagent setup [--yes] [--check]                              # first-time setup (SWAN, benchmark, CDS key)
 swanagent doctor [--fix-dlls]                                  # check the SWAN install
 swanagent summary runs/beach                                   # re-print a report
@@ -487,6 +488,17 @@ spectra from the Copernicus CDS and needs your own free CDS key in `~/.cdsapirc`
 (`%USERPROFILE%\.cdsapirc` on Windows) or the `CDSAPI_KEY` environment variable; see
 <https://cds.climate.copernicus.eu/how-to-api>. CDS requests queue for an hour or more, and
 a rerun picks up the same queued jobs.
+
+#### Sensitivity sweeps
+
+`swanagent sweep BASE.yaml --set PATH=V1,V2,... -o OUT` writes one variant request per value
+to `OUT/variants/`, runs them through `swanagent batch` (so a stopped sweep resumes; `--jobs`,
+`--threads`, `--redo` as there) and compares Hs, period and direction at every output point
+of every grid in `OUT/sweep.md`, `OUT/sweep.csv` and `OUT/sweep.json`, with the change from
+the first variant. A path step is a key, a list index (`obstacles.0`) or an item's `name`
+(`obstacles.west_bw`, `nests.harbour`); a path that only one nest has is found in that nest.
+Several `--set` give every combination (`--zip` pairs them). `--dry-run` only writes the
+variants.
 
 #### Long and many runs
 

@@ -581,6 +581,92 @@ def plot_passes(col, res, out, title="", max_panels=12, theme=None):
     })
 
 
+def plot_qq(obs, model, out, *, label: str = "SWAN", title: str = "", theme=None):
+    """Quantile-quantile plot (G2) from P1 to P99.9 against the 1:1 line."""
+    from . import style
+    plt = style.use(theme)
+    o = np.asarray(obs, dtype=float)
+    m = np.asarray(model, dtype=float)
+    ok = np.isfinite(o) & np.isfinite(m)
+    o, m = o[ok], m[ok]
+    if o.size < 5:
+        raise ValueError("plot_qq requires at least 5 finite pairs")
+    probs = np.concatenate([np.linspace(1, 95, 48), [97, 98, 99, 99.5, 99.9]])
+    qo = np.percentile(o, probs)
+    qm = np.percentile(m, probs)
+    lim = (0.0, float(max(qo.max(), qm.max())) * 1.08)
+
+    fig, ax = plt.subplots(figsize=(5.4, 5.2))
+    ax.plot(lim, lim, color=style.color("reference", theme), ls="--", lw=1.0, label="1:1")
+    ax.plot(qo, qm, "-o", color=style.color("model", theme), ms=3.5, lw=1.4, label=f"{label} vs obs (n={o.size})")
+    for p in (50, 90, 99):
+        idx = int(np.argmin(np.abs(probs - p)))
+        ax.scatter([qo[idx]], [qm[idx]], color=style.color("observed", theme), s=32, zorder=5)
+        ax.annotate(f"P{p}", (qo[idx], qm[idx]), xytext=(5, -8), textcoords="offset points",
+                    fontsize=7.5, color=style.color("observed", theme))
+    ax.set_xlim(lim); ax.set_ylim(lim); ax.set_aspect("equal")
+    ax.set_xlabel("Observed Hs quantiles (m)")
+    ax.set_ylabel(f"{label} Hs quantiles (m)")
+    ax.set_title(title or f"Q-Q plot: {label} vs observations (P1–P99.9, n={o.size})")
+    ax.grid(True)
+    ax.legend(loc="upper left")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "G2",
+        "caption": f"Quantile-quantile plot (P1–P99.9) of {label} vs observed Hs (n={o.size}).",
+        "units": {"Hs": "m"},
+        "source_footer": "Source: SWAN 41.51 validation",
+    })
+
+
+def plot_validation_timeseries(times, obs, model, out, *, label: str = "SWAN", title: str = "", theme=None):
+    """Validation time series (G3): observed dots, model line, and lower error panel with skill box."""
+    import matplotlib.dates as mdates
+    from . import style
+    plt = style.use(theme)
+    t = np.asarray(times)
+    o = np.asarray(obs, dtype=float)
+    m = np.asarray(model, dtype=float)
+    ok = np.isfinite(o) & np.isfinite(m)
+    err = m - o
+    bias = float(np.mean(err[ok])) if ok.any() else float("nan")
+    rmse = float(np.sqrt(np.mean(err[ok] ** 2))) if ok.any() else float("nan")
+    si = rmse / float(np.mean(o[ok])) if ok.any() and np.mean(o[ok]) > 0 else float("nan")
+    r = float(np.corrcoef(o[ok], m[ok])[0, 1]) if ok.sum() > 1 else float("nan")
+    denom = float(np.sqrt(np.sum(o[ok] * m[ok]))) if ok.any() else float("nan")
+    hh = float(np.sqrt(np.sum(err[ok] ** 2)) / denom) if denom and np.isfinite(denom) and denom > 0 else float("nan")
+
+    fig, axs = plt.subplots(2, 1, figsize=(8.2, 5.2), sharex=True, gridspec_kw={"height_ratios": [2.2, 1.0]})
+    axs[0].plot(t, m, color=style.color("model", theme), lw=1.6, label=label)
+    axs[0].scatter(t[ok], o[ok], color=style.color("observed", theme), s=16, zorder=4, label="Observed")
+    axs[0].set_ylabel("Hs (m)")
+    axs[0].set_ylim(bottom=0)
+    axs[0].grid(True)
+    axs[0].legend(loc="upper left")
+    axs[0].text(0.99, 0.96, f"n = {int(ok.sum())}\nbias = {bias:+.2f} m\nRMSE = {rmse:.2f} m\nSI = {si:.2f}\nr = {r:.2f}\nHH = {hh:.2f}",
+                transform=axs[0].transAxes, ha="right", va="top", fontsize=7.5,
+                bbox=dict(facecolor=style.color("background", theme), edgecolor=style.color("border", theme), alpha=0.85))
+    axs[0].set_title(title or f"Validation time series: {label} vs observations (UTC)", loc="left")
+
+    axs[1].axhline(0, color=style.color("reference", theme), ls="--", lw=0.9)
+    axs[1].vlines(t[ok], 0, err[ok], color=style.color("model", theme), lw=1.0, alpha=0.7)
+    axs[1].scatter(t[ok], err[ok], color=style.color("model", theme), s=12, zorder=3)
+    axs[1].set_ylabel(f"{label} − obs (m)")
+    axs[1].set_xlabel("Time (UTC)")
+    axs[1].grid(True)
+    if np.issubdtype(t.dtype, np.datetime64) or (len(t) and hasattr(t[0], "year")):
+        loc = mdates.AutoDateLocator()
+        axs[1].xaxis.set_major_locator(loc)
+        axs[1].xaxis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "G3",
+        "caption": f"Validation time series and residuals for {label} vs observations (n={int(ok.sum())}, RMSE={rmse:.2f} m, HH={hh:.2f}).",
+        "units": {"Hs": "m", "error": "m"},
+        "source_footer": "Source: SWAN 41.51 validation",
+    })
+
+
 # ---------------------------------------------------------------------------
 def validate_run(rundirs, *, obs=None, outdir=None, min_coast_km=15.0, qc_ok=(1,), spinup_h=12.0,
                  missions=None, era5=None, plots=True, nested=True, title=None, theme=None, log=None) -> dict:
@@ -641,9 +727,15 @@ def validate_run(rundirs, *, obs=None, outdir=None, min_coast_km=15.0, qc_ok=(1,
     (outdir / "altimetry.md").write_text(report_md(res, title))
     res["figures"] = []
     if plots and res["swan"].get("n"):
-        for fn, args in ((plot_scatter, (col, res, outdir / "altimetry_scatter.png", title)),
-                         (plot_tracks, (col, res, rundirs[0], outdir / "altimetry_tracks.png", title)),
-                         (plot_passes, (col, res, outdir / "altimetry_passes.png", title))):
+        used_rows = [r for r in col if r["use"] and np.isfinite(r["model_hs"])]
+        jobs = [
+            (plot_scatter, (col, res, outdir / "altimetry_scatter.png", title)),
+            (plot_tracks, (col, res, rundirs[0], outdir / "altimetry_tracks.png", title)),
+            (plot_passes, (col, res, outdir / "altimetry_passes.png", title)),
+        ]
+        if len(used_rows) >= 5:
+            jobs.append((plot_qq, ([r["hs"] for r in used_rows], [r["model_hs"] for r in used_rows], outdir / "qq_hs.png")))
+        for fn, args in jobs:
             try:
                 f = fn(*args, theme=theme)
                 if f:
