@@ -10,6 +10,7 @@
   swanagent validate RUNDIR [RUNDIR ...] [--era5 FILE|auto]   score Hs against satellite altimetry
   swanagent doctor [--fix-dlls]                      check that SWAN runs here (Windows: add its DLLs)
   swanagent batch runs/requests.txt [-o runs/out]    many requests locally; rerun to resume
+  swanagent sweep BASE.yaml --set PATH=V1,V2 -o OUT  sensitivity sweep: variants + comparison table
   swanagent setup [--yes] [--check]                  first-time setup: install SWAN (+ Windows DLLs),
                                                      run a benchmark, check the CDS key
   swanagent setup --cds-key                          type your CDS token (hidden), saved to ~/.cdsapirc
@@ -106,6 +107,18 @@ def main(argv=None) -> int:
     p.add_argument("--timeout", type=float, default=21600, help="seconds per run (default 6 h)")
     p.add_argument("--redo", action="store_true", help="rerun finished requests too")
     p.add_argument("--no-plot", action="store_true")
+    p = sub.add_parser("sweep", help="sensitivity sweep: run variants of one request, compare Hs")
+    p.add_argument("request", help="base request YAML")
+    p.add_argument("--set", dest="sets", action="append", required=True, metavar="PATH=V1,V2,...",
+                   help="dotted path and values, e.g. obstacles.west_breakwater.crest=2,3,4 (repeat for more)")
+    p.add_argument("--zip", action="store_true", help="pair the --set lists instead of all combinations")
+    p.add_argument("-o", "--out", required=True, help="sweep folder (variants/, one run folder per variant)")
+    p.add_argument("--jobs", type=int, default=1, help="variants run at the same time")
+    p.add_argument("--threads", type=int, help="OMP threads per run")
+    p.add_argument("--timeout", type=float, default=21600, help="seconds per run (default 6 h)")
+    p.add_argument("--redo", action="store_true", help="rerun variants that already finished")
+    p.add_argument("--dry-run", action="store_true", help="only write the variant requests")
+    p.add_argument("--no-plot", action="store_true")
     p = sub.add_parser("summary"); p.add_argument("rundir"); p.add_argument("-v", "--verbose", action="store_true")
     p = sub.add_parser("spec"); p.add_argument("request"); p.add_argument("-o", "--out", default=".")
     p = sub.add_parser("mesh", help="unstructured meshes: build from a request, check, plot")
@@ -158,6 +171,20 @@ def main(argv=None) -> int:
         st = run_batch(a.requests, a.out, jobs=a.jobs, threads=a.threads, timeout=a.timeout,
                        redo=a.redo, plot=not a.no_plot)
         return 1 if any(s.startswith("FAIL") for s in st.values()) else 0
+    if a.cmd == "sweep":
+        from .sweep import SweepError, run_sweep
+        try:
+            res = run_sweep(a.request, a.sets, a.out, zip_=a.zip, jobs=a.jobs, threads=a.threads,
+                            timeout=a.timeout, redo=a.redo, plot=not a.no_plot, dry_run=a.dry_run)
+        except SweepError as e:
+            print(f"sweep error: {e}", file=sys.stderr)
+            return 1
+        if a.dry_run:
+            for v in res["variants"]:
+                print(v["file"])
+            return 0
+        print((Path(a.out) / "sweep.md").read_text())
+        return 1 if any((v["status"] or "FAIL") == "FAIL" for v in res["variants"]) else 0
     if a.cmd == "bench":
         from .bench import run_benchmarks
         rows = run_benchmarks(a.out, a.case, omp_threads=a.threads,

@@ -64,6 +64,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, sweep command)**: `swanagent sweep BASE.yaml --set PATH=V1,V2 -o OUT`
+  (`src/swanagent/sweep.py`): variant requests in OUT/variants, runs via `batch` (resume), and
+  `sweep.md/csv/json` comparing Hs/period/direction per point and grid. Paths take list item
+  names and find a unique nest. Skill `swan-wave-model` section 5 tells agents to use it.
 - **2026-12-15 (Claude, Claude Science on Windows)**: `docs/kb/guides/claude-science.md` gained a
   Windows section from Claude support's reply: AppContainer sandbox, only `C:\Windows` and
   `C:\Program Files` readable without a grant (setup installs SWAN under

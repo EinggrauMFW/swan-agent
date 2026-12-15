@@ -6,6 +6,7 @@ modules:
   - src/swanagent/request.py
   - src/swanagent/pipeline.py
   - src/swanagent/batch.py
+  - src/swanagent/sweep.py
   - src/swanagent/summary.py
   - src/swanagent/plots.py
   - src/swangen/compare.py
@@ -23,8 +24,9 @@ tests:
   - tests/test_plots.py
   - tests/test_swn_inputs_folder.py
   - tests/test_request_currents.py
+  - tests/test_sweep.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-12 d053401
+verified: 2026-12-15 c88fe2a
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -90,6 +92,7 @@ The SWAN 41.51 defaults active under those bare keywords are:
 - **Nesting (`request.build_runs`):** Multi-level nests are checked to lie inside their parent (`_inside`) with cells no coarser than the parent (`_too_coarse`, tolerance 1%). Regular rectangular nests inside regular parents use `NGRID` + `NESTOUT`; curvilinear parents or non-rectangular nests use perimeter `POINTS` + `SPECOUT`. Children read `BOUNDNEST1 NEST '<file>' CLOSED` and inherit parent wind, water levels, currents, time, and default physics.
 - **Time-varying runs and Courant guard (`request._timing`, `_one_grid`):** Default `step = 10 min`, `output = 1 hr`, `map_output = max(output, 3 hr)`, `nest_output = output`, `spinup = True` (`COMPUTE STAT <start>` before `COMPUTE NONSTAT`). If the deep-water Courant number $C = c_{g,\text{deep}}\,\Delta t / \Delta x_{\min}$ (with $c_{g,\text{deep}} = g T_{p,\max} / 4\pi$) exceeds `10`, the builder sets `PROP BSBT` instead of SWAN's default higher-order Stelling–Leendertse (S&L) scheme.
 - **Initial conditions (`swangen.generator._initial`):** `swangen` specs support `INITIAL DEFAULT`, `ZERO`, `PAR`, and `HOTSTART [SINGLE|MULTIPLE] '<file>' [FREE|UNFORMATTED]`, plus `HOTFILE '<file>'` in `compute`.
+- **Sensitivity sweeps (`sweep.run_sweep`):** `--set PATH=V1,...` values are parsed as YAML and written into copies of the request (paths made absolute by `request.resolve_paths`); a path step is a key, list index or item `name`, and a path absent at the top level is applied in the one nest (any depth) that has it, an error if several do. Every combination (or `--zip` tuples) runs through `batch.run_batch`; `sweep.collect` reads each run's `outcome.json` files (nests included; peak Hs for time-varying runs; worst status) into `sweep.md/csv/json` with the Hs change from the first variant.
 - **Execution (`swan_runner.run_swan`):** Copies `<name>.swn` to `INPUT`, sets `OMP_NUM_THREADS`, runs `swan.exe`, moves `PRINT` to `<name>.prt` and `Errfile` to `<name>.erf`, removes `INPUT`, and checks `norm_end`.
 
 ## Parameters and defaults
@@ -164,6 +167,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Decisions
 
+- **2026-12-15 (Claude):** Added `swanagent sweep` (from the Claude Science session's PPN crest 2/3/4 m comparison built by hand). Item names in paths, because list indices shift when a nest gains an obstacle.
 - **2026-12-12 (Claude):** Checked this page against the SWAN 41.51 user and technical manuals (the same 41.51 text as the official online docs linked from https://delftwaves.github.io/swan-docs/), the 41.51 source (`swanmain.ftn` initial values, `swanpre1.ftn` command parsing) and live SWAN 41.51AB runs. Confirmed: `GEN3` default `WESTH` with $C_{ds} = 5.0 \times 10^{-5}$, $B_r = 1.75 \times 10^{-3}$; `DRAG WU` default; DIA `iquad 2`, $\lambda = 0.25$, $C_{nl4} = 3 \times 10^7$; `BREAKING CONSTANT` $\alpha = 1.0$, $\gamma = 0.73$ (on by default); `FRICTION JONSWAP CONSTANT` 0.038; `TRIAD` default DCTA, `trfac` 4.4 ($p = 4/3$); `STOPC` $npnts = 99.5\%$; string limits. These defaults date from 41.45 (SWAN change log: Westhuysen, Wu drag and DCTA became default then); 41.01 to 41.41 used Komen, the Zijlema (2012) drag fit and LTA. Note the 41.51 technical manual still says the Zijlema fit is used "since version 41.01"; the user manual and the code say `WU`. Corrected the Courant and `NUM STAT` quirks.
 - **2026-12-11 (Claude):** Corrected earlier project overview statements: SWAN 41.51's default `GEN3` is `WESTH` (Van der Westhuysen et al. whitecapping + Yan wind input), not Komen [@komen1984existence]; default triads are `DCTA` [@booij2009distributed], not LTA [@eldeberky1996nonlinear]. `GEN3 KOMEN` and `TRIAD LTA` are only used when written explicitly.
 - **2026-12-10 (Claude):** Added `_inputs_inside()` guard in `pipeline.run_spec()` so `-o DIR --inputs DIR` fails safely instead of deleting inputs.

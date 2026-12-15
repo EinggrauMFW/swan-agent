@@ -271,6 +271,14 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
   stay awake, `docs/site-runs.md` documents pushing a `runs/` folder on a
   `run/<name>` branch to run via GitHub Actions.
 
+### Sensitivity Sweeps
+When the user wants the same run with a few values of one input (crest 2/3/4 m, wind
+10/15 m/s), do not hand-edit copies: run
+`python -m swanagent sweep REQUEST.yaml --set obstacles.<name>.crest=2,3,4 -o runs/sweep_<what>`
+(repeat `--set` for combinations, `--zip` to pair). Read `runs/sweep_<what>/sweep.md` and
+report the Hs change per point from the first variant; say which values were guessed. Long
+sweeps go in the background like `batch` (same resume and stop rules).
+
 ### Data Fetchers
 `python -m swanagent.fetch KIND --bbox LON0 LAT0 LON1 LAT1 [--start T0 --end T1] -o FILE`:
 - Open (no key): `gmrt`, `era5`, `era5-record`, `tide`, `altimetry`, `osm-land`,
