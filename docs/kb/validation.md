@@ -6,7 +6,7 @@ modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swancheck/cases
 scripts: [scripts/verify_refrac.py]
 tests: [tests/test_validate.py, tests/test_swancheck.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-15 c3a1ae0
+verified: 2026-12-15 f5aa1b0
 ---
 
 # Validation and benchmarks
@@ -16,12 +16,12 @@ This workflow measures wave-model accuracy and verifies the SWAN pipeline throug
 ## Scope
 
 **Questions this workflow answers:**
-- How accurate is a finished spherical (`lon/lat`) site run against offshore satellite altimeter significant wave height ($H_s$), and does SWAN improve on its ERA5 boundary forcing?
+- How accurate is a finished spherical (`lon/lat`) site run against offshore satellite altimeter significant wave height ($H_s$), or against user-supplied in-situ buoy / ADCP / AWAC records (CSV, NDBC, CMEMS NetCDF) with extended skill metrics (HH, Willmott $d$, Q-Q tails, peak & timing errors, circular direction)?
 - Do the generated `.swn` files and SWAN 41.51 executable reproduce the 12 official SWAN test-bench runs (analytical solutions, reference outputs, and Haringvliet buoy spectra)?
 - How do two runs differ in an A/B sensitivity comparison (tide, breakwaters, 2D spectra)?
 
 **Questions it does not answer:**
-- Nearshore or harbour wave-height validation inside the 15 km coastal altimeter buffer (no buoy ingestion workflow is built for arbitrary sites; only the Haringvliet test-bench buoy files are supported).
+- Automated calibration / parameter tuning against observations (not implemented).
 - Synthetic coastal structure benchmarks (transmission, reflection, diffraction, wave setup): see [coastal-structures.md](coastal-structures.md).
 - A/B comparison scripts themselves live with their respective workflows: `scripts/compare_tide.py` ([water-levels.md](water-levels.md)), `scripts/compare_obstacles.py` ([coastal-structures.md](coastal-structures.md)), and `scripts/compare_spectra.py` ([forcing.md](forcing.md)).
 - General per-run health checks (`norm_end`, convergence, NaNs, nest consistency): see [swan-runs.md](swan-runs.md).
@@ -37,7 +37,11 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
   - `stats.json`: overall `swan`, `swan_near_coast`, optional `era5` and `swan_same_points`, `passes`, `by_mission`, `excluded`, `bbox`, `start`/`end`, `grids`, `qc_ok`, `spinup_h`, `figures`, and `standards_meta` (`workflow: "validation"`, citing `[@iects62600_101_2015]`, `[@iso19901_1_2015]`, `[@bs6349_1_1_2013]`, with `not_assessed: ["in_situ_wave_buoy", "in_situ_tide_gauge"]`).
   - `colocated.csv`: all altimeter records in the domain box with `pass`, `grid`, `model_hs`, `era5_hs`, `use`, and `why`.
   - `altimetry_obs.csv`: raw fetched altimeter records (reusable with `--obs`).
-  - Figures: `altimetry_scatter.png`, `altimetry_tracks.png`, `altimetry_passes.png`.
+  - Figures: `altimetry_scatter.png`, `altimetry_tracks.png`, `altimetry_passes.png`, `qq_hs.png`.
+
+**In-situ buoy / ADCP / AWAC validation (`swanagent validate RUNDIR --insitu FILE [--point NAME] [-o OUTDIR]` / `swanagent.validate.validate_insitu`):**
+- **Inputs:** User observation file in generic CSV (`time`, `hs`/`hm0`/`swh`, optional `tp`, `dir`), NDBC standard meteorological `.txt` (`WVHT`, `DPD`, `MWD`, filtering `99.00`/`999`/`MM`), or CMEMS In-Situ TAC NetCDF (`TIME`, `VHM0`, `VTPK`, `VMDR`, `VHM0_QC`).
+- **Outputs:** `insitu_stats.json`, `insitu.md`, `insitu_colocated.csv`, `insitu_qq.png` (G2), and `insitu_timeseries.png` (G3), including `bias`, `mae`, `rmse`, `si`, Hanna–Heinold `hh` [@mentaschi2013problems], Willmott `willmott_d`, Q-Q tail bias/ratios (P90/P95/P99), storm peak & timing errors (`peak_timing_stats`), and circular directional metrics (`dir_stats`).
 
 **SWAN test bench (`swanagent bench`, `python -m swancheck`, `scripts/verify_refrac.py`):**
 - **Inputs:** `SWAN_REPO` (or `--ref-root`) holding the six test-case tarballs (`refrac`, `shoal`, `slancur`, `ring`, `haringvliet`, `f32harin`) and a working SWAN executable. `swancheck` subcommands: `check`, `all`, `selftest`, `parse` (`--hs-rtol`, `--tm01-rtol`, `--min-accuracy`, `--allow-missing-norm-end`, `--fail-on-measured`, `--strict-reference`, `--json`). `scripts/verify_refrac.py` takes a `refrac.tar.gz` tarball and `--exe`.

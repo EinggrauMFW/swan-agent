@@ -149,4 +149,65 @@ def test_validate_run_figures(lonlat_run):
     run, csvp = lonlat_run
     res = V.validate_run(run, obs=csvp)
     names = sorted(Path(p).name for p in res["figures"])
-    assert names == ["altimetry_passes.png", "altimetry_scatter.png", "altimetry_tracks.png"]
+    assert names == ["altimetry_passes.png", "altimetry_scatter.png", "altimetry_tracks.png", "qq_hs.png"]
+
+
+def test_extended_skill_metrics_and_circular_dir():
+    o = np.linspace(0.5, 4.5, 50)
+    m = o * 1.05 + 0.1
+    st = V.stats(m, o)
+    assert 0.0 < st["hh"] < 0.2
+    assert 0.95 < st["willmott_d"] <= 1.0
+    assert st["mae"] > 0.0
+    assert "p99_bias" in st["qq_tails"] and st["qq_tails"]["p99_bias"] > 0
+
+    # Circular wrapping across north
+    ds = V.dir_stats([355.0, 5.0, 10.0], [5.0, 355.0, 10.0])
+    assert ds["bias_deg"] == pytest.approx(0.0, abs=1e-6)
+    assert ds["mae_deg"] == pytest.approx(20.0 / 3.0, abs=0.05)
+
+
+def test_peak_timing_and_insitu_readers_and_validation(tmp_path: Path):
+    # Hourly series over 10 days with two clean storm peaks; model lags obs by +2 h and +0.2 m
+    n = 240
+    t = np.datetime64("2024-01-01T00", "h") + np.arange(n, dtype="int64") * np.timedelta64(1, "h")
+    hrs = np.arange(n, dtype=float)
+    obs = 1.0 + 2.5 * np.exp(-0.5 * ((hrs - 72.0) / 5.0) ** 2) + 2.2 * np.exp(-0.5 * ((hrs - 180.0) / 5.0) ** 2)
+    mod = 1.0 + 2.7 * np.exp(-0.5 * ((hrs - 74.0) / 5.0) ** 2) + 2.4 * np.exp(-0.5 * ((hrs - 182.0) / 5.0) ** 2)
+
+    pk = V.peak_timing_stats(t, mod, obs, threshold_q=0.90, min_gap_h=24.0)
+    assert pk["n_peaks"] == 2
+    assert pk["peak_bias"] == pytest.approx(0.2, abs=0.05)
+    assert pk["timing_mean_h"] == pytest.approx(2.0, abs=0.2)
+
+    # NDBC standard meteorological text file
+    ndbc = tmp_path / "46001.txt"
+    ndbc.write_text(
+        "#YY  MM DD hh mm WDIR WSPD GST  WVHT   DPD   APD MWD\n"
+        "#yr  mo dy hr mn degT m/s  m/s     m   sec   sec degT\n"
+        "2024 01 02 00 00 200  8.0  9.5  1.50  10.0   7.5 210\n"
+        "2024 01 02 01 00 205  8.5 10.0 99.00  99.0  99.0 999\n"
+        "2024 01 02 02 00 210  9.0 10.5  1.80  11.0   8.0 215\n",
+        encoding="utf-8",
+    )
+    d_ndbc = V.read_insitu(ndbc)
+    assert d_ndbc["format"] == "ndbc"
+    assert len(d_ndbc["hs"]) == 3
+    assert np.isnan(d_ndbc["hs"][1])
+    assert d_ndbc["hs"][2] == pytest.approx(1.80)
+
+    # CSV + validate_insitu end-to-end
+    buoy_csv = tmp_path / "buoy.csv"
+    lines = ["time,hs,tp,dir"] + [f"{str(ti)}:00,{hi:.3f},10.0,210.0" for ti, hi in zip(t, obs)]
+    buoy_csv.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = tmp_path / "val_insitu"
+    res = V.validate_insitu(
+        t, mod, buoy_csv, model_tp=np.full(n, 10.2), model_dir=np.full(n, 215.0),
+        outdir=out, spinup_h=12.0, plots=False,
+    )
+    assert res["hs"]["n"] == n - 12
+    assert res["hs"]["willmott_d"] > 0.95
+    assert res["dir"]["bias_deg"] == pytest.approx(5.0, abs=0.1)
+    assert (out / "insitu_stats.json").exists()
+    assert (out / "insitu.md").exists()
+    assert (out / "insitu_colocated.csv").exists()
