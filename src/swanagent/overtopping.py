@@ -818,31 +818,44 @@ def to_markdown(res: dict) -> str:
     return "\n".join(L) + "\n"
 
 
-def plot_results(res: dict, out) -> list:
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+def plot_results(res: dict, out, theme=None) -> list:
+    from . import style
+    plt = style.use(theme)
     out = Path(out); files = []
+    sm = res.get("standards_meta") or {}
+    datum = res.get("datum") or sm.get("datum") or "MSL"
     for s in res["structures"]:
         tag = s["name"].lower().replace(" ", "_")
         levels = list(dict.fromkeys(r["level"] for r in s["rows"]))
-        cols = ["#2c6fbb", "#e67e22", "#c0392b", "#16a085"]
+        guessed = list(s.get("estimated") or [])
         if s["type"] == "beach":
             fig, ax = plt.subplots(figsize=(6.5, 4), constrained_layout=True)
-            for c, lv in zip(cols, levels):
+            for idx, lv in enumerate(levels):
+                c = style.series(idx, theme)
                 rr = [r for r in s["rows"] if r["level"] == lv]
-                ax.plot([r["T"] for r in rr], [r["twl"] for r in rr], "-o", color=c, label=f"SWL {lv} + R2")
+                ax.plot([r["T"] for r in rr], [r["twl"] for r in rr], marker="o", color=c,
+                        ls=style.line_style(idx, theme), label=f"SWL {lv} + R2")
             for k, ls in (("dune_toe", "--"), ("dune_crest", ":")):
                 if s["geometry"].get(k) is not None:
-                    ax.axhline(s["geometry"][k], color="k", ls=ls, lw=0.8, label=k.replace("_", " ") + " (guessed)"
-                               if k in s["estimated"] else k.replace("_", " "))
-            ax.set_xscale("log"); ax.set_xlabel("return period of Hs (years)"); ax.set_ylabel("level (m)")
+                    ax.axhline(s["geometry"][k], color=style.color("coast", theme), ls=ls, lw=0.8,
+                               label=k.replace("_", " ") + " (guessed)" if k in s["estimated"] else k.replace("_", " "))
+            ax.set_xscale("log"); ax.set_xlabel("return period of Hs (years)"); ax.set_ylabel(f"level (m {datum})")
             ax.set_title(f"{s['name']}: total water level (Stockdon 2% run-up)", fontsize=9); ax.legend(fontsize=7)
-            f = out / f"runup_{tag}.png"; fig.savefig(f, dpi=130); plt.close(fig); files.append(f)
+            files.append(style.save(fig, out / f"runup_{tag}.png", theme=theme, close=True, meta={
+                "figure_id": "H5",
+                "caption": f"{s['name']}: Stockdon 2% beach run-up and total water level vs return period.",
+                "units": {"level": f"m {datum}", "T": "yr"},
+                "vertical_datum": datum,
+                "guessed_inputs": guessed,
+                "defaulted_inputs": sm.get("defaulted_inputs", []),
+                "extrapolated": sm.get("extrapolated", []),
+                "source_footer": "Source: swan-agent coastal impact (Stockdon 2006)",
+            }))
             continue
         fig, axs = plt.subplots(1, 2, figsize=(11, 4.2), constrained_layout=True)
         ax = axs[0]
-        for c, lv in zip(cols, levels):
+        for idx, lv in enumerate(levels):
+            c = style.series(idx, theme)
             rr = [r for r in s["rows"] if r["level"] == lv]
             T = [r["T"] for r in rr]
             ax.plot(T, [max(r["q_mean_l"], 1e-4) for r in rr], "-o", color=c, label=f"{lv}, mean")
@@ -853,9 +866,10 @@ def plot_results(res: dict, out) -> list:
             for k, ch in r["checks"].items():
                 if np.isfinite(ch["limit_l"]) and k not in ("people", "cars"):
                     seen.setdefault(ch["limit_l"], set()).add(k.replace("_", " "))
+        ref_col = style.color("reference", theme)
         for v, names in seen.items():
-            ax.axhline(v, color="grey", lw=0.7, ls=":")
-            ax.annotate(", ".join(sorted(names)), (s["rows"][0]["T"], v), fontsize=6, color="grey",
+            ax.axhline(v, color=ref_col, lw=0.7, ls=":")
+            ax.annotate(", ".join(sorted(names)), (s["rows"][0]["T"], v), fontsize=6, color=ref_col,
                         xytext=(2, 2), textcoords="offset points")
         ax.set_xscale("log"); ax.set_yscale("log"); ax.set_ylim(1e-4, None)
         ax.set_xlabel("return period of Hs (years)"); ax.set_ylabel("mean overtopping q (l/s per m)")
@@ -863,14 +877,116 @@ def plot_results(res: dict, out) -> list:
         cs = s.get("crest_sensitivity")
         ax = axs[1]
         if cs:
-            ax.plot(cs["crest"], np.maximum(cs["q_l"], 1e-4), "-", color="#c0392b")
-            ax.axvline(s["geometry"]["crest"], color="k", lw=0.8, ls="--",
+            ax.plot(cs["crest"], np.maximum(cs["q_l"], 1e-4), "-", color=style.series(1, theme))
+            ax.axvline(s["geometry"]["crest"], color=style.color("coast", theme), lw=0.8, ls="--",
                        label="crest used" + (" (guessed)" if "crest" in s["estimated"] else ""))
             for v in seen:
-                ax.axhline(v, color="grey", lw=0.7, ls=":")
+                ax.axhline(v, color=ref_col, lw=0.7, ls=":")
             ax.set_yscale("log"); ax.set_ylim(1e-4, None)
-            ax.set_xlabel("crest level (m)"); ax.set_ylabel("q design (l/s per m)")
+            ax.set_xlabel(f"crest level (m {datum})"); ax.set_ylabel("q design (l/s per m)")
             ax.set_title(f"Crest sensitivity: {cs['T']:.0f}-yr Hs, {cs['level']} (SWL {cs['swl']:+.2f} m)", fontsize=9)
             ax.legend(fontsize=7)
-        f = out / f"overtopping_{tag}.png"; fig.savefig(f, dpi=130); plt.close(fig); files.append(f)
+        files.append(style.save(fig, out / f"overtopping_{tag}.png", theme=theme, close=True, meta={
+            "figure_id": "D5",
+            "caption": f"{s['name']}: EurOtop 2018 overtopping discharge and crest sensitivity.",
+            "units": {"q": "l/s/m", "crest": f"m {datum}", "T": "yr"},
+            "vertical_datum": datum,
+            "guessed_inputs": guessed,
+            "defaulted_inputs": sm.get("defaulted_inputs", []),
+            "extrapolated": sm.get("extrapolated", []),
+            "source_footer": "Source: swan-agent coastal impact (EurOtop 2018)",
+        }))
     return files
+
+
+def plot_crest_design(return_periods, req_crest_by_q: dict[str, list[float]], out, *,
+                      existing_crest: float | None = None, datum: str = "MSL",
+                      guessed: list[str] | tuple[str, ...] = (), title: str = "", theme=None) -> Path:
+    """Crest level design chart (D6): required crest elevation vs return period per q limit."""
+    from . import style
+    plt = style.use(theme)
+    T = np.asarray(return_periods, dtype=float)
+    fig, ax = plt.subplots(figsize=(6.8, 4.4))
+    for idx, (qlab, vals) in enumerate(req_crest_by_q.items()):
+        c = style.series(idx, theme)
+        ax.plot(T, vals, marker=style.marker(idx, theme), color=c, ls=style.line_style(idx, theme),
+                lw=1.6, label=f"q <= {qlab}")
+    if existing_crest is not None:
+        ax.axhline(existing_crest, color=style.color("coast", theme), ls="--", lw=1.0,
+                   label=f"Existing crest ({existing_crest:+.2f} m {datum})")
+    ax.set_xscale("log")
+    ax.set_xlabel("Return period T (yr)")
+    ax.set_ylabel(f"Required crest level (m {datum})")
+    ax.grid(True)
+    ax.legend(loc="upper left")
+    ax.set_title(title or f"Required crest level vs return period (EurOtop 2018, datum: {datum})", loc="left")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "D6",
+        "caption": f"Required crest elevation (m {datum}) vs return period for tolerable overtopping limits.",
+        "units": {"crest": f"m {datum}", "T": "yr"},
+        "vertical_datum": datum,
+        "guessed_inputs": list(guessed),
+        "source_footer": "Source: swan-agent coastal impact (EurOtop 2018)",
+    })
+
+
+def plot_twl_timeseries(times, swl, hs, tp, beach_slope: float, out, *,
+                        crest: float | None = None, dune_toe: float | None = None,
+                        datum: str = "MSL", guessed: list[str] | tuple[str, ...] = (),
+                        title: str = "", theme=None) -> Path:
+    """Total water level time series (H4): SWL + Stockdon (2006) setup & R2% vs crest/dune toe."""
+    import matplotlib.dates as mdates
+    from . import style
+    plt = style.use(theme)
+    t = np.asarray(times)
+    swl_a = np.asarray(swl, dtype=float)
+    h_a = np.asarray(hs, dtype=float)
+    tp_a = np.asarray(tp, dtype=float)
+    l0 = 9.81 * np.maximum(tp_a, 1.0) ** 2 / (2.0 * np.pi)
+    beta = float(beach_slope)
+    setup = 0.35 * beta * np.sqrt(np.maximum(h_a * l0, 0.0))
+    swash = np.sqrt(np.maximum(h_a * l0 * (0.563 * beta ** 2 + 0.004), 0.0))
+    r2 = 1.1 * (setup + 0.5 * swash)
+    twl = swl_a + r2
+
+    fig, ax = plt.subplots(figsize=(8.4, 4.4))
+    ax.fill_between(t, swl_a, swl_a + setup, color=style.series(0, theme), alpha=0.25, label="Wave setup")
+    ax.fill_between(t, swl_a + setup, twl, color=style.series(1, theme), alpha=0.25, label="Swash (to R2%)")
+    ax.plot(t, swl_a, color=style.color("reference", theme), lw=1.1, ls="--", label="SWL")
+    ax.plot(t, twl, color=style.series(1, theme), lw=1.6, label="TWL (SWL + R2%)")
+
+    notes = []
+    dt_h = 1.0
+    if len(t) >= 2 and np.issubdtype(t.dtype, np.datetime64):
+        dt_h = float((t[1] - t[0]) / np.timedelta64(1, "h"))
+    if dune_toe is not None:
+        exc_h = float(np.sum(twl >= dune_toe)) * dt_h
+        ax.axhline(dune_toe, color=style.series(2, theme), ls="-.", lw=1.1,
+                   label=f"Dune toe ({dune_toe:+.2f} m {datum}; exceeded {exc_h:.0f} h)")
+        notes.append(f"dune toe exceeded {exc_h:.0f} h")
+    if crest is not None:
+        exc_c = float(np.sum(twl >= crest)) * dt_h
+        ax.axhline(crest, color=style.color("coast", theme), ls=":", lw=1.2,
+                   label=f"Crest ({crest:+.2f} m {datum}; exceeded {exc_c:.0f} h)")
+        notes.append(f"crest exceeded {exc_c:.0f} h")
+
+    ax.set_ylabel(f"Water level (m {datum})")
+    ax.set_xlabel("Time (UTC)")
+    ax.grid(True)
+    ax.legend(loc="upper left", fontsize=7.5)
+    if np.issubdtype(t.dtype, np.datetime64) or (len(t) and hasattr(t[0], "year")):
+        loc = mdates.AutoDateLocator()
+        ax.xaxis.set_major_locator(loc)
+        ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+    ax.set_title(title or f"Total water level (Stockdon 2006, slope {beta:g}; {'; '.join(notes) if notes else f'max {np.nanmax(twl):.2f} m'})",
+                 loc="left")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "H4",
+        "caption": f"Total water level time series (SWL + Stockdon 2006 R2%, datum: {datum}).",
+        "units": {"level": f"m {datum}"},
+        "vertical_datum": datum,
+        "guessed_inputs": list(guessed),
+        "source_footer": "Source: swan-agent coastal impact (Stockdon 2006)",
+    })

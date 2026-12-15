@@ -6,7 +6,7 @@ modules: [src/swanagent/providers.py, src/swanagent/fetch.py, src/swanagent/era5
 scripts: [scripts/compare_spectra.py]
 tests: [tests/test_era5spec.py, tests/test_gebco_ww3.py]
 related: [swan-runs, water-levels, vegetation-mud-ice, coastal-structures]
-verified: 2026-12-12 f204832
+verified: 2026-12-15 c3a1ae0
 ---
 
 # Boundary, wind, current, and bathymetry forcing

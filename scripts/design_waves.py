@@ -455,23 +455,22 @@ def water_levels(a):
     return 0
 
 
-def _level_plot(fits, sim, sim_msl, idx, wl, path):
+def _level_plot(fits, sim, sim_msl, idx, wl, path, theme=None):
     """Storm-peak Hs with the water level over Hs at mean sea level, against the level."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from swanagent import style
+    plt = style.use(theme)
     n = len(fits)
     cols = min(4, n); rows = int(np.ceil(n / cols))
-    fig, axs = plt.subplots(rows, cols, figsize=(3.4 * cols, 3.0 * rows), dpi=120, squeeze=False,
+    fig, axs = plt.subplots(rows, cols, figsize=(3.4 * cols, 3.0 * rows), squeeze=False,
                             layout="constrained", sharex=True)
     for ax, (p, tr) in zip(axs.flat, fits.items()):
         pr = [s for s in sim if p in sim[s] and s in sim_msl and p in sim_msl[s]]
         x = np.array([wl[idx[s]] for s in pr])
         y = np.array([100 * (sim[s][p][0] / sim_msl[s][p][0] - 1) for s in pr])
-        ax.axhline(0, color="0.7", lw=0.8)
-        ax.scatter(x, y, s=12, color="#2b6cb0")
+        ax.axhline(0, color=style.color("reference", theme), lw=0.8)
+        ax.scatter(x, y, s=12, color=style.series(0, theme))
         xx = np.linspace(min(x.min(), 0), max(x.max(), 0.9), 20)
-        ax.plot(xx, 100 * (np.exp(tr.k * xx) - 1), color="#c05621", lw=1.2,
+        ax.plot(xx, 100 * (np.exp(tr.k * xx) - 1), color=style.series(1, theme), lw=1.2,
                 label=f"{tr.wl_effect():+.1f}% per +0.5 m")
         ax.set_title(p, fontsize=8); ax.legend(fontsize=7, loc="upper left")
         ax.set_xlabel("storm-peak water level (m)", fontsize=8); ax.set_ylabel("Hs change vs MSL run (%)", fontsize=8)
@@ -479,26 +478,29 @@ def _level_plot(fits, sim, sim_msl, idx, wl, path):
     for ax in list(axs.flat)[n:]:
         ax.axis("off")
     fig.suptitle("Storm-peak Hs: run with the tide against the same storm at mean sea level", fontsize=9)
-    fig.savefig(path, bbox_inches="tight")
-    plt.close(fig)
+    style.save(fig, path, theme=theme, close=True, meta={
+        "figure_id": "B10",
+        "caption": "Storm-peak Hs change with water level compared against MSL runs.",
+        "units": {"wl": "m", "dHs": "%"},
+        "source_footer": "Source: swan-agent design waves",
+    })
 
 
-def _transfer_plot(fits, sim, idx, hs, tp, dr, path, wl=None):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+def _transfer_plot(fits, sim, idx, hs, tp, dr, path, wl=None, theme=None):
+    from swanagent import style
+    plt = style.use(theme)
     n = len(fits)
     cols = min(4, n); rows = int(np.ceil(n / cols))
-    fig, axs = plt.subplots(rows, cols, figsize=(3.4 * cols, 3.3 * rows), dpi=120, squeeze=False,
+    fig, axs = plt.subplots(rows, cols, figsize=(3.4 * cols, 3.3 * rows), squeeze=False,
                             layout="constrained")
     for ax, (p, tr) in zip(axs.flat, fits.items()):
         names = [s for s in sim if p in sim[s]]
         ii = np.array([idx[s] for s in names])
         obs = np.array([sim[s][p][0] for s in names])
         pr = tr.predict(hs[ii], tp[ii], dr[ii], None if wl is None else wl[ii])
-        sc = ax.scatter(pr, obs, c=dr[ii], cmap="hsv", vmin=0, vmax=360, s=14)
+        sc = ax.scatter(pr, obs, c=dr[ii], cmap=style.cmap("direction", theme), vmin=0, vmax=360, s=14)
         lim = [0, max(obs.max(), pr.max()) * 1.08]
-        ax.plot(lim, lim, color="0.6", lw=0.8)
+        ax.plot(lim, lim, color=style.color("reference", theme), lw=0.8)
         ax.set_xlim(lim); ax.set_ylim(lim)
         ax.set_title(f"{p}  R2 {tr.r2:.2f}, LOO {100 * (np.exp(tr.sigma) - 1):.0f}%", fontsize=8)
         ax.set_xlabel("transfer Hs (m)", fontsize=8); ax.set_ylabel("SWAN storm-peak Hs (m)", fontsize=8)
@@ -506,8 +508,13 @@ def _transfer_plot(fits, sim, idx, hs, tp, dr, path, wl=None):
     for ax in list(axs.flat)[n:]:
         ax.axis("off")
     fig.colorbar(sc, ax=axs, shrink=0.6, label="offshore mean direction (deg, from)")
-    fig.savefig(path, bbox_inches="tight")
-    plt.close(fig)
+    style.save(fig, path, theme=theme, close=True, meta={
+        "figure_id": "B9",
+        "caption": "Offshore-to-nearshore transfer fit coloured by offshore wave direction (coming-from).",
+        "units": {"Hs": "m", "dir": "deg"},
+        "direction_convention": "nautical coming-from (clockwise from N)",
+        "source_footer": "Source: swan-agent design waves",
+    })
 
 
 def main(argv=None):
@@ -528,12 +535,14 @@ def main(argv=None):
                    "this record's storm directions (equal storm count per bin)")
     p.add_argument("--dir-bins", default=None, help="explicit direction bin edges in deg, e.g. "
                    "'150,195,215,235,255,300' (the Pelabuhan Ratu bins used before 2026-12-11); edges may pass 360")
+    p.add_argument("--style", default=None, help="figure style theme name or YAML path")
     p = sub.add_parser("nearshore")
     p.add_argument("runs"); p.add_argument("-o", "--out", required=True)
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
     p.add_argument("--baseline", help="design.json of earlier runs to compare the 100-year values with")
     p.add_argument("--msl-runs", help="the same storms run at mean sea level (folder with out/<storm>/outcome.json): "
                    "transfer from those, water level response from the pairs")
+    p.add_argument("--style", default=None, help="figure style theme name or YAML path")
     p = sub.add_parser("water-levels")
     p.add_argument("runs"); p.add_argument("--gtsm", help="folder of GTSM parts (fetch gtsm); without it: tide only")
     p.add_argument("--lon", type=float, required=True); p.add_argument("--lat", type=float, required=True)
@@ -543,7 +552,11 @@ def main(argv=None):
                    help="the SWAN runs are done: keep their level (column wl_swan) and the requests as they are")
     p.add_argument("--half-window", type=int, default=3, help="hours around the offshore peak for the storm level")
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
+    p.add_argument("--style", default=None, help="figure style theme name or YAML path")
     a = ap.parse_args(argv)
+    if a.style:
+        from swanagent import style
+        style.use(a.style)
     return {"offshore": offshore, "nearshore": nearshore, "water-levels": water_levels}[a.cmd](a)
 
 

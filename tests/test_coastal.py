@@ -122,7 +122,8 @@ def test_request_obstacle_options(tmp_path):
     spec, notes, txt = _spec(tmp_path, req)
     assert spec["physics"]["obstacles"][0]["transmission"] == {"goda": {"hgt": 1.5}}
     assert "OBST DAM GODA 1.5 LINE" in txt and "position estimated" in txt
-    assert any("ESTIMATED (from a sketch)" in n for n in notes)
+    assert any("position and shape are ESTIMATED" in n for n in notes)
+    assert any("user note: from a sketch" in n and "OUT OF DATE" not in n for n in notes)
     for bad, msg in (({"transmission": 1.2}, "0..1"), ({"transmission": "dangremond", "crest": 2}, "slope"),
                      ({"transmission": 0.9, "reflection": 0.9}, "must not exceed"), ({"colour": 1}, "unknown keys")):
         r = dict(GAP, obstacles=[{"line": [[20, 300], [450, 300]], **bad}])
@@ -214,3 +215,17 @@ def test_setup_run_matches_reference(tmp_path):
     hs_r, su_r = CO.bj_setup_1d(x, h, float(t["HS"][0]), 8, tm01=float(t["TM01"][0]))
     ok = np.isfinite(t["SETUP"]) & np.isfinite(su_r) & (h > 0.5)
     assert abs(np.nanmax(t["SETUP"][ok]) - np.nanmax(su_r[ok])) < 0.2 * np.nanmax(su_r[ok])
+
+
+def test_obstacle_note_built_from_inputs_not_copied_text(tmp_path):
+    # a note copied from a +3 m variant must not pass for the +2 m run's crest
+    req = dict(GAP, obstacles=[{"name": "bw", "line": [[20, 300], [450, 300]], "crest": 2, "reflection": 0.45,
+                                "estimated": True,
+                                "note": "A-Jack; crest +3.0 m estimated, reflection 0.45 from a 2008 paper"}])
+    spec, notes, txt = _spec(tmp_path, req)
+    assert "OBST DAM GODA 2. REFL 0.45" in txt
+    assert any("crest 2 m above datum" in n for n in notes)
+    bad = [n for n in notes if "OUT OF DATE" in n]
+    assert len(bad) == 1 and "crest +3 m, the run uses +2 m" in bad[0] and "reflection" not in bad[0].split("[")[1]
+    assert RQ._note_clashes("crest +2 m, reflection 0.3", {"crest": 2, "reflection": 0.45}) == [
+        "it says reflection 0.3, the run uses 0.45"]

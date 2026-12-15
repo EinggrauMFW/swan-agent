@@ -198,8 +198,12 @@ def main(argv=None):
         p.add_argument("--allow-coarse", action="store_true",
                        help="accept a record coarser than hourly (values held; persistence approximate)")
         p.add_argument("--no-plot", action="store_true")
+        p.add_argument("--style", default=None, help="figure style theme name or YAML path")
         p.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
+    if a.style:
+        from swanagent import style
+        style.use(a.style)
     try:
         return offshore(a) if a.cmd == "offshore" else nearshore(a)
     except ValueError as e:

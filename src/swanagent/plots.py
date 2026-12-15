@@ -40,33 +40,22 @@ from pathlib import Path
 import numpy as np
 
 from swancheck import parsers as P
+from . import style
 
-# categorical order (validated for colour-vision deficiency); never cycled
-SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
-REF_GREY = "#7a7a7a"
-LAND = "#e3ddd2"
-COAST = "#222222"
-NEST = "#ec4647"
-OBST = "#111111"
-HS_CMAP = "viridis"
+# Legacy module-level aliases (populated from the default theme in style.py)
+_DEFAULT_THEME = style.load_theme()
+SERIES = list(_DEFAULT_THEME["series"])
+REF_GREY = style.color("reference", _DEFAULT_THEME)
+LAND = style.color("land", _DEFAULT_THEME)
+COAST = style.color("coast", _DEFAULT_THEME)
+NEST = style.color("nest", _DEFAULT_THEME)
+OBST = style.color("structure", _DEFAULT_THEME)
+HS_CMAP = style.cmap("hs", _DEFAULT_THEME)
 DEPTH_LEVELS = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 4000]
 
 
-def _mpl():
-    try:
-        import matplotlib
-    except ImportError as e:  # pragma: no cover - exercised when matplotlib is missing
-        raise ImportError('plots need matplotlib: pip install "swan-agent[plot]"') from e
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    plt.rcParams.update({
-        "figure.dpi": 110, "savefig.dpi": 150, "savefig.bbox": "tight",
-        "font.size": 9, "axes.titlesize": 10, "axes.labelsize": 9,
-        "axes.spines.top": False, "axes.spines.right": False,
-        "axes.grid": False, "grid.color": "#dddddd", "grid.linewidth": 0.6,
-        "legend.frameon": False, "image.cmap": HS_CMAP,
-    })
-    return plt
+def _mpl(theme=None):
+    return style.use(theme)
 
 
 # ---------------------------------------------------------------------------
@@ -759,7 +748,7 @@ def _draw_arrows(ax, run: Run, m: MapData, hs2d, dir2d, n_across=22):
     v = np.where(ok, v, np.nan)
     return ax.quiver(X, Y, u, v, angles="uv", pivot="middle", scale=n_across * 1.6, width=0.0035,
                      headwidth=4, headlength=4.5, headaxislength=4, color="white",
-                     edgecolor="#222222", linewidth=0.35, zorder=4)
+                     edgecolor=style.color("coast"), linewidth=0.35, zorder=4)
 
 
 def _draw_points(ax, run: Run, m: MapData):
@@ -770,9 +759,9 @@ def _draw_points(ax, run: Run, m: MapData):
                 continue
             if not (xmin <= x <= xmax and ymin <= y <= ymax):
                 continue
-            ax.plot(x, y, "o", ms=5, mfc="white", mec="#111111", mew=1.0, zorder=6)
+            ax.plot(x, y, "o", ms=5, mfc="white", mec=style.color("structure"), mew=1.0, zorder=6)
             ax.annotate(nm, (x, y), xytext=(4, 4), textcoords="offset points", fontsize=7,
-                        color="#111111", path_effects=_halo(), zorder=7)
+                        color=style.color("structure"), path_effects=_halo(), zorder=7)
 
 
 def _draw_nests(ax, run: Run, label=True):
@@ -844,11 +833,12 @@ def plot_map(run: Run, m: MapData, k="peak", out=None, nests=(), norm=None):
             title += f"\n{_tlabel(m.times[k])}"
     norm = norm or _hs_norm(m, *[n[1] for n in nests])
     fig, ax = plt.subplots(figsize=(7.2, 6.0))
-    pc = _draw_scalar_map(ax, m, hs, HS_CMAP, norm, zorder=1)
+    hs_cmap = style.cmap("hs")
+    pc = _draw_scalar_map(ax, m, hs, hs_cmap, norm, zorder=1)
     for nrun, nm in nests:               # finer grids drawn over the coarse field
         nk = _time_index(nm.times, m.times[k] if (m.times and isinstance(k, int)) else None) if k != "max" else None
         nhs = np.nanmax(nm["HS"], axis=0) if k == "max" else nm["HS"][nk]
-        _draw_scalar_map(ax, nm, nhs, HS_CMAP, norm, zorder=1.5)
+        _draw_scalar_map(ax, nm, nhs, hs_cmap, norm, zorder=1.5)
     _draw_land_and_depth(ax, run, m)
     for nrun, nm in nests:
         if nrun.bottom is not None:
@@ -874,8 +864,16 @@ def plot_map(run: Run, m: MapData, k="peak", out=None, nests=(), norm=None):
         dirnote += ("; " if dirnote else "") + "black lines: obstacles (breakwaters)"
     ax.set_title(title, loc="left")
     if dirnote:
-        ax.text(0.0, -0.1, dirnote, transform=ax.transAxes, fontsize=7, color="#555555", va="top")
-    return _save(fig, out)
+        ax.text(0.0, -0.1, dirnote, transform=ax.transAxes, fontsize=7, color=style.color("muted"), va="top")
+    style.add_north_arrow(ax)
+    style.add_scale_bar(ax, spherical=run.spherical)
+    return _save(fig, out, meta={
+        "figure_id": "B2",
+        "caption": title.replace("\n", " — "),
+        "units": {"Hs": "m"},
+        "direction_convention": "arrows: going-to" if dr is not None else None,
+        "source_footer": "Source: SWAN 41.51",
+    })
 
 
 def plot_setup_map(run: Run, m: MapData, out, k="peak"):
@@ -890,9 +888,9 @@ def plot_setup_map(run: Run, m: MapData, out, k="peak"):
     if not np.isfinite(su).any():
         return None
     lo, hi = float(np.nanmin(su)), float(np.nanmax(su))
-    norm = TwoSlopeNorm(0.0, min(lo, -0.01), max(hi, 0.01))
+    norm = style.norm("difference", min(lo, -0.01), max(hi, 0.01))
     fig, ax = plt.subplots(figsize=(7.2, 6.0))
-    pc = _draw_scalar_map(ax, m, su, "RdBu_r", norm, zorder=1)
+    pc = _draw_scalar_map(ax, m, su, style.cmap("difference"), norm, zorder=1)
     _draw_land_and_depth(ax, run, m)
     _draw_obstacles(ax, run.obstacles)
     _draw_points(ax, run, m)
@@ -903,8 +901,13 @@ def plot_setup_map(run: Run, m: MapData, out, k="peak"):
         ttl += f"\n{_tlabel(m.times[k])}"
     ax.set_title(ttl, loc="left")
     ax.text(0.0, -0.1, "red: setup, blue: setdown; zero at the deepest grid point", transform=ax.transAxes,
-            fontsize=7, color="#555555", va="top")
-    return _save(fig, out)
+            fontsize=7, color=style.color("muted"), va="top")
+    return _save(fig, out, meta={
+        "figure_id": "B6",
+        "caption": ttl.replace("\n", " — "),
+        "units": {"setup": "m"},
+        "source_footer": "Source: SWAN 41.51",
+    })
 
 
 def plot_obstacles_zoom(run: Run, m: MapData, out, k="peak", nests=()):
@@ -926,7 +929,7 @@ def plot_obstacles_zoom(run: Run, m: MapData, out, k="peak", nests=()):
         hs = m["HS"][k]
         dr = m["DIR"][k] if m.has("DIR") else None
         fig, ax = plt.subplots(figsize=(7.2, 6.0))
-        pc = _draw_scalar_map(ax, m, hs, HS_CMAP, _hs_norm(m), zorder=1)
+        pc = _draw_scalar_map(ax, m, hs, style.cmap("hs"), _hs_norm(m), zorder=1)
         _draw_land_and_depth(ax, run, m)
         _draw_arrows(ax, run, m, hs, dr, n_across=26)
         _draw_obstacles(ax, run.obstacles)
@@ -947,7 +950,7 @@ def plot_obstacles_zoom(run: Run, m: MapData, out, k="peak", nests=()):
         sub = MapData(m.name, m.x[ix], m.y[iy], m.times[k:k + 1] if m.times else [],
                       {kk: v[k:k + 1][:, iy][:, :, ix] for kk, v in m.var.items()})
         fig, ax = plt.subplots(figsize=(7.2, 6.0))
-        pc = ax.pcolormesh(sub.x, sub.y, np.ma.masked_invalid(hs), shading="nearest", cmap=HS_CMAP,
+        pc = ax.pcolormesh(sub.x, sub.y, np.ma.masked_invalid(hs), shading="nearest", cmap=style.cmap("hs"),
                            norm=_hs_norm(sub), zorder=1)
         _draw_land_and_depth(ax, run, sub)
         _draw_arrows(ax, run, sub, hs, dr, n_across=26)
@@ -961,8 +964,14 @@ def plot_obstacles_zoom(run: Run, m: MapData, out, k="peak", nests=()):
     ax.text(0.0, -0.1, "black lines: obstacles" + ("; dashed: position estimated, not surveyed" if est else "")
             + "; arrows: direction waves travel"
             + ("; see obstacles_transmission.png for Kt(f, dir)" if has_td else ""),
-            transform=ax.transAxes, fontsize=7, color="#555555", va="top")
-    return _save(fig, out)
+            transform=ax.transAxes, fontsize=7, color=style.color("muted"), va="top")
+    return _save(fig, out, meta={
+        "figure_id": "B2",
+        "caption": "Close-up of Hs and wave direction around obstacles.",
+        "units": {"Hs": "m"},
+        "guessed_inputs": ["obstacle position (estimated)"] if est else [],
+        "source_footer": "Source: SWAN 41.51",
+    })
 
 
 def plot_obstacle_transmission(run: Run, out) -> Path:
@@ -1025,7 +1034,7 @@ def plot_obstacle_transmission(run: Run, out) -> Path:
             n_dir, n_freq, f_ax, d_ax = 1, len(vals), None, None
 
         mat = vals.reshape(n_dir, n_freq)
-        im = ax.imshow(mat, aspect="auto", origin="lower", vmin=0.0, vmax=1.0, cmap="viridis")
+        im = ax.imshow(mat, aspect="auto", origin="lower", vmin=0.0, vmax=1.0, cmap=style.cmap("probability"))
         xt = np.linspace(0, n_freq - 1, min(6, n_freq), dtype=int)
         yt = np.linspace(0, n_dir - 1, min(7, n_dir), dtype=int)
         ax.set_xticks(xt)
@@ -1049,12 +1058,13 @@ def plot_animation(run: Run, m: MapData, out, fps=4):
     hs_all = m["HS"]
     dr_all = m["DIR"] if m.has("DIR") else None
     norm = _hs_norm(m)
-    fig, ax = plt.subplots(figsize=(6.4, 5.2), dpi=90)
+    fig, ax = plt.subplots(figsize=(6.4, 5.2))
+    hs_cmap = style.cmap("hs")
     if m.is_unstructured:
         tri = _triangulation(m)
-        pc = ax.tripcolor(tri, np.ma.masked_invalid(hs_all[0]), shading="gouraud", cmap=HS_CMAP, norm=norm)
+        pc = ax.tripcolor(tri, np.ma.masked_invalid(hs_all[0]), shading="gouraud", cmap=hs_cmap, norm=norm)
     else:
-        pc = _draw_scalar_map(ax, m, hs_all[0], HS_CMAP, norm, zorder=1)
+        pc = _draw_scalar_map(ax, m, hs_all[0], hs_cmap, norm, zorder=1)
     _draw_land_and_depth(ax, run, m, contours=False)
     ref_hs = np.nanmax(np.where(np.isfinite(hs_all), hs_all, -np.inf), axis=0)
     samp = _arrow_samples(m, ref_hs, n_across=18)
@@ -1068,7 +1078,7 @@ def plot_animation(run: Run, m: MapData, out, fps=4):
         q = ax.quiver(X, Y, np.where(ok, u, np.nan), np.where(ok, v, np.nan),
                       angles="uv", pivot="middle", scale=18 * 1.6, width=0.0035,
                       headwidth=4, headlength=4.5, headaxislength=4, color="white",
-                      edgecolor="#222222", linewidth=0.35, zorder=4)
+                      edgecolor=style.color("coast"), linewidth=0.35, zorder=4)
     _draw_nests(ax, run, label=False)
     _draw_obstacles(ax, run.obstacles, label=False)
     _draw_points(ax, run, m)
@@ -1122,7 +1132,7 @@ def plot_3d(run: Run, m: MapData, out, k="peak", max_cells=170, clip_depth=200.0
         ti = tri.triangles
         h_tri = np.mean(hs[ti], axis=1)
         d_tri = np.mean(d[ti], axis=1)
-        rgba = plt.get_cmap(HS_CMAP)(norm(np.nan_to_num(h_tri)))
+        rgba = style.cmap("hs")(norm(np.nan_to_num(h_tri)))
         rgba[(d_tri <= 0) | ~np.isfinite(h_tri)] = [0.89, 0.87, 0.82, 1.0]
         xm_c, ym_c = 0.5 * (xmin + xmax), 0.5 * (ymin + ymax)
         fin = np.isfinite(hs)
@@ -1154,7 +1164,7 @@ def plot_3d(run: Run, m: MapData, out, k="peak", max_cells=170, clip_depth=200.0
         d = np.where(np.isfinite(d), d, -1.0)
         land = d <= 0
         z = -np.clip(d, 0, clip_depth)
-        rgb = plt.get_cmap(HS_CMAP)(norm(np.nan_to_num(H)))
+        rgb = style.cmap("hs")(norm(np.nan_to_num(H)))
         shade = LightSource(azdeg=315, altdeg=35).hillshade(z, vert_exag=1.0, fraction=1.0)
         rgb[..., :3] *= (0.55 + 0.45 * shade)[..., None]
         rgb[land | ~np.isfinite(H)] = [0.89, 0.87, 0.82, 1.0]
@@ -1184,7 +1194,7 @@ def plot_3d(run: Run, m: MapData, out, k="peak", max_cells=170, clip_depth=200.0
         ix = np.where((ix + 1 < m.x.size) & (np.abs(m.x[np.minimum(ix + 1, m.x.size - 1)] - bx) < np.abs(m.x[ix] - bx)), ix + 1, ix)
         iy = np.where((iy + 1 < m.y.size) & (np.abs(m.y[np.minimum(iy + 1, m.y.size - 1)] - by) < np.abs(m.y[iy] - by)), iy + 1, iy)
         H = hs[np.ix_(iy, ix)]
-        rgb = plt.get_cmap(HS_CMAP)(norm(np.nan_to_num(H)))
+        rgb = style.cmap("hs")(norm(np.nan_to_num(H)))
         shade = LightSource(azdeg=315, altdeg=35).hillshade(z, vert_exag=1.0, fraction=1.0)
         rgb[..., :3] *= (0.55 + 0.45 * shade)[..., None]
         rgb[land | ~np.isfinite(H)] = [0.89, 0.87, 0.82, 1.0]
@@ -1204,7 +1214,7 @@ def plot_3d(run: Run, m: MapData, out, k="peak", max_cells=170, clip_depth=200.0
     ax.set_zlim(-clip_depth, 0)
     ax.set_zticks(np.linspace(-clip_depth, 0, 5))
     ax.tick_params(labelsize=7, pad=0)
-    sm = plt.cm.ScalarMappable(norm=norm, cmap=HS_CMAP)
+    sm = plt.cm.ScalarMappable(norm=norm, cmap=style.cmap("hs"))
     fig.colorbar(sm, ax=ax, shrink=0.5, pad=0.08).set_label("Hs (m)")
     ax.set_title(f"Seabed relief coloured by wave height"
                  + (f", {_tlabel(m.times[k])}" if m.times else "")
@@ -1307,7 +1317,7 @@ def plot_spectra_polar(run: Run, spc: P.Spectra, names, out, when=None, max_poin
         thc = np.r_[th, th[0] + 2 * np.pi]
         ec = np.c_[e, e[:, :1]]
         T, R = np.meshgrid(thc, f)
-        pc = ax.pcolormesh(T, R, ec, norm=norm, cmap="magma_r", shading="nearest")
+        pc = ax.pcolormesh(T, R, ec, norm=norm, cmap=style.cmap("spectrum"), shading="nearest")
         if nautical:
             ax.set_theta_zero_location("N")
             ax.set_theta_direction(-1)
@@ -1316,9 +1326,9 @@ def plot_spectra_polar(run: Run, spc: P.Spectra, names, out, when=None, max_poin
         ax.set_ylim(0, fmax)
         rt = [1 / p for p in (20, 10, 6, 4) if 1 / p < fmax]
         ax.set_yticks(rt)
-        ax.set_yticklabels([f"{1 / r:.0f} s" for r in rt], fontsize=6, color="#444444")
+        ax.set_yticklabels([f"{1 / r:.0f} s" for r in rt], fontsize=6, color=style.color("muted"))
         ax.set_rlabel_position(135)
-        ax.grid(color="#bbbbbb", lw=0.5)
+        ax.grid(color=style.color("border"), lw=0.5)
         hs = 4 * math.sqrt(max(np.nansum(spc.energy_1d(k, i) * np.gradient(f)), 0))
         ax.set_title(f"{names[i]}  (Hs {hs:.2f} m)", fontsize=8, pad=10)
     for ax in axs[n:]:
@@ -1378,7 +1388,7 @@ def plot_spectrogram(run: Run, spc: P.Spectra, names, out, max_points=6):
     axs = np.atleast_1d(axs)
     for ax, a, i in zip(axs, range(len(sel)), sel):
         pc = ax.pcolormesh(t, spc.freqs, np.where(E[a] > norm.vmin, E[a], np.nan).T, norm=norm,
-                           cmap="magma_r", shading="nearest")
+                           cmap=style.cmap("spectrum"), shading="nearest")
         ax.set_ylim(spc.freqs.min(), min(0.3, spc.freqs.max()))
         ax.text(0.01, 0.9, names[i], transform=ax.transAxes, fontsize=8, va="top", path_effects=_halo())
         ax.set_ylabel("f (Hz)")
@@ -1445,7 +1455,7 @@ def plot_transect_time(run: Run, c: CurveData, out):
     km = np.nanmax(d) > 5000
     fig, ax = plt.subplots(figsize=(7.5, 4.2))
     pc = ax.pcolormesh(d / 1000 if km else d, c.times, np.ma.masked_invalid(c.var["HS"]), shading="nearest",
-                       cmap=HS_CMAP, vmin=0)
+                       cmap=style.cmap("hs"), vmin=0)
     ax.set_xlabel("Distance along transect (km)" if km else "Distance along transect (m)")
     import matplotlib.dates as mdates
     loc = mdates.AutoDateLocator()
@@ -1546,21 +1556,224 @@ def plot_benchmark(run: Run, outdir: Path, data_dirs: dict | None = None) -> lis
 
 
 # ---------------------------------------------------------------------------
-def _save(fig, out):
-    import matplotlib.pyplot as plt
+# Phase 2 P1 maps: setup_domain (B1), tp_map/dir_map (B3), hs_ratio_map (B4), agitation_map (D1)
+# ---------------------------------------------------------------------------
+def plot_setup_domain(run: Run, out, *, m: MapData | None = None, boundary_sides: dict[str, str] | None = None,
+                      title: str = "", theme=None):
+    """Model setup domain map (B1): bathymetry, land, nests, boundary sides, obstacles, output points."""
+    plt = _mpl(theme)
+    m = m or (run.maps[0] if run.maps else None)
+    fig, ax = plt.subplots(figsize=(7.4, 6.2))
+
+    if run.bottom is not None:
+        b = run.bottom
+        BX, BY, bok = _safe_2d_coords(b.x, b.y)
+        wet_d = np.ma.masked_where(~bok | ~np.isfinite(b.depth) | (b.depth <= 0), b.depth)
+        vmax = float(np.nanpercentile(wet_d.compressed(), 98)) if wet_d.count() else 100.0
+        pc = ax.pcolormesh(BX, BY, wet_d, cmap=style.cmap("depth", theme), vmin=0, vmax=max(vmax, 1.0),
+                           shading="nearest", zorder=1)
+        fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label("Water depth (m MSL)")
+        _draw_land_and_depth(ax, run, m or MapData("B", b.x, b.y, [], {"DEP": b.depth[None]}), contours=True)
+        xmin, xmax = float(np.nanmin(BX)), float(np.nanmax(BX))
+        ymin, ymax = float(np.nanmin(BY)), float(np.nanmax(BY))
+    elif m is not None and m.has("DEP"):
+        dep = m["DEP"][0]
+        wet_d = np.ma.masked_where(~np.isfinite(dep) | (dep <= 0), dep)
+        vmax = float(np.nanpercentile(wet_d.compressed(), 98)) if wet_d.count() else 100.0
+        pc = _draw_scalar_map(ax, m, wet_d, style.cmap("depth", theme), style.norm("depth", 0.0, max(vmax, 1.0)), zorder=1)
+        fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label("Water depth (m MSL)")
+        _draw_land_and_depth(ax, run, m, contours=True)
+        xmin, ymin, xmax, ymax = m.bounds()
+    else:
+        raise ValueError("plot_setup_domain needs run.bottom or a map with DEP")
+
+    # Domain outer frame & forced boundary sides
+    sides = boundary_sides or {}
+    xm, ym = 0.5 * (xmin + xmax), 0.5 * (ymin + ymax)
+    side_geom = {
+        "S": ([xmin, xmax], [ymin, ymin], (xm, ymin), (0, -8)),
+        "N": ([xmin, xmax], [ymax, ymax], (xm, ymax), (0, 6)),
+        "W": ([xmin, xmin], [ymin, ymax], (xmin, ym), (-8, 0)),
+        "E": ([xmax, xmax], [ymin, ymax], (xmax, ym), (8, 0)),
+    }
+    for sname, (xs, ys, pt, off) in side_geom.items():
+        if sname in sides or sname.lower() in sides:
+            lbl = sides.get(sname) or sides.get(sname.lower())
+            ax.plot(xs, ys, color=style.series(1, theme), lw=2.6, zorder=6)
+            ax.annotate(f"{sname}: {lbl}", pt, xytext=off, textcoords="offset points",
+                        ha="center", va="center", fontsize=7, color=style.series(1, theme),
+                        path_effects=_halo(), zorder=8)
+
+    _draw_nests(ax, run)
+    _draw_obstacles(ax, run.obstacles)
+    if m is not None:
+        _draw_points(ax, run, m)
+        _setup_xy_axes(ax, run, m.x, m.y)
+    else:
+        _setup_xy_axes(ax, run, run.bottom.x, run.bottom.y)
+    style.add_north_arrow(ax, theme=theme)
+    style.add_scale_bar(ax, spherical=run.spherical, theme=theme)
+    ax.set_title(title or f"Model setup domain: {run.name}", loc="left")
+    return _save(fig, out, theme=theme, meta={
+        "figure_id": "B1",
+        "caption": f"Model setup domain for {run.name}: bathymetry, nests, boundary forcing, obstacles, and output points.",
+        "units": {"depth": "m MSL"},
+        "vertical_datum": "MSL",
+        "source_footer": "Source: SWAN 41.51 model setup",
+    })
+
+
+def plot_tp_map(run: Run, m: MapData, k="peak", out=None, theme=None):
+    """Peak wave period Tp/TPS map (B3)."""
+    plt = _mpl(theme)
+    var_key = "TPS" if m.has("TPS") else ("TP" if m.has("TP") else ("TM01" if m.has("TM01") else None))
+    if var_key is None:
+        raise ValueError("map has no TPS, TP, or TM01 variable")
+    if k in ("peak", "max"):
+        k = _peak_index(run)
+    tp = m[var_key][k]
+    fin = tp[np.isfinite(tp) & (tp > 0)]
+    vmin, vmax = (float(np.percentile(fin, 2)), float(np.percentile(fin, 98))) if fin.size else (2.0, 18.0)
+    if vmax <= vmin:
+        vmax = vmin + 1.0
+    fig, ax = plt.subplots(figsize=(7.2, 6.0))
+    pc = _draw_scalar_map(ax, m, tp, style.cmap("period", theme), style.norm("period", vmin, vmax), zorder=1)
+    _draw_land_and_depth(ax, run, m)
+    _draw_nests(ax, run)
+    _draw_obstacles(ax, run.obstacles)
+    _draw_points(ax, run, m)
+    _setup_xy_axes(ax, run, m.x, m.y)
+    fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label(f"{var_key} (s)")
+    ttl = f"Wave period ({var_key})" + (f"\n{_tlabel(m.times[k])}" if m.times else "")
+    ax.set_title(ttl, loc="left")
+    style.add_north_arrow(ax, theme=theme)
+    style.add_scale_bar(ax, spherical=run.spherical, theme=theme)
+    return _save(fig, out, theme=theme, meta={
+        "figure_id": "B3",
+        "caption": ttl.replace("\n", " — "),
+        "units": {var_key: "s"},
+        "source_footer": "Source: SWAN 41.51",
+    })
+
+
+def plot_dir_map(run: Run, m: MapData, k="peak", out=None, theme=None):
+    """Mean wave direction map using cyclic colormap + going-to arrows (B3)."""
+    plt = _mpl(theme)
+    if not m.has("DIR"):
+        raise ValueError("map has no DIR variable")
+    if k in ("peak", "max"):
+        k = _peak_index(run)
+    dr = m["DIR"][k]
+    hs = m["HS"][k] if m.has("HS") else np.ones_like(dr)
+    fig, ax = plt.subplots(figsize=(7.2, 6.0))
+    pc = _draw_scalar_map(ax, m, dr, style.cmap("direction", theme), style.norm("direction", 0.0, 360.0), zorder=1)
+    _draw_land_and_depth(ax, run, m)
+    _draw_arrows(ax, run, m, hs, dr)
+    _draw_obstacles(ax, run.obstacles)
+    _draw_points(ax, run, m)
+    _setup_xy_axes(ax, run, m.x, m.y)
+    cb = fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02, ticks=[0, 90, 180, 270, 360])
+    cb.set_label("Mean direction (deg, coming from)" if run.nautical else "Mean direction (deg)")
+    ttl = "Mean wave direction and refraction pattern" + (f"\n{_tlabel(m.times[k])}" if m.times else "")
+    ax.set_title(ttl, loc="left")
+    ax.text(0.0, -0.1, "colour: coming-from (nautical deg); arrows: going-to", transform=ax.transAxes,
+            fontsize=7, color=style.color("muted", theme), va="top")
+    style.add_north_arrow(ax, theme=theme)
+    style.add_scale_bar(ax, spherical=run.spherical, theme=theme)
+    return _save(fig, out, theme=theme, meta={
+        "figure_id": "B3",
+        "caption": ttl.replace("\n", " — "),
+        "units": {"dir": "deg"},
+        "direction_convention": "colour: nautical coming-from; arrows: going-to",
+        "source_footer": "Source: SWAN 41.51",
+    })
+
+
+def plot_hs_ratio_map(run: Run, m: MapData, hs_ref: float | None = None, k="peak", out=None, theme=None):
+    """Wave transformation coefficient map Kt = Hs / Hs_offshore (B4), diverging around 1.0."""
+    plt = _mpl(theme)
+    if k in ("peak", "max"):
+        k = _peak_index(run)
+    hs = m["HS"][k]
+    fin = hs[np.isfinite(hs) & (hs > 0)]
+    if hs_ref is None:
+        hs_ref = float(np.nanpercentile(fin, 95)) if fin.size else 1.0
+    ratio = hs / max(float(hs_ref), 1e-6)
+    hi = max(1.3, float(np.nanpercentile(ratio[np.isfinite(ratio)], 99)) if np.isfinite(ratio).any() else 1.5)
+    norm = style.norm("difference", 0.0, min(hi, 2.0), vcenter=1.0)
+    fig, ax = plt.subplots(figsize=(7.2, 6.0))
+    pc = _draw_scalar_map(ax, m, ratio, style.cmap("difference", theme), norm, zorder=1)
+    _draw_land_and_depth(ax, run, m)
+    _draw_nests(ax, run)
+    _draw_obstacles(ax, run.obstacles)
+    _draw_points(ax, run, m)
+    _setup_xy_axes(ax, run, m.x, m.y)
+    fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label(f"Hs / Hs,ref (Hs,ref = {hs_ref:.2f} m)")
+    ttl = f"Wave transformation coefficient Kr·Ks·Kd (ref Hs = {hs_ref:.2f} m)"
+    if m.times:
+        ttl += f"\n{_tlabel(m.times[k])}"
+    ax.set_title(ttl, loc="left")
+    ax.text(0.0, -0.1, "< 1: sheltering / breaking; > 1: shoaling / focusing", transform=ax.transAxes,
+            fontsize=7, color=style.color("muted", theme), va="top")
+    style.add_north_arrow(ax, theme=theme)
+    style.add_scale_bar(ax, spherical=run.spherical, theme=theme)
+    return _save(fig, out, theme=theme, meta={
+        "figure_id": "B4",
+        "caption": f"Wave transformation ratio Hs / Hs,ref (Hs,ref = {hs_ref:.2f} m).",
+        "units": {"ratio": "-"},
+        "source_footer": "Source: SWAN 41.51",
+    })
+
+
+def plot_agitation_map(run: Run, m: MapData, hs_entrance: float | None = None,
+                       limits: tuple[float, ...] = (0.3, 0.5), k="peak", out=None, theme=None):
+    """Harbour agitation map (D1): Hs / Hs_entrance with operational Hs limit contours."""
+    plt = _mpl(theme)
+    if k in ("peak", "max"):
+        k = _peak_index(run)
+    hs = m["HS"][k]
+    fin = hs[np.isfinite(hs) & (hs > 0)]
+    if hs_entrance is None:
+        hs_entrance = float(np.nanpercentile(fin, 95)) if fin.size else 1.0
+    agit = hs / max(float(hs_entrance), 1e-6)
+    fig, ax = plt.subplots(figsize=(7.2, 6.0))
+    pc = _draw_scalar_map(ax, m, agit, style.cmap("hs", theme), style.norm("hs", 0.0, 1.2), zorder=1)
+    if limits and m.kind == "regular":
+        X, Y = np.meshgrid(m.x, m.y)
+        cs = ax.contour(X, Y, np.ma.masked_invalid(hs), levels=sorted(limits),
+                        colors=[style.color("white", theme)], linewidths=1.2, linestyles="--", zorder=4)
+        ax.clabel(cs, fmt="%.1f m", fontsize=7)
+    _draw_land_and_depth(ax, run, m, contours=False)
+    _draw_obstacles(ax, run.obstacles)
+    _draw_points(ax, run, m)
+    _setup_xy_axes(ax, run, m.x, m.y)
+    fig.colorbar(pc, ax=ax, shrink=0.85, pad=0.02).set_label(f"Agitation Hs / Hs,ent (Hs,ent = {hs_entrance:.2f} m)")
+    ttl = f"Harbour agitation (dashed contours: Hs = {', '.join(f'{v:g}' for v in limits)} m)"
+    if m.times:
+        ttl += f"\n{_tlabel(m.times[k])}"
+    ax.set_title(ttl, loc="left")
+    style.add_north_arrow(ax, theme=theme)
+    style.add_scale_bar(ax, spherical=run.spherical, theme=theme)
+    return _save(fig, out, theme=theme, meta={
+        "figure_id": "D1",
+        "caption": f"Harbour agitation coefficient Hs / Hs,entrance (Hs,entrance = {hs_entrance:.2f} m).",
+        "units": {"agitation": "-", "Hs": "m"},
+        "source_footer": "Source: SWAN 41.51 harbour agitation",
+    })
+
+
+# ---------------------------------------------------------------------------
+def _save(fig, out, meta=None, theme=None):
     if out is None:
         return fig
-    out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out)
-    plt.close(fig)
-    return out
+    return style.save(fig, out, meta=meta, theme=theme, close=True)
 
 
-def plot_run(folder, outdir=None, *, animate=True, three_d=True, nested=True, log=None) -> list[Path]:
+def plot_run(folder, outdir=None, *, animate=True, three_d=True, nested=True, theme=None, log=None) -> list[Path]:
     """Every figure that fits the run's outputs, written to ``outdir`` (default RUN/figures).
     Nested runs (sub-folders with their own .swn) get their own figures folder, and the
     coarse run gets a map with the nested fields drawn over it."""
+    style.use(theme)
     folder = Path(folder)
     outdir = Path(outdir) if outdir else folder / "figures"
     run = load_run(folder)
@@ -1628,5 +1841,5 @@ def plot_run(folder, outdir=None, *, animate=True, three_d=True, nested=True, lo
             log(f"benchmark plot failed: {type(e).__name__}: {e}")
     if nested:
         for r in subruns:
-            files += plot_run(r.folder, animate=animate, three_d=three_d, nested=True, log=log)
+            files += plot_run(r.folder, animate=animate, three_d=three_d, nested=True, theme=theme, log=log)
     return files

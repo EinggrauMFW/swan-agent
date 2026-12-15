@@ -11,12 +11,14 @@
   swanagent validate RUNDIR [RUNDIR ...] [--era5 FILE|auto]   score Hs against satellite altimetry
   swanagent doctor [--fix-dlls]                      check that SWAN runs here (Windows: add its DLLs)
   swanagent batch runs/requests.txt [-o runs/out]    many requests locally; rerun to resume
+  swanagent sweep BASE.yaml --set PATH=V1,V2 -o OUT  sensitivity sweep: variants + comparison table
   swanagent setup [--yes] [--check]                  first-time setup: install SWAN (+ Windows DLLs),
                                                      run a benchmark, check the CDS key
   swanagent setup --cds-key                          type your CDS token (hidden), saved to ~/.cdsapirc
   swanagent mesh build REQUEST.yaml -o DIR           only build the unstructured mesh of a request
   swanagent mesh check MESH [--json]                 SWAN rules + quality of any .node/.ele, .n/.e or fort.14
   swanagent mesh plot MESH [-o FILE.png]             draw a mesh coloured by element size
+  swanagent style list|show|check|preview            list, inspect, validate or preview figure themes
 
 Runs draw their figures into RUNDIR/figures when matplotlib is installed
 (pip install "swan-agent[plot]"): Hs maps with direction arrows, point time series,
@@ -31,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -50,10 +53,17 @@ def main(argv=None) -> int:
         p.add_argument("-v", "--verbose", action="store_true")
         plotopts(p)
 
+    def styleopts(p):
+        p.add_argument("--style", default=None, metavar="NAME|PATH",
+                       help="figure style theme name or YAML path (overrides SWANAGENT_STYLE)")
+        p.add_argument("--allow-unsafe-palette", action="store_true",
+                       help="override palette CVD/contrast checks and log the override in figure sidecars")
+
     def plotopts(p):
         p.add_argument("--no-plot", action="store_true", help="do not draw figures")
         p.add_argument("--no-animation", action="store_true", help="no Hs animation (GIF)")
         p.add_argument("--no-3d", action="store_true", help="no 3D view")
+        styleopts(p)
 
     p = sub.add_parser("request"); p.add_argument("request"); runopts(p)
     for name in ("run", "swn"):
@@ -71,6 +81,7 @@ def main(argv=None) -> int:
     p.add_argument("-o", "--out", help="figure folder (default RUNDIR/figures)")
     p.add_argument("--no-animation", action="store_true")
     p.add_argument("--no-3d", action="store_true")
+    styleopts(p)
     p = sub.add_parser("validate", help="compare Hs maps with satellite altimetry (lon/lat runs)")
     p.add_argument("rundirs", nargs="+", help="run folder(s); several are scored together (e.g. months)")
     p.add_argument("-o", "--out", help="output folder (default RUNDIR/validation)")
@@ -83,6 +94,7 @@ def main(argv=None) -> int:
     p.add_argument("--title")
     p.add_argument("--no-plot", action="store_true")
     p.add_argument("--no-nested", action="store_true", help="use only the outer grid")
+    styleopts(p)
     p = sub.add_parser("doctor", help="check that SWAN runs here; --fix-dlls adds missing Windows DLLs")
     p.add_argument("--fix-dlls", action="store_true", help="Windows: copy the MSYS2 runtime DLLs next to swan.exe")
     p.add_argument("--threads", type=int)
@@ -107,6 +119,19 @@ def main(argv=None) -> int:
     p.add_argument("--timeout", type=float, default=21600, help="seconds per run (default 6 h)")
     p.add_argument("--redo", action="store_true", help="rerun finished requests too")
     p.add_argument("--no-plot", action="store_true")
+    styleopts(p)
+    p = sub.add_parser("sweep", help="sensitivity sweep: run variants of one request, compare Hs")
+    p.add_argument("request", help="base request YAML")
+    p.add_argument("--set", dest="sets", action="append", required=True, metavar="PATH=V1,V2,...",
+                   help="dotted path and values, e.g. obstacles.west_breakwater.crest=2,3,4 (repeat for more)")
+    p.add_argument("--zip", action="store_true", help="pair the --set lists instead of all combinations")
+    p.add_argument("-o", "--out", required=True, help="sweep folder (variants/, one run folder per variant)")
+    p.add_argument("--jobs", type=int, default=1, help="variants run at the same time")
+    p.add_argument("--threads", type=int, help="OMP threads per run")
+    p.add_argument("--timeout", type=float, default=21600, help="seconds per run (default 6 h)")
+    p.add_argument("--redo", action="store_true", help="rerun variants that already finished")
+    p.add_argument("--dry-run", action="store_true", help="only write the variant requests")
+    p.add_argument("--no-plot", action="store_true")
     p = sub.add_parser("results", help="(re)build the tidy results file of a finished run")
     p.add_argument("rundir")
     p.add_argument("--format", choices=["auto", "csv", "parquet"], default="auto",
@@ -118,9 +143,46 @@ def main(argv=None) -> int:
     p.add_argument("target", help="request YAML (build) or mesh basename / file (check, plot)")
     p.add_argument("-o", "--out", default=None, help="build: output folder; plot: PNG file")
     p.add_argument("--json", action="store_true", help="check: print the full JSON report")
+    styleopts(p)
+
+    p = sub.add_parser("style", help="figure styles: list, show, check, preview")
+    p.add_argument("action", choices=["list", "show", "check", "preview"])
+    p.add_argument("target", nargs="?", default=None, help="theme name or path to YAML")
+    p.add_argument("-o", "--out", default=None, help="preview: output image path (default style_preview.png)")
+    p.add_argument("--allow-unsafe-palette", action="store_true",
+                   help="override CVD/contrast check failures (logged in sidecar)")
+    p.add_argument("--json", action="store_true", help="check: print JSON result")
 
     a = ap.parse_args(argv)
+    if getattr(a, "allow_unsafe_palette", False):
+        os.environ["SWANAGENT_ALLOW_UNSAFE_PALETTE"] = "1"
     from . import pipeline as PL
+
+    if a.cmd == "style":
+        from . import style as ST
+        if a.action == "list":
+            for t in ST.list_themes():
+                print(f"{t['name']:14s} {t['description']}")
+            return 0
+        if a.action == "show":
+            print(ST.show_theme(a.target))
+            return 0
+        if a.action == "check":
+            res = ST.check_theme(a.target, allow_unsafe=a.allow_unsafe_palette)
+            if a.json:
+                print(json.dumps(res, indent=2))
+            else:
+                status = "PASS" if res["ok"] else "FAIL"
+                print(f"style check ({res['metrics'].get('name', a.target or 'default')}): {status}")
+                for e in res["errors"]:
+                    print(f"  ERROR: {e}")
+                for w in res["warnings"]:
+                    print(f"  WARN:  {w}")
+            return 0 if res["ok"] else 1
+        out = Path(a.out or f"preview_{Path(a.target or 'swan').stem}.png")
+        saved = ST.preview_theme(a.target, out, allow_unsafe=a.allow_unsafe_palette)
+        print(f"wrote {saved}")
+        return 0
 
     if a.cmd == "mesh":
         from . import mesh as MS
@@ -132,7 +194,7 @@ def main(argv=None) -> int:
                 print(MS.check_text(res))
             return 0 if res["ok"] else 1
         if a.action == "plot":
-            out = MS.plot_mesh(a.target, a.out)
+            out = MS.plot_mesh(a.target, a.out, theme=a.style)
             print(f"wrote {out}")
             return 0
         from . import request as RQ
@@ -145,7 +207,7 @@ def main(argv=None) -> int:
             return 1
         print((out / "mesh" / "mesh_report.md").read_text())
         try:
-            print(f"wrote {MS.plot_mesh(out / g.mesh_file, out / 'mesh' / 'mesh.png')}")
+            print(f"wrote {MS.plot_mesh(out / g.mesh_file, out / 'mesh' / 'mesh.png', theme=a.style)}")
         except ImportError:
             pass
         return 0
@@ -161,18 +223,32 @@ def main(argv=None) -> int:
     if a.cmd == "batch":
         from .batch import run_batch
         st = run_batch(a.requests, a.out, jobs=a.jobs, threads=a.threads, timeout=a.timeout,
-                       redo=a.redo, plot=not a.no_plot)
+                       redo=a.redo, plot=not a.no_plot, theme=a.style)
         return 1 if any(s.startswith("FAIL") for s in st.values()) else 0
+    if a.cmd == "sweep":
+        from .sweep import SweepError, run_sweep
+        try:
+            res = run_sweep(a.request, a.sets, a.out, zip_=a.zip, jobs=a.jobs, threads=a.threads,
+                            timeout=a.timeout, redo=a.redo, plot=not a.no_plot, dry_run=a.dry_run)
+        except SweepError as e:
+            print(f"sweep error: {e}", file=sys.stderr)
+            return 1
+        if a.dry_run:
+            for v in res["variants"]:
+                print(v["file"])
+            return 0
+        print((Path(a.out) / "sweep.md").read_text())
+        return 1 if any((v["status"] or "FAIL") == "FAIL" for v in res["variants"]) else 0
     if a.cmd == "bench":
         from .bench import run_benchmarks
         rows = run_benchmarks(a.out, a.case, omp_threads=a.threads,
-                              plots=None if a.no_plot else dict(animate=not a.no_animation, three_d=not a.no_3d))
+                              plots=None if a.no_plot else dict(animate=not a.no_animation, three_d=not a.no_3d, theme=a.style))
         print("\n" + (Path(a.out) / "bench.md").read_text())
         return 1 if any(r["status"] == "FAIL" for r in rows) else 0
     if a.cmd == "plot":
         from .plots import plot_run
         files = plot_run(a.rundir, a.out, animate=not a.no_animation, three_d=not a.no_3d,
-                         log=lambda m: print(m, file=sys.stderr))
+                         theme=a.style, log=lambda m: print(m, file=sys.stderr))
         for f in files:
             print(f)
         return 0 if files else 1
@@ -181,7 +257,7 @@ def main(argv=None) -> int:
         res = validate_run(a.rundirs, obs=a.obs, outdir=a.out, min_coast_km=a.min_coast_km,
                            qc_ok=[int(q) for q in a.qc.split(",")], spinup_h=a.spinup, missions=a.mission,
                            era5=a.era5, plots=not a.no_plot, nested=not a.no_nested, title=a.title,
-                           log=lambda m: print(m, file=sys.stderr))
+                           theme=a.style, log=lambda m: print(m, file=sys.stderr))
         out = Path(a.out) if a.out else Path(a.rundirs[0]) / "validation"
         print((out / "altimetry.md").read_text())
         return 0 if res["swan"].get("n") else 1
@@ -237,7 +313,7 @@ def main(argv=None) -> int:
                           data_dirs=data_dirs, **src, **kw)
         PL.write_results(out)
     if not a.no_plot:
-        PL.make_figures(out, animate=not a.no_animation, three_d=not a.no_3d)
+        PL.make_figures(out, animate=not a.no_animation, three_d=not a.no_3d, theme=a.style)
     print(json.dumps(out.to_dict(), indent=1, default=PL._json_default) if a.json else out.report_text(a.verbose))
     return 1 if out.status == "FAIL" else 0
 

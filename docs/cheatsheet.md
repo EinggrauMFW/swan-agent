@@ -35,8 +35,9 @@ harbour grid 15 to 60 min.
 A run folder with `report.txt` (status PASS / WARN / FAIL, Hs, periods, direction at each
 point, every assumption the builder made), `outcome.json` (the same, machine readable), the
 SWAN command file and tables, one tidy results file (`results.parquet` or `results.csv`, with
-`results_meta.json`; load with `swanagent.results.load(RUNDIR)`), and a `figures/` folder. Nested grids get their own
-sub-folders.
+`results_meta.json`; load with `swanagent.results.load(RUNDIR)`), and a `figures/` folder. Nested
+grids get their own sub-folders. Add `zones: [{name, polygon}]` to a grid to get the mean, 90th
+percentile and max Hs inside each basin or area in the report too.
 
 ---
 
@@ -293,6 +294,20 @@ Just the statistics on your own record (Python):
   `taskkill /T /F /PID <runs/out/batch.pid>` (Windows) or `pkill -P <pid>; kill <pid>`.
 - **Runs:** your computer.
 
+### Sensitivity sweep
+
+- **Ask:** "Rerun the port with the breakwater crest at 2, 3 and 4 m and compare" or "how
+  much does the basin Hs change with wind 10 vs 15 m/s?"
+- **Command:** `python -m swanagent sweep runs/port.yaml --set obstacles.west_breakwater.crest=2,3,4 -o runs/sweep_crest`
+  (several `--set` give every combination, `--zip` pairs them; long sweeps in the background
+  like `batch`).
+- **Needs:** one working request; the value's path (`waves.hs`, `wind.speed`,
+  `obstacles.<name>.crest`, `nests.<name>...`).
+- **Gives:** `runs/sweep_crest/variants/*.yaml`, one run folder per variant, and
+  `sweep.md` / `sweep.csv` / `sweep.json`: Hs, period, direction at every point of every
+  grid, with the change from the first variant.
+- **Runs:** your computer.
+
 ### Optional: on GitHub Actions
 
 - **Ask:** "My PC can't stay on, run the storms on GitHub."
@@ -478,6 +493,19 @@ Just the statistics on your own record (Python):
   No setup, diffraction or nests on meshes. Details: `docs/kb/meshing.md`.
 - **Runs:** your computer; the 6-day Pelabuhan Ratu event takes 16 min serial with 3 km offshore
   elements and 40 min steps, against 61 min for its bay + harbour nests (coastal Hs within 2.4%).
+
+## 20. Figure styles, palettes and vector output
+
+- **Ask:** "Redraw the figures for an Elsevier Coastal Engineering paper (PDF, 300 dpi)" or
+  "check my custom colour theme for colour-blind safety."
+- **Commands:** `swanagent style list`, `swanagent style show journal`,
+  `swanagent style check mytheme.yaml`, `swanagent style preview journal -o preview.png`;
+  pass `--style journal|report|slides|mono|forthewave|path/to/theme.yaml` to any plotting
+  command (`swanagent plot`, `swanagent request`, `swanagent validate`, `scripts/*.py`), or set
+  `SWANAGENT_STYLE` / `Figure style:` in `project-context.md`.
+- **Gives:** themed PNG/PDF/SVG figures with embedded metadata and `<figure>.json` caption &
+  provenance sidecars (read by `swan-site-report`). Details: `docs/kb/figures.md`.
+- **Runs:** your computer.
 
 ---
 

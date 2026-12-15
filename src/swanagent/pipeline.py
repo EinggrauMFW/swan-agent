@@ -327,7 +327,7 @@ def _finish(out: RunOutcome) -> None:
     (out.workdir / "report.txt").write_text(out.report_text() + "\n")
 
 
-def make_figures(out: RunOutcome, animate: bool = True, three_d: bool = True) -> RunOutcome:
+def make_figures(out: RunOutcome, animate: bool = True, three_d: bool = True, theme=None) -> RunOutcome:
     """Draw the run's figures into <workdir>/figures (and each nested run's own folder),
     record them in the outcome and rewrite outcome.json / report.txt. A missing matplotlib
     or a figure that fails only adds a note; the run's status does not change."""
@@ -341,7 +341,7 @@ def make_figures(out: RunOutcome, animate: bool = True, three_d: bool = True) ->
         return out
     from .plots import plot_run
     msgs: list[str] = []
-    files = plot_run(out.workdir, animate=animate, three_d=three_d, nested=True, log=msgs.append)
+    files = plot_run(out.workdir, animate=animate, three_d=three_d, nested=True, theme=theme, log=msgs.append)
 
     def assign(o: RunOutcome):
         o.figures = [str(f) for f in files if Path(f).parent.parent == o.workdir]

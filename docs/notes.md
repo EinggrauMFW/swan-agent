@@ -68,6 +68,52 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   (pyarrow) or `results.csv` + `results_meta.json` (`src/swanagent/results.py`, all tables of
   all grids, long form); `swanagent results RUNDIR` for old runs, `results.load()` for pandas.
   Skill `swan-wave-model` section 4 and the Claude Science guide point to it.
+- **2026-12-15 (Claude, zone statistics)**: requests (and nests) take `zones: [{name, polygon}]`;
+  `zones.json` in the run folder, `summary.zone_stats` adds mean/p90/max Hs per zone to
+  `report.txt` and `outcome.json` (`summary[].zones`). Zones switch the grid's map on.
+  Skill `swan-wave-model` section 2 tells agents to add zones for basins.
+- **2026-12-15 (Claude, sweep command)**: `swanagent sweep BASE.yaml --set PATH=V1,V2 -o OUT`
+  (`src/swanagent/sweep.py`): variant requests in OUT/variants, runs via `batch` (resume), and
+  `sweep.md/csv/json` comparing Hs/period/direction per point and grid. Paths take list item
+  names and find a unique nest. Skill `swan-wave-model` section 5 tells agents to use it.
+- **2026-12-15 (Antigravity, Phase 2 P1 figure catalogue)**:
+  - Implemented all 16 Phase 2 (P1) new figures using `swanagent.style` only:
+    `B1` (`plot_setup_domain`), `B3` (`plot_tp_map`, `plot_dir_map`), `B4` (`plot_hs_ratio_map`),
+    `D1` (`plot_agitation_map`) in `src/swanagent/plots.py`; `A1` (`plot_wave_rose`), `A2`
+    (`plot_wind_rose`), `A3` (`plot_scatter_hs_tp`), `A4` (`plot_env_contours`, IFORM), `A5`
+    (`plot_monthly_box`), `E3` (`plot_design_spectrum`) in `src/swanagent/extremes.py`; `D4`
+    (`plot_berth_operability`), `E6` (`plot_operability_heatmap`) in `src/swanagent/operations.py`;
+    `D6` (`plot_crest_design`), `H4` (`plot_twl_timeseries`) in `src/swanagent/overtopping.py`;
+    `G2` (`plot_qq`, auto-drawn in `validate_run`) and `G3` (`plot_validation_timeseries`) in
+    `src/swanagent/validate.py`.
+  - Added 17 synthetic `forthewave` gallery PNGs (`docs/kb/figures/p1_*.png`), updated
+    `docs/kb/figures.md` and `style.FIGURES`, and added `tests/test_phase2_figures.py`.
+
+- **2026-12-15 (Antigravity, Phase 1 figure style system)**:
+  - Added `src/swanagent/style.py` and 6 built-in themes in `src/swanagent/themes/`
+    (`swan`, `journal` targeting Elsevier 90/190 mm 8 pt sans-serif, `report`, `slides`,
+    `mono`, and Faris's house theme `forthewave` with serif typography and `cmocean` maps).
+  - Routed every existing plotting routine across `src/swanagent/` (`plots.py`, `energy.py`,
+    `extremes.py`, `mesh.py`, `operations.py`, `overtopping.py`, `validate.py`) and
+    `scripts/` (`coastal_impact.py`, `design_waves.py`, `wave_energy.py`, `operations.py`,
+    `compare_tide.py`, `compare_obstacles.py`, `compare_spectra.py`, `validate_coastal.py`)
+    through `style.*`, replacing `RdYlGn` and `hsv` with semantic `difference` and `direction`.
+  - Added `swanagent style list|show|check|preview` and `--style` / `--allow-unsafe-palette`
+    across CLIs, `SWANAGENT_STYLE` env var, and `Figure style:` in
+    `docs/kb/guides/project-context-template.md`.
+  - Added PNG/PDF provenance metadata + `<stem>.json` caption/source/guessed sidecars and
+    wired sidecar reading into `.agents/skills/swan-site-report/SKILL.md`.
+  - Added `docs/kb/figures.md` and `tests/test_style.py` (schema, CVD/contrast/colormap checks,
+    all-theme preview smoke test, and repo-wide lint test banning hard-coded colours/dpi/cmaps).
+
+- **2026-12-15 (Claude, fine-grid top frequency)**: `request._spectrum` defaults `fhigh` to 2 Hz
+  on grids with cells <= 20 m (1 Hz elsewhere) and recomputes `msc` when a request overrides
+  `flow`/`fhigh` without it. Checked on the PPN port grid: inner-basin tail share 70% -> 12%.
+- **2026-12-15 (Claude, fixes from a Claude Science session)**: `swancheck` adds SWAN's
+  f^-pwtail tail when it compares `.spc` Hs with table Hs (the false 45% WARN on the PPN port
+  grid) and adds a `resolution:` WARN when over 25% of a point's energy is in that tail (raise
+  `fhigh`). Obstacle run notes come from the actual crest/transmission/reflection; a `note`
+  that contradicts them is flagged `[NOTE OUT OF DATE: ...]`.
 - **2026-12-15 (Claude, Claude Science on Windows)**: `docs/kb/guides/claude-science.md` gained a
   Windows section from Claude support's reply: AppContainer sandbox, only `C:\Windows` and
   `C:\Program Files` readable without a grant (setup installs SWAN under

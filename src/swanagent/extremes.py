@@ -382,18 +382,18 @@ def to_text(res: dict, unit: str = "m", label: str = "Hs") -> str:
 
 def return_level_plot(res: dict, path, title: str = "", unit: str = "m", label: str = "Hs",
                       mark=(1, 10, 50, 100), sample_labels=("annual maxima", "storm peaks"),
-                      ref_lines=()):
+                      ref_lines=(), theme=None):
     """Return-level plot: both fits with their intervals and the empirical points.
 
     ``ref_lines``: (value, label) pairs drawn as dashed horizontal lines.
     """
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    colors = {"gev": "#2a6fdb", "gpd": "#d9822b"}
-    fig, ax = plt.subplots(figsize=(7.5, 4.8), dpi=130)
+    import matplotlib.ticker
+    from . import style
+    plt = style.use(theme)
+    colors = {"gev": style.series(0, theme), "gpd": style.series(1, theme)}
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
     Tc = np.logspace(np.log10(0.5), np.log10(max(200, max(res["gev"].periods) * 2)), 200)
-    for key in ("gev", "gpd"):
+    for idx, key in enumerate(("gev", "gpd")):
         r: EVResult = res[key]
         c = colors[key]
         lo = np.interp(np.log(Tc), np.log(r.periods), r.lower, left=np.nan)
@@ -402,15 +402,15 @@ def return_level_plot(res: dict, path, title: str = "", unit: str = "m", label: 
         ax.fill_between(Tc[inside], lo[inside], hi[inside], color=c, alpha=0.15, lw=0)
         cv = r.curve(Tc)
         ok = Tc >= (1.0 if key == "gev" else 1.0 / r.rate)
-        ax.plot(Tc[ok], cv[ok], color=c, lw=1.8,
+        ax.plot(Tc[ok], cv[ok], color=c, lw=1.8, ls=style.line_style(idx, theme),
                 label=f"{r.method}, {int(r.conf * 100)}% interval shaded")
         Te, xe = plotting_positions(r.sample, r.years, rate_based=key == "gpd")
         ax.plot(Te, xe, "o" if key == "gev" else "s", ms=3.5, mfc="none", mec=c, mew=0.9,
                 label=sample_labels[0] if key == "gev" else sample_labels[1])
     for v, lab in ref_lines:
-        ax.axhline(v, color="0.35", lw=0.9, ls="--", label=lab)
+        ax.axhline(v, color=style.color("reference", theme), lw=0.9, ls="--", label=lab)
     for T in mark:
-        ax.axvline(T, color="0.85", lw=0.8, zorder=0)
+        ax.axvline(T, color=style.color("grid", theme), lw=0.8, zorder=0)
         v = res["gev"].level(T)
         ax.annotate(f"{v:.2f}", (T, v), textcoords="offset points", xytext=(4, -12), fontsize=8,
                     color=colors["gev"])
@@ -419,11 +419,279 @@ def return_level_plot(res: dict, path, title: str = "", unit: str = "m", label: 
     ax.set_xlabel("return period (years, mean time between exceedances)")
     ax.set_ylabel(f"{label} ({unit})")
     ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
-    ax.set_title(title, fontsize=10)
-    ax.grid(True, which="major", color="0.92")
-    ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(fontsize=8, frameon=False, loc="upper left")
+    ax.set_title(title)
+    ax.grid(True, which="major", color=style.color("grid", theme))
+    ax.legend(loc="upper left")
     fig.tight_layout()
-    fig.savefig(path)
-    plt.close(fig)
-    return path
+    return style.save(fig, path, theme=theme, close=True, meta={
+        "figure_id": "A7",
+        "caption": f"Return-level plot for {label} ({unit}): GEV and GPD fits with 95% confidence bands (n={res['gev'].years:.0f} yr).",
+        "units": {label: unit, "T": "yr"},
+        "source_footer": "Source: swan-agent extreme value analysis",
+    })
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 P1 metocean figures: A1, A2, A3, A4, A5, E3
+# ---------------------------------------------------------------------------
+def _plot_rose(mag, direction, out, *, sectors: int = 16, bins, unit: str, var_name: str,
+               fig_id: str, title: str = "", theme=None):
+    from . import style
+    plt = style.use(theme)
+    m = np.asarray(mag, dtype=float)
+    d = np.asarray(direction, dtype=float) % 360.0
+    ok = np.isfinite(m) & np.isfinite(d) & (m >= 0)
+    m, d = m[ok], d[ok]
+    if m.size == 0:
+        raise ValueError(f"no finite samples for {var_name} rose")
+
+    edges = np.asarray(bins, dtype=float)
+    width_deg = 360.0 / sectors
+    sec_idx = np.floor(((d + 0.5 * width_deg) % 360.0) / width_deg).astype(int)
+    centres = np.deg2rad(np.arange(sectors) * width_deg)
+    bar_w = np.deg2rad(width_deg * 0.85)
+
+    fig = plt.figure(figsize=(5.6, 5.2))
+    ax = fig.add_subplot(projection="polar")
+    ax.set_theta_zero_location("N")
+    ax.set_theta_direction(-1)
+    bottom = np.zeros(sectors, dtype=float)
+    n_classes = len(edges) - 1
+    for i in range(n_classes):
+        lo, hi = edges[i], edges[i + 1]
+        in_bin = (m >= lo) & (m < hi if i < n_classes - 1 else m <= hi)
+        pct = np.array([100.0 * np.sum(in_bin & (sec_idx == s)) / m.size for s in range(sectors)])
+        lbl = f"{lo:g}–{hi:g} {unit}" if np.isfinite(hi) else f">= {lo:g} {unit}"
+        ax.bar(centres, pct, width=bar_w, bottom=bottom, color=style.series(i, theme),
+               edgecolor=style.color("background", theme), lw=0.4, label=lbl)
+        bottom += pct
+
+    ax.set_xticks(np.deg2rad([0, 45, 90, 135, 180, 225, 270, 315]))
+    ax.set_xticklabels(["N", "NE", "E", "SE", "S", "SW", "W", "NW"])
+    ax.set_ylabel("% occurrence", labelpad=24)
+    ax.legend(loc="center left", bbox_to_anchor=(1.12, 0.5), title=f"{var_name} ({unit})")
+    ax.set_title(title or f"{var_name} rose (coming from, n={m.size})", pad=22)
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": fig_id,
+        "caption": f"{var_name} directional rose ({sectors} sectors, nautical coming-from, n={m.size}).",
+        "units": {var_name: unit, "occurrence": "%"},
+        "direction_convention": "nautical coming-from (clockwise from N)",
+        "source_footer": "Source: swan-agent metocean climate",
+    })
+
+
+def plot_wave_rose(hs, direction, out, *, sectors: int = 16, bins=(0.0, 0.5, 1.0, 2.0, 3.0, 4.0, np.inf),
+                   title: str = "", theme=None):
+    """Wave rose (A1): polar stacked bars of Hs classes by nautical coming-from direction."""
+    return _plot_rose(hs, direction, out, sectors=sectors, bins=bins, unit="m", var_name="Hs",
+                      fig_id="A1", title=title, theme=theme)
+
+
+def plot_wind_rose(u10, v10, out, *, sectors: int = 16, bins=(0.0, 3.0, 6.0, 9.0, 12.0, 15.0, np.inf),
+                   title: str = "", theme=None):
+    """Wind rose (A2) from (u10, v10) components in m/s (converted to nautical coming-from)."""
+    u = np.asarray(u10, dtype=float)
+    v = np.asarray(v10, dtype=float)
+    speed = np.hypot(u, v)
+    dir_from = (180.0 + np.degrees(np.arctan2(u, v))) % 360.0
+    return _plot_rose(speed, dir_from, out, sectors=sectors, bins=bins, unit="m/s", var_name="U10",
+                      fig_id="A2", title=title, theme=theme)
+
+
+def plot_scatter_hs_tp(hs, tp, out, *, hs_step: float = 0.5, tp_step: float = 1.0,
+                       title: str = "", theme=None):
+    """Joint Hs-Tp occurrence scatter (A3) with log colour, steepness isolines, and marginals."""
+    from . import style
+    plt = style.use(theme)
+    h = np.asarray(hs, dtype=float)
+    t = np.asarray(tp, dtype=float)
+    ok = np.isfinite(h) & np.isfinite(t) & (h > 0) & (t > 0)
+    h, t = h[ok], t[ok]
+    if h.size < 10:
+        raise ValueError("plot_scatter_hs_tp requires at least 10 finite (Hs, Tp) pairs")
+
+    he = np.arange(0.0, float(np.ceil(h.max() / hs_step) + 1) * hs_step, hs_step)
+    te = np.arange(max(0.0, float(np.floor(t.min() / tp_step)) * tp_step),
+                   float(np.ceil(t.max() / tp_step) + 1) * tp_step, tp_step)
+    H2d, _, _ = np.histogram2d(h, t, bins=[he, te])
+    pct = 100.0 * H2d / h.size
+    vm = np.where(pct > 0, pct, np.nan)
+
+    fig = plt.figure(figsize=(7.0, 5.8))
+    gs = fig.add_gridspec(2, 2, width_ratios=[4.2, 1.0], height_ratios=[1.0, 4.2], hspace=0.06, wspace=0.06)
+    ax = fig.add_subplot(gs[1, 0])
+    ax_top = fig.add_subplot(gs[0, 0], sharex=ax)
+    ax_right = fig.add_subplot(gs[1, 1], sharey=ax)
+
+    pc = ax.pcolormesh(te, he, vm, cmap=style.cmap("occurrence", theme),
+                       norm=style.norm("occurrence", max(float(np.nanmin(vm)), 1e-3), float(np.nanmax(vm))))
+    # Wave steepness isolines s = Hs / (g * Tp^2 / (2*pi))
+    tp_line = np.linspace(max(te[0], 1.0), te[-1], 120)
+    l0 = 9.81 * tp_line ** 2 / (2.0 * np.pi)
+    for steep, lbl in ((1 / 10, "1:10"), (1 / 15, "1:15"), (1 / 20, "1:20"), (1 / 30, "1:30")):
+        hs_line = steep * l0
+        vis = hs_line <= he[-1]
+        if vis.sum() > 2:
+            ax.plot(tp_line[vis], hs_line[vis], color=style.color("reference", theme), ls="--", lw=0.7)
+            idx = int(np.where(vis)[0][-1])
+            ax.annotate(f"s={lbl}", (tp_line[idx], hs_line[idx]), fontsize=6.5,
+                        color=style.color("muted", theme), xytext=(-18, -4), textcoords="offset points")
+    ax.set_xlabel("Tp (s)")
+    ax.set_ylabel("Hs (m)")
+    ax.set_xlim(te[0], te[-1])
+    ax.set_ylim(he[0], he[-1])
+
+    ax_top.hist(t, bins=te, color=style.series(0, theme), alpha=0.75, edgecolor=style.color("background", theme), lw=0.4)
+    ax_top.tick_params(labelbottom=False)
+    ax_top.set_ylabel("count")
+    ax_top.set_title(title or f"Joint Hs–Tp occurrence (n={h.size})", loc="left")
+
+    ax_right.hist(h, bins=he, orientation="horizontal", color=style.series(0, theme), alpha=0.75,
+                  edgecolor=style.color("background", theme), lw=0.4)
+    ax_right.tick_params(labelleft=False)
+    ax_right.set_xlabel("count")
+
+    cax = fig.add_axes([0.93, 0.12, 0.022, 0.62])
+    fig.colorbar(pc, cax=cax, label="% occurrence")
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "A3",
+        "caption": f"Joint Hs–Tp occurrence scatter ({hs_step:g} m × {tp_step:g} s bins, steepness isolines, n={h.size}).",
+        "units": {"Hs": "m", "Tp": "s", "occurrence": "%"},
+        "source_footer": "Source: swan-agent metocean climate",
+    })
+
+
+def plot_env_contours(hs, tp, out, *, periods=(1, 10, 50, 100), dt_hours: float = 3.0,
+                      title: str = "", theme=None):
+    """IFORM environmental contours (A4) for Hs-Tp (Weibull Hs + conditional lognormal Tp)."""
+    from scipy import stats
+    from . import style
+    plt = style.use(theme)
+    h = np.asarray(hs, dtype=float)
+    t = np.asarray(tp, dtype=float)
+    ok = np.isfinite(h) & np.isfinite(t) & (h > 0) & (t > 0)
+    h, t = h[ok], t[ok]
+    if h.size < 50:
+        raise ValueError("plot_env_contours requires at least 50 finite (Hs, Tp) pairs")
+
+    # 1. Fit 2-parameter Weibull to Hs (loc=0)
+    shape_w, _, scale_w = stats.weibull_min.fit(h, floc=0.0)
+    # 2. Conditional lognormal Tp | Hs: mu(h) = a1 + a2 * h^a3 (linear in log(h+1)), sigma(h) = smooth
+    log_t = np.log(t)
+    # Bin Hs to fit smooth mean & std of ln(Tp)
+    q_edges = np.unique(np.percentile(h, np.linspace(0, 99, 14)))
+    hc, mu_b, sd_b = [], [], []
+    for lo, hi in zip(q_edges[:-1], q_edges[1:]):
+        sel = (h >= lo) & (h <= hi)
+        if sel.sum() >= 8:
+            hc.append(float(np.mean(h[sel])))
+            mu_b.append(float(np.mean(log_t[sel])))
+            sd_b.append(max(float(np.std(log_t[sel], ddof=1)), 0.04))
+    hc_arr = np.asarray(hc)
+    c_mu = np.polyfit(np.log1p(hc_arr), np.asarray(mu_b), 1)
+    c_sd = np.polyfit(hc_arr, np.asarray(sd_b), 1)
+
+    n_per_yr = 8766.0 / float(dt_hours)
+    theta = np.linspace(0, 2 * np.pi, 240)
+
+    fig, ax = plt.subplots(figsize=(7.2, 5.4))
+    ax.scatter(t, h, s=4, alpha=0.18, color=style.color("reference", theme), rasterized=True, label=f"Data (n={h.size})")
+    for idx, T_yr in enumerate(periods):
+        p_exc = 1.0 / (float(T_yr) * n_per_yr)
+        beta = float(stats.norm.isf(p_exc))
+        u1 = beta * np.cos(theta)
+        u2 = beta * np.sin(theta)
+        p1 = np.clip(stats.norm.cdf(u1), 1e-12, 1.0 - 1e-12)
+        hs_c = stats.weibull_min.ppf(p1, shape_w, loc=0.0, scale=scale_w)
+        mu_c = np.polyval(c_mu, np.log1p(hs_c))
+        sd_c = np.clip(np.polyval(c_sd, hs_c), 0.04, 0.35)
+        tp_c = np.exp(mu_c + sd_c * u2)
+        col = style.series(idx, theme)
+        ax.plot(tp_c, hs_c, color=col, lw=1.6, ls=style.line_style(idx, theme), label=f"{T_yr:g}-yr IFORM")
+        kmax = int(np.argmax(hs_c))
+        ax.scatter([tp_c[kmax]], [hs_c[kmax]], color=col, s=28, zorder=5)
+        ax.annotate(f"{hs_c[kmax]:.2f} m", (tp_c[kmax], hs_c[kmax]), xytext=(4, 2),
+                    textcoords="offset points", fontsize=7, color=col)
+
+    ax.set_xlabel("Tp (s)")
+    ax.set_ylabel("Hs (m)")
+    ax.set_xlim(left=max(0.0, float(np.percentile(t, 0.5)) - 1.0))
+    ax.set_ylim(bottom=0.0)
+    ax.grid(True)
+    ax.legend(loc="upper left")
+    ax.set_title(title or f"IFORM environmental contours (Weibull Hs + cond. lognormal Tp, n={h.size})")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "A4",
+        "caption": f"IFORM environmental contours ({', '.join(f'{p:g}' for p in periods)} yr) from Weibull Hs + conditional lognormal Tp (n={h.size}).",
+        "units": {"Hs": "m", "Tp": "s"},
+        "source_footer": "Source: swan-agent metocean extremes (IFORM)",
+    })
+
+
+def plot_monthly_box(times, values, out, *, ylabel: str = "Hs (m)", title: str = "", theme=None):
+    """Monthly climate box plots (A5): P25–P75 box, P5–P95 whiskers, median line."""
+    from . import style
+    plt = style.use(theme)
+    t = np.asarray(times, dtype="datetime64[M]")
+    v = np.asarray(values, dtype=float)
+    months = (t.astype("int64") % 12) + 1
+    labels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    groups = [v[(months == m) & np.isfinite(v)] for m in range(1, 13)]
+
+    fig, ax = plt.subplots(figsize=(8.0, 4.2))
+    bp = ax.boxplot(groups, positions=np.arange(1, 13), whis=(5, 95), showfliers=False, patch_artist=True,
+                    medianprops=dict(color=style.series(1, theme), lw=1.6),
+                    whiskerprops=dict(color=style.color("coast", theme), lw=0.9),
+                    capprops=dict(color=style.color("coast", theme), lw=0.9),
+                    boxprops=dict(facecolor=style.series(0, theme), alpha=0.35, edgecolor=style.series(0, theme), lw=1.1))
+    _ = bp
+    ax.set_xticks(np.arange(1, 13))
+    ax.set_xticklabels(labels)
+    ax.set_ylabel(ylabel)
+    ax.set_ylim(bottom=0)
+    ax.grid(True, axis="y")
+    ax.set_title(title or f"Monthly distribution (box: P25–P75, whiskers: P5–P95, n={int(np.isfinite(v).sum())})")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "A5",
+        "caption": f"Monthly box plots of {ylabel} (P25–P75 box, P5–P95 whiskers, median line).",
+        "units": {"value": ylabel},
+        "source_footer": "Source: swan-agent metocean climate",
+    })
+
+
+def plot_design_spectrum(hs: float, tp: float, out, *, gamma: float = 3.3, title: str = "", theme=None):
+    """Design JONSWAP 1D spectrum E(f) for a target (Hs, Tp, gamma) sea state (E3)."""
+    from . import style
+    plt = style.use(theme)
+    fp = 1.0 / float(tp)
+    f = np.linspace(max(0.02, 0.35 * fp), min(0.8, 4.5 * fp), 400)
+    sigma = np.where(f <= fp, 0.07, 0.09)
+    a_exp = np.exp(-0.5 * ((f - fp) / (sigma * fp)) ** 2)
+    s_raw = (f ** -5) * np.exp(-1.25 * (fp / f) ** 4) * (float(gamma) ** a_exp)
+    m0 = float(np.trapezoid(s_raw, f)) if hasattr(np, "trapezoid") else float(np.trapz(s_raw, f))
+    E = s_raw * ((float(hs) / 4.0) ** 2 / max(m0, 1e-12))
+
+    fig, ax = plt.subplots(figsize=(6.8, 4.2))
+    ax.fill_between(f, 0, E, color=style.series(0, theme), alpha=0.22)
+    ax.plot(f, E, color=style.series(0, theme), lw=1.8, label=f"JONSWAP (Hs={hs:.2f} m, Tp={tp:.1f} s, γ={gamma:g})")
+    ax.axvline(fp, color=style.series(1, theme), ls="--", lw=1.0, label=f"fp = {fp:.3f} Hz (Tp = {tp:.1f} s)")
+    ax.set_xlabel("Frequency f (Hz)")
+    ax.set_ylabel("Spectral density E(f) (m²/Hz)")
+    ax.set_xlim(f[0], f[-1])
+    ax.set_ylim(bottom=0)
+    ax.grid(True)
+    sec = ax.secondary_xaxis("top", functions=(lambda x: 1.0 / np.maximum(x, 1e-3), lambda p: 1.0 / np.maximum(p, 1e-3)))
+    sec.set_xticks([20, 14, 10, 8, 6, 4, 3])
+    sec.set_xlabel("Period T (s)")
+    ax.legend(loc="upper right")
+    ax.set_title(title or f"Design JONSWAP spectrum (Hs={hs:.2f} m, Tp={tp:.1f} s, γ={gamma:g})", loc="left")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "E3",
+        "caption": f"Design JONSWAP 1D wave spectrum (Hs={hs:.2f} m, Tp={tp:.1f} s, gamma={gamma:g}).",
+        "units": {"f": "Hz", "E": "m2/Hz", "Hs": "m", "Tp": "s"},
+        "source_footer": "Source: swan-agent design spectrum (JONSWAP)",
+    })
