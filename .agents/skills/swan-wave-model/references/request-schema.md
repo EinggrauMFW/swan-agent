@@ -23,6 +23,7 @@ physics: coastal                                      # coastal | ocean | swell 
 points: [{name: P1, x: 2000, y: 1000}]
 transects: [{name: T1, start: [0, 1000], end: [4000, 1000], n: 80}]
 map: true
+zones: [{name: basin, polygon: [[x, y], ...]}]   # optional: mean / p90 / max Hs inside each polygon (from the map)
 spectra: 2d                                           # 2d (default) or 1d
 energy: true                                          # optional: add TMM10 + TRANSP (wave power, swan-wave-energy)
 ```
@@ -163,6 +164,7 @@ nests:
     points: [...]
     transects: [...]
     map: true
+    zones: [{name: kolam1, polygon: [[lon, lat], ...]}]   # basin stats on this grid (switches map on)
     nests: [...]               # nests can be nested (bay -> harbour -> port)
 
 numerics:

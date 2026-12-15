@@ -6,7 +6,7 @@ modules: [src/swanagent/extremes.py, src/swanagent/transfer.py, src/swanagent/me
 scripts: [scripts/design_waves.py]
 tests: [tests/test_extremes.py, tests/test_metocean.py]
 related: [water-levels, swan-runs, forcing]
-verified: 2026-12-15 d8163a2
+verified: 2026-12-15 PR 79
 ---
 
 # Design waves (return periods)
@@ -132,6 +132,7 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 - **Unpaired water-level regression confounding:** Fitting `wl` directly in `fit_transfer` without `--msl-runs` can produce spurious water-level sensitivity (+9% per 0.5 m observed at Pelabuhan Ratu when paired runs showed $< 1.5\%$); always prefer `--msl-runs`.
 - **Stationarity and unimplemented features:** Assumes a stationary climate over the record (1979 onwards). Does not compute wave setup inside design storms, ambient currents, synthetic tropical cyclone tracks, or CMIP6 climate scenarios. Joint contours assume a unimodal sea-state population (bimodal swell/wind-sea climates should also be checked per sector or spectral partition).
 - **Design values inside harbours:** Transfer fits at entrance points should not be linearly scaled into sheltered basins because overtopping/transmission over breakwater crests grows faster than linearly with $H_s$; port-grid storm runs are needed for basin extremes.
+- **IFORM contours (`plot_env_contours`) use a 2-parameter Weibull for $H_s$** fitted to all sea states, with a lognormal $T_p | H_s$ whose mean is linear in $\ln(1+H_s)$ and spread linear in $H_s$ (clipped 0.04-0.35). DNV-RP-C205 sec. 3.6.3 uses a 3-parameter Weibull; the 50-100-year contour tail can differ from the GEV/GPD return levels, so check it against them. `dt_hours` must match the record's sea-state length.
 
 ## Lessons from sites
 
@@ -143,10 +144,12 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 
 ## Decisions
 
+- **2026-12-15 (Claude, review of PR 79):** DNV-RP-C205 Sec. 2 (wind) and 3.6 checked against the full text; ISO 19901-1 Cl. 7 dropped (paywalled, unchecked). Contours disclose that the conditional Tp moments use our fitted forms, not DNV's; wind discloses that ERA5 hourly instantaneous winds are taken as 1-h means.
 - **2026-12-11 (Claude):** Replaced hard-coded Pelabuhan Ratu direction bins `(150, 195, 215, 235, 255, 300)°` in `transfer.select_storms` with site-adaptive equal-count `direction_bins` (unwrapped at the largest empty arc); `--dir-bins` retains manual override.
 - **2026-12-09 (Claude):** Added paired-run water-level response (`transfer.level_response`, `--msl-runs`) after unpaired regression produced a spurious +9% per 0.5 m water-level term at Pelabuhan Ratu.
 - **2026-12 (Project):** Unified GEV and POT/GPD on the mean-time-between-exceedances return-period convention ($F = e^{-1/T}$ for GEV) so 1-year levels are defined and both methods are directly comparable.
 - 2026-12-12 (Claude): offshore, nearshore and water-level `standards_meta` blocks list `extrapolated` items from the extreme-value notes (`swanagent.standards.ev_flags`: return levels beyond 3x the record, GEV on fewer than 20 maxima, return periods below the threshold rate), so reports must say when a level is extrapolated.
+- `2026-12-15 (Antigravity, PR 77)`: figure functions in `swanagent.extremes`: `plot_wave_rose`, `plot_wind_rose` (16/36 sectors, nautical coming-from), `plot_scatter_hs_tp` (0.5 m x 1 s bins, steepness isolines), `plot_env_contours` (IFORM, 3-hour sea states by default), `plot_monthly_box` and `plot_design_spectrum` (JONSWAP). Gallery in `docs/kb/figures.md`.
 
 ## References
 

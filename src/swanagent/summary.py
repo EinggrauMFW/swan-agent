@@ -4,13 +4,16 @@ Reads the .swn to learn which tables exist and what location set each one uses,
 then reports:
   - point sets (POINTS): one row per point, with the point's coordinates;
   - curves, frames and the computational grid: min / mean / max of Hs and where
-    the maximum is.
+    the maximum is;
+  - named zones (``zones:`` in the request, saved as zones.json): mean, max and 90th
+    percentile Hs over the wet map cells inside each polygon.
 Time-varying (non-stationary) tables with a TIME column: the rows show the last time
 level, and each point (or the whole curve/frame) also gets the highest Hs of the run and
 when it happened.
 """
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -48,6 +51,7 @@ class TableSummary:
     stats: dict = field(default_factory=dict)              # curve/frame/grid
     note: str = ""
     times: list[str] = field(default_factory=list)         # time-varying runs: output times
+    zones: list[dict] = field(default_factory=list)        # map tables: Hs statistics per named zone
 
 
 def _f(v) -> float | None:
@@ -162,6 +166,11 @@ def summarize(run_dir: str | Path, swn_name: str) -> list[TableSummary]:
                                             "direction": _f(seg[k, cols[dr]]) if dr else None}
         else:
             allhs = tab["HS"]
+            zones = _load_zones(run_dir) if kind in ("frame", "grid") and tab.has("XP") and tab.has("YP") else []
+            if zones:
+                ts.zones = zone_stats(zones, tab["XP"], tab["YP"], allhs,
+                                      level if ts.times else None, times if ts.times else None,
+                                      tab[per] if per else None)
             if ts.times:
                 last = level == len(times) - 1
                 data = data[last]
@@ -190,6 +199,64 @@ def summarize(run_dir: str | Path, swn_name: str) -> list[TableSummary]:
                             s[f"run_max_{c.lower()}"] = _f(tab[c][k])
                 ts.stats = s
         out.append(ts)
+    return out
+
+
+def _load_zones(run_dir: Path) -> list[dict]:
+    p = run_dir / "zones.json"
+    if not p.exists():
+        return []
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def zone_stats(zones: list[dict], x: np.ndarray, y: np.ndarray, hs: np.ndarray,
+               level: np.ndarray | None = None, times: list | None = None,
+               period: np.ndarray | None = None) -> list[dict]:
+    """Hs statistics over the wet cells (Hs not NaN) inside each zone. Cells are equally
+    weighted (regular and curvilinear map frames have near-equal cells; on an unstructured
+    mesh this is a node average). With time levels: stats at the last level, plus the run's
+    highest zone-mean and zone-max Hs and when they happened."""
+    from .bathyedit import inside
+    out = []
+    for z in zones:
+        polys = [np.asarray(p, float) for p in z.get("polygons", [])]
+        m_all = inside(x, y, polys) if polys else np.zeros(x.shape, bool)
+        res = {"name": z.get("name")}
+        last = m_all if level is None else (m_all & (level == level.max()))
+        h = hs[last]
+        ok = np.isfinite(h)
+        res["n_cells"] = int(last.sum())
+        res["n_wet"] = int(ok.sum())
+        if ok.any():
+            hw = h[ok]
+            i = int(np.argmax(hw))
+            res |= {"hs_mean": float(hw.mean()), "hs_max": float(hw[i]), "hs_p90": float(np.percentile(hw, 90)),
+                    "hs_min": float(hw.min()), "at_max_xp": float(x[last][ok][i]), "at_max_yp": float(y[last][ok][i])}
+            if period is not None:
+                pw = period[last][ok]
+                if np.isfinite(pw).any():
+                    res["period_mean"] = float(np.nanmean(pw))
+        else:
+            res["note"] = ("no map cell inside the polygon: smaller than a cell or outside the map"
+                           if not res["n_cells"] else "all cells inside are dry")
+        if level is not None and times and len(times) > 1:
+            best_mean, best_max = None, None
+            for k in range(int(level.max()) + 1):
+                hk = hs[m_all & (level == k)]
+                hk = hk[np.isfinite(hk)]
+                if not hk.size:
+                    continue
+                if best_mean is None or hk.mean() > best_mean[0]:
+                    best_mean = (float(hk.mean()), k)
+                if best_max is None or hk.max() > best_max[0]:
+                    best_max = (float(hk.max()), k)
+            if best_mean:
+                res["run_hs_mean_max"], res["run_hs_mean_max_time"] = best_mean[0], swan_time_text(times[best_mean[1]])
+                res["run_hs_max"], res["run_hs_max_time"] = best_max[0], swan_time_text(times[best_max[1]])
+        out.append(res)
     return out
 
 
@@ -240,6 +307,17 @@ def to_text(summaries: list[TableSummary], convention: str | None = None,
                 lines.append(f"  highest Hs of the run {st['run_hs_max']:.2f} m at {st['run_hs_max_time']} UTC ({rw})")
         else:
             lines.append(f"  {s.note}")
+        for z in s.zones:
+            if "hs_mean" in z:
+                lines.append(f"  zone {z['name']}: Hs mean/p90/max {z['hs_mean']:.2f}/{z['hs_p90']:.2f}/"
+                             f"{z['hs_max']:.2f} m over {z['n_wet']} wet cells"
+                             + (f" ({z['n_cells'] - z['n_wet']} dry)" if z['n_cells'] > z['n_wet'] else "")
+                             + f"; max at {_fmt(z['at_max_xp'], nd_xy)}, {_fmt(z['at_max_yp'], nd_xy)}")
+            else:
+                lines.append(f"  zone {z['name']}: {z.get('note', 'no data')}")
+            if "run_hs_mean_max" in z:
+                lines.append(f"    highest zone-mean Hs {z['run_hs_mean_max']:.2f} m at {z['run_hs_mean_max_time']} UTC, "
+                             f"highest Hs {z['run_hs_max']:.2f} m at {z['run_hs_max_time']} UTC")
     if summaries:
         lines.append(f"Directions in {dnote}.")
     return "\n".join(lines)
