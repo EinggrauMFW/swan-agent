@@ -13,6 +13,7 @@ Every stage writes into the run folder:
 from __future__ import annotations
 
 import json
+import sys
 import re
 import shutil
 from dataclasses import dataclass, field
@@ -459,4 +460,18 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
             done[p.name] = n
     (workdir / "request.yaml").write_text(yaml.safe_dump(req, sort_keys=False, default_flow_style=None))
     _finish(out)
+    write_results(out)
     return out
+
+
+def write_results(out: RunOutcome) -> Path | None:
+    """Tidy results file (results.parquet or results.csv + results_meta.json) for a finished
+    run; a failure here never fails the run."""
+    if out.stage == "request" or not (out.workdir / "outcome.json").exists():
+        return None
+    try:
+        from .results import write
+        return write(out.workdir)
+    except Exception as e:  # noqa: BLE001
+        print(f"results file not written: {type(e).__name__}: {e}", file=sys.stderr)
+        return None

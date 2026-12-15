@@ -228,6 +228,10 @@ Inspect every image you plan to reference before replying:
 - Breakwaters: `obstacles_zoom.png`, `obstacles_transmission.png` (for `TRANS1D/2D`),
   and `obstacle:<name>` lines in `report.txt`.
 
+For your own analysis or a notebook, load all points, transects and maps of every grid
+with `from swanagent.results import load; df = load(RUNDIR)` (columns `grid`, `kind`,
+`name`, `time`, `hs`, `tps`, `dir` ...) instead of parsing SWAN tables.
+
 Redraw figures anytime with `python -m swanagent plot RUNDIR` (or re-print a
 report with `python -m swanagent summary RUNDIR`). For accuracy scoring against
 satellite altimetry or A/B comparisons (`compare_tide.py`,

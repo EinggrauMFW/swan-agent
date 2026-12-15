@@ -151,12 +151,18 @@ swanagent batch runs/requests.txt -o runs/out                  # many requests; 
 swanagent setup [--yes] [--check]                              # first-time setup (SWAN, benchmark, CDS key)
 swanagent doctor [--fix-dlls]                                  # check the SWAN install
 swanagent summary runs/beach                                   # re-print a report
+swanagent results runs/beach                                   # (re)build results.csv/.parquet
 swanagent plot runs/beach                                      # (re)draw the figures of a run
 swangen spec.yaml -o out.swn                                   # just write the .swn
 swancheck check RUN_DIR --case refrac --ref REF_DIR            # just check a run
 ```
 
-Every run folder ends with `outcome.json` (all stages, machine readable) and `report.txt`.
+Every run folder ends with `outcome.json` (all stages, machine readable) and `report.txt`,
+and `results.parquet` (with pyarrow) or `results.csv` plus `results_meta.json`: every point,
+transect and map value of every grid, one row per location and time (columns `grid`, `kind`,
+`location`, `name`, `time`, then `xp`, `yp`, `dep`, `hs`, `tps`, `tm01`, `dir` ...). Load it
+with `swanagent.results.load(RUNDIR)` (pandas); `swanagent results RUNDIR` rebuilds it for
+older runs.
 Exit code 1 when anything failed; `--json` prints the outcome instead of the text.
 From Python: `from swanagent.pipeline import run_request, run_spec`.
 
