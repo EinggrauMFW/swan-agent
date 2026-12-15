@@ -25,6 +25,7 @@ tests:
   - tests/test_swn_inputs_folder.py
   - tests/test_request_currents.py
   - tests/test_sweep.py
+  - tests/test_zones.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
 verified: 2026-12-15 PR 77
 ---
@@ -62,6 +63,7 @@ Per-run outputs in `<workdir>` (and `<workdir>/<nest>/` for each nest):
 - `<name>.swn`, `spec.yaml`, `request.yaml` (top-level), `<name>.prt`, `norm_end`, `<name>_pts.tab`, `<name>_pts.spc`, `<name>_<transect>.tab`, `<name>_map.tab`.
 - `outcome.json`: machine-readable `RunOutcome` (`status` in `PASS|WARN|FAIL`, `stage`, `run`, `checks`, `summary`, `notes`, `nests`, `figures`).
 - `report.txt`: human summary with `assumption:` lines, check results, and point/map wave tables.
+- `zones.json` (grids with `zones:`): `summary.zone_stats` adds per-zone `n_cells`, `n_wet`, `hs_mean`, `hs_p90`, `hs_min`, `hs_max` and its position (time-varying: `run_hs_mean_max`, `run_hs_max` and times) to the map summary (`outcome.json` `summary[].zones`, `report.txt`). Equal cell weights; a zone with no cell inside says so.
 - `figures/`: `hs_map_peak.png`, `hs_map_max.png`, `hs_map_nested.png`, `hs_animation.gif`, `hs_3d.png`, `timeseries.png`, `spectra_polar.png`, `spectra_1d.png`, `spectrogram.png`, `transect_<n>.png`, `setup_map.png`, `obstacles_zoom.png`.
 
 ## Method
@@ -164,7 +166,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Lessons from sites
 
-- PPN port grid (6.6 m cells, wind 13 m/s): at `fhigh` 1 Hz, 70% of KOLAM1's energy was in the tail; at 2 Hz 12%, Hs 0.092 -> 0.104 m, other points under 1% change. Set the fine-grid default ([`sites/pelabuhanratu.md`](sites/pelabuhanratu.md)).
+- PPN port grid (6.6 m cells, wind 13 m/s): at `fhigh` 1 Hz, 70% of KOLAM1's energy was in the tail; at 2 Hz 12%, Hs 0.092 -> 0.104 m, other points under 1% change. Set the fine-grid default ([`sites/pelabuhanratu.md`](sites/pelabuhanratu.md)). A basin point can mislead: KOLAM2 fell 0.34 -> 0.10 m from crest 2 to 4 m, the west-basin zone mean 0.59 -> 0.51 m.
 - Multi-level nesting achieves < 0.1% median boundary $H_s$ mismatch when parent and child grids share forcing and the child edge lies in wet, well-resolved parent cells ([`sites/pelabuhanratu.md`](sites/pelabuhanratu.md), [`sites/demak.md`](sites/demak.md)).
 - A stationary spin-up that stalls below 99.5% convergence aborts child nests; always inspect `accuracy` before running large batches ([`sites/pelabuhanratu.md`](sites/pelabuhanratu.md)).
 - Silent `Hs = 0` runs with `norm_end` can occur from a single `nan` in forcing or a mid-run instability; `nan_output`, `no_waves`, and the 90% `nest_boundary` FAIL threshold were added after observing this in production ([`sites/demak.md`](sites/demak.md)).
@@ -172,7 +174,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Decisions
 
-- **2026-12-15 (Claude):** From a Claude Science session on the PPN port runs: spectra-vs-table check adds SWAN's tail plus a `resolution:` WARN; `fhigh` 2 Hz on cells <= 20 m and `msc` recomputed on overrides; `swanagent sweep` (item names in paths, as indices shift).
+- **2026-12-15 (Claude):** From a Claude Science session on the PPN port runs: spectra-vs-table check adds SWAN's tail plus a `resolution:` WARN; `fhigh` 2 Hz on cells <= 20 m and `msc` recomputed on overrides; `swanagent sweep` (item names in paths, as indices shift); `zones:` with mean/p90/max Hs per polygon.
 - **2026-12-12 (Claude):** Checked this page against the SWAN 41.51 user and technical manuals (the same 41.51 text as the official online docs linked from https://delftwaves.github.io/swan-docs/), the 41.51 source (`swanmain.ftn` initial values, `swanpre1.ftn` command parsing) and live SWAN 41.51AB runs. Confirmed: `GEN3` default `WESTH` with $C_{ds} = 5.0 \times 10^{-5}$, $B_r = 1.75 \times 10^{-3}$; `DRAG WU` default; DIA `iquad 2`, $\lambda = 0.25$, $C_{nl4} = 3 \times 10^7$; `BREAKING CONSTANT` $\alpha = 1.0$, $\gamma = 0.73$ (on by default); `FRICTION JONSWAP CONSTANT` 0.038; `TRIAD` default DCTA, `trfac` 4.4 ($p = 4/3$); `STOPC` $npnts = 99.5\%$; string limits. These defaults date from 41.45 (SWAN change log: Westhuysen, Wu drag and DCTA became default then); 41.01 to 41.41 used Komen, the Zijlema (2012) drag fit and LTA. Note the 41.51 technical manual still says the Zijlema fit is used "since version 41.01"; the user manual and the code say `WU`. Corrected the Courant and `NUM STAT` quirks.
 - **2026-12-11 (Claude):** Corrected earlier project overview statements: SWAN 41.51's default `GEN3` is `WESTH` (Van der Westhuysen et al. whitecapping + Yan wind input), not Komen [@komen1984existence]; default triads are `DCTA` [@booij2009distributed], not LTA [@eldeberky1996nonlinear]. `GEN3 KOMEN` and `TRIAD LTA` are only used when written explicitly.
 - **2026-12-10 (Claude):** Added `_inputs_inside()` guard in `pipeline.run_spec()` so `-o DIR --inputs DIR` fails safely instead of deleting inputs.

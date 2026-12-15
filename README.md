@@ -174,6 +174,7 @@ physics: coastal                   # coastal | ocean | swell | propagation | a s
 points: [{name: P1, x: 2000, y: 1000}]
 transects: [{name: T1, start: [0, 1000], end: [4000, 1000], n: 80}]
 map: true                          # whole-grid table, for the maps
+zones: [{name: basin, polygon: [[100, 100], [900, 100], [900, 600]]}]   # optional: Hs mean/p90/max per polygon
 spectra: 2d                        # point spectra: 2d (default, for polar plots) or 1d
 energy: true                       # optional: add Te (TMM10) and TRANSP for wave power
 ```
@@ -182,6 +183,12 @@ Directions are nautical, *coming from*, clockwise from north. Depth is positive 
 datum, negative on land. Every choice the builder makes (grid, spectral grid, boundary
 sides, physics, time step, scheme) is listed as an `assumption:` line in the report.
 Relative file paths are read from the request file's folder.
+
+`zones` (top level or in a nest) are named polygons in the grid's coordinates (a corner list,
+several, or a GeoJSON file): the report gives each one's mean, 90th percentile and maximum
+Hs over the wet map cells inside it, and where the maximum is (time-varying runs also the
+highest zone mean and when). One output point can mislead in a basin; a zone mean does not.
+Zones switch the map output on for their grid.
 
 #### Lon/lat (spherical) grids
 
