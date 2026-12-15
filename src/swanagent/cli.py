@@ -5,11 +5,13 @@
   swanagent swn FILE.swn -o RUNDIR [--inputs DIR]    existing command file -> SWAN -> check -> summary
   swanagent bench [-o ROOT] [--case refrac ...]      all benchmark runs, pass/fail table
   swanagent summary RUNDIR                           re-print the report of a finished run
+  swanagent results RUNDIR [--format csv|parquet]    (re)build the run's tidy results file
   swanagent spec REQUEST.yaml [-o DIR]               only build the spec + inputs (no run)
   swanagent plot RUNDIR [-o FIGDIR]                  (re)draw the figures of a finished run
   swanagent validate RUNDIR [RUNDIR ...] [--era5 FILE|auto]   score Hs against satellite altimetry
   swanagent doctor [--fix-dlls]                      check that SWAN runs here (Windows: add its DLLs)
   swanagent batch runs/requests.txt [-o runs/out]    many requests locally; rerun to resume
+  swanagent sweep BASE.yaml --set PATH=V1,V2 -o OUT  sensitivity sweep: variants + comparison table
   swanagent setup [--yes] [--check]                  first-time setup: install SWAN (+ Windows DLLs),
                                                      run a benchmark, check the CDS key
   swanagent setup --cds-key                          type your CDS token (hidden), saved to ~/.cdsapirc
@@ -120,6 +122,22 @@ def main(argv=None) -> int:
     p.add_argument("--redo", action="store_true", help="rerun finished requests too")
     p.add_argument("--no-plot", action="store_true")
     styleopts(p)
+    p = sub.add_parser("sweep", help="sensitivity sweep: run variants of one request, compare Hs")
+    p.add_argument("request", help="base request YAML")
+    p.add_argument("--set", dest="sets", action="append", required=True, metavar="PATH=V1,V2,...",
+                   help="dotted path and values, e.g. obstacles.west_breakwater.crest=2,3,4 (repeat for more)")
+    p.add_argument("--zip", action="store_true", help="pair the --set lists instead of all combinations")
+    p.add_argument("-o", "--out", required=True, help="sweep folder (variants/, one run folder per variant)")
+    p.add_argument("--jobs", type=int, default=1, help="variants run at the same time")
+    p.add_argument("--threads", type=int, help="OMP threads per run")
+    p.add_argument("--timeout", type=float, default=21600, help="seconds per run (default 6 h)")
+    p.add_argument("--redo", action="store_true", help="rerun variants that already finished")
+    p.add_argument("--dry-run", action="store_true", help="only write the variant requests")
+    p.add_argument("--no-plot", action="store_true")
+    p = sub.add_parser("results", help="(re)build the tidy results file of a finished run")
+    p.add_argument("rundir")
+    p.add_argument("--format", choices=["auto", "csv", "parquet"], default="auto",
+                   help="auto: parquet when pyarrow is installed, else csv")
     p = sub.add_parser("summary"); p.add_argument("rundir"); p.add_argument("-v", "--verbose", action="store_true")
     p = sub.add_parser("spec"); p.add_argument("request"); p.add_argument("-o", "--out", default=".")
     p = sub.add_parser("mesh", help="unstructured meshes: build from a request, check, plot")
@@ -265,6 +283,20 @@ def main(argv=None) -> int:
         st = run_batch(a.requests, a.out, jobs=a.jobs, threads=a.threads, timeout=a.timeout,
                        redo=a.redo, plot=not a.no_plot, theme=a.style)
         return 1 if any(s.startswith("FAIL") for s in st.values()) else 0
+    if a.cmd == "sweep":
+        from .sweep import SweepError, run_sweep
+        try:
+            res = run_sweep(a.request, a.sets, a.out, zip_=a.zip, jobs=a.jobs, threads=a.threads,
+                            timeout=a.timeout, redo=a.redo, plot=not a.no_plot, dry_run=a.dry_run)
+        except SweepError as e:
+            print(f"sweep error: {e}", file=sys.stderr)
+            return 1
+        if a.dry_run:
+            for v in res["variants"]:
+                print(v["file"])
+            return 0
+        print((Path(a.out) / "sweep.md").read_text())
+        return 1 if any((v["status"] or "FAIL") == "FAIL" for v in res["variants"]) else 0
     if a.cmd == "bench":
         from .bench import run_benchmarks
         rows = run_benchmarks(a.out, a.case, omp_threads=a.threads,
@@ -287,6 +319,16 @@ def main(argv=None) -> int:
         out = Path(a.out) if a.out else Path(a.rundirs[0]) / "validation"
         print((out / "altimetry.md").read_text())
         return 0 if res["swan"].get("n") else 1
+    if a.cmd == "results":
+        from .results import write
+        try:
+            path = write(a.rundir, a.format)
+        except (FileNotFoundError, ImportError, ValueError) as e:
+            print(f"results: {e}", file=sys.stderr)
+            return 1
+        meta = json.loads((Path(a.rundir) / "results_meta.json").read_text())
+        print(f"wrote {path} ({meta['rows']} rows, {len(meta['grids'])} grid(s)) and results_meta.json")
+        return 0
     if a.cmd == "summary":
         d = json.loads((Path(a.rundir) / "outcome.json").read_text())
         print((Path(a.rundir) / "report.txt").read_text() if not a.verbose else json.dumps(d, indent=1))
@@ -327,6 +369,7 @@ def main(argv=None) -> int:
         src = dict(spec=a.file) if a.cmd == "run" else dict(swn=a.file)
         out = PL.run_spec(workdir=a.out, input_dir=a.inputs, case=a.case, ref_dir=a.ref,
                           data_dirs=data_dirs, **src, **kw)
+        PL.write_results(out)
     if not a.no_plot:
         PL.make_figures(out, animate=not a.no_animation, three_d=not a.no_3d, theme=a.style)
     print(json.dumps(out.to_dict(), indent=1, default=PL._json_default) if a.json else out.report_text(a.verbose))

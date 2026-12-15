@@ -38,6 +38,12 @@ DEFAULT_PERIODS = (1, 10, 50, 100)
 
 # --------------------------------------------------------------------------- 1. Design conditions at structure toe
 
+def _goda_toe_cap(hs: float, tp: float, h_toe: float, slope: float) -> float:
+    """Goda (2000) surf-zone limited Hs at the toe, with ``hs`` taken as given at the toe depth."""
+    hm0, _, _ = OT.goda_hm0_toe(hs, tp, h_toe, h_toe, slope)
+    return float(min(hm0, hs))
+
+
 def toe_design_table(
     design: dict | str | Path,
     water_levels: dict | str | Path | None = None,
@@ -135,6 +141,9 @@ def toe_design_table(
     elif tp_by_period is None:
         defaulted.append(f"tp={default_tp:.2f}s (median storm peak)")
     defaulted.append(f"tm10=tp/{OT.TP_OVER_TM10}")
+    slope_toe = OT.DEFAULT_FORESHORE_SLOPE if foreshore_slope is None else float(foreshore_slope)
+    if foreshore_slope is None and toe_depth is not None:
+        defaulted.append(f"foreshore_slope={OT.DEFAULT_FORESHORE_SLOPE:g} (code default)")
 
     rows = []
     for T in periods:
@@ -168,7 +177,7 @@ def toe_design_table(
         depth_limited = False
         if h_toe is not None and h_toe > 0:
             # EurOtop / Goda depth-limited check at toe
-            hm0_cap = OT.toe_wave_height(hm0, tp_val, h_toe, foreshore_slope or 0.02) if hasattr(OT, "toe_wave_height") else min(hm0, 0.55 * h_toe)
+            hm0_cap = _goda_toe_cap(hm0, tp_val, h_toe, slope_toe)
             if hm0_cap < hm0 - 1e-4:
                 depth_limited = True
                 hm0_toe = float(hm0_cap)
@@ -258,7 +267,7 @@ def joint_hs_swl(
     swl,
     *,
     periods=DEFAULT_PERIODS,
-    dt_hours: float = 3.0,
+    dt_hours: float | None = None,
     n_pairs: int = 7,
     tail_q: float = 0.90,
     datum: str = "MSL",
@@ -274,6 +283,15 @@ def joint_hs_swl(
 
     h = np.asarray(hs, dtype=float)
     w = np.asarray(swl, dtype=float)
+    dt_given = dt_hours is not None
+    if not dt_given:
+        # sea-state step from the time stamps (an hourly record has 8766 states a year, not 2922)
+        t_all = np.asarray(time, dtype="datetime64[s]")
+        steps = np.diff(t_all).astype(float) / 3600.0
+        steps = steps[steps > 0]
+        if steps.size == 0:
+            raise ValueError("joint_hs_swl needs increasing time stamps or an explicit dt_hours")
+        dt_hours = float(np.median(steps))
     ok = np.isfinite(h) & np.isfinite(w) & (h > 0)
     h, w = h[ok], w[ok]
     if h.size < 100:
@@ -354,7 +372,7 @@ def joint_hs_swl(
             workflow="joint_hs_swl",
             standards=["BS 6349-1-1:2013 Cl. 10", "DNVGL-RP-C205 (2017) Sec. 3.6 & 4.2"],
             datum=datum,
-            defaulted_inputs=[f"dt_hours={dt_hours:g}", f"tail_q={tail_q:g}", "copula=gaussian"],
+            defaulted_inputs=([f"dt_hours={dt_hours:g}"] if dt_given else []) + [f"tail_q={tail_q:g}", "copula=gaussian"],
             caveats=[
                 "Gaussian copula has zero asymptotic upper-tail dependence; if severe storms drive "
                 "both surge and wave extremes together, check empirical upper-tail concordance."
@@ -540,7 +558,7 @@ def slr_scenarios(
         hs_eff = hs_scaled
         depth_limited = False
         if h_toe is not None and h_toe > 0:
-            cap = OT.toe_wave_height(hs_scaled, float(baseline_tp), h_toe, foreshore_slope) if hasattr(OT, "toe_wave_height") else min(hs_scaled, 0.55 * h_toe)
+            cap = _goda_toe_cap(hs_scaled, float(baseline_tp), h_toe, foreshore_slope)
             if cap < hs_scaled - 1e-4:
                 hs_eff = float(cap)
                 depth_limited = True

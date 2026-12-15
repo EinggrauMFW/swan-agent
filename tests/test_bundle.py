@@ -157,3 +157,18 @@ def test_verify_missing_bundle(tmp_path: Path):
     ver = BN.verify_bundle(tmp_path / "does_not_exist")
     assert not ver["ok"]
     assert ver["errors"]
+
+
+def test_bundle_skips_credentials_and_hides_home(tmp_path):
+    from pathlib import Path
+    from swanagent import bundle as BN
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "request.yaml").write_text("name: x\n", encoding="utf-8")
+    (run / ".cdsapirc").write_text("key: secret\n", encoding="utf-8")
+    res = BN.export_bundle([run], tmp_path / "out")
+    files = [e["bundle_path"] or "" for e in res["manifest"]["files"]]
+    assert not any(f.endswith(".cdsapirc") for f in files)
+    assert BN._home_relative(str(Path.home() / "a" / "b")).startswith("~")
+    meta = res["manifest"]["standards_meta"]
+    assert all(k in meta for k in ("guessed_inputs", "defaulted_inputs", "extrapolated"))
