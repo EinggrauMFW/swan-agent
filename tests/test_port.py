@@ -1,0 +1,104 @@
+"""Unit tests for port & harbour engineering workflows (src/swanagent/port.py & scripts/port_design.py)."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from swanagent import port as PT
+
+
+def test_agitation_study_and_berth_exceedance():
+    cases = [
+        {"name": "S_10s", "dir": 180.0, "tp": 10.0, "hs_off": 2.0, "points": {"BERTH_A": 0.40, "BERTH_B": 0.70}},
+        {"name": "SW_12s", "dir": 225.0, "tp": 12.0, "hs_off": 2.0, "points": {"BERTH_A": 0.30, "BERTH_B": 0.50}},
+        {"name": "SE_8s", "dir": 135.0, "tp": 8.0, "hs_off": 2.0, "points": {"BERTH_A": 0.60, "BERTH_B": 0.90}},
+    ]
+    rng = np.random.default_rng(1)
+    n = 1000
+    rec = {
+        "hs": rng.weibull(1.8, size=n) * 1.8 + 0.3,
+        "tp": rng.uniform(7.0, 14.0, size=n),
+        "dir": rng.uniform(130.0, 230.0, size=n),
+    }
+    berths = {
+        "BERTH_A": {"hs_max": 0.5, "source": "BS 6349-1-1 Annex E general cargo"},
+        "BERTH_B": {"hs_max": 0.5, "source": "BS 6349-1-1 Annex E general cargo"},
+    }
+    res = PT.agitation_study(cases, berths=berths, offshore_record=rec)
+    assert res["summary"]["BERTH_A"]["kd_max"] == 0.3
+    assert res["summary"]["BERTH_B"]["kd_max"] == 0.45
+    # BERTH_B is more exposed -> strictly higher exceedance % than BERTH_A
+    assert res["exceedance"]["BERTH_B"]["exceedance_pct"] > res["exceedance"]["BERTH_A"]["exceedance_pct"]
+
+
+def test_armour_design_hudson_vdm_vangent_and_toe():
+    res = PT.armour_design(
+        hm0=3.0, tm10=10.5, slope=0.5, h_toe=6.5, toe_ht=4.5,
+        permeability=0.4, damage_s=2.0, n_waves=3000,
+    )
+    # All three formulas should give physically plausible multi-tonne rock armour (~2 to 10 t for Hs=3 m)
+    for key in ("hudson", "van_der_meer", "van_gent"):
+        assert 1.0 < res[key]["m50_tonnes"] < 15.0
+        assert 0.5 < res[key]["dn50_m"] < 2.0
+    assert res["layer_geometry"]["thickness_m"] > 1.5
+    assert res["toe"] is not None
+    assert 0.05 < res["toe"]["m50_tonnes"] < res["van_der_meer"]["m50_tonnes"]
+
+
+def test_crest_design_matrix_monotone():
+    res = PT.crest_design_matrix(
+        return_periods=[1, 10, 50, 100],
+        hm0_by_T=[1.5, 2.2, 2.8, 3.2],
+        tm10_by_T=[8.0, 10.0, 11.0, 12.0],
+        swl_by_T=[0.8, 1.0, 1.1, 1.15],
+        q_limits=(0.1, 1.0, 5.0),
+        existing_crest=4.0,
+    )
+    c1 = res["req_crest_by_q"]["1 l/s/m"]
+    c01 = res["req_crest_by_q"]["0.1 l/s/m"]
+    # Stricter q limit requires higher crest; longer return period requires higher crest
+    assert c1[0] < c1[1] < c1[2] < c1[3]
+    assert all(a > b for a, b in zip(c01, c1))
+
+
+def test_berth_downtime_by_berth():
+    t = np.datetime64("2020-01-01T00", "h") + np.arange(8760, dtype="int64") * np.timedelta64(1, "h")
+    rng = np.random.default_rng(5)
+    hs_inner = rng.weibull(1.5, size=t.size) * 0.35
+    hs_outer = rng.weibull(1.5, size=t.size) * 0.70
+    res = PT.berth_downtime(
+        {"INNER": {"time": t, "hs": hs_inner}, "OUTER": {"time": t, "hs": hs_outer}},
+        {
+            "INNER": {"hs_max": 0.5, "source": "PIANC / BS 6349"},
+            "OUTER": {"hs_max": 0.5, "source": "PIANC / BS 6349"},
+        },
+    )
+    assert res["berths"]["INNER"]["workable_pct"] > res["berths"]["OUTER"]["workable_pct"]
+    assert len(res["monthly_operability"]["INNER"]) == 12
+
+
+def test_port_design_cli(tmp_path: Path):
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    sys.path.insert(0, str(scripts_dir))
+    import port_design as PD
+
+    rc1 = PD.main(["armour", "--hm0", "3.0", "--tm10", "11.0", "--h-toe", "6.0", "--toe-ht", "4.2", "-o", str(tmp_path / "arm")])
+    assert rc1 == 0 and (tmp_path / "arm" / "armour_design.json").exists()
+
+    rc2 = PD.main([
+        "crest", "--periods", "1,10,50,100", "--hm0", "1.5,2.2,2.8,3.2",
+        "--tm10", "8,10,11,12", "--swl", "0.8,1.0,1.1,1.15", "--no-plot", "-o", str(tmp_path / "cr"),
+    ])
+    assert rc2 == 0 and (tmp_path / "cr" / "crest_design.json").exists()
+
+    cfg = tmp_path / "ag.yaml"
+    cfg.write_text(yaml.safe_dump({
+        "cases": [{"name": "S1", "dir": 180, "tp": 10, "hs_off": 2.0, "points": {"B1": 0.4}}]
+    }), encoding="utf-8")
+    rc3 = PD.main(["agitation", str(cfg), "-o", str(tmp_path / "ag")])
+    assert rc3 == 0 and (tmp_path / "ag" / "agitation.json").exists()

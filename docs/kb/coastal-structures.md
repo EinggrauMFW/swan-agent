@@ -2,11 +2,11 @@
 workflow: coastal-structures
 title: Coastal structures, diffraction, wave setup and harbour bathymetry edits
 skills: [swan-wave-model, swan-validate]
-modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py]
-scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py]
-tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py]
+modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py, src/swanagent/port.py]
+scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py, scripts/port_design.py]
+tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py, tests/test_port.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-15 c3a1ae0
+verified: 2026-12-15 6de7169
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits
@@ -17,7 +17,8 @@ Models sub-grid breakwaters and piers (`OBSTACLE`), phase-decoupled diffraction 
 
 Answers:
 
-- How much do breakwaters shelter a harbour basin or entrance (`obstacles:`, `scripts/compare_obstacles.py`)?
+- How much do breakwaters shelter a harbour basin or entrance (`obstacles:`, `scripts/compare_obstacles.py`), what are the directional/period agitation coefficients $K_d$ and berth downtime (`swanagent.port`, `scripts/port_design.py agitation`)?
+- What preliminary rock armour mass ($M_{50}$, $D_{n50}$, Hudson / Van der Meer / Van Gent, toe rock) and crest elevation matrix (EurOtop 2018) does a breakwater require (`scripts/port_design.py armour|crest`)?
 - How do waves diffract around a breakwater tip or through a gap (`diffraction: true`)?
 - How much wave setup and setdown develops across an open-coast surf zone (`setup: true`, Cartesian grids only)?
 - How do I refine a coarse global bathymetry (GMRT/GEBCO) with an OpenStreetMap coastline, dredged basins, entrance channels, or spike removal for a harbour nest (`bathymetry.resample` and `bathymetry.edits`)?
@@ -44,6 +45,7 @@ Scripts and outputs:
 
 - `python scripts/validate_coastal.py -o runs/coastal [--fig PATH]`: runs four synthetic SWAN cases (`transmission`, `reflection`, `diffraction` with/without `DIFFRACTION`, `setup`) and writes `results.json` (metrics and `verdict: PASS|FAIL`) and `coastal_validation.png`.
 - `python scripts/compare_obstacles.py NO_OBST_GRID OBST_GRID -o OUTDIR`: compares paired runs without and with obstacles and writes `obstacles_points.md`, `obstacles_summary.json`, and `obstacles_compare.png` (three-panel map of $H_s$ without, $H_s$ with, and ratio with/without).
+- `python scripts/port_design.py armour|crest|agitation ... -o OUTDIR`: preliminary rock armour & toe sizing (Hudson, Van der Meer 1988, Van Gent 2003, Gerding 1993), EurOtop 2018 required crest elevation matrix (`crest_design.png`), and harbour agitation coefficient ($K_d$) tables (`swanagent.port` also provides `berth_downtime` per named berth).
 - `swanagent plot` also renders `obstacles_transmission.png` for `TRANS1D`/`TRANS2D` obstacles.
 
 ## Method
