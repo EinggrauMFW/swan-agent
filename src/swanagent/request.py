@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import csv
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1569,11 +1570,37 @@ def _obstacle(ob: dict, i: int, coords: str, grid_spec: dict | None = None, set_
                                     " (default; rubble mounds reflect about 0.3-0.5, vertical walls up to 0.9)")
     notes.append(f"obstacle {name}: {len(line)}-point line, {_line_length_m(line, coords == 'spherical'):.0f} m; {how}")
     if ob.get("estimated"):
-        notes.append(f"obstacle {name}: position and shape are ESTIMATED"
-                     + (f" ({ob['note']})" if ob.get("note") else "") + ", not surveyed")
-    elif ob.get("note"):
-        notes.append(f"obstacle {name}: {ob['note']}")
+        notes.append(f"obstacle {name}: position and shape are ESTIMATED, not surveyed")
+    if ob.get("note"):
+        # the note is the user's free text (often copied between sensitivity variants);
+        # the values the run uses are in the line above, so flag a note that disagrees
+        note = str(ob["note"])
+        clash = _note_clashes(note, ob)
+        notes.append(f"obstacle {name}: user note: {note}"
+                     + (f" [NOTE OUT OF DATE: {'; '.join(clash)}]" if clash else ""))
     return name, out, notes
+
+
+_NOTE_NUM = r"([+-]?\d+(?:\.\d+)?)"
+
+
+def _note_clashes(note: str, ob: dict) -> list[str]:
+    """Values a free-text obstacle note states for crest/reflection/transmission that differ
+    from the values the obstacle actually uses ("crest +3.0 m" in the note, crest: 2 given)."""
+    out = []
+    checks = (("crest", r"crest\D{0,12}?" + _NOTE_NUM + r"\s*m\b", "crest", "{:+g} m"),
+              ("reflection", r"reflect\w*\D{0,12}?" + _NOTE_NUM, "reflection", "{:g}"),
+              ("transmission", r"transmi\w*\D{0,12}?" + _NOTE_NUM, "transmission", "{:g}"))
+    for label, pat, key, fmt in checks:
+        if key not in ob or isinstance(ob[key], (str, dict, list, tuple, bool)):
+            continue
+        used = float(ob[key])
+        for m in re.finditer(pat, note, re.I):
+            said = float(m.group(1))
+            if abs(said - used) > 1e-6 * max(1.0, abs(used)):
+                out.append(f"it says {label} {fmt.format(said)}, the run uses {fmt.format(used)}")
+                break
+    return out
 
 
 def _coastal(req: dict, base: dict, g: PV.Grid, bathy, wv, tm, coords: str, dxm: float, dym: float,

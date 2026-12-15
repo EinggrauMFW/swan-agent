@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py]
 scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-12 d053401
+verified: 2026-12-15 c88fe2a
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits
@@ -34,7 +34,7 @@ Does not answer:
 
 Request keys (full schema in [request-schema.md](../../.agents/skills/swan-wave-model/references/request-schema.md); CLI examples in [cheatsheet.md](../cheatsheet.md)):
 
-- `obstacles`: list of dicts on the top-level request and/or per nest (`_obstacle` and `_coastal` in `src/swanagent/request.py`). Allowed keys: `name`, `line` (at least two `[x, y]` or `[lon, lat]` corners), `transmission` (scalar `0..1`, `"goda"`, `"dangremond"`, or 1D/2D spectral table/list/CSV), `crest` (m above datum), `slope` (deg, for d'Angremond), `width` (m crest width, for d'Angremond), `alpha`, `beta` (Goda coefficients), `reflection` (`0..1`), `diffuse` (`bool` or `RDIFF` factor), `estimated`, `note`.
+- `obstacles`: list of dicts on the top-level request and/or per nest (`_obstacle` and `_coastal` in `src/swanagent/request.py`). Allowed keys: `name`, `line` (at least two `[x, y]` or `[lon, lat]` corners), `transmission` (scalar `0..1`, `"goda"`, `"dangremond"`, or 1D/2D spectral table/list/CSV), `crest` (m above datum), `slope` (deg, for d'Angremond), `width` (m crest width, for d'Angremond), `alpha`, `beta` (Goda coefficients), `reflection` (`0..1`), `diffuse` (`bool` or `RDIFF` factor), `estimated`, `note`. Run notes describe each obstacle from the values the run uses (crest, transmission, reflection); `estimated: true` adds a separate "position and shape are ESTIMATED" note. `note` is printed as "user note: ...", and when it states a crest, reflection or transmission number that differs from the value used (a note copied from another sensitivity variant), the note is flagged `[NOTE OUT OF DATE: ...]` (`request._note_clashes`).
 - `diffraction`: `true` (auto-smoothed `DIFFRAC 1 0.2 smnum 1`) or a dict `{idiffr, smpar, smnum, cgmod}` (per-grid or inherited by nests).
 - `setup`: `true` or `{supcor: float}` (Cartesian grids only; automatically adds `SETUP` to output tables).
 - `bathymetry.resample` (step in degrees) and `bathymetry.edits`: ordered list of `{land, min_depth, slope}` or `{polygon, depth, mode: set|min|fill}` dicts (`src/swanagent/bathyedit.py`).
@@ -156,6 +156,7 @@ Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`,
 
 ## Decisions
 
+- **2026-12-15 (Claude):** Obstacle run notes no longer pass the free-text `note` off as the run's values: the PPN `ppn_c2` variant (crest 2 m) printed "crest +3.0 m estimated" copied from the +3 m variant's note. Notes now come from the inputs, and a contradicting `note` is flagged. Guarded by `tests/test_coastal.py::test_obstacle_note_built_from_inputs_not_copied_text`.
 - `2026-12-12 (Claude)`: checked against the SWAN 41.51 manual, source and a live 41.51AB run: `smpar` 0.2 and `alfa` 0.01 are the manual's recommendations, not SWAN defaults (defaults are 0 and 0.00); `SETUP` on a spherical grid stops SWAN before computing (error level 2) instead of warning and running; `SETUP` is refused only under MPI in the source (`PARLL`), and on unstructured grids it is switched off with an error.
 - `2026-12-08 (Claude)`: always enable smoothing (`DIFFRAC 1 0.2 smnum 1`) when `diffraction: true` rather than relying on under-relaxation alone, because the breakwater-tip test diverged without smoothing.
 - `2026-12-08 (Claude)`: automatically nudge obstacle corners lying within 0.05 cells of a regular grid line by 0.25 cells to prevent SWAN 41.51 double transmission.

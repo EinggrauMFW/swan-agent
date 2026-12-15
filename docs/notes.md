@@ -64,6 +64,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, fixes from a Claude Science session)**: `swancheck` adds SWAN's
+  f^-pwtail tail when it compares `.spc` Hs with table Hs (the false 45% WARN on the PPN port
+  grid) and adds a `resolution:` WARN when over 25% of a point's energy is in that tail (raise
+  `fhigh`). Obstacle run notes come from the actual crest/transmission/reflection; a `note`
+  that contradicts them is flagged `[NOTE OUT OF DATE: ...]`.
 - **2026-12-15 (Claude, Claude Science on Windows)**: `docs/kb/guides/claude-science.md` gained a
   Windows section from Claude support's reply: AppContainer sandbox, only `C:\Windows` and
   `C:\Program Files` readable without a grant (setup installs SWAN under
