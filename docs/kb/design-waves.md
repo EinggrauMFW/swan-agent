@@ -144,7 +144,7 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 
 ## Decisions
 
-- **2026-12-15 (Claude, review of PR 79):** DNV-RP-C205 Sec. 2 (wind) and 3.6 checked against the full text; ISO 19901-1 Cl. 7 dropped (paywalled, unchecked). Contours disclose that the conditional Tp moments use our fitted forms, not DNV's; wind discloses that ERA5 hourly instantaneous winds are taken as 1-h means.
+- **2026-12-15 (Claude, review of PR 79):** DNV-RP-C205 Sec. 2 (wind) and 3.6 checked against the full text; the unchecked ISO 19901-1 wind clause dropped (paywalled). Contours disclose that the conditional Tp moments use our fitted forms, not DNV's; wind discloses that ERA5 hourly instantaneous winds are taken as 1-h means.
 - **2026-12-11 (Claude):** Replaced hard-coded Pelabuhan Ratu direction bins `(150, 195, 215, 235, 255, 300)°` in `transfer.select_storms` with site-adaptive equal-count `direction_bins` (unwrapped at the largest empty arc); `--dir-bins` retains manual override.
 - **2026-12-09 (Claude):** Added paired-run water-level response (`transfer.level_response`, `--msl-runs`) after unpaired regression produced a spurious +9% per 0.5 m water-level term at Pelabuhan Ratu.
 - **2026-12 (Project):** Unified GEV and POT/GPD on the mean-time-between-exceedances return-period convention ($F = e^{-1/T}$ for GEV) so 1-year levels are defined and both methods are directly comparable.
