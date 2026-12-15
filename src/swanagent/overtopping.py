@@ -897,3 +897,96 @@ def plot_results(res: dict, out, theme=None) -> list:
             "source_footer": "Source: swan-agent coastal impact (EurOtop 2018)",
         }))
     return files
+
+
+def plot_crest_design(return_periods, req_crest_by_q: dict[str, list[float]], out, *,
+                      existing_crest: float | None = None, datum: str = "MSL",
+                      guessed: list[str] | tuple[str, ...] = (), title: str = "", theme=None) -> Path:
+    """Crest level design chart (D6): required crest elevation vs return period per q limit."""
+    from . import style
+    plt = style.use(theme)
+    T = np.asarray(return_periods, dtype=float)
+    fig, ax = plt.subplots(figsize=(6.8, 4.4))
+    for idx, (qlab, vals) in enumerate(req_crest_by_q.items()):
+        c = style.series(idx, theme)
+        ax.plot(T, vals, marker=style.marker(idx, theme), color=c, ls=style.line_style(idx, theme),
+                lw=1.6, label=f"q <= {qlab}")
+    if existing_crest is not None:
+        ax.axhline(existing_crest, color=style.color("coast", theme), ls="--", lw=1.0,
+                   label=f"Existing crest ({existing_crest:+.2f} m {datum})")
+    ax.set_xscale("log")
+    ax.set_xlabel("Return period T (yr)")
+    ax.set_ylabel(f"Required crest level (m {datum})")
+    ax.grid(True)
+    ax.legend(loc="upper left")
+    ax.set_title(title or f"Required crest level vs return period (EurOtop 2018, datum: {datum})", loc="left")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "D6",
+        "caption": f"Required crest elevation (m {datum}) vs return period for tolerable overtopping limits.",
+        "units": {"crest": f"m {datum}", "T": "yr"},
+        "vertical_datum": datum,
+        "guessed_inputs": list(guessed),
+        "source_footer": "Source: swan-agent coastal impact (EurOtop 2018)",
+    })
+
+
+def plot_twl_timeseries(times, swl, hs, tp, beach_slope: float, out, *,
+                        crest: float | None = None, dune_toe: float | None = None,
+                        datum: str = "MSL", guessed: list[str] | tuple[str, ...] = (),
+                        title: str = "", theme=None) -> Path:
+    """Total water level time series (H4): SWL + Stockdon (2006) setup & R2% vs crest/dune toe."""
+    import matplotlib.dates as mdates
+    from . import style
+    plt = style.use(theme)
+    t = np.asarray(times)
+    swl_a = np.asarray(swl, dtype=float)
+    h_a = np.asarray(hs, dtype=float)
+    tp_a = np.asarray(tp, dtype=float)
+    l0 = 9.81 * np.maximum(tp_a, 1.0) ** 2 / (2.0 * np.pi)
+    beta = float(beach_slope)
+    setup = 0.35 * beta * np.sqrt(np.maximum(h_a * l0, 0.0))
+    swash = np.sqrt(np.maximum(h_a * l0 * (0.563 * beta ** 2 + 0.004), 0.0))
+    r2 = 1.1 * (setup + 0.5 * swash)
+    twl = swl_a + r2
+
+    fig, ax = plt.subplots(figsize=(8.4, 4.4))
+    ax.fill_between(t, swl_a, swl_a + setup, color=style.series(0, theme), alpha=0.25, label="Wave setup")
+    ax.fill_between(t, swl_a + setup, twl, color=style.series(1, theme), alpha=0.25, label="Swash (to R2%)")
+    ax.plot(t, swl_a, color=style.color("reference", theme), lw=1.1, ls="--", label="SWL")
+    ax.plot(t, twl, color=style.series(1, theme), lw=1.6, label="TWL (SWL + R2%)")
+
+    notes = []
+    dt_h = 1.0
+    if len(t) >= 2 and np.issubdtype(t.dtype, np.datetime64):
+        dt_h = float((t[1] - t[0]) / np.timedelta64(1, "h"))
+    if dune_toe is not None:
+        exc_h = float(np.sum(twl >= dune_toe)) * dt_h
+        ax.axhline(dune_toe, color=style.series(2, theme), ls="-.", lw=1.1,
+                   label=f"Dune toe ({dune_toe:+.2f} m {datum}; exceeded {exc_h:.0f} h)")
+        notes.append(f"dune toe exceeded {exc_h:.0f} h")
+    if crest is not None:
+        exc_c = float(np.sum(twl >= crest)) * dt_h
+        ax.axhline(crest, color=style.color("coast", theme), ls=":", lw=1.2,
+                   label=f"Crest ({crest:+.2f} m {datum}; exceeded {exc_c:.0f} h)")
+        notes.append(f"crest exceeded {exc_c:.0f} h")
+
+    ax.set_ylabel(f"Water level (m {datum})")
+    ax.set_xlabel("Time (UTC)")
+    ax.grid(True)
+    ax.legend(loc="upper left", fontsize=7.5)
+    if np.issubdtype(t.dtype, np.datetime64) or (len(t) and hasattr(t[0], "year")):
+        loc = mdates.AutoDateLocator()
+        ax.xaxis.set_major_locator(loc)
+        ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+    ax.set_title(title or f"Total water level (Stockdon 2006, slope {beta:g}; {'; '.join(notes) if notes else f'max {np.nanmax(twl):.2f} m'})",
+                 loc="left")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "H4",
+        "caption": f"Total water level time series (SWL + Stockdon 2006 R2%, datum: {datum}).",
+        "units": {"level": f"m {datum}"},
+        "vertical_datum": datum,
+        "guessed_inputs": list(guessed),
+        "source_footer": "Source: swan-agent coastal impact (Stockdon 2006)",
+    })
