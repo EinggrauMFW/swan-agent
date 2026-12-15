@@ -122,6 +122,10 @@ keys (and `examples/sloping_beach.yaml` as a starter):
 - **Outputs**: if the user does not name points, add 2-4 representative points
   (offshore, mid-way, nearshore) and a transect along the main wave direction.
   List every guessed value in your final reply.
+- **Basins and zones**: for harbours, basins or other areas the user cares about,
+  add `zones: [{name, polygon}]` on that grid (nest) and report the zone mean and
+  max Hs next to the point values; single points can mislead (one basin point fell
+  much faster than its basin mean between crest variants at PPN Palabuhanratu).
 - **Real sites (lon/lat)**: set `coordinates: spherical`, domain and points in
   lon/lat degrees, `resolution_m` for cell size in metres, and
   `bathymetry: {esri: data/gmrt.asc}` (fetched via

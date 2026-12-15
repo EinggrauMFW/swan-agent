@@ -64,6 +64,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, zone statistics)**: requests (and nests) take `zones: [{name, polygon}]`;
+  `zones.json` in the run folder, `summary.zone_stats` adds mean/p90/max Hs per zone to
+  `report.txt` and `outcome.json` (`summary[].zones`). Zones switch the grid's map on.
+  Skill `swan-wave-model` section 2 tells agents to add zones for basins.
 - **2026-12-15 (Claude, Claude Science on Windows)**: `docs/kb/guides/claude-science.md` gained a
   Windows section from Claude support's reply: AppContainer sandbox, only `C:\Windows` and
   `C:\Program Files` readable without a grant (setup installs SWAN under

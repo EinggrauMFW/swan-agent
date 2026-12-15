@@ -45,6 +45,7 @@ Choices the builder makes (all written to ``assumptions`` so the user can see th
 from __future__ import annotations
 
 import csv
+import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,9 +64,9 @@ PRESETS = {
 }
 REQUEST_KEYS = {"name", "title", "coordinates", "domain", "bathymetry", "water_level", "currents", "waves",
                 "wind", "physics", "points", "transects", "map", "spectrum", "spectra", "numerics", "time", "nests",
-                "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "energy"}
+                "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "energy", "zones"}
 NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum", "spectra",
-             "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "nests", "energy"}
+             "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "nests", "energy", "zones"}
 OBSTACLE_KEYS = {"name", "line", "transmission", "crest", "slope", "width", "alpha", "beta", "reflection",
                  "diffuse", "note", "estimated"}
 TIME_KEYS = {"start", "end", "step", "output", "map_output", "nest_output", "spinup"}
@@ -1666,6 +1667,46 @@ def _spec_dim(req: dict) -> str:
     return d
 
 
+ZONE_KEYS = {"name", "polygon", "note"}
+
+
+def _zones(req: dict, g: PV.Grid, folder: Path, notes: list[str]) -> bool:
+    """Named polygons for basin/zone Hs statistics -> folder/zones.json. Returns True when
+    the grid has zones (they need the map output)."""
+    from . import bathyedit as BE
+    zs = req.get("zones")
+    if not zs:
+        return False
+    if not isinstance(zs, list):
+        raise RequestError("zones: give a list of {name, polygon} (polygon: corner list or GeoJSON file)")
+    out, seen = [], set()
+    bx0, by0, bx1, by1 = g.bbox()
+    for i, z in enumerate(zs):
+        if not isinstance(z, dict) or "polygon" not in z:
+            raise RequestError(f"zones[{i}] needs a polygon (corner list or GeoJSON file) and a name")
+        bad = set(z) - ZONE_KEYS
+        if bad:
+            raise RequestError(f"zones[{i}]: unknown keys {sorted(bad)}; allowed {sorted(ZONE_KEYS)}")
+        name = str(z.get("name", f"zone{i + 1}"))
+        if name in seen:
+            raise RequestError(f"zones: name {name!r} used twice")
+        seen.add(name)
+        try:
+            polys = BE.polygons(z["polygon"])
+        except (ValueError, KeyError, OSError) as e:
+            raise RequestError(f"zone {name}: {e}") from None
+        if not polys:
+            raise RequestError(f"zone {name}: empty polygon")
+        allp = np.vstack(polys)
+        if allp[:, 0].max() < bx0 or allp[:, 0].min() > bx1 or allp[:, 1].max() < by0 or allp[:, 1].min() > by1:
+            raise RequestError(f"zone {name} lies outside its grid ({bx0}..{bx1}, {by0}..{by1})")
+        out.append({"name": name, "polygons": [p.tolist() for p in polys]})
+    (folder / "zones.json").write_text(json.dumps(out))
+    notes.append(f"zone statistics (mean and max Hs over the wet map cells inside each polygon) for "
+                 f"{', '.join(z['name'] for z in out)}")
+    return True
+
+
 def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, has_wind: bool,
              has_wlev: bool = False, has_setup: bool = False, has_cur: bool = False,
              extra_cols: tuple[str, ...] = ()) -> list:
@@ -1913,6 +1954,9 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     if req.get("energy", base.get("energy", False)):
         # wave power: energy period Tm-1,0 and the energy transport vector (W/m), see swanagent.energy
         extra_cols += ["TMM10", "TRANSP"]
+    if _zones(req, g, folder, notes) and not req.get("map", True):
+        req = dict(req, map=True)
+        notes.append("map output switched on for this grid: zone statistics are computed from it")
     spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None,
                                bool(ph.get("setup")), has_cur, tuple(extra_cols))
     if tm:
@@ -1979,6 +2023,8 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
             for e in b.get("edits") or []:
                 fix(e, "land")
                 fix(e, "polygon")
+        for z in part.get("zones") or []:
+            fix(z, "polygon")
         for ob in part.get("obstacles") or []:
             if isinstance(ob, dict):
                 tr = ob.get("transmission")
