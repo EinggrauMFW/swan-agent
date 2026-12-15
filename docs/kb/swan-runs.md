@@ -8,6 +8,7 @@ modules:
   - src/swanagent/batch.py
   - src/swanagent/sweep.py
   - src/swanagent/summary.py
+  - src/swanagent/results.py
   - src/swanagent/plots.py
   - src/swangen/compare.py
   - src/swangen/generator.py
@@ -26,8 +27,9 @@ tests:
   - tests/test_request_currents.py
   - tests/test_sweep.py
   - tests/test_zones.py
+  - tests/test_results.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-15 PR 77
+verified: 2026-12-15 PR 75
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -57,12 +59,14 @@ Entry points (full request schema in [`.agents/skills/swan-wave-model/references
 - `swanagent run SPEC.yaml -o RUNDIR --inputs DIR` -> `pipeline.run_spec()` from a `swangen` spec.
 - `swanagent swn FILE.swn -o RUNDIR --inputs DIR [--timeout 21600]` -> `pipeline.run_spec(swn=...)` on a raw `.swn` (default timeout 6 h).
 - `swanagent batch LIST.txt -o OUTROOT [--jobs J] [--threads N] [--timeout 21600] [--redo]` -> `batch.run_batch()` (resumable via `batch_done.json`, logs to `batch.log`, PID in `batch.pid`).
+- `swanagent results RUNDIR [--format csv|parquet]` -> `results.write()`; `results.load(RUNDIR)` returns a pandas DataFrame.
 - `swanagent plot RUNDIR` -> `plots.plot_run()`; `swanagent summary RUNDIR` -> reprints stored report (does not re-run checks).
 
 Per-run outputs in `<workdir>` (and `<workdir>/<nest>/` for each nest):
 - `<name>.swn`, `spec.yaml`, `request.yaml` (top-level), `<name>.prt`, `norm_end`, `<name>_pts.tab`, `<name>_pts.spc`, `<name>_<transect>.tab`, `<name>_map.tab`.
 - `outcome.json`: machine-readable `RunOutcome` (`status` in `PASS|WARN|FAIL`, `stage`, `run`, `checks`, `summary`, `notes`, `nests`, `figures`).
 - `report.txt`: human summary with `assumption:` lines, check results, and point/map wave tables.
+- `results.parquet` (pyarrow) or `results.csv`, plus `results_meta.json` (top folder; `results.write`, from `run_request` and `run`/`swn`): every TABLE of every grid, no spin-up, long form (`grid`, `kind`, `location`, `name`, `time` UTC, SWAN quantities lower-cased; exceptions empty). Meta: run, status, conventions, units, grids, zones. Never fails the run.
 - `zones.json` (grids with `zones:`): `summary.zone_stats` adds per-zone `n_cells`, `n_wet`, `hs_mean`, `hs_p90`, `hs_min`, `hs_max` and its position (time-varying: `run_hs_mean_max`, `run_hs_max` and times) to the map summary (`outcome.json` `summary[].zones`, `report.txt`). Equal cell weights; a zone with no cell inside says so.
 - `figures/`: `hs_map_peak.png`, `hs_map_max.png`, `hs_map_nested.png`, `hs_animation.gif`, `hs_3d.png`, `timeseries.png`, `spectra_polar.png`, `spectra_1d.png`, `spectrogram.png`, `transect_<n>.png`, `setup_map.png`, `obstacles_zoom.png`.
 
@@ -174,8 +178,8 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Decisions
 
-- **2026-12-15 (Claude):** From a Claude Science session on the PPN port runs: spectra-vs-table check adds SWAN's tail plus a `resolution:` WARN; `fhigh` 2 Hz on cells <= 20 m and `msc` recomputed on overrides; `swanagent sweep` (item names in paths, as indices shift); `zones:` with mean/p90/max Hs per polygon.
-- **2026-12-12 (Claude):** Checked this page against the SWAN 41.51 user and technical manuals (the same 41.51 text as the official online docs linked from https://delftwaves.github.io/swan-docs/), the 41.51 source (`swanmain.ftn` initial values, `swanpre1.ftn` command parsing) and live SWAN 41.51AB runs. Confirmed: `GEN3` default `WESTH` with $C_{ds} = 5.0 \times 10^{-5}$, $B_r = 1.75 \times 10^{-3}$; `DRAG WU` default; DIA `iquad 2`, $\lambda = 0.25$, $C_{nl4} = 3 \times 10^7$; `BREAKING CONSTANT` $\alpha = 1.0$, $\gamma = 0.73$ (on by default); `FRICTION JONSWAP CONSTANT` 0.038; `TRIAD` default DCTA, `trfac` 4.4 ($p = 4/3$); `STOPC` $npnts = 99.5\%$; string limits. These defaults date from 41.45 (SWAN change log: Westhuysen, Wu drag and DCTA became default then); 41.01 to 41.41 used Komen, the Zijlema (2012) drag fit and LTA. Note the 41.51 technical manual still says the Zijlema fit is used "since version 41.01"; the user manual and the code say `WU`. Corrected the Courant and `NUM STAT` quirks.
+- **2026-12-15 (Claude):** From a Claude Science session on the PPN port runs: spectra-vs-table check adds SWAN's tail plus a `resolution:` WARN; `fhigh` 2 Hz on cells <= 20 m and `msc` recomputed on overrides; `swanagent sweep` (item names in paths, as indices shift); `zones:` with mean/p90/max Hs per polygon; one tidy results file per run (Parquet with pyarrow, else CSV, so the core install stays numpy + PyYAML).
+- **2026-12-12 (Claude):** Checked against the SWAN 41.51 manuals (same text as the online docs via https://delftwaves.github.io/swan-docs/), the 41.51 source (`swanmain.ftn`, `swanpre1.ftn`) and live 41.51AB runs. Confirmed defaults: `GEN3 WESTH` ($C_{ds} = 5.0 \times 10^{-5}$, $B_r = 1.75 \times 10^{-3}$), `DRAG WU`, DIA `iquad 2` ($\lambda = 0.25$, $C_{nl4} = 3 \times 10^7$), breaking $\alpha = 1.0$, $\gamma = 0.73$, `FRICTION JONSWAP` 0.038, `TRIAD` DCTA `trfac` 4.4, `STOPC` 99.5%. Default since 41.45 (change log; 41.01-41.41 used Komen, Zijlema drag, LTA); the 41.51 technical manual's Zijlema remark is stale. Corrected the Courant and `NUM STAT` quirks.
 - **2026-12-11 (Claude):** Corrected earlier project overview statements: SWAN 41.51's default `GEN3` is `WESTH` (Van der Westhuysen et al. whitecapping + Yan wind input), not Komen [@komen1984existence]; default triads are `DCTA` [@booij2009distributed], not LTA [@eldeberky1996nonlinear]. `GEN3 KOMEN` and `TRIAD LTA` are only used when written explicitly.
 - **2026-12-10 (Claude):** Added `_inputs_inside()` guard in `pipeline.run_spec()` so `-o DIR --inputs DIR` fails safely instead of deleting inputs.
 - **2026-12-09 (Claude):** Added `nan_output` and `no_waves` FAIL checks, set `nest_boundary` >= 90% median diff to FAIL, and raised `swanagent swn --timeout` default to 6 h.

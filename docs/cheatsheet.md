@@ -34,9 +34,10 @@ harbour grid 15 to 60 min.
 
 A run folder with `report.txt` (status PASS / WARN / FAIL, Hs, periods, direction at each
 point, every assumption the builder made), `outcome.json` (the same, machine readable), the
-SWAN command file and tables, and a `figures/` folder. Nested grids get their own
-sub-folders. Add `zones: [{name, polygon}]` to a grid to get the mean, 90th percentile and
-max Hs inside each basin or area in the report too.
+SWAN command file and tables, one tidy results file (`results.parquet` or `results.csv`, with
+`results_meta.json`; load with `swanagent.results.load(RUNDIR)`), and a `figures/` folder. Nested
+grids get their own sub-folders. Add `zones: [{name, polygon}]` to a grid to get the mean, 90th
+percentile and max Hs inside each basin or area in the report too.
 
 ---
 

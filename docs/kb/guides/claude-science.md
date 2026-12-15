@@ -128,6 +128,14 @@ the Claude Science session is not documented; if a batch stops when the session 
 the same command in a normal terminal outside the app and let Claude read the run folder
 afterwards.
 
+## 7. Analyse runs in a notebook
+
+Every run folder has one tidy results file (`results.parquet` with pyarrow installed,
+otherwise `results.csv`, plus `results_meta.json`): all points, transects and maps of every
+grid, one row per location and time. Load a run in one line,
+`from swanagent.results import load; df = load("runs/beach")`, instead of parsing SWAN
+tables. For runs made before this existed, `python -m swanagent results RUNDIR` builds it.
+
 ## Checks
 
 After setup, ask Claude in Claude Science to run `python -m swanagent setup --check` and the

@@ -64,6 +64,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, tidy results file)**: every request run writes `results.parquet`
+  (pyarrow) or `results.csv` + `results_meta.json` (`src/swanagent/results.py`, all tables of
+  all grids, long form); `swanagent results RUNDIR` for old runs, `results.load()` for pandas.
+  Skill `swan-wave-model` section 4 and the Claude Science guide point to it.
 - **2026-12-15 (Claude, zone statistics)**: requests (and nests) take `zones: [{name, polygon}]`;
   `zones.json` in the run folder, `summary.zone_stats` adds mean/p90/max Hs per zone to
   `report.txt` and `outcome.json` (`summary[].zones`). Zones switch the grid's map on.
