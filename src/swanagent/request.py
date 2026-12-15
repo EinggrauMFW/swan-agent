@@ -617,13 +617,30 @@ def _tp_max(wv: dict | None) -> float:
     return 15.0           # files / ERA5: assume long swell
 
 
-def _spectrum(waves: dict | None, over: dict | None):
+FINE_GRID_M = 20.0        # cells at or below this size get the higher default top frequency
+FHIGH_FINE = 2.0          # Hz, default top frequency on fine (harbour) grids
+FHIGH_DEFAULT = 1.0       # Hz, SWAN manual's usual 0.04-1.00 Hz range
+
+
+def _spectrum(waves: dict | None, over: dict | None, cell_m: float | None = None,
+              notes: list[str] | None = None):
+    """CGRID spectral settings: flow from the longest wave, fhigh 1 Hz (2 Hz on grids with
+    cells <= FINE_GRID_M, where short local wind sea in basins peaks near 1-1.5 Hz), and
+    msc for a 10% frequency step. A user override of flow/fhigh without msc gets its msc
+    recomputed so the step stays 10%."""
+    over = dict(over or {})
     tp = _tp_max(waves)
     flow = min(0.03, round(0.5 / tp, 4))
-    fhigh = 1.0
-    msc = int(round(math.log(fhigh / flow) / math.log(1.1)))
-    sp = {"circle": True, "mdc": 36, "flow": flow, "fhigh": fhigh, "msc": msc}
-    sp.update(over or {})
+    fine = cell_m is not None and cell_m <= FINE_GRID_M
+    fhigh = FHIGH_FINE if fine else FHIGH_DEFAULT
+    sp = {"circle": True, "mdc": 36, "flow": flow, "fhigh": fhigh}
+    sp.update(over)
+    if "msc" not in over:
+        sp["msc"] = int(round(math.log(float(sp["fhigh"]) / float(sp["flow"])) / math.log(1.1)))
+    if fine and "fhigh" not in over and notes is not None:
+        notes.append(f"top frequency {FHIGH_FINE:g} Hz (not {FHIGH_DEFAULT:g} Hz): cells of about {cell_m:.0f} m "
+                     f"(<= {FINE_GRID_M:g} m) resolve harbour basins, where short local wind sea and triad "
+                     f"harmonics sit near 1-1.5 Hz; set spectrum: {{fhigh: ...}} to change it")
     return sp
 
 
@@ -1768,7 +1785,11 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     spec["mode"] = {"nonstationary": bool(tm), "dim": 2}
     spec["coordinates"] = coords
     wv = base.get("waves")
-    sp = _spectrum(wv, req.get("spectrum", base.get("spectrum")))
+    try:
+        cell_m = max(_metres(g, coords == "spherical"))
+    except (AttributeError, TypeError):      # unstructured meshes: no single cell size
+        cell_m = None
+    sp = _spectrum(wv, req.get("spectrum", base.get("spectrum")), cell_m, notes)
     if _is_unstructured(g):
         spec["grid"] = {"type": "unstructured", "read": {"format": "triangle", "file": g.mesh_file},
                         "spectrum": sp}
