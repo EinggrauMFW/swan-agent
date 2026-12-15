@@ -64,6 +64,13 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 7: Sediment & morphology)**:
+  - Extended `src/swanagent/sediment.py` and `scripts/coastal_impact.py` (`morphology` subcommand):
+    1. **Closure depth & active profile**: added Birkemeier (1985) closure depth (`Dc_birkemeier`, `Dc_birkemeier_simple`) to `closure_depth()`, plus Ferguson & Church (2004) `settling_velocity()` and Dean (1977/1991) equilibrium profile `dean_profile()` ($h = Ax^{2/3}$, active width $W_*$).
+    2. **Equilibrium shoreline orientation** (`equilibrium_orientation`): sweeps shore-normal bearing for zero net longshore drift, classifying roots as stable/unstable and reporting angular offset from current shoreline normal.
+    3. **Empirical cross-shore storm erosion screening** (`storm_erosion_kriebel_dean`): Kriebel & Dean (1993) convolution model for bermed sandy beaches (potential retreat $R_\infty$, time-dependent $R_{\max}$, eroded volume, explicitly flagging **XBeach** for process-based dune erosion).
+  - Added tests in `tests/test_coastal_impact.py` and updated `docs/kb/coastal-impact.md`.
+
 - **2026-12-15 (Antigravity, Workflow Gaps Batch 6: In-situ validation & extended skill metrics)**:
   - Upgraded `src/swanagent/validate.py` and `swanagent validate`:
     1. Extended `stats()` with **Hanna–Heinold `hh`** (Mentaschi et al. 2013), **Willmott `willmott_d`** (1981), `mae`, and **Q-Q tail diagnostics** (P90/P95/P99 bias and ratio).

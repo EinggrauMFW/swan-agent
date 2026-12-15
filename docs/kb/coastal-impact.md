@@ -6,7 +6,7 @@ modules: [src/swanagent/sediment.py, src/swanagent/overtopping.py, src/swanagent
 scripts: [scripts/coastal_impact.py]
 tests: [tests/test_coastal_impact.py, tests/test_onshore.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures]
-verified: 2026-12-15 a3982d9
+verified: 2026-12-15 16c0490
 ---
 
 # Coastal impact (longshore transport, shoreline change, run-up and overtopping)
@@ -43,6 +43,7 @@ CLI entry point: `scripts/coastal_impact.py` (see [cheatsheet.md](../cheatsheet.
 5. `toe DESIGN.json --point NAME [--water-levels WL.json] [--toe-depth D] -o OUT`: return-period $H_{m0}$, $T_{m-1,0}$, direction, SWL, and toe breaking check (`toe_design.json`/`.md`).
 6. `twl SERIES.csv --beach-slope B [--dune-toe DT] [--crest C] [--slr ...] [--joint] -o OUT`: Stockdon TWL flooding hours/yr, events/yr, Sallenger regimes, optional Gaussian-copula $H_s\text{–SWL}$ (`--joint`), and SLR screening (`twl_screening.json`, `twl_timeseries.png`).
 7. `slr --slr ... --hs H --tp T --swl Z [--structure-type ... --crest C] [--beach-slope B] [--toe-depth D] [--wl-k K] -o OUT`: user-selected SLR offsets on toe $H_s$, EurOtop $q$, crest raise, and TWL (`slr_scenarios.json`/`.md`).
+8. `morphology --d50 D --he HE --te TE [--storm-hs H --surge S --duration-h TD] -o OUT`: Hallermeier & Birkemeier closure depth, Dean equilibrium profile ($h = Ax^{2/3}$), and Kriebel–Dean (1993) empirical storm erosion screening (`morphology.json`/`.md`); `sediment.equilibrium_orientation` sweeps shore-normal angle for zero net drift.
 
 ## Method
 

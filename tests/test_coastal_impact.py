@@ -361,3 +361,48 @@ def test_shore_stations_min_distance_keeps_points_off_the_shore():
                            min_distance=1500)
     assert st and all(s.distance >= 1500 and s.depth > 10 for s in st)
     assert all("minimum distance" in s.notes[0] for s in st)
+
+
+def test_birkemeier_closure_and_dean_profile():
+    rng = np.random.default_rng(3)
+    hs = rng.weibull(1.8, size=5000) * 1.5
+    tp = np.full_like(hs, 10.0)
+    cd = SD.closure_depth(hs, tp=tp)
+    assert cd["Dc_birkemeier"] < cd["Dc_hallermeier"]
+    assert cd["Dc_birkemeier_simple"] == pytest.approx(1.57 * cd["He"])
+
+    prof = SD.dean_profile(0.3, cd["Dc"])
+    assert 0.08 < prof["dean_A"] < 0.20
+    assert prof["active_width_m"] > 100.0
+    assert prof["depth_m"][-1] == pytest.approx(cd["Dc"], abs=0.05)
+
+
+def test_equilibrium_shoreline_orientation():
+    # Waves tightly clustered around 210 deg -> stable equilibrium normal should be ~210 deg
+    rng = np.random.default_rng(4)
+    n = 400
+    hs = rng.uniform(1.0, 2.5, size=n)
+    tp = np.full(n, 10.0)
+    dr = (210.0 + rng.normal(0.0, 8.0, size=n)) % 360.0
+    eq = SD.equilibrium_orientation(hs, tp, dr, depth=10.0, current_normal=195.0)
+    assert eq["equilibrium_normal_deg"] == pytest.approx(210.0, abs=3.0)
+    assert eq["offset_from_current_deg"] == pytest.approx(15.0, abs=3.0)
+
+
+def test_storm_erosion_kriebel_dean_and_cli(tmp_path):
+    e_short = SD.storm_erosion_kriebel_dean(3.5, 11.0, surge=1.0, duration_h=6.0, d50_mm=0.3)
+    e_long = SD.storm_erosion_kriebel_dean(3.5, 11.0, surge=1.0, duration_h=36.0, d50_mm=0.3)
+    assert 0.0 < e_short["r_max_m"] < e_long["r_max_m"] <= e_long["r_inf_m"]
+    assert e_long["eroded_volume_m3_per_m"] > e_short["eroded_volume_m3_per_m"]
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    sys.path.insert(0, str(scripts_dir))
+    import coastal_impact as CI
+    out = tmp_path / "morph"
+    rc = CI.main([
+        "morphology", "--d50", "0.3", "--he", "3.2", "--te", "10.0",
+        "--storm-hs", "3.5", "--surge", "1.0", "--duration-h", "18", "-o", str(out),
+    ])
+    assert rc == 0
+    assert (out / "morphology.json").exists()
+    assert (out / "morphology.md").exists()
