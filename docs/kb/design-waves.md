@@ -6,7 +6,7 @@ modules: [src/swanagent/extremes.py, src/swanagent/transfer.py]
 scripts: [scripts/design_waves.py]
 tests: [tests/test_extremes.py]
 related: [water-levels, swan-runs, forcing]
-verified: 2026-12-12 f204832
+verified: 2026-12-15 c3a1ae0
 ---
 
 # Design waves (return periods)

@@ -26,9 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from swanagent import era5spec as E5
-
-PARAM, SPEC = "#257de0", "#f47230"
-INK, MUTED = "#222222", "#6b6b6b"
+from swanagent import style
 
 
 def angdiff(a, b):
@@ -183,7 +181,11 @@ def main(argv=None) -> int:
     ap.add_argument("--spectra-run")
     ap.add_argument("--grid", action="append", help="nested grid folder(s) to compare, '.' = main grid")
     ap.add_argument("-o", "--out", required=True)
+    ap.add_argument("--style", default=None, help="figure style theme name or YAML path")
     a = ap.parse_args(argv)
+    plt = style.use(a.style)
+    PARAM, SPEC = style.series(0), style.series(1)
+    INK, MUTED = style.color("coast"), style.color("muted")
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -225,14 +227,20 @@ def main(argv=None) -> int:
     ax = fig.add_subplot(projection="polar")
     ax.set_theta_zero_location("N"); ax.set_theta_direction(-1)
     E = np.concatenate([e, e[:, :1]], axis=1)
-    cs = ax.contourf(th, sp.freq.values, E, levels=np.linspace(E.max() * 0.02, E.max(), 12), cmap="Blues")
+    cs = ax.contourf(th, sp.freq.values, E, levels=np.linspace(E.max() * 0.02, E.max(), 12),
+                     cmap=style.cmap("spectrum"))
     ax.set_rlim(0, 0.25); ax.tick_params(labelsize=7, colors=MUTED)
     fig.colorbar(cs, ax=ax, shrink=0.7, label="m2/Hz/deg")
     ax.set_title(f"ERA5 spectrum {sp.longitude.values[j]:.2f}E {abs(sp.latitude.values[i]):.2f}S, "
                  f"{str(sp.time.values[k])[:16]} UTC\nHs {p['hs'][k]:.2f} m, direction waves come FROM, "
                  "radius = frequency (Hz)", fontsize=9, color=INK)
-    fig.savefig(out / "boundary_spectrum.png", dpi=130, bbox_inches="tight")
-    plt.close(fig)
+    style.save(fig, out / "boundary_spectrum.png", close=True, meta={
+        "figure_id": "I3",
+        "caption": "Peak ERA5 2D boundary spectrum (nautical coming-from).",
+        "units": {"E": "m2/Hz/deg", "f": "Hz"},
+        "direction_convention": "nautical coming-from (clockwise from N)",
+        "source_footer": "Source: ERA5 2D wave spectra",
+    })
 
     if a.param_run and a.spectra_run:
         lines = ["# Parametric vs spectral boundary: SWAN output at the points", "",
@@ -255,7 +263,7 @@ def main(argv=None) -> int:
                 for r_, q, lab in ((0, "HS", "Hs (m)"), (1, "TM01", "Tm01 (s)"), (2, "DIR", "dir from (deg)")):
                     ax[r_, c].plot(t, pa[q][:, ii], color=PARAM, lw=1.8, label="parametric (Hs, Tp, dir)")
                     ax[r_, c].plot(t, pb[q][:, ii], color=SPEC, lw=1.8, label="2D spectra")
-                    ax[r_, c].grid(color="#e6e6e6", lw=0.6)
+                    ax[r_, c].grid(color=style.color("grid"), lw=0.6)
                     ax[r_, c].tick_params(labelsize=7, colors=MUTED)
                     if c == 0:
                         ax[r_, c].set_ylabel(lab, fontsize=8)
@@ -264,8 +272,13 @@ def main(argv=None) -> int:
             ax[0, 0].legend(fontsize=7, frameon=False)
             fig.suptitle(f"ERA5 boundary as parameters vs as 2D spectra ({gname} grid)", fontsize=11, color=INK)
             fig.tight_layout()
-            fig.savefig(out / f"spectra_compare_{gname}.png", dpi=130)
-            plt.close(fig)
+            style.save(fig, out / f"spectra_compare_{gname}.png", close=True, meta={
+                "figure_id": "I3",
+                "caption": f"Parametric vs 2D spectral boundary comparison ({gname} grid).",
+                "units": {"Hs": "m", "Tm01": "s", "dir": "deg"},
+                "direction_convention": "nautical coming-from (clockwise from N)",
+                "source_footer": "Source: SWAN 41.51 + ERA5",
+            })
         (out / "points_compare.md").write_text("\n".join(lines) + "\n")
     (out / "spectra_summary.json").write_text(json.dumps(result, indent=1, default=float))
     print((out / "boundary_check.md").read_text())

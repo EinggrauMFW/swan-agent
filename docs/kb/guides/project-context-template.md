@@ -65,3 +65,10 @@ For each: source, date, resolution or sampling, datum, file format, can it be sh
 - Inputs you know are missing or uncertain:
 - Computer and time limits (cores, how long a run may take):
 - Anything else the agent should know:
+
+## 8. Figure style
+
+- Figure style: (theme name e.g. `swan`, `journal`, `report`, `slides`, `mono`, `forthewave`, or path to a custom `.yaml`)
+- Target output (thesis / journal / report / slides):
+- Target journal or template (e.g. Elsevier Coastal Engineering 90/190 mm):
+- Preferred font and formats (e.g. sans-serif, `pdf` + `png`):

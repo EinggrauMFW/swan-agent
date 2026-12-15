@@ -382,18 +382,18 @@ def to_text(res: dict, unit: str = "m", label: str = "Hs") -> str:
 
 def return_level_plot(res: dict, path, title: str = "", unit: str = "m", label: str = "Hs",
                       mark=(1, 10, 50, 100), sample_labels=("annual maxima", "storm peaks"),
-                      ref_lines=()):
+                      ref_lines=(), theme=None):
     """Return-level plot: both fits with their intervals and the empirical points.
 
     ``ref_lines``: (value, label) pairs drawn as dashed horizontal lines.
     """
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    colors = {"gev": "#2a6fdb", "gpd": "#d9822b"}
-    fig, ax = plt.subplots(figsize=(7.5, 4.8), dpi=130)
+    import matplotlib.ticker
+    from . import style
+    plt = style.use(theme)
+    colors = {"gev": style.series(0, theme), "gpd": style.series(1, theme)}
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
     Tc = np.logspace(np.log10(0.5), np.log10(max(200, max(res["gev"].periods) * 2)), 200)
-    for key in ("gev", "gpd"):
+    for idx, key in enumerate(("gev", "gpd")):
         r: EVResult = res[key]
         c = colors[key]
         lo = np.interp(np.log(Tc), np.log(r.periods), r.lower, left=np.nan)
@@ -402,15 +402,15 @@ def return_level_plot(res: dict, path, title: str = "", unit: str = "m", label: 
         ax.fill_between(Tc[inside], lo[inside], hi[inside], color=c, alpha=0.15, lw=0)
         cv = r.curve(Tc)
         ok = Tc >= (1.0 if key == "gev" else 1.0 / r.rate)
-        ax.plot(Tc[ok], cv[ok], color=c, lw=1.8,
+        ax.plot(Tc[ok], cv[ok], color=c, lw=1.8, ls=style.line_style(idx, theme),
                 label=f"{r.method}, {int(r.conf * 100)}% interval shaded")
         Te, xe = plotting_positions(r.sample, r.years, rate_based=key == "gpd")
         ax.plot(Te, xe, "o" if key == "gev" else "s", ms=3.5, mfc="none", mec=c, mew=0.9,
                 label=sample_labels[0] if key == "gev" else sample_labels[1])
     for v, lab in ref_lines:
-        ax.axhline(v, color="0.35", lw=0.9, ls="--", label=lab)
+        ax.axhline(v, color=style.color("reference", theme), lw=0.9, ls="--", label=lab)
     for T in mark:
-        ax.axvline(T, color="0.85", lw=0.8, zorder=0)
+        ax.axvline(T, color=style.color("grid", theme), lw=0.8, zorder=0)
         v = res["gev"].level(T)
         ax.annotate(f"{v:.2f}", (T, v), textcoords="offset points", xytext=(4, -12), fontsize=8,
                     color=colors["gev"])
@@ -419,11 +419,13 @@ def return_level_plot(res: dict, path, title: str = "", unit: str = "m", label: 
     ax.set_xlabel("return period (years, mean time between exceedances)")
     ax.set_ylabel(f"{label} ({unit})")
     ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
-    ax.set_title(title, fontsize=10)
-    ax.grid(True, which="major", color="0.92")
-    ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(fontsize=8, frameon=False, loc="upper left")
+    ax.set_title(title)
+    ax.grid(True, which="major", color=style.color("grid", theme))
+    ax.legend(loc="upper left")
     fig.tight_layout()
-    fig.savefig(path)
-    plt.close(fig)
-    return path
+    return style.save(fig, path, theme=theme, close=True, meta={
+        "figure_id": "A7",
+        "caption": f"Return-level plot for {label} ({unit}): GEV and GPD fits with 95% confidence bands (n={res['gev'].years:.0f} yr).",
+        "units": {label: unit, "T": "yr"},
+        "source_footer": "Source: swan-agent extreme value analysis",
+    })

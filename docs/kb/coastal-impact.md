@@ -6,7 +6,7 @@ modules: [src/swanagent/sediment.py, src/swanagent/overtopping.py]
 scripts: [scripts/coastal_impact.py]
 tests: [tests/test_coastal_impact.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures]
-verified: 2026-12-12 f204832
+verified: 2026-12-15 c3a1ae0
 ---
 
 # Coastal impact (longshore transport, shoreline change, run-up and overtopping)

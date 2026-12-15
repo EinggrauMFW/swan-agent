@@ -47,6 +47,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -617,13 +618,30 @@ def _tp_max(wv: dict | None) -> float:
     return 15.0           # files / ERA5: assume long swell
 
 
-def _spectrum(waves: dict | None, over: dict | None):
+FINE_GRID_M = 20.0        # cells at or below this size get the higher default top frequency
+FHIGH_FINE = 2.0          # Hz, default top frequency on fine (harbour) grids
+FHIGH_DEFAULT = 1.0       # Hz, SWAN manual's usual 0.04-1.00 Hz range
+
+
+def _spectrum(waves: dict | None, over: dict | None, cell_m: float | None = None,
+              notes: list[str] | None = None):
+    """CGRID spectral settings: flow from the longest wave, fhigh 1 Hz (2 Hz on grids with
+    cells <= FINE_GRID_M, where short local wind sea in basins peaks near 1-1.5 Hz), and
+    msc for a 10% frequency step. A user override of flow/fhigh without msc gets its msc
+    recomputed so the step stays 10%."""
+    over = dict(over or {})
     tp = _tp_max(waves)
     flow = min(0.03, round(0.5 / tp, 4))
-    fhigh = 1.0
-    msc = int(round(math.log(fhigh / flow) / math.log(1.1)))
-    sp = {"circle": True, "mdc": 36, "flow": flow, "fhigh": fhigh, "msc": msc}
-    sp.update(over or {})
+    fine = cell_m is not None and cell_m <= FINE_GRID_M
+    fhigh = FHIGH_FINE if fine else FHIGH_DEFAULT
+    sp = {"circle": True, "mdc": 36, "flow": flow, "fhigh": fhigh}
+    sp.update(over)
+    if "msc" not in over:
+        sp["msc"] = int(round(math.log(float(sp["fhigh"]) / float(sp["flow"])) / math.log(1.1)))
+    if fine and "fhigh" not in over and notes is not None:
+        notes.append(f"top frequency {FHIGH_FINE:g} Hz (not {FHIGH_DEFAULT:g} Hz): cells of about {cell_m:.0f} m "
+                     f"(<= {FINE_GRID_M:g} m) resolve harbour basins, where short local wind sea and triad "
+                     f"harmonics sit near 1-1.5 Hz; set spectrum: {{fhigh: ...}} to change it")
     return sp
 
 
@@ -1570,11 +1588,37 @@ def _obstacle(ob: dict, i: int, coords: str, grid_spec: dict | None = None, set_
                                     " (default; rubble mounds reflect about 0.3-0.5, vertical walls up to 0.9)")
     notes.append(f"obstacle {name}: {len(line)}-point line, {_line_length_m(line, coords == 'spherical'):.0f} m; {how}")
     if ob.get("estimated"):
-        notes.append(f"obstacle {name}: position and shape are ESTIMATED"
-                     + (f" ({ob['note']})" if ob.get("note") else "") + ", not surveyed")
-    elif ob.get("note"):
-        notes.append(f"obstacle {name}: {ob['note']}")
+        notes.append(f"obstacle {name}: position and shape are ESTIMATED, not surveyed")
+    if ob.get("note"):
+        # the note is the user's free text (often copied between sensitivity variants);
+        # the values the run uses are in the line above, so flag a note that disagrees
+        note = str(ob["note"])
+        clash = _note_clashes(note, ob)
+        notes.append(f"obstacle {name}: user note: {note}"
+                     + (f" [NOTE OUT OF DATE: {'; '.join(clash)}]" if clash else ""))
     return name, out, notes
+
+
+_NOTE_NUM = r"([+-]?\d+(?:\.\d+)?)"
+
+
+def _note_clashes(note: str, ob: dict) -> list[str]:
+    """Values a free-text obstacle note states for crest/reflection/transmission that differ
+    from the values the obstacle actually uses ("crest +3.0 m" in the note, crest: 2 given)."""
+    out = []
+    checks = (("crest", r"crest\D{0,12}?" + _NOTE_NUM + r"\s*m\b", "crest", "{:+g} m"),
+              ("reflection", r"reflect\w*\D{0,12}?" + _NOTE_NUM, "reflection", "{:g}"),
+              ("transmission", r"transmi\w*\D{0,12}?" + _NOTE_NUM, "transmission", "{:g}"))
+    for label, pat, key, fmt in checks:
+        if key not in ob or isinstance(ob[key], (str, dict, list, tuple, bool)):
+            continue
+        used = float(ob[key])
+        for m in re.finditer(pat, note, re.I):
+            said = float(m.group(1))
+            if abs(said - used) > 1e-6 * max(1.0, abs(used)):
+                out.append(f"it says {label} {fmt.format(said)}, the run uses {fmt.format(used)}")
+                break
+    return out
 
 
 def _coastal(req: dict, base: dict, g: PV.Grid, bathy, wv, tm, coords: str, dxm: float, dym: float,
@@ -1782,7 +1826,11 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     spec["mode"] = {"nonstationary": bool(tm), "dim": 2}
     spec["coordinates"] = coords
     wv = base.get("waves")
-    sp = _spectrum(wv, req.get("spectrum", base.get("spectrum")))
+    try:
+        cell_m = max(_metres(g, coords == "spherical"))
+    except (AttributeError, TypeError):      # unstructured meshes: no single cell size
+        cell_m = None
+    sp = _spectrum(wv, req.get("spectrum", base.get("spectrum")), cell_m, notes)
     if _is_unstructured(g):
         spec["grid"] = {"type": "unstructured", "read": {"format": "triangle", "file": g.mesh_file},
                         "spectrum": sp}

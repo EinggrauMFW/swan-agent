@@ -25,7 +25,7 @@ tests:
   - tests/test_request_currents.py
   - tests/test_zones.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-15 c88fe2a
+verified: 2026-12-15 c3a1ae0
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -87,7 +87,7 @@ The SWAN 41.51 defaults active under those bare keywords are:
 
 - **Conventions:** Requests always write `SET NAUTICAL` (coming-from, clockwise from north), except ambient `currents` which use oceanographic going-towards (`u` east, `v` north). Spherical runs with `ElevationGrid` bathymetry set `SET DEPMIN 0.05`. Bare numeric durations default to minutes (`providers.parse_duration`). Relative paths resolve from the request file's directory (`request.resolve_paths`).
 - **Computational grid (`request._grid`):** Supports `regular` (optionally rotated in Cartesian; unrotated in spherical) and `curvilinear` (from external coordinate file, inline 2D `x`/`y`, 4 `corners`, or stretched box; validated for positive CCW cell Jacobian). Unstructured meshes: `domain.type: unstructured` builds a Triangle mesh from the request (coastline, size function, SWAN rules; [`meshing.md`](meshing.md)), or reuses one (`domain.mesh.file`). The builder maps box-side boundary conditions to the mesh markers (`BOUN SIDE k CCW`, `VARIABLE` lengths shifted to each stretch), reads depths per node (`INPGRID BOTTOM UNSTRUCTURED`), writes map output on `COMPGRID`, refuses `setup`, `diffraction` and nests, and runs the stationary start of a time-varying run as a separate hotstart run (`spinup/`), because SWAN 41.51 aborts on a second `COMPUTE` on a mesh. `swangen`, `swancheck` and `plots` also take hand-made meshes.
-- **Spectral grid (`request._spectrum`):** Full circle, `mdc = 36` (10°), $f_{\text{low}} = \min(0.03,\ 0.5/T_{p,\max})\ \text{Hz}$ (with $T_{p,\max} = 15\ \text{s}$ fallback for ERA5/file forcing, $8\ \text{s}$ if no waves), $f_{\text{high}} = 1.0\ \text{Hz}$, $msc = \mathrm{round}(\ln(f_{\text{high}}/f_{\text{low}})/\ln 1.1)$ (~10% frequency step required by DIA [@swanteam2024manual]).
+- **Spectral grid (`request._spectrum`):** Full circle, `mdc = 36` (10°), $f_{\text{low}} = \min(0.03,\ 0.5/T_{p,\max})\ \text{Hz}$ (with $T_{p,\max} = 15\ \text{s}$ fallback for ERA5/file forcing, $8\ \text{s}$ if no waves), $f_{\text{high}} = 1.0\ \text{Hz}$, or $2.0\ \text{Hz}$ on grids whose larger cell side is at most 20 m (`FINE_GRID_M`, `FHIGH_FINE`; harbour basins, where short local wind sea and triad harmonics peak near 1-1.5 Hz; logged as a run note), $msc = \mathrm{round}(\ln(f_{\text{high}}/f_{\text{low}})/\ln 1.1)$ (~10% frequency step required by DIA [@swanteam2024manual]). A `spectrum:` override of `flow` or `fhigh` without `msc` gets `msc` recomputed, so the step stays 10% (before 2026-12-15 it kept the 1 Hz count). Nests may use a different spectral grid from their parent: SWAN interpolates the nest boundary spectra to the nest's frequencies (user manual, `BOUNDNEST1`).
 - **Open boundary sides (`request.pick_sides`):** Selects every grid side whose outward normal is within `75°` of the incoming mean wave direction and is at least `50%` wet (`depth > 0.5 m`). On curvilinear grids, `BOUNDSPEC SIDE` is converted to `SEGMENT XY`.
 - **Nesting (`request.build_runs`):** Multi-level nests are checked to lie inside their parent (`_inside`) with cells no coarser than the parent (`_too_coarse`, tolerance 1%). Regular rectangular nests inside regular parents use `NGRID` + `NESTOUT`; curvilinear parents or non-rectangular nests use perimeter `POINTS` + `SPECOUT`. Children read `BOUNDNEST1 NEST '<file>' CLOSED` and inherit parent wind, water levels, currents, time, and default physics.
 - **Time-varying runs and Courant guard (`request._timing`, `_one_grid`):** Default `step = 10 min`, `output = 1 hr`, `map_output = max(output, 3 hr)`, `nest_output = output`, `spinup = True` (`COMPUTE STAT <start>` before `COMPUTE NONSTAT`). If the deep-water Courant number $C = c_{g,\text{deep}}\,\Delta t / \Delta x_{\min}$ (with $c_{g,\text{deep}} = g T_{p,\max} / 4\pi$) exceeds `10`, the builder sets `PROP BSBT` instead of SWAN's default higher-order Stelling–Leendertse (S&L) scheme.
@@ -117,7 +117,9 @@ The SWAN 41.51 defaults active under those bare keywords are:
 | Reference check $H_s$ relative tolerance | 0.05 | `swancheck.checks.Options.hs_rtol` | this project | heuristic |
 | Reference check $T_{m01}$ relative tolerance | 0.05 | `swancheck.checks.Options.tm01_rtol` | this project | heuristic |
 | Reference check absolute floor (m or s) | 0.02 | `swancheck.checks.Options.abs_floor` | this project | heuristic |
-| Spectra vs table $H_s$ relative tolerance | 0.05 | `swancheck.checks.Options.spc_hs_rtol` | this project | heuristic |
+| Spectra vs table $H_s$ relative tolerance (tail added) | 0.05 | `swancheck.checks.Options.spc_hs_rtol` | this project | heuristic |
+| Share of $m_0$ in SWAN's diagnostic tail before `resolution:` WARN | 0.25 | `swancheck.checks.Options.tail_share_max` | this project | heuristic |
+| High-frequency tail power `pwtail` (read from the `.swn`) | 4 (`GEN3` KOMEN/WESTH), 5 (`GEN1`, `GEN2`, `GEN3 JANSSEN`), or `SET PWTAIL` | `swancheck.parsers.SwnInput.pwtail` | `swanteam2024manual` (SET) | documented |
 | Nest boundary median $H_s$ WARN tolerance | 0.10 | - | this project | heuristic |
 
 ## Data sources and access
@@ -134,6 +136,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 - **YAML parses bare `OFF`/`ON`/`YES`/`NO` as booleans:** `swangen` uses `physics.switch_off` instead of `off`, and `request._outputs()` rejects boolean point names. Windows UTF-8 BOMs from PowerShell 5.1/Notepad are stripped via `encoding="utf-8-sig"` in `pipeline.load_spec()` and `batch.read_list()`.
 - **Clearing `-o` when it holds inputs:** `pipeline.run_spec()` calls `_inputs_inside()` before `shutil.rmtree(workdir)` and fails at stage `setup` without deleting anything if `-o` contains the `.swn`, spec, `--inputs`, or reference folder. Guarded by `tests/test_swn_inputs_folder.py`.
 - **SWAN string length limits:** `swangen` enforces project name <= 16 chars, `nr` <= 4, location `SNAME` <= 8, file name `FNAME` <= 36, and line length <= 180 chars (auto-wrapping with ` &`).
+- **SWAN's table $H_s$ includes a diagnostic tail:** SWAN adds an $E \propto f^{-p}$ tail above the highest computed frequency to every integral output (user manual, output warning and `SET pwtail`; technical manual eqs. 3.77 and 3.81), so $H_s$ integrated from the written `.spc` alone comes out low where energy sits near the top frequency. On the PPN Palabuhanratu port grid (6.6 m cells, `fhigh` 1 Hz, local wind sea at about 1.3 Hz) the bare integral was 45% low at one basin point; with the tail all six points match the table to 0.02 m. `swancheck.spectra.hs_tm01(..., pwtail=)` adds the tail; guarded by `tests/test_swancheck.py::test_spectral_tail_matches_swan` and `test_spc_hs_matches_table`.
 - **Debugging a SWAN NaN:** Build SWAN with `gfortran` in debug mode and add a per-grid-point NaN check after `WINDP3` in `SWOMPU`. Do **not** rely on `-ffpe-trap=invalid`: SWAN routinely produces harmless NaNs in `FAC3WW` and in the Ursell-number computation that trip FPE traps before the real failure.
 
 ## Checks and validation
@@ -141,7 +144,8 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 `swancheck.checks.check_run()` and `pipeline.run_spec()` run on every execution:
 - `norm_end`, `prt_errors`, `prt_warnings` (flags `SERIOUS_WARNINGS`: boundary file exhausted, outside comp./bottom grid, no boundary), `prt_stop`, `prt_nan`.
 - `accuracy`: checks every stationary computation block reaches required convergence (default 99.5%); nonstationary runs with `mxitns=1` (no convergence lines) emit a `WARN`.
-- `output:<file>` and `consistency:<spc>` (integrates `.spc` vs table `HS` within `spc_hs_rtol = 5%`).
+- `output:<file>` and `consistency:<spc>` (integrates `.spc` plus SWAN's $f^{-p}$ tail above the top frequency, $E(f_h) f_h / (p-1)$ added to $m_0$, vs table `HS` within `spc_hs_rtol = 5%`).
+- `resolution:<spc>` (WARN when more than `tail_share_max = 25%` of a point's $m_0$ lies in that tail: SWAN does not propagate the tail, so the top frequency `fhigh` is too low for that point).
 - `nan_output` (FAIL on any NaN in tables) and `no_waves` (FAIL if all $H_s = 0$ at points and last map time).
 - `nest_boundary` (`checks.nest_consistency`): compares child outer-ring $H_s$ against bilinearly (regular/rotated) or barycentrically (curvilinear) interpolated parent $H_s$ at shared times where parent $H_s > 0.1\ \text{m}$ (`PASS` <= 10% median diff, `WARN` > 10%, `FAIL` >= 90%).
 - `swangen` regenerates 11 of 12 SWAN test-bench `.swn` files byte-exact (`ring` is command-identical via `swangen.compare.same_commands`).
@@ -159,6 +163,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Lessons from sites
 
+- PPN Palabuhanratu port grid (6.6 m cells, wind 13 m/s): at `fhigh` 1 Hz, 70% of the inner-basin point's energy (KOLAM1) was in SWAN's diagnostic tail and its peak period was undefined. Rerun at 2 Hz (msc 44, same convergence, 99.77%): tail share 12%, Hs 0.092 -> 0.104 m, peak 0.98 s; the five other points changed by under 1%. This set the 2 Hz fine-grid default ([`sites/pelabuhanratu.md`](sites/pelabuhanratu.md)).
 - Multi-level nesting achieves < 0.1% median boundary $H_s$ mismatch when parent and child grids share forcing and the child edge lies in wet, well-resolved parent cells ([`sites/pelabuhanratu.md`](sites/pelabuhanratu.md), [`sites/demak.md`](sites/demak.md)).
 - A stationary spin-up that stalls below 99.5% convergence aborts child nests; always inspect `accuracy` before running large batches ([`sites/pelabuhanratu.md`](sites/pelabuhanratu.md)).
 - Silent `Hs = 0` runs with `norm_end` can occur from a single `nan` in forcing or a mid-run instability; `nan_output`, `no_waves`, and the 90% `nest_boundary` FAIL threshold were added after observing this in production ([`sites/demak.md`](sites/demak.md)).
@@ -166,6 +171,8 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Decisions
 
+- **2026-12-15 (Claude):** Default top frequency 2 Hz on grids with cells <= 20 m (about 20% more frequencies, msc 37 -> 44 for flow 0.03); `msc` recomputed when a user overrides `flow`/`fhigh`. Suggested by the Claude Science session on the PPN port runs and checked by rerunning that grid.
+- **2026-12-15 (Claude):** The spectra-vs-table check now adds SWAN's high-frequency tail (`pwtail` read from the `.swn`) and a separate `resolution:` WARN flags points whose energy is mostly in that tail, instead of a false `consistency` WARN (found in Claude Science on the PPN port grid, where the bare integral was 45% low at KOLAM1).
 - **2026-12-15 (Claude):** Added `zones:` (named polygons, per grid) with mean/p90/max Hs in every report, after the PPN crest sweep showed the KOLAM2 point dropping 0.34 -> 0.10 m from crest 2 to 4 m while the west-basin mean only went 0.59 -> 0.51 m.
 - **2026-12-12 (Claude):** Checked this page against the SWAN 41.51 user and technical manuals (the same 41.51 text as the official online docs linked from https://delftwaves.github.io/swan-docs/), the 41.51 source (`swanmain.ftn` initial values, `swanpre1.ftn` command parsing) and live SWAN 41.51AB runs. Confirmed: `GEN3` default `WESTH` with $C_{ds} = 5.0 \times 10^{-5}$, $B_r = 1.75 \times 10^{-3}$; `DRAG WU` default; DIA `iquad 2`, $\lambda = 0.25$, $C_{nl4} = 3 \times 10^7$; `BREAKING CONSTANT` $\alpha = 1.0$, $\gamma = 0.73$ (on by default); `FRICTION JONSWAP CONSTANT` 0.038; `TRIAD` default DCTA, `trfac` 4.4 ($p = 4/3$); `STOPC` $npnts = 99.5\%$; string limits. These defaults date from 41.45 (SWAN change log: Westhuysen, Wu drag and DCTA became default then); 41.01 to 41.41 used Komen, the Zijlema (2012) drag fit and LTA. Note the 41.51 technical manual still says the Zijlema fit is used "since version 41.01"; the user manual and the code say `WU`. Corrected the Courant and `NUM STAT` quirks.
 - **2026-12-11 (Claude):** Corrected earlier project overview statements: SWAN 41.51's default `GEN3` is `WESTH` (Van der Westhuysen et al. whitecapping + Yan wind input), not Komen [@komen1984existence]; default triads are `DCTA` [@booij2009distributed], not LTA [@eldeberky1996nonlinear]. `GEN3 KOMEN` and `TRIAD LTA` are only used when written explicitly.

@@ -61,6 +61,7 @@ class SwnInput:
     nor: float = 90.0
     readgrid: dict | None = None
     blocks: list[TableCmd] = field(default_factory=list)
+    pwtail: float = 4.0   # power of SWAN's high-frequency tail (SET pwtail, or set by GEN1/2/3)
 
     def table_for_file(self, fname: str) -> TableCmd | None:
         for t in self.tables:
@@ -127,8 +128,21 @@ def parse_swn(path: str | Path) -> SwnInput:
         if _cmd(kw, "PROJECT"):
             swn.project = args[0] if args else None
             swn.run_id = args[1] if len(args) > 1 else None
+        elif _cmd(kw, "GEN1") or _cmd(kw, "GEN2"):
+            swn.pwtail = 5.0   # user manual, SET pwtail: GEN1/GEN2 set 5
+        elif _cmd(kw, "GEN3"):
+            # GEN3 KOMEN / WESTH set 4, GEN3 JANSSEN 5 (overrides an earlier SET pwtail)
+            swn.pwtail = 5.0 if any(_cmd(a.upper(), "JANSSEN", 4) for a in args) else 4.0
         elif kw == "SET":
             up = [a.upper() for a in args]
+            for j, a in enumerate(up):
+                # keyword form only ("PWTAIL=5" or "PWTAIL 5"); swangen writes it that way
+                k, _, v = a.partition("=")
+                if _cmd(k, "PWTAIL", 5):
+                    try:
+                        swn.pwtail = float(v or args[j + 1])
+                    except (ValueError, IndexError):
+                        pass
             if any(_cmd(a, "NAUT", 4) for a in up):
                 swn.nautical = True
             if any(_cmd(a, "CART", 4) for a in up):

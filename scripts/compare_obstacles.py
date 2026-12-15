@@ -17,8 +17,9 @@ from pathlib import Path
 
 import numpy as np
 
+from swanagent import style
 from swanagent.plots import load_run, _draw_land_and_depth, _draw_obstacles, _draw_points, _setup_xy_axes, \
-    _draw_arrows, _hs_norm, _mpl, HS_CMAP, MapData
+    _draw_arrows, _hs_norm, MapData
 
 
 def _points(run):
@@ -37,6 +38,7 @@ def main(argv=None):
     ap.add_argument("without")
     ap.add_argument("with_")
     ap.add_argument("-o", "--out", required=True)
+    ap.add_argument("--style", default=None, help="figure style theme name or YAML path")
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -56,7 +58,7 @@ def main(argv=None):
                              "depth": round(p1[n].get("DEP", float("nan")), 2)}
     (out / "obstacles_points.md").write_text("\n".join(rows) + "\n")
     if r0.maps and r1.maps and r1.obstacles:
-        plt = _mpl()
+        plt = style.use(a.style)
         from matplotlib.colors import Normalize
         m0, m1 = r0.maps[0], r1.maps[0]
         xy = np.vstack([np.asarray(o["line"], float) for o in r1.obstacles])
@@ -72,7 +74,8 @@ def main(argv=None):
         norm = _hs_norm(c0, c1)
         fig, axs = plt.subplots(1, 3, figsize=(16, 5.4), layout="constrained")
         for ax, r, c, ttl in ((axs[0], r0, c0, "Hs without obstacles"), (axs[1], r1, c1, "Hs with obstacles")):
-            pc = ax.pcolormesh(c.x, c.y, np.ma.masked_invalid(c["HS"][0]), shading="nearest", cmap=HS_CMAP, norm=norm)
+            pc = ax.pcolormesh(c.x, c.y, np.ma.masked_invalid(c["HS"][0]), shading="nearest",
+                               cmap=style.cmap("hs"), norm=norm)
             _draw_land_and_depth(ax, r, c, contours=False)
             _draw_arrows(ax, r, c, c["HS"][0], c["DIR"][0] if c.has("DIR") else None, n_across=20)
             _draw_obstacles(ax, r1.obstacles, label=(ax is axs[1]))
@@ -83,16 +86,21 @@ def main(argv=None):
         with np.errstate(all="ignore"):
             ratio = c1["HS"][0] / c0["HS"][0]
         ax = axs[2]
-        pr = ax.pcolormesh(c1.x, c1.y, np.ma.masked_invalid(ratio), shading="nearest", cmap="RdBu_r",
-                           norm=Normalize(0, 2))
+        pr = ax.pcolormesh(c1.x, c1.y, np.ma.masked_invalid(ratio), shading="nearest",
+                           cmap=style.cmap("difference"), norm=Normalize(0, 2))
         _draw_land_and_depth(ax, r1, c1, contours=False)
         _draw_obstacles(ax, r1.obstacles, label=False)
         _draw_points(ax, r1, c1)
         _setup_xy_axes(ax, r1, c1.x, c1.y)
         ax.set_title("Hs with / without (blue: sheltered)", loc="left")
         fig.colorbar(pr, ax=ax, shrink=0.85, pad=0.02).set_label("ratio")
-        fig.savefig(out / "obstacles_compare.png")
-        summ["figure"] = "obstacles_compare.png"
+        saved = style.save(fig, out / "obstacles_compare.png", close=True, meta={
+            "figure_id": "D2",
+            "caption": "Hs without obstacles, with obstacles, and transmission/sheltering ratio.",
+            "units": {"Hs": "m", "ratio": "-"},
+            "source_footer": "Source: SWAN 41.51 obstacle comparison",
+        })
+        summ["figure"] = saved.name
     (out / "obstacles_summary.json").write_text(json.dumps(summ, indent=2))
     print("\n".join(rows))
     return 0

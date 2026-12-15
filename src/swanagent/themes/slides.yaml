@@ -1,0 +1,46 @@
+name: slides
+description: Presentation slides (16:9 254 mm width, 14 pt sans-serif, thick lines, high contrast)
+base: swan
+font:
+  family: [DejaVu Sans, sans-serif]
+  size: 14
+  title: 16
+  label: 14
+  tick: 12
+  legend: 12
+size_mm:
+  1col: 120
+  1.5col: 180
+  2col: 254
+  report: 220
+  slide: 254
+frame:
+  spines: [left, bottom]
+  grid: major
+  grid_color: "#e0e0e0"
+  tick_dir: out
+lines:
+  width: 2.0
+  marker_size: 6
+dpi:
+  screen: 110
+  raster: 150
+formats: [png]
+cmaps:
+  hs: thermal
+  period: haline
+  power: matter
+  depth: deep
+  spectrum: magma_r
+  occurrence: tempo
+  difference: balance
+  direction: phase
+  probability: cividis
+map:
+  north_arrow: true
+  scale_bar: true
+  graticule: false
+  coast_width: 1.0
+caption:
+  sidecar: true
+  footer_source: true

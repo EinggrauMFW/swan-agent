@@ -21,10 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
+from swanagent import style
 from swancheck.parsers import parse_table
-
-NO_TIDE, TIDE = "#257de0", "#f47230"          # categorical slots 1 and 2 (validated palette)
-INK, MUTED = "#222222", "#6b6b6b"
 
 
 def _grid_dir(run: Path, grid: str | None) -> Path:
@@ -71,11 +69,11 @@ def main(argv=None) -> int:
     ap.add_argument("tide")
     ap.add_argument("-o", "--out", required=True)
     ap.add_argument("--grid")
+    ap.add_argument("--style", default=None, help="figure style theme name or YAML path")
     a = ap.parse_args(argv)
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+    plt = style.use(a.style)
+    NO_TIDE, TIDE = style.series(0), style.series(1)
+    INK, MUTED = style.color("coast"), style.color("muted")
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -126,13 +124,13 @@ def main(argv=None) -> int:
         ax[0, c].set_title(f"{names[i]} ({summary['points'][names[i]]['depth_m']:.0f} m)", fontsize=9, color=INK)
         ax[1, c].plot(t0, hs0[:, i], color=NO_TIDE, lw=2, label="no tide")
         ax[1, c].plot(t0, hs1[:, i], color=TIDE, lw=2, label="with tide")
-        ax[2, c].axhline(0, color="#bbbbbb", lw=1)
+        ax[2, c].axhline(0, color=style.color("border"), lw=1)
         ax[2, c].plot(t0, dhs[:, i], color=INK, lw=1.5)
         for r in range(3):
-            ax[r, c].grid(color="#e6e6e6", lw=0.6)
+            ax[r, c].grid(color=style.color("grid"), lw=0.6)
             ax[r, c].tick_params(labelsize=7, colors=MUTED)
             for sp in ax[r, c].spines.values():
-                sp.set_color("#cccccc")
+                sp.set_color(style.color("border"))
         ax[2, c].tick_params(axis="x", rotation=45)
     ax[0, 0].set_ylabel("water level (m)", fontsize=8)
     ax[1, 0].set_ylabel("Hs (m)", fontsize=8)
@@ -140,8 +138,12 @@ def main(argv=None) -> int:
     ax[1, 0].legend(fontsize=8, frameon=False)
     fig.suptitle(f"Effect of the tide on wave height ({d1.name} grid)", fontsize=11, color=INK)
     fig.tight_layout()
-    fig.savefig(out / "tide_timeseries.png", dpi=130)
-    plt.close(fig)
+    style.save(fig, out / "tide_timeseries.png", close=True, meta={
+        "figure_id": "H1",
+        "caption": f"Water level and tide effect on Hs at output points ({d1.name} grid).",
+        "units": {"wl": "m", "Hs": "m", "dHs": "m"},
+        "source_footer": "Source: SWAN 41.51 tide sensitivity",
+    })
 
     # ---- maps of the Hs change at high and low water near the storm peak
     m0, m1 = _map(d0), _map(d1)
@@ -160,13 +162,13 @@ def main(argv=None) -> int:
         ny = len(x) // nx
         X, Y = x.reshape(ny, nx), y.reshape(ny, nx)
         lim = max(0.05, float(np.nanpercentile(np.abs(np.where(wet[[khi, klo]], dmap[[khi, klo]], np.nan)), 99)))
-        cmap = LinearSegmentedColormap.from_list("div", ["#1b64be", "#84b9f3", "#efefef", "#f39a9a", "#c42f30"])
+        cmap = style.cmap("difference")
         fig, ax = plt.subplots(1, 2, figsize=(11, 5), sharey=True)
         for c, (k, lab) in enumerate([(khi, "high water"), (klo, "low water")]):
             Z = np.where(wet[k], dmap[k], np.nan).reshape(ny, nx)
             dry = (~wet[k]).reshape(ny, nx)
-            ax[c].contourf(X, Y, np.where(dry, 1, np.nan), levels=[0.5, 1.5], colors=["#d9d4c7"])
-            pm = ax[c].pcolormesh(X, Y, Z, cmap=cmap, norm=TwoSlopeNorm(0, -lim, lim), shading="auto")
+            ax[c].contourf(X, Y, np.where(dry, 1, np.nan), levels=[0.5, 1.5], colors=[style.color("land")])
+            pm = ax[c].pcolormesh(X, Y, Z, cmap=cmap, norm=style.norm("difference", -lim, lim), shading="auto")
             ax[c].set_title(f"{lab}: {mt[k]:%d %b %H:%M} UTC, level {wl_mean[k]:+.2f} m", fontsize=10, color=INK)
             ax[c].set_aspect(1 / np.cos(np.radians(np.mean(y))))
             ax[c].tick_params(labelsize=7, colors=MUTED)
@@ -174,8 +176,12 @@ def main(argv=None) -> int:
         cb.set_label("Hs change (m), tide minus no tide", fontsize=9)
         fig.suptitle(f"Hs change from the tide around the storm peak ({mt[kp]:%d %b %H:%M} UTC), "
                      f"{d1.name} grid; land grey", fontsize=11, color=INK)
-        fig.savefig(out / "tide_dhs_maps.png", dpi=130, bbox_inches="tight")
-        plt.close(fig)
+        style.save(fig, out / "tide_dhs_maps.png", close=True, meta={
+            "figure_id": "B10",
+            "caption": f"Hs change from tide at high and low water around storm peak ({d1.name} grid).",
+            "units": {"dHs": "m", "wl": "m"},
+            "source_footer": "Source: SWAN 41.51 tide sensitivity",
+        })
         summary["maps"] = {"peak": mt[kp].isoformat(), "high_water": mt[khi].isoformat(),
                            "low_water": mt[klo].isoformat(),
                            "dhs_p99_abs_m": lim,
