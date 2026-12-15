@@ -64,6 +64,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, Claude Science on Windows)**: `docs/kb/guides/claude-science.md` gained a
+  Windows section from Claude support's reply: AppContainer sandbox, only `C:\Windows` and
+  `C:\Program Files` readable without a grant (setup installs SWAN under
+  `%LOCALAPPDATA%\Programs\swan`), cmd and git need admin approval, swan.exe launch unconfirmed.
 - **2026-12-15 (Claude, Claude Science)**: new guide `docs/kb/guides/claude-science.md` (bundled
   into every installed skill) for Anthropic's Claude Science desktop app: upload zips or Import
   from GitHub, a separate task environment for the package, folders to grant (clone, SWAN

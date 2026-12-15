@@ -10,7 +10,7 @@ What the app does is taken from its documentation
 ([Connectors and skills](https://claude.com/docs/claude-science/connectors-and-skills),
 [Core concepts](https://claude.com/docs/claude-science/core-concepts),
 [Tools and environments](https://claude.com/docs/claude-science/tools-and-environments)),
-read 2026-12-15. The app is in beta and changes often: if a step below no longer matches the
+read 2026-12-15, and from Claude support's reply of the same day. The app is in beta and changes often: if a step below no longer matches the
 app, the app's documentation wins and this page needs a fix.
 
 ## 1. Add the skills
@@ -60,7 +60,22 @@ The sandbox reads and writes only the session workspace and the folders you gran
   gitignored; keep SWAN out of git as AGENTS.md says);
 - `SWAN_REPO`, if you run the benchmarks against the SWAN test-case tarballs.
 
-On Windows, `swan.exe` needs the MinGW runtime DLLs next to it
+### Windows
+
+Claude support (reply to Faris, 2026-12-15) added these points for Windows:
+
+- Code runs in a Windows AppContainer on your own computer (no WSL or Hyper-V).
+- Code can read places Windows opens to every sandboxed app, such as `C:\Windows` and
+  `C:\Program Files`; every other folder must be granted (**Settings > Permissions**).
+  `python -m swanagent setup` runs the SWAN installer per user (`/CURRENTUSER`), which puts
+  `swan.exe` under `%LOCALAPPDATA%\Programs\swan`: grant that folder, or set `SWAN_EXE`.
+- Python and R cells work by default. Command Prompt scripts and `git` need a one-time,
+  optional administrator approval. The agent starts `swan.exe` from Python, so it needs no
+  Command Prompt; run `git pull` in your own terminal.
+- Whether a local Fortran executable such as `swan.exe` may start inside the AppContainer is
+  not documented. Test it once with the checks at the end of this page.
+
+`swan.exe` also needs the MinGW runtime DLLs next to it
 (`python -m swanagent doctor --fix-dlls`, see [troubleshooting](troubleshooting.md)). If the
 sandbox refuses to start `swan.exe`, run `python -m swanagent setup` once in a normal
 terminal outside Claude Science, then retry.
