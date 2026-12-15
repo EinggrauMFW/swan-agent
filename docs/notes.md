@@ -64,6 +64,24 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 1: reproducibility bundle, decision framing, out-of-scope KB)**:
+  - Added reproducibility bundle exporter & verifier `src/swanagent/bundle.py` (`export_bundle`,
+    `verify_bundle`) and CLI `swanagent export SOURCE ... -o OUT [--zip] [--context FILE]` /
+    `swanagent export --verify BUNDLE`. Packages requests, `.swn`/specs, commands, software/git/SWAN
+    versions, figure sidecars, aggregated `standards_meta`, and SHA-256 checksums (`manifest.json`,
+    `README.md`, `checksums.sha256`, `commands.txt`), hashing large binary/grid data without copying
+    by default. Added `tests/test_bundle.py` (5 tests).
+  - Added **Decision framing** (engineering question, decision supported, pass/fail criterion, and
+    direct answer citing `[Sn]` + readiness/guess caveat) to
+    `docs/kb/guides/project-context-template.md`, `docs/kb/guides/project-context.md`,
+    `docs/report_template.md`, `.agents/skills/swan-site-report/references/report-template.md`, and
+    all 7 skills under `.agents/skills/`.
+  - Documented all 10 out-of-scope (`X`) workflows with recommended external models (Delft3D-FM,
+    XBeach, SWASH, ADCIRC, FUNWAVE-TVD, MIKE 21, AQWA/OrcaFlex/WAMIT, OpenFOAM/DualSPHysics,
+    TELEMAC/FVCOM) in a summary table in `docs/kb/guides/start-here.md` and in the `Scope` sections
+    of `swan-runs.md`, `coastal-structures.md`, `coastal-impact.md`, `vegetation-mud-ice.md`,
+    `operations.md`, `forcing.md`, and `wave-energy.md`.
+
 - **2026-12-15 (Antigravity, Phase 2 P1 figure catalogue)**:
   - Implemented all 16 Phase 2 (P1) new figures using `swanagent.style` only:
     `B1` (`plot_setup_domain`), `B3` (`plot_tp_map`, `plot_dir_map`), `B4` (`plot_hs_ratio_map`),

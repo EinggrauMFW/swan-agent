@@ -6,8 +6,9 @@ methods, defaults, limits and references for code that exists today; the code wi
 disagrees with it (see [How to read and cite](../README.md#how-to-read-and-cite)).
 
 
-Before a run for a real site, ask the user for their project context (purpose, site, project
-stage, structures, standards, data they have) with the
+Before a run for a real site, ask the user for their project context — starting with the
+engineering question, the decision it supports, and the pass/fail criterion — plus site, project
+stage, structures, standards, and data they have using the
 [template](project-context-template.md); [project-context.md](project-context.md) says, per
 workflow, which inputs make results reliable and what the code falls back to.
 
@@ -40,7 +41,7 @@ workflow, which inputs make results reliable and what the code falls back to.
 | "What is the 100-year wave at my port?" | [`design-waves`](../design-waves.md) | `swan-design-waves` | 10 |
 | "How much wave power is there, and in which months?" | [`wave-energy`](../wave-energy.md) | `swan-wave-energy` | 16 |
 | "Which way does the sand move?" / "is this breakwater overtopped?" / "how high is the run-up?" | [`coastal-impact`](../coastal-impact.md) | `swan-coastal-impact` | 17 |
-| "Write a formal site report" | [`site-report`](../site-report.md) | `swan-site-report` | 15 |
+| "Write a formal site report" / "export a reproducibility bundle" | [`site-report`](../site-report.md) | `swan-site-report` | 15 |
 | "How many workable days at Hs below x?" / "how long do I wait for a 24 h window?" | [`operations`](../operations.md), with the guide [weather windows per ocean](weather-windows-global.md) | `swan-operations` | 18 |
 | "Run this `.swn` file I have" | [`swan-runs`](../swan-runs.md) | `swan-wave-model` | 13 |
 
@@ -49,6 +50,25 @@ Most studies chain workflows. A typical coastal study reads `setup`, then `forci
 `coastal-structures` or `coastal-impact` for the effect at the shore, `validation` for the
 skill of the runs, and `site-report` to write it up. Each page's `related:` front matter lists
 its neighbours.
+
+## Out of scope (use another model)
+
+SWAN 41.51 is a phase-averaged spectral wave model. The following problems cannot be solved by
+`swan-agent` alone; mark them **Out of scope / Not assessed** in reports, hand over SWAN
+boundary/forcing outputs where useful, and point the user to the appropriate model:
+
+| Need | Why it is out of scope for SWAN | Use instead |
+|---|---|---|
+| Wave-driven currents and 2D circulation / 2D setup | SWAN outputs radiation-stress forcing (`FORCE`) only; it does not solve 2D momentum/continuity circulation | **Delft3D-FM**, **XBeach**, **ADCIRC+SWAN** |
+| Infragravity waves and surf beat | Phase-averaged SWAN does not resolve wave-group bound/free infragravity energy | **XBeach** (surfbeat / non-hydrostatic), **SWASH** |
+| Process-based cross-shore storm erosion / dune retreat | SWAN has no morphodynamic bed-update solver (only empirical screening is feasible) | **XBeach** |
+| Mud-coast morphology and mangrove accretion | SWAN `MUD` models wave damping over fluid mud, not cohesive transport or consolidation | **Delft3D-FM** (D-Morphology), **MIKE 21 MT** |
+| Harbour siltation and approach-channel infill | Requires coupled 2D/3D hydrodynamics and suspended/bedload sediment transport | **Delft3D-FM**, **TELEMAC/SISYPHE**, **MIKE 21 MT** |
+| Long waves, seiching, and harbour resonance | Phase-averaged SWAN cannot resolve standing long waves or harbour eigenmodes | **SWASH**, **FUNWAVE-TVD** (Boussinesq), **MIKE 21 BW** |
+| Moored ship motions and fender/line loads | Hydrodynamic 6-DOF vessel response and mooring dynamics are outside wave-only models | **AQWA**, **OrcaFlex**, **WAMIT**, **aNySIM** |
+| Detailed 3D overtopping / impulsive wave–structure loads | Complex 3D geometry, aerated splashes, and impact pressures exceed empirical EurOtop formulas | **CFD** (**OpenFOAM**, **DualSPHysics**) or **physical model tests** (wave flume / basin) |
+| Modelling tidal / wind-driven currents | SWAN accepts ambient currents as input but does not compute circulation | **Delft3D-FM**, **ADCIRC**, **TELEMAC-2D**, **SCHISM** (or ADCP data) |
+| Tidal stream energy resource | Requires a 2D/3D hydrodynamic current model rather than a spectral wave model | **Delft3D-FM**, **TELEMAC-2D/3D**, **FVCOM**, **ADCIRC** |
 
 ## How skills use the knowledge base
 

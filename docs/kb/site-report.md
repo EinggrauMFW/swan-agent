@@ -2,11 +2,11 @@
 workflow: site-report
 title: Formal site report
 skills: [swan-site-report]
-modules: [src/swanagent/standards.py, src/swanagent/numcheck.py, src/swanagent/refcheck.py]
+modules: [src/swanagent/standards.py, src/swanagent/numcheck.py, src/swanagent/refcheck.py, src/swanagent/bundle.py]
 scripts: [scripts/render_report.py]
-tests: [tests/test_report.py, tests/test_numcheck.py, tests/test_refcheck.py, tests/test_disclosure.py]
-related: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact]
-verified: 2026-12-12 f204832
+tests: [tests/test_report.py, tests/test_numcheck.py, tests/test_refcheck.py, tests/test_disclosure.py, tests/test_bundle.py]
+related: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, figures]
+verified: 2026-12-15 c27dc6b
 ---
 
 # Formal site report
@@ -34,7 +34,14 @@ Questions it does **not** answer:
 - Render to self-contained HTML and A4 PDF:
   `python scripts/render_report.py REPORT.md [-o OUTDIR] [--no-pdf] [--no-toc] [--strict] [--fill-missing] [--bibliography BIB | --no-citeproc]`
 
-**Outputs:** `<outdir>/<stem>.html` (self-contained HTML5 with embedded figures and A4 print CSS) and `<outdir>/<stem>.pdf` (when Chrome, Chromium, or Edge is found; HTML-only otherwise).
+**CLI (`swanagent export`, `src/swanagent/bundle.py`):**
+- Package finished runs, requests, specs/command files, reproduction commands, software/git/SWAN versions, figure sidecars, aggregated `standards_meta`, and SHA-256 hashes of all inputs and outputs into one folder or `.zip` archive:
+  `python -m swanagent export RUNDIR [reports/mysite] -o exports/mysite.zip --zip [--context project-context.md] [--command "..."] [--include-large-data] [--max-copy-mb 25] [--no-figures]`
+- Verify SHA-256 integrity of a folder or `.zip` bundle:
+  `python -m swanagent export --verify exports/mysite.zip [--json]`
+- Large binary/grid data files (`.nc`, `.mat`, `.hot`, `.bot`, `.wnd`, `.spc`, `.gif`, or files larger than `max_copy_mb`) are hashed in `manifest.json` (`copied: false`) without bloating the archive unless `--include-large-data` is set.
+
+**Outputs:** `<outdir>/<stem>.html` (self-contained HTML5 with embedded figures and A4 print CSS) and `<outdir>/<stem>.pdf` (when Chrome, Chromium, or Edge is found; HTML-only otherwise). For `export`: `manifest.json`, `README.md`, `checksums.sha256`, optional `commands.txt` and `project-context.md`, and `artifacts/<source>/...` (or a single `.zip`).
 
 **`standards_meta` (`src/swanagent/standards.py`):**
 Every analysis workflow attaches a uniform `standards_meta` dict to its JSON output via `standards_meta(workflow=..., standards=..., datum=..., iec_class=..., guessed_inputs=..., not_assessed=..., caveats=...)`. Fields `guessed_inputs` and `not_assessed` are deduplicated and sorted; `datum` defaults to `"unspecified"`; `iec_class` is included only when provided.
@@ -53,7 +60,7 @@ Every analysis workflow attaches a uniform `standards_meta` dict to its JSON out
 
 ### Canonical 13-section structure and `"Not assessed"` rule
 
-All 13 numbered `##` headings (`1. Executive Summary` through `13. Appendices`, defined in `scripts/render_report.py:REQUIRED_SECTIONS`) are mandatory and must appear in exact order; never delete a section because a workflow was not run. `check_report()` strips YAML front matter, fenced code blocks, and HTML comments, checks presence, order, non-emptiness, and duplicates, and distinguishes:
+All 13 numbered `##` headings (`1. Executive Summary` through `13. Appendices`, defined in `scripts/render_report.py:REQUIRED_SECTIONS`) are mandatory and must appear in exact order; never delete a section because a workflow was not run. Section 1 opens with a **Decision framing** table (engineering question, decision supported, pass/fail criterion from `project-context.md`, and the direct answer citing `[Sn]`, stating whether `GUESSED` inputs or unassessed processes block a final decision). `check_report()` strips YAML front matter, fenced code blocks, and HTML comments, checks presence, order, non-emptiness, and duplicates, and distinguishes:
 - **`not_assessed`** (whole section): the text before the first `###` matches `Status: Not assessed` or opens with `Not assessed`.
 - **`partly_assessed`**: `Not assessed` appears elsewhere in the section (e.g. a subsection or table row).
 
@@ -122,6 +129,8 @@ and reports how many wrong values still pass (39% on the Pelabuhan Ratu report o
 **Reference check (`python -m swanagent.refcheck lint|cited|doi|source|clauses`).** Process in
 [Checking references, DOIs and clauses](guides/references.md); `lint` runs in CI through
 `tests/test_refcheck.py` (8 tests).
+
+**Reproducibility bundle (`swanagent export` / `src/swanagent/bundle.py`).** `tests/test_bundle.py` (5 tests) checks folder and `.zip` bundle creation, SHA-256 verification and tampering detection, large-data hash-only vs copy behaviour, figure sidecar & `standards_meta` aggregation, command extraction, and CLI `export` / `export --verify`.
 
 ## Limitations and open issues
 

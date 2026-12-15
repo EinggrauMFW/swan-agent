@@ -10,11 +10,13 @@ Why each item matters, and what the agent uses when it is missing:
 [project-context.md](project-context.md). A filled example is in
 `docs/examples/project-context-pelabuhanratu.md` in the repository.
 
-## 1. Purpose
+## 1. Decision framing & purpose
 
-- What is this for? (feasibility / concept design / design check / research / teaching / other)
-- What decision depends on the result?
-- Who will use the result?
+- Engineering question (one sentence):
+- Decision that depends on this study (for example go / no-go, option A vs B, crest sizing, berth feasibility):
+- Decision criterion / pass-fail limit (with source, for example `q <= 1 l/s/m`, `downtime <= 20%`, `Hs <= 0.5 m` at berth):
+- Study stage / purpose (feasibility / concept design / design check / research / teaching / other):
+- Who will use the result, and consequence if wrong:
 - Required accuracy or acceptance criteria (for example Hs within 10% of a buoy):
 
 ## 2. Site

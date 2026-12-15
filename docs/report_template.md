@@ -55,6 +55,7 @@ that populate each section, and the mandatory `"Not assessed"` reporting rule.
   - SE Dirjen SDA No. 11/SE/D/2021 (SID/DED design criteria summary) `[unverified — full text not inspected]`.
 - **Required content:**
   - Document-control metadata block: site name, coordinates, study status (`Draft model study` vs `Reviewed`), assessment class/purpose, local measurement availability, vertical datum, and review/approval sign-off status.
+  - **Decision Summary** block at the top of Section 1: states the engineering question, the decision supported, the pass/fail criterion (with source), and the direct answer/recommendation (tagged with `[Sn]`, explicitly stating whether `GUESSED` inputs or unassessed processes block a final design sign-off).
   - Headline **Key Numbers** table summarizing: offshore & nearshore 10-yr and 100-yr $H_s$ (with 90% intervals), largest simulated storm peak, tide/surge sensitivity, extreme still water level (100-yr) and tidal planes (HAT, MHWS, MSL, LAT), validation skill (bias, RMSE, SI, $r$), offshore/nearshore mean wave power ($P$) and annual energy, net/gross longshore drift and hotspots, and structure overtopping ($q$) / beach run-up ($R_{2\%}$) vs tolerable limits.
   - Concise 3–5 sentence synthesis of site exposure, key findings, and critical data gaps.
 - **Filled by `swanagent` outputs:**

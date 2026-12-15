@@ -17,6 +17,8 @@
   swanagent mesh check MESH [--json]                 SWAN rules + quality of any .node/.ele, .n/.e or fort.14
   swanagent mesh plot MESH [-o FILE.png]             draw a mesh coloured by element size
   swanagent style list|show|check|preview            list, inspect, validate or preview figure themes
+  swanagent export SOURCE [SOURCE ...] -o OUT [--zip]   package requests, commands, versions, sidecars & SHA-256 hashes
+  swanagent export --verify BUNDLE                   verify SHA-256 integrity of a bundle folder or .zip
 
 Runs draw their figures into RUNDIR/figures when matplotlib is installed
 (pip install "swan-agent[plot]"): Hs maps with direction arrows, point time series,
@@ -135,10 +137,66 @@ def main(argv=None) -> int:
                    help="override CVD/contrast check failures (logged in sidecar)")
     p.add_argument("--json", action="store_true", help="check: print JSON result")
 
+    p = sub.add_parser("export", help="export a reproducibility bundle (folder or .zip) or verify one")
+    p.add_argument("sources", nargs="*", help="run folders, result directories, or files to package")
+    p.add_argument("-o", "--out", default=None, help="destination folder or .zip archive")
+    p.add_argument("--zip", action="store_true", help="package as a single .zip archive")
+    p.add_argument("--name", default=None, help="human-readable bundle name")
+    p.add_argument("--command", action="append", default=None,
+                   help="reproduction command to record (repeatable)")
+    p.add_argument("--context", default=None, metavar="FILE",
+                   help="project-context.md to include at bundle root")
+    p.add_argument("--include-large-data", action="store_true",
+                   help="copy large binary/grid data (.nc, .bot, .spc, ...) instead of hashing only")
+    p.add_argument("--max-copy-mb", type=float, default=25.0,
+                   help="copy size limit in MB when --include-large-data is not set (default 25)")
+    p.add_argument("--no-figures", action="store_true", help="do not copy figure images into the bundle")
+    p.add_argument("--notes", default=None, help="short note to record in manifest.json and README.md")
+    p.add_argument("--verify", metavar="BUNDLE", default=None,
+                   help="verify SHA-256 checksums of an existing bundle folder or .zip")
+    p.add_argument("--json", action="store_true", help="print JSON output")
+
     a = ap.parse_args(argv)
     if getattr(a, "allow_unsafe_palette", False):
         os.environ["SWANAGENT_ALLOW_UNSAFE_PALETTE"] = "1"
     from . import pipeline as PL
+
+    if a.cmd == "export":
+        from . import bundle as BN
+        if a.verify:
+            res = BN.verify_bundle(a.verify)
+            if a.json:
+                print(json.dumps(res, indent=2))
+            else:
+                status = "PASS" if res["ok"] else "FAIL"
+                print(f"bundle verify ({res.get('name') or a.verify}): {status} "
+                      f"({res['checked']} verified, {res['hashed_only']} hashed-only)")
+                for m in res["missing"]:
+                    print(f"  MISSING:  {m}")
+                for m in res["mismatched"]:
+                    print(f"  MISMATCH: {m}")
+                for e in res["errors"]:
+                    print(f"  ERROR:    {e}")
+            return 0 if res["ok"] else 1
+        if not a.sources:
+            print("export requires one or more SOURCE paths (or --verify BUNDLE)", file=sys.stderr)
+            return 2
+        if not a.out:
+            print("export requires -o/--out DEST", file=sys.stderr)
+            return 2
+        res = BN.export_bundle(
+            a.sources, a.out, zip_archive=a.zip, name=a.name, commands=a.command,
+            project_context=a.context, include_large_data=a.include_large_data,
+            max_copy_mb=a.max_copy_mb, include_figures=not a.no_figures, notes=a.notes,
+        )
+        if a.json:
+            out_summary = {k: v for k, v in res.items() if k != "manifest"}
+            print(json.dumps(out_summary, indent=2))
+        else:
+            print(f"wrote {res['bundle_path']} "
+                  f"({res['copied_count']} copied, {res['hashed_only_count']} hashed-only, "
+                  f"{res['figure_sidecars']} figure sidecar(s), {res['commands']} command(s))")
+        return 0
 
     if a.cmd == "style":
         from . import style as ST

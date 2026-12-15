@@ -29,6 +29,7 @@ Does not cover:
 - General SWAN physics, grids, nesting, and numerics ([`swan-runs.md`](swan-runs.md)).
 - Bathymetry editing to carve intertidal depths inside mangrove polygons ([`coastal-structures.md`](coastal-structures.md)).
 - Downloading Overture land-cover polygons (`fetch landcover`, documented in [`forcing.md`](forcing.md)).
+- **Out of scope (not in SWAN):** cohesive mud transport, consolidation, and mud-coast / mangrove-coast morphological accretion (SWAN `MUD` computes wave dissipation only; use **Delft3D-FM** D-Morphology or **MIKE 21 MT**).
 
 ## Inputs and outputs
 

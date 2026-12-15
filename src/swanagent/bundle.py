@@ -1,0 +1,711 @@
+"""Reproducibility bundle exporter and verifier for swan-agent analyses.
+
+Packages requests, generated SWAN specs/command files, reproduction commands,
+software/SWAN/git versions, figure sidecars, standards_meta summaries, and
+SHA-256 hashes of all inputs and outputs into one portable folder or zip.
+
+Large binary/grid files (.nc, .mat, .hot, .bot, .wnd, .spc, .gif, or files
+exceeding ``max_copy_mb``) are hashed (SHA-256) and recorded in ``manifest.json``
+without being copied unless ``include_large_data=True``.
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib.metadata
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+from . import __version__ as SWANAGENT_VERSION
+
+BUNDLE_VERSION = "1.0"
+
+# Extensions treated as large data/binary by default (hashed in manifest, not copied unless requested)
+LARGE_DATA_EXTS = {
+    ".nc", ".nc4", ".cdf", ".grib", ".grib2", ".grb", ".zarr",
+    ".mat", ".hot", ".bot", ".wnd", ".cur", ".wlv", ".spc", ".spc2d",
+    ".gif", ".mp4", ".avi", ".tif", ".tiff", ".h5", ".hdf5",
+    ".node", ".ele", ".14", ".msh", ".npz", ".npy",
+}
+
+FIGURE_EXTS = {".png", ".pdf", ".svg", ".jpg", ".jpeg", ".eps"}
+
+SKIP_DIR_NAMES = {"__pycache__", ".git", ".pytest_cache", ".venv", "venv"}
+
+KEY_PACKAGES = (
+    "numpy",
+    "scipy",
+    "PyYAML",
+    "matplotlib",
+    "xarray",
+    "pandas",
+    "netCDF4",
+    "cmocean",
+    "colorspacious",
+    "shapely",
+    "triangle",
+)
+
+
+def _sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(chunk_size)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _git_info(cwd: Path | None = None) -> dict:
+    """Best-effort git commit, branch, and dirty flag."""
+    here = str(cwd or Path.cwd())
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=here, stderr=subprocess.DEVNULL, text=True, timeout=5
+        ).strip()
+        short = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=here, stderr=subprocess.DEVNULL, text=True, timeout=5
+        ).strip()
+        branch = subprocess.check_output(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=here, stderr=subprocess.DEVNULL, text=True, timeout=5
+        ).strip()
+        status = subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=here, stderr=subprocess.DEVNULL, text=True, timeout=5
+        ).strip()
+        return {"commit": commit, "short_commit": short, "branch": branch, "dirty": bool(status)}
+    except Exception:
+        return {"commit": None, "short_commit": None, "branch": None, "dirty": None}
+
+
+def _swan_info() -> dict:
+    """Best-effort SWAN executable path and version string."""
+    exe = None
+    try:
+        from swan_runner import find_swan
+        found = find_swan()
+        exe = str(found) if found else None
+    except Exception:
+        exe = os.environ.get("SWAN_EXE") or shutil.which("swan") or shutil.which("swan.exe")
+    return {"executable": exe}
+
+
+def _environment_info() -> dict:
+    pkgs: dict[str, str] = {}
+    for pkg in KEY_PACKAGES:
+        try:
+            pkgs[pkg] = importlib.metadata.version(pkg)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return {
+        "swanagent_version": SWANAGENT_VERSION,
+        "python_version": platform.python_version(),
+        "python_executable": sys.executable,
+        "platform": platform.platform(),
+        "swan": _swan_info(),
+        "packages": pkgs,
+    }
+
+
+def _classify_role(path: Path) -> str:
+    name = path.name.lower()
+    ext = path.suffix.lower()
+    if "project-context" in name or "project_context" in name:
+        return "context"
+    if ext == ".swn":
+        return "swn"
+    if ext in {".yaml", ".yml"}:
+        if "spec" in name:
+            return "spec"
+        return "request"
+    if ext in FIGURE_EXTS:
+        return "figure"
+    if ext == ".json":
+        # Sidecar vs result_json checked later when reading JSON
+        return "json"
+    if ext in {".md", ".html"}:
+        if "report" in name or "summary" in name:
+            return "report"
+        return "document"
+    if ext in {".csv", ".tsv", ".tab"}:
+        return "table"
+    if ext in {".txt", ".log", ".prt", ".erf"}:
+        return "log"
+    if ext in {".bib"}:
+        return "bibliography"
+    if ext in LARGE_DATA_EXTS:
+        return "data"
+    return "other"
+
+
+def _is_figure_sidecar(data: object, json_path: Path) -> bool:
+    if not isinstance(data, dict):
+        return False
+    # Written by swanagent.style.write_sidecar
+    if {"caption", "theme", "direction_convention"}.issubset(data.keys()):
+        return True
+    if "figure" in data and "theme" in data:
+        return True
+    # Also check sibling image with same stem
+    for ext in FIGURE_EXTS:
+        if json_path.with_suffix(ext).exists():
+            if "caption" in data or "theme" in data:
+                return True
+    return False
+
+
+def _extract_commands_from_markdown(text: str) -> list[str]:
+    """Pull swanagent / python scripts/... commands from fenced code blocks."""
+    found: list[str] = []
+    in_fence = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence and (
+            line.startswith("swanagent ")
+            or line.startswith("python -m swanagent")
+            or line.startswith("python scripts/")
+            or line.startswith("python3 scripts/")
+        ):
+            if line not in found:
+                found.append(line)
+    return found
+
+
+def _safe_label(path: Path, used: set[str]) -> str:
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", path.name).strip("_") or "source"
+    label = base
+    idx = 2
+    while label in used:
+        label = f"{base}_{idx}"
+        idx += 1
+    used.add(label)
+    return label
+
+
+def _iter_source_files(src: Path) -> list[tuple[Path, str]]:
+    """Return list of (abs_path, rel_posix_path_inside_source)."""
+    if src.is_file():
+        return [(src, src.name)]
+    out: list[tuple[Path, str]] = []
+    for root, dirs, files in os.walk(src):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIR_NAMES)
+        for fname in sorted(files):
+            p = Path(root) / fname
+            rel = p.relative_to(src).as_posix()
+            out.append((p, rel))
+    return out
+
+
+def _should_copy(path: Path, role: str, size_bytes: int, *, include_large_data: bool,
+                 max_copy_bytes: int, include_figures: bool) -> bool:
+    if role == "figure" and not include_figures:
+        return False
+    if include_large_data:
+        return True
+    if path.suffix.lower() in LARGE_DATA_EXTS:
+        return False
+    if size_bytes > max_copy_bytes:
+        return False
+    return True
+
+
+def _render_bundle_readme(manifest: dict) -> str:
+    lines: list[str] = [
+        f"# Reproducibility Bundle: {manifest['name']}",
+        "",
+        f"- **Bundle version:** `{manifest['bundle_version']}`",
+        f"- **Created (UTC):** `{manifest['created_utc']}`",
+        f"- **swan-agent version:** `{manifest['environment']['swanagent_version']}`",
+        f"- **Python:** `{manifest['environment']['python_version']}` ({manifest['environment']['platform']})",
+    ]
+    git = manifest.get("git") or {}
+    if git.get("short_commit"):
+        dirty = " (dirty working tree)" if git.get("dirty") else ""
+        lines.append(f"- **Git:** `{git['short_commit']}` on `{git.get('branch')}`{dirty}")
+    swan_exe = (manifest["environment"].get("swan") or {}).get("executable")
+    if swan_exe:
+        lines.append(f"- **SWAN executable:** `{swan_exe}`")
+    if manifest.get("project_context"):
+        lines.append(f"- **Project context:** `{manifest['project_context']}`")
+    if manifest.get("notes"):
+        lines.extend(["", "## Notes", "", str(manifest["notes"])])
+
+    cmds = manifest.get("commands") or []
+    if cmds:
+        lines.extend(["", "## Reproduction commands", "", "```bash"])
+        lines.extend(cmds)
+        lines.append("```")
+
+    sm = manifest.get("standards_meta") or {}
+    if any(sm.get(k) for k in ("workflows", "guessed_inputs", "defaulted_inputs", "extrapolated", "not_assessed")):
+        lines.extend(["", "## Disclosed assumptions & caveats (aggregated `standards_meta`)", ""])
+        if sm.get("workflows"):
+            lines.append(f"- **Workflows:** {', '.join(sm['workflows'])}")
+        for key, label in (
+            ("guessed_inputs", "Guessed inputs"),
+            ("defaulted_inputs", "Defaulted inputs"),
+            ("extrapolated", "Extrapolated"),
+            ("not_assessed", "Not assessed"),
+            ("caveats", "Caveats"),
+        ):
+            vals = sm.get(key) or []
+            if vals:
+                lines.append(f"- **{label}:**")
+                for v in vals:
+                    lines.append(f"  - {v}")
+
+    figs = manifest.get("figures") or []
+    if figs:
+        lines.extend(["", f"## Figures ({len(figs)} sidecar(s))", ""])
+        for f in figs:
+            theme = f.get("theme") or "unknown"
+            cap = (f.get("caption") or "").replace("\n", " ").strip()
+            if len(cap) > 120:
+                cap = cap[:117] + "..."
+            lines.append(f"- `{f['bundle_path']}` (theme `{theme}`): {cap}")
+
+    files = manifest.get("files") or []
+    copied = [f for f in files if f["copied"]]
+    hashed_only = [f for f in files if not f["copied"]]
+    lines.extend([
+        "",
+        "## Inventory",
+        "",
+        f"- **Copied files:** {len(copied)} (verified via `checksums.sha256`)",
+        f"- **Hashed-only files (large data / skipped):** {len(hashed_only)} (SHA-256 recorded in `manifest.json`)",
+        "",
+        "Verify this bundle on any machine with:",
+        "",
+        "```bash",
+        "swanagent export --verify <bundle-dir-or-zip>",
+        "```",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def export_bundle(
+    sources: Iterable[str | Path],
+    out: str | Path,
+    *,
+    zip_archive: bool = False,
+    name: str | None = None,
+    commands: Iterable[str] | None = None,
+    project_context: str | Path | None = None,
+    include_large_data: bool = False,
+    max_copy_mb: float = 25.0,
+    include_figures: bool = True,
+    notes: str | None = None,
+) -> dict:
+    """Export one or more swan-agent runs/outputs into a reproducibility bundle.
+
+    Parameters
+    ----------
+    sources : iterable of path-like
+        Run folders, workflow output directories, or individual files to package.
+    out : path-like
+        Destination folder or ``.zip`` file path. If ``out`` ends with ``.zip``,
+        ``zip_archive`` is enabled automatically.
+    zip_archive : bool
+        When True, write a single ``.zip`` archive (adding ``.zip`` if needed).
+    name : str, optional
+        Human-readable bundle name (defaults to the output stem).
+    commands : iterable of str, optional
+        Explicit CLI commands to record in ``manifest.json`` and ``commands.txt``.
+    project_context : path-like, optional
+        Path to a ``project-context.md`` file to include at the bundle root.
+    include_large_data : bool
+        Copy large data/binary files too (default False: hash them in manifest only).
+    max_copy_mb : float
+        Files larger than this threshold (MB) are hashed only unless ``include_large_data``.
+    include_figures : bool
+        Include figure images (.png, .pdf, .svg, ...) in the bundle (default True).
+    notes : str, optional
+        Free-text note stored in ``manifest.json`` and ``README.md``.
+
+    Returns
+    -------
+    dict
+        Summary dict including ``bundle_path``, ``zip``, ``manifest``, ``copied_count``,
+        and ``hashed_only_count``.
+    """
+    src_paths = [Path(s).resolve() for s in sources]
+    if not src_paths:
+        raise ValueError("At least one source file or directory is required.")
+    for sp in src_paths:
+        if not sp.exists():
+            raise FileNotFoundError(f"Source path not found: {sp}")
+
+    out_path = Path(out).resolve()
+    if out_path.suffix.lower() == ".zip":
+        zip_archive = True
+    elif zip_archive:
+        out_path = out_path.with_suffix(".zip")
+
+    bundle_name = name or out_path.stem
+    max_copy_bytes = int(max(0.0, float(max_copy_mb)) * 1024 * 1024)
+
+    cmd_list: list[str] = []
+    for c in (commands or []):
+        c_clean = str(c).strip()
+        if c_clean and c_clean not in cmd_list:
+            cmd_list.append(c_clean)
+
+    # Stage into a directory (temp dir if building a zip, target dir otherwise)
+    tmp_ctx = tempfile.TemporaryDirectory(prefix="swanagent_bundle_") if zip_archive else None
+    try:
+        stage = Path(tmp_ctx.name) if tmp_ctx else out_path
+        if not zip_archive:
+            stage.mkdir(parents=True, exist_ok=True)
+
+        file_entries: list[dict] = []
+        figure_sidecars: list[dict] = []
+        agg_workflows: set[str] = set()
+        agg_guessed: set[str] = set()
+        agg_defaulted: set[str] = set()
+        agg_extrap: set[str] = set()
+        agg_not_assessed: set[str] = set()
+        agg_caveats: set[str] = set()
+        used_labels: set[str] = set()
+        context_bundle_rel: str | None = None
+
+        # Copy explicit project-context.md if supplied
+        if project_context is not None:
+            ctx_src = Path(project_context).resolve()
+            if not ctx_src.exists():
+                raise FileNotFoundError(f"Project context file not found: {ctx_src}")
+            ctx_rel = "project-context.md"
+            ctx_dst = stage / ctx_rel
+            shutil.copy2(ctx_src, ctx_dst)
+            digest = _sha256_file(ctx_src)
+            context_bundle_rel = ctx_rel
+            file_entries.append({
+                "bundle_path": ctx_rel,
+                "original_path": str(ctx_src),
+                "role": "context",
+                "size_bytes": ctx_src.stat().st_size,
+                "sha256": digest,
+                "copied": True,
+            })
+
+        # Walk all sources
+        for sp in src_paths:
+            label = _safe_label(sp, used_labels)
+            for abs_p, rel_p in _iter_source_files(sp):
+                size_bytes = abs_p.stat().st_size
+                role = _classify_role(abs_p)
+                digest = _sha256_file(abs_p)
+                bundle_rel = f"artifacts/{label}/{rel_p}"
+
+                # Inspect JSONs for sidecars & standards_meta
+                if role == "json" and size_bytes <= 10 * 1024 * 1024:
+                    try:
+                        parsed = json.loads(abs_p.read_text(encoding="utf-8"))
+                    except Exception:
+                        parsed = None
+                    if _is_figure_sidecar(parsed, abs_p):
+                        role = "sidecar"
+                        figure_sidecars.append({
+                            "bundle_path": bundle_rel,
+                            "theme": parsed.get("theme"),
+                            "caption": parsed.get("caption"),
+                            "units": parsed.get("units"),
+                            "direction_convention": parsed.get("direction_convention"),
+                            "vertical_datum": parsed.get("vertical_datum"),
+                            "sources": parsed.get("sources") or [],
+                            "guessed_inputs": parsed.get("guessed_inputs") or [],
+                            "defaulted_inputs": parsed.get("defaulted_inputs") or [],
+                            "extrapolated": parsed.get("extrapolated") or [],
+                            "unsafe_palette": bool(parsed.get("unsafe_palette", False)),
+                        })
+                    elif isinstance(parsed, dict):
+                        role = "result_json"
+                        sm = parsed.get("standards_meta")
+                        if isinstance(sm, dict):
+                            if sm.get("workflow"):
+                                agg_workflows.add(str(sm["workflow"]))
+                            for item in sm.get("guessed_inputs") or []:
+                                agg_guessed.add(str(item))
+                            for item in sm.get("defaulted_inputs") or []:
+                                agg_defaulted.add(str(item))
+                            for item in sm.get("extrapolated") or []:
+                                agg_extrap.add(str(item))
+                            for item in sm.get("not_assessed") or []:
+                                agg_not_assessed.add(str(item))
+                            for item in sm.get("caveats") or []:
+                                agg_caveats.add(str(item))
+
+                # Auto-detect project-context.md inside sources if none given explicitly
+                if role == "context" and context_bundle_rel is None:
+                    context_bundle_rel = bundle_rel
+
+                # Auto-extract reproduction commands from reports or commands.txt
+                if role == "report" and abs_p.suffix.lower() == ".md" and size_bytes <= 5 * 1024 * 1024:
+                    try:
+                        for c in _extract_commands_from_markdown(abs_p.read_text(encoding="utf-8", errors="replace")):
+                            if c not in cmd_list:
+                                cmd_list.append(c)
+                    except Exception:
+                        pass
+                elif abs_p.name.lower() == "commands.txt" and size_bytes <= 1024 * 1024:
+                    try:
+                        for raw in abs_p.read_text(encoding="utf-8", errors="replace").splitlines():
+                            c = raw.strip()
+                            if c and not c.startswith("#") and c not in cmd_list:
+                                cmd_list.append(c)
+                    except Exception:
+                        pass
+
+                copy_it = _should_copy(
+                    abs_p, role, size_bytes,
+                    include_large_data=include_large_data,
+                    max_copy_bytes=max_copy_bytes,
+                    include_figures=include_figures,
+                )
+                if copy_it:
+                    dst = stage / bundle_rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(abs_p, dst)
+
+                file_entries.append({
+                    "bundle_path": bundle_rel if copy_it else None,
+                    "source_rel": f"{label}/{rel_p}",
+                    "original_path": str(abs_p),
+                    "role": role,
+                    "size_bytes": size_bytes,
+                    "sha256": digest,
+                    "copied": copy_it,
+                })
+
+        # Write commands.txt if we have any
+        if cmd_list:
+            (stage / "commands.txt").write_text("\n".join(cmd_list) + "\n", encoding="utf-8")
+
+        manifest = {
+            "bundle_version": BUNDLE_VERSION,
+            "name": bundle_name,
+            "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "git": _git_info(),
+            "environment": _environment_info(),
+            "sources": [str(sp) for sp in src_paths],
+            "project_context": context_bundle_rel,
+            "commands": cmd_list,
+            "notes": notes,
+            "options": {
+                "include_large_data": include_large_data,
+                "max_copy_mb": max_copy_mb,
+                "include_figures": include_figures,
+            },
+            "standards_meta": {
+                "workflows": sorted(agg_workflows),
+                "guessed_inputs": sorted(agg_guessed),
+                "defaulted_inputs": sorted(agg_defaulted),
+                "extrapolated": sorted(agg_extrap),
+                "not_assessed": sorted(agg_not_assessed),
+                "caveats": sorted(agg_caveats),
+            },
+            "figures": figure_sidecars,
+            "files": file_entries,
+        }
+
+        (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        (stage / "README.md").write_text(_render_bundle_readme(manifest), encoding="utf-8")
+
+        # Write checksums.sha256 for every copied file + manifest.json + README.md (+ commands.txt)
+        checksum_lines: list[str] = []
+        for entry in file_entries:
+            if entry["copied"] and entry["bundle_path"]:
+                checksum_lines.append(f"{entry['sha256']}  {entry['bundle_path']}")
+        for meta_name in ("manifest.json", "README.md", "commands.txt"):
+            mp = stage / meta_name
+            if mp.exists():
+                checksum_lines.append(f"{_sha256_file(mp)}  {meta_name}")
+        (stage / "checksums.sha256").write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
+
+        if zip_archive:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for root, dirs, files in os.walk(stage):
+                    dirs.sort()
+                    for fname in sorted(files):
+                        fp = Path(root) / fname
+                        arcname = fp.relative_to(stage).as_posix()
+                        zf.write(fp, arcname)
+
+        copied_count = sum(1 for e in file_entries if e["copied"])
+        hashed_only_count = sum(1 for e in file_entries if not e["copied"])
+        return {
+            "ok": True,
+            "bundle_path": str(out_path),
+            "zip": zip_archive,
+            "name": bundle_name,
+            "copied_count": copied_count,
+            "hashed_only_count": hashed_only_count,
+            "figure_sidecars": len(figure_sidecars),
+            "commands": len(cmd_list),
+            "manifest": manifest,
+        }
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
+
+
+def verify_bundle(bundle_path: str | Path) -> dict:
+    """Verify integrity of a reproducibility bundle folder or ``.zip`` archive.
+
+    Checks that ``manifest.json`` exists, every copied file listed in the manifest
+    is present with a matching SHA-256 hash, and ``checksums.sha256`` (if present)
+    matches every listed file.
+    """
+    bp = Path(bundle_path).resolve()
+    errors: list[str] = []
+    missing: list[str] = []
+    mismatched: list[str] = []
+
+    if not bp.exists():
+        return {
+            "ok": False,
+            "bundle_path": str(bp),
+            "checked": 0,
+            "hashed_only": 0,
+            "missing": [],
+            "mismatched": [],
+            "errors": [f"Bundle not found: {bp}"],
+        }
+
+    is_zip = bp.is_file() and bp.suffix.lower() == ".zip"
+    if not is_zip and not bp.is_dir():
+        return {
+            "ok": False,
+            "bundle_path": str(bp),
+            "checked": 0,
+            "hashed_only": 0,
+            "missing": [],
+            "mismatched": [],
+            "errors": [f"Bundle must be a directory or .zip file: {bp}"],
+        }
+
+    def _read_bytes(rel: str) -> bytes | None:
+        if is_zip:
+            with zipfile.ZipFile(bp, "r") as zf:
+                try:
+                    return zf.read(rel)
+                except KeyError:
+                    return None
+        p = bp / rel
+        if not p.exists():
+            return None
+        return p.read_bytes()
+
+    def _hash_rel(rel: str) -> str | None:
+        if is_zip:
+            with zipfile.ZipFile(bp, "r") as zf:
+                try:
+                    with zf.open(rel, "r") as fh:
+                        h = hashlib.sha256()
+                        while True:
+                            chunk = fh.read(1 << 20)
+                            if not chunk:
+                                break
+                            h.update(chunk)
+                        return h.hexdigest()
+                except KeyError:
+                    return None
+        p = bp / rel
+        if not p.exists():
+            return None
+        return _sha256_file(p)
+
+    raw_manifest = _read_bytes("manifest.json")
+    if raw_manifest is None:
+        return {
+            "ok": False,
+            "bundle_path": str(bp),
+            "checked": 0,
+            "hashed_only": 0,
+            "missing": ["manifest.json"],
+            "mismatched": [],
+            "errors": ["manifest.json is missing from bundle"],
+        }
+
+    try:
+        manifest = json.loads(raw_manifest.decode("utf-8"))
+    except Exception as exc:
+        return {
+            "ok": False,
+            "bundle_path": str(bp),
+            "checked": 0,
+            "hashed_only": 0,
+            "missing": [],
+            "mismatched": [],
+            "errors": [f"manifest.json is not valid JSON: {exc}"],
+        }
+
+    checked = 0
+    hashed_only = 0
+    for entry in manifest.get("files") or []:
+        if not entry.get("copied"):
+            hashed_only += 1
+            continue
+        rel = entry.get("bundle_path")
+        expected = entry.get("sha256")
+        if not rel or not expected:
+            errors.append(f"Malformed file entry in manifest: {entry}")
+            continue
+        actual = _hash_rel(rel)
+        if actual is None:
+            missing.append(rel)
+        elif actual != expected:
+            mismatched.append(rel)
+        else:
+            checked += 1
+
+    # Also verify checksums.sha256 if present
+    raw_sums = _read_bytes("checksums.sha256")
+    if raw_sums is not None:
+        for raw_line in raw_sums.decode("utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            parts = line.split("  ", 1)
+            if len(parts) != 2:
+                errors.append(f"Malformed checksum line: {line}")
+                continue
+            expected, rel = parts
+            actual = _hash_rel(rel)
+            if actual is None:
+                if rel not in missing:
+                    missing.append(rel)
+            elif actual != expected:
+                if rel not in mismatched:
+                    mismatched.append(rel)
+
+    ok = not errors and not missing and not mismatched
+    return {
+        "ok": ok,
+        "bundle_path": str(bp),
+        "bundle_version": manifest.get("bundle_version"),
+        "name": manifest.get("name"),
+        "checked": checked,
+        "hashed_only": hashed_only,
+        "missing": missing,
+        "mismatched": mismatched,
+        "errors": errors,
+    }

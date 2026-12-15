@@ -43,6 +43,7 @@ Answers:
 Does not cover:
 - Machine setup and SWAN installation ([`setup.md`](setup.md)).
 - Downloading bathymetry, ERA5, WW3, or Overture data ([`forcing.md`](forcing.md)).
+- **Out of scope (not in SWAN):** 2D wave-driven circulation/currents (SWAN gives `FORCE` only; use **Delft3D-FM**, **XBeach**, or **ADCIRC+SWAN**), infragravity waves / surf beat (use **XBeach** or **SWASH**), and long waves / harbour seiching & resonance (use **SWASH**, **FUNWAVE-TVD**, or **MIKE 21 BW**).
 - Breakwater transmission/reflection, diffraction benchmarks, and wave setup ([`coastal-structures.md`](coastal-structures.md)).
 - Satellite altimetry validation and the 12-case SWAN test bench ([`validation.md`](validation.md)).
 

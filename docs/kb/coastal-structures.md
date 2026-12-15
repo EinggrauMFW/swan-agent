@@ -29,6 +29,7 @@ Does not answer:
 - General SWAN grid setup, nesting, and non-coastal physics — use [`swan-runs`](swan-runs.md).
 - Fetching Overture/OSM breakwaters or global bathymetry — use [`forcing`](forcing.md).
 - Satellite altimetry and SWAN test-bench validation — use [`validation`](validation.md).
+- **Out of scope (not in SWAN):** 2D wave-driven currents and circulation (**Delft3D-FM**, **XBeach**, **ADCIRC+SWAN**), long waves / seiching / harbour resonance (**SWASH**, **FUNWAVE-TVD**, **MIKE 21 BW**), moored ship motions (**AQWA**, **OrcaFlex**, **WAMIT**, **aNySIM**), harbour siltation (**Delft3D-FM**, **TELEMAC/SISYPHE**, **MIKE 21 MT**), and detailed 3D overtopping or impulsive loads (**OpenFOAM** / **DualSPHysics** CFD or physical wave-flume/basin tests).
 
 ## Inputs and outputs
 

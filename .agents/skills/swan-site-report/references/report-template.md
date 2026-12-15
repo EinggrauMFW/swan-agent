@@ -32,6 +32,13 @@ Rules:
 
 ## 1. Executive Summary
 
+| Decision framing | Detail |
+|---|---|
+| Engineering question | `<One-sentence question from project-context.md>` |
+| Decision supported | `<e.g. Go / no-go, option A vs B, crest elevation check, berth operability>` |
+| Decision criterion | `<e.g. q <= 1 l/s/m (EurOtop Table 3.1) / Not specified>` |
+| Answer & readiness | `<Direct answer citing [Sn]; state explicitly if GUESSED inputs or unassessed processes prevent a final decision.>` |
+
 <3-5 sentences summarizing site exposure, methods, headline results, and critical gaps. Every value carries [Sn].>
 
 | Quantity | Value | Source |

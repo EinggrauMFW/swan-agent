@@ -18,11 +18,12 @@ page needs a fix: say so to the user.
 If a run fails or a result looks wrong, read `docs/kb/guides/troubleshooting.md` before
 changing inputs; for datums, directions and time zones see `docs/kb/guides/conventions.md`.
 `docs/kb/guides/start-here.md` maps other questions to the right page.
-For a real site, ask the user once for their project context (purpose, site and key points,
-stage and structures, standards, data they have) with `docs/kb/guides/project-context-template.md`,
+For a real site, ask the user once for their project context — starting with the **engineering
+question, the decision it supports, and the pass/fail criterion** — along with site, key points,
+stage and structures, standards, and data they have (`docs/kb/guides/project-context-template.md`),
 or read the `project-context.md` they point to; then carry on and disclose every missing item
-as guessed or defaulted. `docs/kb/guides/project-context.md` lists reliable inputs and fallbacks
-per workflow.
+as guessed or defaulted. State the direct answer to that decision at the top of Section 1.
+`docs/kb/guides/project-context.md` lists reliable inputs and fallbacks per workflow.
 
 Turns finished `swan-agent` outputs into a formal, standards-aligned 13-section report
 (Markdown, self-contained HTML, and PDF) on the user's own computer. It writes no new
@@ -134,6 +135,9 @@ python scripts/render_report.py --scaffold reports/<site>/report.md --site "<Sit
 
 When filling it in:
 
+- Start Section 1 with the **Decision framing** table (engineering question, decision supported,
+  criterion, and direct answer citing `[Sn]`, stating clearly whether `GUESSED` inputs or
+  unassessed workflows prevent a final design decision).
 - Tag every number and derived ratio with `[Sn]`.
 - Keep all 13 sections in order; mark unrun workflows and unmeasured parameters `Not assessed`.
 - State vertical datum, coordinate system, point roles, and any old-vs-new marker differences
@@ -184,3 +188,18 @@ into the rendered output and prints a warning. After rendering, inspect the PDF 
 images: confirm tables do not overflow, figures are legible, and every `[Sn]` tag appears
 in Appendix A. Deliver the Markdown and PDF and state clearly that the report is a draft
 pending independent engineer review.
+
+## 6. Export Reproducibility Bundle
+
+When the user asks to archive, hand over, or export the analysis, package the requests,
+generated `.swn`/specs, commands, software/git/SWAN versions, figure sidecars, aggregated
+`standards_meta`, and SHA-256 hashes of all inputs and outputs into one portable folder or
+`.zip` archive:
+
+```bash
+python -m swanagent export <run_or_results_dir> [reports/<site>] -o exports/<site>_bundle.zip --zip --context project-context.md
+python -m swanagent export --verify exports/<site>_bundle.zip
+```
+
+Large binary/grid files (`.nc`, `.bot`, `.spc`, `.mat`, or files > 25 MB) are hashed in
+`manifest.json` without inflating the archive unless `--include-large-data` is passed.
