@@ -64,6 +64,24 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 3: Onshore interface)**:
+  - Added `src/swanagent/onshore.py` implementing all 4 P1 onshore-interface workflows:
+    1. **Structure-toe design table** (`toe_design_table`): combines `design.json` and
+       `water_levels.json` into return-period $H_{m0}$, $T_{m-1,0}$, direction, SWL, toe depth,
+       and depth-limited breaking check.
+    2. **Joint probability of waves & water level** (`joint_hs_swl`): Gaussian copula with
+       semi-parametric (empirical + GPD tail) marginals producing joint return-period $(H_s, \text{SWL})$
+       pairs under observed dependence vs independence.
+    3. **TWL & coastal flooding screening** (`twl_flooding_screening`): Stockdon (2006) setup &
+       $R_{2\%}$ time series against dune toe / crest levels, exceedance hours/yr, declustered
+       events/yr, Sallenger regimes, extreme TWL, and SLR sensitivity (wired to `plot_twl_timeseries`).
+    4. **Sea-level rise scenarios** (`slr_scenarios`): user-selected SLR offsets evaluated on toe
+       $H_s$ (water-level response $k$ + depth limit), EurOtop (2018) overtopping $q$, required
+       crest raise, and Stockdon beach TWL.
+  - Wired `toe`, `twl`, and `slr` subcommands in `scripts/coastal_impact.py`, added
+    `tests/test_onshore.py` (5 tests), and updated `docs/kb/coastal-impact.md`,
+    `docs/kb/README.md`, and `.agents/skills/swan-coastal-impact/SKILL.md`.
+
 - **2026-12-15 (Antigravity, Workflow Gaps Batch 2: Metocean core)**:
   - Added `src/swanagent/metocean.py` implementing all 5 P1 metocean core deliverables:
     1. Joint $H_s\text{–}T_p$ Weibull-lognormal model & **IFORM / ISORM environmental contours**
