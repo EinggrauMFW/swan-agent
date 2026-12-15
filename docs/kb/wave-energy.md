@@ -6,7 +6,7 @@ modules: [src/swanagent/energy.py]
 scripts: [scripts/wave_energy.py]
 tests: [tests/test_energy.py]
 related: [swan-runs, forcing, coastal-impact, site-report]
-verified: 2026-12-15 c3a1ae0
+verified: 2026-12-15 03c9da1
 ---
 
 # Wave energy resource
@@ -19,7 +19,8 @@ Questions this workflow answers:
 - What is the mean, median, percentile (P10/P90/P99), monthly, seasonal, and annual wave power ($\text{kW/m}$) and gross annual energy ($\text{MWh/m/yr}$) offshore from ERA5?
 - What are the $H_s \times T_e$ (and $H_s \times T_p$) occurrence ($\text{h/yr}$) and energy ($\text{MWh/m/yr}$) scatter tables, exceedance curves, interannual variability, and directional energy distribution?
 - How does wave power transform nearshore across a coastal grid and at named study points, and where are the most energetic nearshore locations?
-- Given a user-supplied wave energy converter (WEC) power matrix, what is the preliminary mean electrical power and annual energy yield (`energy.device_yield`)?
+- Given a user-supplied wave energy converter (WEC) power matrix (YAML/CSV), what is the net AEP, mean electrical power, capacity factor, capture width ratio, and cut-in persistence (`scripts/wave_energy.py yield`, `energy.wec_yield_assessment`, `energy.power_persistence`)?
+- What are the IEC TS 62600-101 Cl. 9.2 parameters ($J$, $T_e$, $H_{m0}$, spectral width $\epsilon_0$, directionally resolved power $J_{\theta,\max}$, directionality coefficient $d$) and variability indices (COV, MVI, SVI)?
 
 Questions it does **not** answer:
 - Return-period extreme wave heights (use [`design-waves.md`](design-waves.md)).
@@ -40,6 +41,10 @@ Full CLI examples are in [`../cheatsheet.md`](../cheatsheet.md); request keys ar
 
 **Step 3 — Nearshore power maps and point statistics** (`scripts/wave_energy.py maps <out> -o <out>/results`):
 - Outputs in `<out>/results/`: `energy_maps.json` (with `standards_meta`), `energy_points.md`, per-grid `power_maps_<tag>.npz` (`year`, `DJF`/`MAM`/`JJA`/`SON`, `Jan`..`Dec`), `net_power_map_<tag>.npz` (`year`, when `TRANSP` is present), figures `power_map_year_<tag>.png`, `power_map_seasons_<tag>.png`, `power_map_months_<tag>.png`, and per-point folders `points/<NAME>/` with the full `energy.write_outputs` suite plus `transfer.npz` (per-state `kh` = nearshore/state Hs, `kt` = nearshore/state Te, nearshore direction, `ran` mask, state Hs/Te/direction, and the transferred record series `time`, `hs`, `te`, `dir`, `dry`), read by [`operations.md`](operations.md). `energy.assign_states` maps any other record (e.g. hourly) onto the same states with the distance used by `energy.select_states`.
+
+**Step 4 — WEC device yield (`scripts/wave_energy.py yield`):**
+- `python scripts/wave_energy.py yield ENERGY_JSON --matrix POWER_MATRIX.yaml|csv [--rated-kw P] [--availability 0.95] [--capture-width W] -o OUT`: computes gross/net AEP (MWh/yr), mean electrical power (kW), capacity factor (%), optional capture width ratio, and writes `wec_yield.json` (with `standards_meta` citing IEC TS 62600-101 Annex A) and `wec_yield.md`.
+- Python API additions: `energy.iec_parameters(f, S, dirs_deg=..., depth=...)` (full IEC Cl. 9.2 set including $\epsilon_0$, $J_{\theta,\max}$, $d$), `energy.directionality_from_series(p, direction)` (attached automatically to `analyse()` when `direction` is present), `seasonal_variability_index` (SVI), and `energy.power_persistence(time, p, cut_in_kw_m=...)`.
 
 **`standards_meta` fields:**
 - `energy.analyse` emits `workflow: "wave_energy_offshore"`, `standards: ["IEC TS 62600-101 Cl. 5, 9, 10"]`, `iec_class` (default `"Class 1 (Reconnaissance)"`, caller-overridable), `not_assessed: ["directionally_resolved_power_J_theta_max", "wec_aep"]`.

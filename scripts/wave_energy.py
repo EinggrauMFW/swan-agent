@@ -305,6 +305,32 @@ def _plot_maps(run, m, wm, out: Path, tag: str, site: str):
     })
 
 
+def yield_cmd(a):
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    res = EN.wec_yield_assessment(
+        a.energy_json, a.matrix,
+        rated_power_kw=a.rated_kw,
+        availability=a.availability,
+        capture_width_m=a.capture_width,
+        device_name=a.name,
+    )
+    (out / "wec_yield.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    lines = [
+        f"# WEC Device Yield: {res['device']}",
+        "",
+        f"- Power matrix source: `{res['matrix_source']}` (rated power: {res['rated_power_kw']:.1f} kW, availability: {100 * res['availability']:.1f}%).",
+        f"- **Net AEP:** {res['net_aep_mwh']:.1f} MWh/yr (gross: {res['gross_aep_mwh']:.1f} MWh/yr).",
+        f"- **Mean electrical power:** {res['mean_power_kw']:.1f} kW (capacity factor: **{res['capacity_factor_pct']:.1f}%**).",
+        f"- **Operating hours:** {res['operating_hours_per_yr']:.0f} h/yr.",
+    ]
+    if res.get("capture_width_ratio") is not None:
+        lines.append(f"- **Capture width ratio:** {res['capture_width_ratio']:.3f}.")
+    md = "\n".join(lines) + "\n"
+    (out / "wec_yield.md").write_text(md, encoding="utf-8")
+    print(md)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -326,13 +352,23 @@ def main(argv=None):
     m.add_argument("--no-plot", action="store_true")
     m.add_argument("--style", default=None, help="figure style theme name or YAML path")
     m.add_argument("-o", "--out", required=True)
+    y = sub.add_parser("yield", help="WEC annual energy yield (AEP) & capacity factor from energy.json + power matrix")
+    y.add_argument("energy_json", help="energy.json written by `offshore` or `maps`")
+    y.add_argument("--matrix", required=True, help="WEC power matrix YAML or CSV file")
+    y.add_argument("--rated-kw", type=float, default=None, help="device rated electrical power (kW)")
+    y.add_argument("--availability", type=float, default=1.0, help="availability factor 0..1 (default 1.0 = gross)")
+    y.add_argument("--capture-width", type=float, default=None, help="characteristic device width (m) for capture width ratio")
+    y.add_argument("--name", default=None, help="device name")
+    y.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
-    if a.style:
+    if getattr(a, "style", None):
         from swanagent import style
         style.use(a.style)
     if a.cmd == "offshore":
         Path(a.out).mkdir(parents=True, exist_ok=True)
         return offshore(a)
+    if a.cmd == "yield":
+        return yield_cmd(a)
     return maps(a)
 
 
