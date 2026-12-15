@@ -29,6 +29,7 @@ workflow, which inputs make results reliable and what the code falls back to.
 | Question as a user asks it | Workflow page | Skill | Cheatsheet section |
 |---|---|---|---|
 | "Set up the SWAN agent on this computer" / "SWAN won't start" | [`setup`](../setup.md) | `swan-wave-model` | 14 |
+| "Use these skills in Claude Science" / "the app can't find swan.exe or reach a host" | [Claude Science guide](claude-science.md) | `swan-wave-model` | 14 |
 | "What are the waves on this beach / in this bay?" | [`swan-runs`](../swan-runs.md) | `swan-wave-model` | 1, 2 |
 | "Run this storm week" / "give me 150 m detail near the harbour" | [`swan-runs`](../swan-runs.md) | `swan-wave-model` | 3, 4, 11 |
 | "Use ERA5 (or WAVEWATCH III) spectra at the boundary" / "which bathymetry?" | [`forcing`](../forcing.md) | `swan-wave-model` | 2, 6 |
@@ -55,7 +56,7 @@ its neighbours.
   names the workflow pages to read before running (its "Knowledge base" paragraph), and each
   workflow page lists the skills that read it in its `skills:` front matter.
   `tests/test_kb.py` checks that every skill a page lists names that page.
-- `python scripts/install_skills.py claude|antigravity|zip|PATH` installs copies of the skills
+- `python scripts/install_skills.py claude|antigravity|zip|claude-science|PATH` installs copies of the skills
   for other assistants. Installed copies cannot read the repository, so the installer bundles
   each skill's workflow pages, the site pages they link, `README.md`, `references.bib` and every
   page in `guides/` into `<skill>/kb/`. In an installed copy, read `kb/guides/start-here.md`

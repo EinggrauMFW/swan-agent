@@ -97,6 +97,16 @@ def _expected_kb_relpaths(skill_name: str, kb_dir: Path) -> list[str]:
     return sorted(rels)
 
 
+def test_claude_science_zips(tmp_path: Path, capsys):
+    """claude-science writes the same self-contained zips and says where to upload them."""
+    install_skills.main(["claude-science", "-o", str(tmp_path / "cs")])
+    assert sorted(z.stem for z in (tmp_path / "cs").glob("*.zip")) == sorted(p.parent.name for p in SKILLS)
+    out = capsys.readouterr().out
+    assert "Upload a skill" in out and "docs/kb/guides/claude-science.md" in out
+    with zipfile.ZipFile(tmp_path / "cs" / "swan-wave-model.zip") as zf:
+        assert "swan-wave-model/kb/guides/claude-science.md" in zf.namelist()
+
+
 def test_install_and_zip(tmp_path: Path, capsys):
     install_skills.main([str(tmp_path / "skills")])
     install_skills.main([str(tmp_path / "skills")])      # re-run replaces cleanly

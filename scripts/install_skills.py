@@ -8,6 +8,7 @@ them in every workspace, or in Claude, copy them with this script:
     python scripts/install_skills.py antigravity     # ~/.gemini/config/skills/ (all workspaces)
     python scripts/install_skills.py DIR             # any other skills folder
     python scripts/install_skills.py zip -o dist     # one .zip per skill, to upload in Claude
+    python scripts/install_skills.py claude-science  # zips in dist/claude-science/ for Claude Science
     python scripts/install_skills.py list            # names and descriptions
 
 Re-run it after pulling changes to the skills: an installed copy of the same name is replaced.
@@ -141,8 +142,10 @@ def make_zips(out: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("target", help="claude, antigravity, zip, list, or a skills folder path")
-    ap.add_argument("-o", "--out", default="dist/skills", help="output folder for 'zip' (default dist/skills)")
+    ap.add_argument("target", help="claude, antigravity, zip, claude-science, list, or a skills folder path")
+    ap.add_argument("-o", "--out", default=None,
+                    help="output folder for 'zip' (default dist/skills) and 'claude-science' "
+                         "(default dist/claude-science)")
     a = ap.parse_args(argv)
     if not skills():
         print(f"no skills found under {SKILLS}", file=sys.stderr)
@@ -153,7 +156,12 @@ def main(argv: list[str] | None = None) -> int:
             label = "1 KB page" if n == 1 else f"{n} KB pages"
             print(f"{s.name} ({label}): {front_matter(s / 'SKILL.md').get('description', '')}")
     elif a.target == "zip":
-        make_zips(Path(a.out))
+        make_zips(Path(a.out or "dist/skills"))
+    elif a.target == "claude-science":
+        out = Path(a.out or "dist/claude-science")
+        make_zips(out)
+        print(f"In Claude Science: Settings > Skills > Add skill > Upload a skill, once per zip in {out}.")
+        print("Then see docs/kb/guides/claude-science.md (folders, network hosts, CDS key).")
     else:
         install(TARGETS.get(a.target, Path(a.target).expanduser()))
     return 0

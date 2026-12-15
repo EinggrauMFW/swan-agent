@@ -151,3 +151,7 @@ Say it whenever a number rests on something nobody measured. Rule in
 - **Claude:** look at `stations.png`, `longshore_map.png` and the overtopping figures with
   the Read tool before describing them.
 - **Antigravity:** open images with `read_file`.
+- **Claude Science:** code runs in the app's sandbox, with its own Python environment,
+  granted folders and network hosts. If `python -m swanagent` is missing, SWAN is not
+  found, or a download is refused, read `docs/kb/guides/claude-science.md` (installed
+  copies: `kb/guides/claude-science.md`).
