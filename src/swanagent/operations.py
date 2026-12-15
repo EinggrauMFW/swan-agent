@@ -536,3 +536,74 @@ def plot_all(res: dict, out, theme=None) -> list[Path]:
         "units": {"window_length": "h", "exceedance": "%"},
     }))
     return files
+
+
+def plot_berth_operability(results_by_berth: dict[str, dict], out, *, metric: str = "operability",
+                           title: str = "", theme=None) -> Path:
+    """Month x berth heatmap of % workable or operable hours (D4)."""
+    from . import style
+    plt = style.use(theme)
+    berths = list(results_by_berth.keys())
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    mat = np.full((len(berths), 12), np.nan)
+    for i, b in enumerate(berths):
+        by_m = {r["month"]: r for r in results_by_berth[b].get("monthly", [])}
+        for j, mn in enumerate(months):
+            if mn in by_m and by_m[mn].get(metric) is not None:
+                mat[i, j] = 100.0 * float(by_m[mn][metric])
+
+    fig, ax = plt.subplots(figsize=(8.6, max(2.8, 0.55 * len(berths) + 1.5)))
+    im = ax.imshow(mat, aspect="auto", cmap=style.cmap("probability", theme), vmin=0.0, vmax=100.0)
+    ax.set_xticks(range(12)); ax.set_xticklabels(months)
+    ax.set_yticks(range(len(berths))); ax.set_yticklabels(berths)
+    for i in range(len(berths)):
+        for j in range(12):
+            if np.isfinite(mat[i, j]):
+                txt_col = style.color("white", theme) if mat[i, j] < 55 else style.color("coast", theme)
+                ax.text(j, i, f"{mat[i, j]:.0f}", ha="center", va="center", fontsize=7.5, color=txt_col)
+    fig.colorbar(im, ax=ax, label=f"{metric} (%)", shrink=0.9)
+    ax.set_title(title or f"Monthly berth {metric} (%)")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "D4",
+        "caption": f"Monthly berth {metric} heatmap (%) across {len(berths)} berths.",
+        "units": {metric: "%"},
+        "source_footer": "Source: swan-agent operations analysis",
+    })
+
+
+def plot_operability_heatmap(times, hs, out, *, hs_limits=(0.5, 1.0, 1.5, 2.0, 2.5, 3.0),
+                             title: str = "", theme=None) -> Path:
+    """Month x Hs limit heatmap of % workable hours (E6)."""
+    from . import style
+    plt = style.use(theme)
+    t = np.asarray(times, dtype="datetime64[M]")
+    h = np.asarray(hs, dtype=float)
+    m_idx = (t.astype("int64") % 12) + 1
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    lims = [float(x) for x in hs_limits]
+    mat = np.full((len(lims), 12), np.nan)
+    for i, lim in enumerate(lims):
+        for j in range(12):
+            sel = (m_idx == (j + 1)) & np.isfinite(h)
+            if sel.any():
+                mat[i, j] = 100.0 * float(np.mean(h[sel] <= lim))
+
+    fig, ax = plt.subplots(figsize=(8.6, max(3.2, 0.5 * len(lims) + 1.4)))
+    im = ax.imshow(mat, aspect="auto", origin="lower", cmap=style.cmap("probability", theme), vmin=0.0, vmax=100.0)
+    ax.set_xticks(range(12)); ax.set_xticklabels(months)
+    ax.set_yticks(range(len(lims))); ax.set_yticklabels([f"Hs <= {v:g} m" for v in lims])
+    for i in range(len(lims)):
+        for j in range(12):
+            if np.isfinite(mat[i, j]):
+                txt_col = style.color("white", theme) if mat[i, j] < 55 else style.color("coast", theme)
+                ax.text(j, i, f"{mat[i, j]:.0f}", ha="center", va="center", fontsize=7.5, color=txt_col)
+    fig.colorbar(im, ax=ax, label="Workable hours (%)", shrink=0.9)
+    ax.set_title(title or "Workability (%) by month and Hs limit")
+    fig.tight_layout()
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "E6",
+        "caption": "Monthly workability heatmap (%) across operational Hs thresholds.",
+        "units": {"Hs_limit": "m", "workable": "%"},
+        "source_footer": "Source: swan-agent operations analysis",
+    })

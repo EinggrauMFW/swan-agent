@@ -6,7 +6,7 @@ modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swancheck/cases
 scripts: [scripts/verify_refrac.py]
 tests: [tests/test_validate.py, tests/test_swancheck.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-15 c3a1ae0
+verified: 2026-12-15 PR 77
 ---
 
 # Validation and benchmarks
@@ -129,6 +129,7 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 
 - **2026-12-08 (Faris):** Field test-bench cases with buoy data are judged on the buoys. Differences from old-version (SWAN 41.10/41.41) reference runs are warnings (`Options.strict_reference=False`; `--strict-reference` restores failing). Idealised cases still fail on >5% reference diff.
 - **2026-12 (Project):** Satellite altimetry validation defaults to QC flag 1 only, $\ge 15\text{ km}$ from the coast, and 12 h spin-up exclusion (QC flags 1–2 degraded SI from 0.14 to 0.26).
+- `2026-12-15 (Antigravity, PR 77)`: `validate_run` also draws `qq_hs.png` (`plot_qq`, P1-P99.9 quantiles); `plot_validation_timeseries` draws observations, model and error with bias, RMSE, SI, r and HH. Gallery in `docs/kb/figures.md`.
 
 ## References
 
