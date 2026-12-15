@@ -64,6 +64,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, sweep command)**: `swanagent sweep BASE.yaml --set PATH=V1,V2 -o OUT`
+  (`src/swanagent/sweep.py`): variant requests in OUT/variants, runs via `batch` (resume), and
+  `sweep.md/csv/json` comparing Hs/period/direction per point and grid. Paths take list item
+  names and find a unique nest. Skill `swan-wave-model` section 5 tells agents to use it.
 - **2026-12-15 (Antigravity, Phase 2 P1 figure catalogue)**:
   - Implemented all 16 Phase 2 (P1) new figures using `swanagent.style` only:
     `B1` (`plot_setup_domain`), `B3` (`plot_tp_map`, `plot_dir_map`), `B4` (`plot_hs_ratio_map`),
