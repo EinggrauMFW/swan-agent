@@ -149,3 +149,16 @@ def test_swangen_nonstationary_features():
     assert "PROP BSBT" in text
     assert "TABLE 'P' HEAD 'p.tab' TIME HS OUTPUT 20240308.000000 1. HR" in text
     assert "COMPUTE NONSTAT 20240308.000000 20. MIN 20240309.000000" in text
+
+
+def test_spectrum_fhigh_fine_grids_and_msc():
+    from swanagent import request as RQ
+    notes = []
+    sp = RQ._spectrum({"tp": 10}, None, 100.0, notes)
+    assert sp["fhigh"] == 1.0 and sp["msc"] == 37 and not notes
+    sp = RQ._spectrum({"tp": 10}, None, 6.6, notes)
+    assert sp["fhigh"] == 2.0 and sp["msc"] == 44 and any("top frequency 2 Hz" in n for n in notes)
+    # an override of fhigh without msc keeps a 10% frequency step
+    assert RQ._spectrum({"tp": 10}, {"fhigh": 3.0}, 6.6)["msc"] == 48
+    assert RQ._spectrum({"tp": 10}, {"fhigh": 3.0, "msc": 20}, 6.6)["msc"] == 20
+    assert RQ._spectrum({"tp": 10}, None, None)["fhigh"] == 1.0     # unstructured: no cell size

@@ -94,6 +94,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Added `docs/kb/figures.md` and `tests/test_style.py` (schema, CVD/contrast/colormap checks,
     all-theme preview smoke test, and repo-wide lint test banning hard-coded colours/dpi/cmaps).
 
+- **2026-12-15 (Claude, fine-grid top frequency)**: `request._spectrum` defaults `fhigh` to 2 Hz
+  on grids with cells <= 20 m (1 Hz elsewhere) and recomputes `msc` when a request overrides
+  `flow`/`fhigh` without it. Checked on the PPN port grid: inner-basin tail share 70% -> 12%.
 - **2026-12-15 (Claude, fixes from a Claude Science session)**: `swancheck` adds SWAN's
   f^-pwtail tail when it compares `.spc` Hs with table Hs (the false 45% WARN on the PPN port
   grid) and adds a `resolution:` WARN when over 25% of a point's energy is in that tail (raise
