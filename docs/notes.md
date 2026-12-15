@@ -64,6 +64,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, review fixes on Batch 4, PR 81)**: merged PR 80; `armour_design` feeds Van der
+  Meer 1988 the mean period Tm (`tm=` or estimated from Tm-1,0 via DNV-RP-C205 JONSWAP Tz/Tp),
+  Hudson H=Hm0 caveat; `agitation_study` reports offshore sea states outside the modelled cases;
+  BS 6349-1-1 Cl 20/22 checked. Next batch: branch from current main, not from an older PR branch.
 - **2026-12-15 (Antigravity, Workflow Gaps Batch 4: Port core)**:
   - Added `src/swanagent/port.py` and `scripts/port_design.py` implementing all 4 P1 port-engineering workflows:
     1. **Harbour agitation study** (`agitation_study`, `port_design.py agitation`): directional/period $K_d = H_{s,\text{berth}} / H_{s,\text{off}}$ tables and optional berth-limit % exceedance / downtime days/yr.
@@ -72,6 +76,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
     4. **Berth downtime by berth** (`berth_downtime`): per-berth annual & monthly workable %, downtime days/yr for vessel-specific limits (with required source), feeding `operations.plot_berth_operability` (D4).
   - Added `tests/test_port.py` (5 tests) and updated `docs/kb/coastal-structures.md` and `docs/kb/README.md`.
 
+- **2026-12-15 (Claude, review fixes on Batch 3, PR 80)**: merged PR 79; `onshore` toe caps use
+  `overtopping.goda_hm0_toe` (the `toe_wave_height` it called does not exist, so every run fell back
+  to 0.55 h); `joint_hs_swl` infers `dt_hours` from the time stamps. Two tests added.
 - **2026-12-15 (Antigravity, Workflow Gaps Batch 3: Onshore interface)**:
   - Added `src/swanagent/onshore.py` implementing all 4 P1 onshore-interface workflows:
     1. **Structure-toe design table** (`toe_design_table`): combines `design.json` and
@@ -90,6 +97,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
     `tests/test_onshore.py` (5 tests), and updated `docs/kb/coastal-impact.md`,
     `docs/kb/README.md`, and `.agents/skills/swan-coastal-impact/SKILL.md`.
 
+- **2026-12-15 (Claude, review fixes on Batch 2, PR 79)**: merged PR 78; DNV-RP-C205 Cl 2 and 3.6
+  added to x-clauses from the full text, ISO 19901-1 Cl 7 citation dropped; two new caveats in
+  `metocean` (fitted conditional Tp form, ERA5 winds as 1-h means).
 - **2026-12-15 (Antigravity, Workflow Gaps Batch 2: Metocean core)**:
   - Added `src/swanagent/metocean.py` implementing all 5 P1 metocean core deliverables:
     1. Joint $H_s\text{–}T_p$ Weibull-lognormal model & **IFORM / ISORM environmental contours**
@@ -107,6 +117,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
     updated `docs/kb/design-waves.md`, `docs/kb/README.md`, `docs/cheatsheet.md`, and
     `.agents/skills/swan-design-waves/SKILL.md`.
 
+- **2026-12-15 (Claude, review fixes on Batch 1, PR 78)**: merged main; `bundle.py` skips
+  credential files, writes `~` for the home folder, takes git info from the swan-agent checkout and
+  builds `standards_meta` with `standards_meta()`. Branch from current main before the next batch.
 - **2026-12-15 (Antigravity, Workflow Gaps Batch 1: reproducibility bundle, decision framing, out-of-scope KB)**:
   - Added reproducibility bundle exporter & verifier `src/swanagent/bundle.py` (`export_bundle`,
     `verify_bundle`) and CLI `swanagent export SOURCE ... -o OUT [--zip] [--context FILE]` /
@@ -125,6 +138,18 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
     of `swan-runs.md`, `coastal-structures.md`, `coastal-impact.md`, `vegetation-mud-ice.md`,
     `operations.md`, `forcing.md`, and `wave-energy.md`.
 
+- **2026-12-15 (Claude, tidy results file)**: every request run writes `results.parquet`
+  (pyarrow) or `results.csv` + `results_meta.json` (`src/swanagent/results.py`, all tables of
+  all grids, long form); `swanagent results RUNDIR` for old runs, `results.load()` for pandas.
+  Skill `swan-wave-model` section 4 and the Claude Science guide point to it.
+- **2026-12-15 (Claude, zone statistics)**: requests (and nests) take `zones: [{name, polygon}]`;
+  `zones.json` in the run folder, `summary.zone_stats` adds mean/p90/max Hs per zone to
+  `report.txt` and `outcome.json` (`summary[].zones`). Zones switch the grid's map on.
+  Skill `swan-wave-model` section 2 tells agents to add zones for basins.
+- **2026-12-15 (Claude, sweep command)**: `swanagent sweep BASE.yaml --set PATH=V1,V2 -o OUT`
+  (`src/swanagent/sweep.py`): variant requests in OUT/variants, runs via `batch` (resume), and
+  `sweep.md/csv/json` comparing Hs/period/direction per point and grid. Paths take list item
+  names and find a unique nest. Skill `swan-wave-model` section 5 tells agents to use it.
 - **2026-12-15 (Antigravity, Phase 2 P1 figure catalogue)**:
   - Implemented all 16 Phase 2 (P1) new figures using `swanagent.style` only:
     `B1` (`plot_setup_domain`), `B3` (`plot_tp_map`, `plot_dir_map`), `B4` (`plot_hs_ratio_map`),
@@ -155,6 +180,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   - Added `docs/kb/figures.md` and `tests/test_style.py` (schema, CVD/contrast/colormap checks,
     all-theme preview smoke test, and repo-wide lint test banning hard-coded colours/dpi/cmaps).
 
+- **2026-12-15 (Claude, fine-grid top frequency)**: `request._spectrum` defaults `fhigh` to 2 Hz
+  on grids with cells <= 20 m (1 Hz elsewhere) and recomputes `msc` when a request overrides
+  `flow`/`fhigh` without it. Checked on the PPN port grid: inner-basin tail share 70% -> 12%.
 - **2026-12-15 (Claude, fixes from a Claude Science session)**: `swancheck` adds SWAN's
   f^-pwtail tail when it compares `.spc` Hs with table Hs (the false 45% WARN on the PPN port
   grid) and adds a `resolution:` WARN when over 25% of a point's energy is in that tail (raise

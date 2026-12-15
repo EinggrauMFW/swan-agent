@@ -123,6 +123,10 @@ keys (and `examples/sloping_beach.yaml` as a starter):
 - **Outputs**: if the user does not name points, add 2-4 representative points
   (offshore, mid-way, nearshore) and a transect along the main wave direction.
   List every guessed value in your final reply.
+- **Basins and zones**: for harbours, basins or other areas the user cares about,
+  add `zones: [{name, polygon}]` on that grid (nest) and report the zone mean and
+  max Hs next to the point values; single points can mislead (one basin point fell
+  much faster than its basin mean between crest variants at PPN Palabuhanratu).
 - **Real sites (lon/lat)**: set `coordinates: spherical`, domain and points in
   lon/lat degrees, `resolution_m` for cell size in metres, and
   `bathymetry: {esri: data/gmrt.asc}` (fetched via
@@ -229,6 +233,10 @@ Inspect every image you plan to reference before replying:
 - Breakwaters: `obstacles_zoom.png`, `obstacles_transmission.png` (for `TRANS1D/2D`),
   and `obstacle:<name>` lines in `report.txt`.
 
+For your own analysis or a notebook, load all points, transects and maps of every grid
+with `from swanagent.results import load; df = load(RUNDIR)` (columns `grid`, `kind`,
+`name`, `time`, `hs`, `tps`, `dir` ...) instead of parsing SWAN tables.
+
 Redraw figures anytime with `python -m swanagent plot RUNDIR` (or re-print a
 report with `python -m swanagent summary RUNDIR`). For accuracy scoring against
 satellite altimetry or A/B comparisons (`compare_tide.py`,
@@ -271,6 +279,14 @@ line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
 - **Optional cloud offload (only when user asks)**: if the user's machine cannot
   stay awake, `docs/site-runs.md` documents pushing a `runs/` folder on a
   `run/<name>` branch to run via GitHub Actions.
+
+### Sensitivity Sweeps
+When the user wants the same run with a few values of one input (crest 2/3/4 m, wind
+10/15 m/s), do not hand-edit copies: run
+`python -m swanagent sweep REQUEST.yaml --set obstacles.<name>.crest=2,3,4 -o runs/sweep_<what>`
+(repeat `--set` for combinations, `--zip` to pair). Read `runs/sweep_<what>/sweep.md` and
+report the Hs change per point from the first variant; say which values were guessed. Long
+sweeps go in the background like `batch` (same resume and stop rules).
 
 ### Data Fetchers
 `python -m swanagent.fetch KIND --bbox LON0 LAT0 LON1 LAT1 [--start T0 --end T1] -o FILE`:

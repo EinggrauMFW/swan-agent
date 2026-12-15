@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py, src/swanagent/po
 scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py, scripts/port_design.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py, tests/test_port.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-15 6de7169
+verified: 2026-12-15 PR 81
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits
@@ -159,6 +159,7 @@ Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`,
 
 ## Decisions
 
+- **2026-12-15 (Claude, PR 81 review):** Van der Meer (1988) now uses the mean period $T_m$ it was fitted with: given as `tm`, or estimated as $1.1\,T_{m-1,0}\,T_z/T_p$ with DNV-RP-C205 Sec. 3.5.5's JONSWAP $T_z/T_p$ (0.778 at $\gamma = 3.3$, so $T_m \approx 0.86\,T_{m-1,0}$), disclosed. Hudson discloses that $K_D$ is applied with $H_{m0}$ (SPM 1984 uses $H_{1/10}$, about twice the mass). Agitation reports `coverage` (share of offshore sea states more than 22.5 deg or 1 s outside the modelled cases) and lists it under `extrapolated`. BS 6349-1-1 Cl 20 and 22 checked against the full text.
 - **2026-12-15 (Claude):** Obstacle run notes no longer pass the free-text `note` off as the run's values: the PPN `ppn_c2` variant (crest 2 m) printed "crest +3.0 m estimated" copied from the +3 m variant's note. Notes now come from the inputs, and a contradicting `note` is flagged. Guarded by `tests/test_coastal.py::test_obstacle_note_built_from_inputs_not_copied_text`.
 - `2026-12-12 (Claude)`: checked against the SWAN 41.51 manual, source and a live 41.51AB run: `smpar` 0.2 and `alfa` 0.01 are the manual's recommendations, not SWAN defaults (defaults are 0 and 0.00); `SETUP` on a spherical grid stops SWAN before computing (error level 2) instead of warning and running; `SETUP` is refused only under MPI in the source (`PARLL`), and on unstructured grids it is switched off with an error.
 - `2026-12-08 (Claude)`: always enable smoothing (`DIFFRAC 1 0.2 smnum 1`) when `diffraction: true` rather than relying on under-relaxation alone, because the breakwater-tip test diverged without smoothing.

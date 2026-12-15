@@ -26,8 +26,12 @@ from pathlib import Path
 from typing import Iterable
 
 from . import __version__ as SWANAGENT_VERSION
+from .standards import standards_meta
 
 BUNDLE_VERSION = "1.0"
+
+# Never packaged: credential files a user might keep next to a run (CDS key, env files)
+SKIP_FILE_NAMES = {".cdsapirc", ".env", ".netrc", "credentials.json"}
 
 # Extensions treated as large data/binary by default (hashed in manifest, not copied unless requested)
 LARGE_DATA_EXTS = {
@@ -71,9 +75,17 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _home_relative(path: str | None) -> str | None:
+    """Replace the user's home folder with ``~`` so a shared bundle does not carry a username."""
+    if not path:
+        return path
+    home = str(Path.home())
+    return "~" + path[len(home):] if home and path.startswith(home) else path
+
+
 def _git_info(cwd: Path | None = None) -> dict:
-    """Best-effort git commit, branch, and dirty flag."""
-    here = str(cwd or Path.cwd())
+    """Best-effort git commit, branch, and dirty flag of the swan-agent checkout (not the caller's cwd)."""
+    here = str(cwd or Path(__file__).resolve().parent)
     try:
         commit = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=here, stderr=subprocess.DEVNULL, text=True, timeout=5
@@ -101,7 +113,7 @@ def _swan_info() -> dict:
         exe = str(found) if found else None
     except Exception:
         exe = os.environ.get("SWAN_EXE") or shutil.which("swan") or shutil.which("swan.exe")
-    return {"executable": exe}
+    return {"executable": _home_relative(exe)}
 
 
 def _environment_info() -> dict:
@@ -114,7 +126,7 @@ def _environment_info() -> dict:
     return {
         "swanagent_version": SWANAGENT_VERSION,
         "python_version": platform.python_version(),
-        "python_executable": sys.executable,
+        "python_executable": _home_relative(sys.executable),
         "platform": platform.platform(),
         "swan": _swan_info(),
         "packages": pkgs,
@@ -207,6 +219,8 @@ def _iter_source_files(src: Path) -> list[tuple[Path, str]]:
     for root, dirs, files in os.walk(src):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIR_NAMES)
         for fname in sorted(files):
+            if fname in SKIP_FILE_NAMES:
+                continue
             p = Path(root) / fname
             rel = p.relative_to(src).as_posix()
             out.append((p, rel))
@@ -498,6 +512,16 @@ def export_bundle(
         if cmd_list:
             (stage / "commands.txt").write_text("\n".join(cmd_list) + "\n", encoding="utf-8")
 
+        bundle_meta = standards_meta(
+            workflow="reproducibility_bundle",
+            standards=[],
+            guessed_inputs=sorted(agg_guessed),
+            defaulted_inputs=sorted(agg_defaulted),
+            extrapolated=sorted(agg_extrap),
+            not_assessed=sorted(agg_not_assessed),
+            caveats=sorted(agg_caveats),
+        )
+        bundle_meta["workflows"] = sorted(agg_workflows)
         manifest = {
             "bundle_version": BUNDLE_VERSION,
             "name": bundle_name,
@@ -513,14 +537,7 @@ def export_bundle(
                 "max_copy_mb": max_copy_mb,
                 "include_figures": include_figures,
             },
-            "standards_meta": {
-                "workflows": sorted(agg_workflows),
-                "guessed_inputs": sorted(agg_guessed),
-                "defaulted_inputs": sorted(agg_defaulted),
-                "extrapolated": sorted(agg_extrap),
-                "not_assessed": sorted(agg_not_assessed),
-                "caveats": sorted(agg_caveats),
-            },
+            "standards_meta": bundle_meta,
             "figures": figure_sidecars,
             "files": file_entries,
         }
