@@ -66,6 +66,10 @@ Say it whenever a number rests on something nobody measured. Rule in
   `swanagent batch` in the background (section 5).
 - **Claude:** look at images with the Read tool; a command that may outlast your tool's
   time limit (a few minutes) goes in the background with `swanagent batch` (section 5).
+- **Claude Science:** code runs in the app's sandbox, with its own Python environment,
+  granted folders and network hosts. If `python -m swanagent` is missing, SWAN is not
+  found, or a download is refused, read `docs/kb/guides/claude-science.md` (installed
+  copies: `kb/guides/claude-science.md`).
 
 ## 1. Setup (Once per Machine)
 

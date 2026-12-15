@@ -156,3 +156,10 @@ Say it whenever a number rests on something nobody measured. Rule in
   without saying so. Ask for it first when it drives the answer.
 - Return periods longer than about 3 times the record, and results outside a method's tested
   range, are extrapolations: name them as such.
+
+## Tool notes
+
+- **Claude Science:** code runs in the app's sandbox, with its own Python environment,
+  granted folders and network hosts. If `python -m swanagent` is missing, SWAN is not
+  found, or a download is refused, read `docs/kb/guides/claude-science.md` (installed
+  copies: `kb/guides/claude-science.md`).

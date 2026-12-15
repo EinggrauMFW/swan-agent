@@ -64,6 +64,12 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, Claude Science)**: new guide `docs/kb/guides/claude-science.md` (bundled
+  into every installed skill) for Anthropic's Claude Science desktop app: upload zips or Import
+  from GitHub, a separate task environment for the package, folders to grant (clone, SWAN
+  folder, `SWAN_REPO`), network hosts per workflow, CDS key via `CDSAPI_KEY` or `CDSAPI_RC`.
+  `scripts/install_skills.py claude-science` writes the zips to `dist/claude-science/`. Every
+  skill's Tool notes gained a Claude Science line. Not yet tried in the app itself.
 - **2026-12-12 (Claude, mesh skill guidance)**: `swan-wave-model` SKILL.md now says when to offer a
   mesh instead of nests (and when not), starting sizes (`coast`, `max` 2-3 km, `points`),
   30-40 min steps with a half-step check at a new site, and a pre-flight `mesh build` + report

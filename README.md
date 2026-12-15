@@ -578,6 +578,10 @@ that Antigravity and Claude both read:
   `~/.claude/skills/`).
 - **Claude (claude.ai or the desktop app):** `python scripts/install_skills.py zip -o dist/skills`
   writes one zip per skill; upload each under Settings > Capabilities > Skills.
+- **Claude Science:** `python scripts/install_skills.py claude-science` writes the zips to
+  `dist/claude-science/`; upload each under Settings > Skills > Add skill > Upload a skill
+  (or use Import from GitHub). Then follow `docs/kb/guides/claude-science.md`: the app's
+  sandbox needs its own Python environment, granted folders, network hosts and the CDS key.
 - **Other tools:** `python scripts/install_skills.py PATH/TO/skills`.
 
 Install the package from a clone first (see Install): the skills run `python -m swanagent`
