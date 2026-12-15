@@ -149,4 +149,4 @@ def test_validate_run_figures(lonlat_run):
     run, csvp = lonlat_run
     res = V.validate_run(run, obs=csvp)
     names = sorted(Path(p).name for p in res["figures"])
-    assert names == ["altimetry_passes.png", "altimetry_scatter.png", "altimetry_tracks.png"]
+    assert names == ["altimetry_passes.png", "altimetry_scatter.png", "altimetry_tracks.png", "qq_hs.png"]
