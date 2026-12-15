@@ -176,7 +176,7 @@ def stations(a):
     else:
         (out / "points.yaml").write_text(yaml.safe_dump({"points": pts}, sort_keys=False))
     try:
-        _plot_stations(lon, lat, z, st, a.box, out / "stations.png", spherical)
+        _plot_stations(lon, lat, z, st, a.box, out / "stations.png", spherical, theme=a.style)
     except Exception as e:  # noqa: BLE001
         print(f"(no figure: {e})")
     print(f"{len(st)} stations, chainage 0-{st[-1].chainage / 1000:.1f} km, depths "
@@ -187,7 +187,7 @@ def stations(a):
     return 0
 
 
-def _plot_stations(lon, lat, z, st, box, path, spherical):
+def _plot_stations(lon, lat, z, st, box, path, spherical, theme=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -197,14 +197,17 @@ def _plot_stations(lon, lat, z, st, box, path, spherical):
         box = (min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
     m = (lon >= box[0]) & (lon <= box[2]); n = (lat >= box[1]) & (lat <= box[3])
     Z = z[np.ix_(n, m)]
+    from swanagent import style
+    plt = style.use(theme)
     fig, ax = plt.subplots(figsize=(8, 8), constrained_layout=True)
-    ax.contourf(lon[m], lat[n], np.where(Z > 0, 1, np.nan), levels=[0.5, 1.5], colors=["#d9cfb8"])
-    cs = ax.contour(lon[m], lat[n], Z, levels=[-20, -10, -5, 0], colors=["#6a8fc7", "#4a9a6a", "#d39b2a", "k"],
+    ax.contourf(lon[m], lat[n], np.where(Z > 0, 1, np.nan), levels=[0.5, 1.5], colors=[style.color("land")])
+    cs = ax.contour(lon[m], lat[n], Z, levels=[-20, -10, -5, 0],
+                    colors=[style.series(0), style.series(2), style.series(3), style.color("coast")],
                     linewidths=[0.6, 0.6, 0.6, 0.9])
     ax.clabel(cs, fontsize=6, fmt="%g")
     for s in st:
-        ax.plot([s.shore_lon, s.lon], [s.shore_lat, s.lat], "-", color="#c0392b", lw=0.8)
-        ax.plot(s.lon, s.lat, "o", color="#c0392b", ms=2.5)
+        ax.plot([s.shore_lon, s.lon], [s.shore_lat, s.lat], "-", color=style.series(1), lw=0.8)
+        ax.plot(s.lon, s.lat, "o", color=style.series(1), ms=2.5)
         ax.annotate(s.name, (s.lon, s.lat), fontsize=6, xytext=(2, 2), textcoords="offset points")
     if spherical:
         ax.set_aspect(1 / np.cos(np.radians(np.mean(lat[n]))))
@@ -212,7 +215,12 @@ def _plot_stations(lon, lat, z, st, box, path, spherical):
     else:
         ax.set_aspect("equal")
     ax.set_title("Shore stations (normal to the coast, on the reference depth)", fontsize=9)
-    fig.savefig(path, dpi=130); plt.close(fig)
+    style.save(fig, path, close=True, meta={
+        "figure_id": "C1",
+        "caption": "Shore stations placed on the reference depth contour with seaward normals.",
+        "units": {"depth": "m"},
+        "source_footer": "Source: swan-agent coastal impact",
+    })
 
 
 # --------------------------------------------------------------------------- longshore
@@ -348,7 +356,7 @@ def longshore(a):
     (out / "longshore.md").write_text(md)
     print(md)
     if not a.no_plot:
-        _plot_longshore(res, st, out, monthly, a.formula)
+        _plot_longshore(res, st, out, monthly, a.formula, theme=a.style)
     return 0
 
 
@@ -392,58 +400,78 @@ def _longshore_md(res, a) -> str:
     return "\n".join(L) + "\n"
 
 
-def _plot_longshore(res, st, out: Path, monthly, formula):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+def _plot_longshore(res, st, out: Path, monthly, formula, theme=None):
+    from swanagent import style
+    plt = style.use(theme)
+    sm = res.get("standards_meta") or {}
+    base_meta = {
+        "guessed_inputs": sm.get("guessed_inputs", []),
+        "defaulted_inputs": sm.get("defaulted_inputs", []),
+        "extrapolated": sm.get("extrapolated", []),
+        "source_footer": "Source: swan-agent coastal impact",
+    }
     S = [s for s in res["stations"] if not s.get("skipped")]
     x = np.array([s["chainage_m"] for s in S]) / 1000
     fig, axs = plt.subplots(3, 1, figsize=(9, 9), sharex=True, constrained_layout=True)
-    for key, col, lab in (("cerc", "#c0392b", "CERC"), ("kamphuis", "#2c6fbb", "Kamphuis")):
-        axs[0].plot(x, [s[key]["net"] / 1000 for s in S], "-o", ms=3, color=col, label=f"{lab} net")
+    for idx, (key, lab) in enumerate((("cerc", "CERC"), ("kamphuis", "Kamphuis"))):
+        col = style.series(idx, theme)
+        axs[0].plot(x, [s[key]["net"] / 1000 for s in S], "-o", ms=3, color=col,
+                    ls=style.line_style(idx, theme), label=f"{lab} net")
         axs[0].fill_between(x, [s[key]["negative"] / 1000 for s in S], [s[key]["positive"] / 1000 for s in S],
                             color=col, alpha=0.12, label=f"{lab} to each side")
-    axs[0].axhline(0, color="k", lw=0.6)
+    axs[0].axhline(0, color=style.color("coast", theme), lw=0.6)
     axs[0].set_ylabel("1000 m3/yr\n(+ = to higher stations)"); axs[0].legend(fontsize=7, ncol=2)
     axs[0].set_title("Potential longshore sediment transport", fontsize=10)
     seg = res["shoreline"]["segments"]
     xm = np.array([d["x_mid"] for d in seg]) / 1000; r = np.array([d["rate_m_per_yr"] for d in seg])
     turn = np.array([d.get("coast_turns", False) for d in seg], bool)
     axs[1].bar(xm, r, width=np.diff(x).min() * 0.8 if len(x) > 1 else 0.5,
-               color=np.where(turn, "#bbbbbb", np.where(r < 0, "#c0392b", "#2e8b57")))
+               color=np.where(turn, style.color("border", theme),
+                              np.where(r < 0, style.series(1, theme), style.series(0, theme))))
     if turn.any():
-        axs[1].bar([], [], color="#bbbbbb", label="coast turns sharply: one-line not valid")
+        axs[1].bar([], [], color=style.color("border", theme), label="coast turns sharply: one-line not valid")
         axs[1].legend(fontsize=7)
     th = res["shoreline"]["threshold_m_per_yr"]
-    axs[1].axhline(th, color="grey", lw=0.6, ls="--"); axs[1].axhline(-th, color="grey", lw=0.6, ls="--")
+    axs[1].axhline(th, color=style.color("reference", theme), lw=0.6, ls="--")
+    axs[1].axhline(-th, color=style.color("reference", theme), lw=0.6, ls="--")
     axs[1].set_ylabel(f"shoreline change (m/yr)\n{formula}, + = accretion")
-    axs[2].plot(x, [s["mean_hs"] for s in S], "-", color="#555", label="mean Hs (m)")
+    axs[2].plot(x, [s["mean_hs"] for s in S], "-", color=style.color("muted", theme), label="mean Hs (m)")
     ax2 = axs[2].twinx()
-    ax2.plot(x, [s["normal"] for s in S], ":", color="#8e44ad", label="coast faces (deg)")
-    ax2.set_ylabel("coast faces (deg)", color="#8e44ad")
+    ax2.plot(x, [s["normal"] for s in S], ":", color=style.series(2, theme), label="coast faces (deg)")
+    ax2.set_ylabel("coast faces (deg)", color=style.series(2, theme))
     axs[2].set_ylabel("mean Hs at station (m)"); axs[2].set_xlabel("distance along the coast (km)")
     for s, xx in zip(S, x):
         axs[2].annotate(s["name"], (xx, 0), fontsize=5, rotation=90, xytext=(0, 2), textcoords="offset points")
-    fig.savefig(out / "longshore_profile.png", dpi=130); plt.close(fig)
+    style.save(fig, out / "longshore_profile.png", theme=theme, close=True, meta={
+        **base_meta,
+        "figure_id": "C2",
+        "caption": f"Potential longshore sediment transport (CERC & Kamphuis) and one-line shoreline change ({formula}).",
+        "units": {"Q": "1000 m3/yr", "rate": "m/yr", "Hs": "m"},
+    })
 
     fig, ax = plt.subplots(figsize=(9, 3.8), constrained_layout=True)
     good = [i for i, s in enumerate(res["stations"]) if not s.get("skipped")]
     M = monthly[good] / 1000
     v = np.nanmax(np.abs(M)) or 1
-    im = ax.imshow(M.T, aspect="auto", cmap="RdBu_r", vmin=-v, vmax=v, origin="lower",
-                   extent=[-0.5, len(good) - 0.5, -0.5, 11.5])
+    im = ax.imshow(M.T, aspect="auto", cmap=style.cmap("difference", theme), norm=style.norm("difference", -v, v),
+                   origin="lower", extent=[-0.5, len(good) - 0.5, -0.5, 11.5])
     ax.set_yticks(range(12)); ax.set_yticklabels(MONTHS, fontsize=7)
     ax.set_xticks(range(len(good))); ax.set_xticklabels([res["stations"][i]["name"] for i in good], rotation=90, fontsize=6)
     fig.colorbar(im, ax=ax, label=f"net {formula} (1000 m3/month)")
     ax.set_title("Mean monthly net transport (+ = to higher stations)", fontsize=9)
-    fig.savefig(out / "longshore_monthly.png", dpi=130); plt.close(fig)
+    style.save(fig, out / "longshore_monthly.png", theme=theme, close=True, meta={
+        **base_meta,
+        "figure_id": "C3",
+        "caption": f"Mean monthly net longshore transport ({formula}) by shore station.",
+        "units": {"Q": "1000 m3/month"},
+    })
 
     # map: arrows of net transport, coloured shoreline change
     fig, ax = plt.subplots(figsize=(8, 8), constrained_layout=True)
     lon = np.array([s["lon"] for s in S]); lat = np.array([s["lat"] for s in S])
     byname = {s.name: s for s in st}
     slon = np.array([byname[s["name"]].shore_lon for s in S]); slat = np.array([byname[s["name"]].shore_lat for s in S])
-    ax.plot(slon, slat, "-", color="#999", lw=1)
+    ax.plot(slon, slat, "-", color=style.color("reference", theme), lw=1)
     qn = np.array([s[formula]["net"] for s in S])
     # along-shore unit vector towards higher stations
     dx = np.gradient(slon) * np.cos(np.radians(np.mean(slat))); dy = np.gradient(slat)
@@ -452,7 +480,7 @@ def _plot_longshore(res, st, out: Path, monthly, formula):
     scale = 0.10 * max(np.ptp(slon), np.ptp(slat)) / qmax          # degrees per m3/yr
     U = dx * qn * scale / np.cos(np.radians(lat)); V = dy * qn * scale
     ax.quiver(lon, lat, U, V, angles="xy", scale_units="xy", scale=1, width=0.004,
-              color="#2c6fbb" if formula == "kamphuis" else "#c0392b", zorder=4)
+              color=style.series(0 if formula == "kamphuis" else 1, theme), zorder=4)
     for i in range(len(S)):
         ax.annotate(f"{S[i]['name']}\n{qn[i] / 1000:+.0f}", (lon[i], lat[i]), fontsize=5, xytext=(3, -6),
                     textcoords="offset points")
@@ -460,19 +488,26 @@ def _plot_longshore(res, st, out: Path, monthly, formula):
     smid_lon = 0.5 * (slon[1:] + slon[:-1]); smid_lat = 0.5 * (slat[1:] + slat[:-1])
     tn = np.array([d.get("coast_turns", False) for d in seg], bool)
     v = max(np.nanmax(np.abs(rate[~tn])), th) if (~tn).any() else 1
-    sc = ax.scatter(smid_lon[~tn], smid_lat[~tn], c=rate[~tn], cmap="RdYlGn", vmin=-v, vmax=v, s=28, zorder=3,
-                    edgecolor="k", lw=0.3)
-    ax.scatter(smid_lon[tn], smid_lat[tn], c="#bbbbbb", s=18, zorder=3, edgecolor="k", lw=0.3,
+    sc = ax.scatter(smid_lon[~tn], smid_lat[~tn], c=rate[~tn], cmap=style.cmap("difference", theme),
+                    norm=style.norm("difference", -v, v), s=28, zorder=3,
+                    edgecolor=style.color("coast", theme), lw=0.3)
+    ax.scatter(smid_lon[tn], smid_lat[tn], c=style.color("border", theme), s=18, zorder=3,
+               edgecolor=style.color("coast", theme), lw=0.3,
                label="coast turns sharply (not used)")
     ax.legend(fontsize=7, loc="lower left")
-    fig.colorbar(sc, ax=ax, shrink=0.7, label="shoreline change (m/yr), red = erosion")
+    fig.colorbar(sc, ax=ax, shrink=0.7, label="shoreline change (m/yr), + = accretion")
     for h in res["shoreline"]["hotspots"]:
         i = next(k for k, d in enumerate(seg) if d["segment"] == h["segment"])
-        ax.annotate(h["kind"][:3], (smid_lon[i], smid_lat[i]), fontsize=6, color="k", xytext=(-14, 4),
-                    textcoords="offset points")
+        ax.annotate(h["kind"][:3], (smid_lon[i], smid_lat[i]), fontsize=6, color=style.color("coast", theme),
+                    xytext=(-14, 4), textcoords="offset points")
     ax.set_aspect(1 / np.cos(np.radians(np.mean(slat))))
     ax.set_title(f"Net longshore transport ({formula}, 1000 m3/yr) and one-line shoreline change", fontsize=9)
-    fig.savefig(out / "longshore_map.png", dpi=130); plt.close(fig)
+    style.save(fig, out / "longshore_map.png", theme=theme, close=True, meta={
+        **base_meta,
+        "figure_id": "C1",
+        "caption": f"Net longshore drift vectors ({formula}) and potential shoreline change hotspots.",
+        "units": {"Q": "1000 m3/yr", "rate": "m/yr"},
+    })
 
 
 # --------------------------------------------------------------------------- overtopping
@@ -487,7 +522,7 @@ def overtopping(a):
     (out / "overtopping.md").write_text(md)
     print(md)
     if not a.no_plot:
-        OT.plot_results(res, out)
+        OT.plot_results(res, out, theme=a.style)
     return 0
 
 
@@ -510,6 +545,7 @@ def main(argv=None):
     s.add_argument("--prefix", default="S")
     s.add_argument("--reverse", action="store_true", help="number the stations the other way along the coast")
     s.add_argument("--cartesian", action="store_true", help="grid in metres, not lon/lat")
+    s.add_argument("--style", default=None, help="figure style theme name or YAML path")
     s.add_argument("-o", "--out", required=True)
     lo = sub.add_parser("longshore", help="annual longshore transport and shoreline change from the state runs")
     lo.add_argument("runs", help="folder that wave_energy.py offshore wrote (states.json, states.npz)")
@@ -528,12 +564,14 @@ def main(argv=None):
     lo.add_argument("--only", help="comma-separated station names (sandy stretches) to keep")
     lo.add_argument("--reverse-sign", action="store_true", help=argparse.SUPPRESS)
     lo.add_argument("--no-plot", action="store_true")
+    lo.add_argument("--style", default=None, help="figure style theme name or YAML path")
     lo.add_argument("-o", "--out", required=True)
     ov = sub.add_parser("overtopping", help="EurOtop run-up and overtopping, Stockdon beach run-up")
     ov.add_argument("config", help="structures YAML (see examples/pelabuhanratu_structures.yaml)")
     ov.add_argument("--legacy", action="store_true",
                     help="use legacy 0.55*h toe cap, 1.8*Hm0 vertical run-up, and Eq. 7.1-only vertical overtopping")
     ov.add_argument("--no-plot", action="store_true")
+    ov.add_argument("--style", default=None, help="figure style theme name or YAML path")
     ov.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "stations":

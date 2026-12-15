@@ -1,0 +1,62 @@
+name: swan
+description: Default swan-agent look (matplotlib colormaps, sans-serif 9 pt, PNG at 150 dpi)
+font:
+  family: [DejaVu Sans, sans-serif]
+  size: 9
+  title: 10
+  label: 9
+  tick: 8
+  legend: 8
+size_mm:
+  1col: 90
+  1.5col: 140
+  2col: 190
+  report: 160
+  slide: 254
+frame:
+  spines: [left, bottom]
+  grid: none
+  grid_color: "#dddddd"
+  tick_dir: out
+lines:
+  width: 1.4
+  marker_size: 4
+dpi:
+  screen: 110
+  raster: 150
+formats: [png]
+background: "#ffffff"
+series:
+  - "#257de0"
+  - "#d9480f"
+  - "#008a6e"
+  - "#e09f00"
+  - "#c44d82"
+  - "#008a17"
+  - "#6a4ce2"
+  - "#d62828"
+cmaps:
+  hs: viridis
+  period: cividis
+  power: magma_r
+  depth: Blues
+  spectrum: magma_r
+  occurrence: Blues
+  difference: RdBu_r
+  direction: twilight
+  probability: cividis
+colors:
+  land: "#e3ddd2"
+  coast: "#222222"
+  structure: "#111111"
+  nest: "#ec4647"
+  reference: "#7a7a7a"
+  guessed: "#b00020"
+map:
+  north_arrow: false
+  scale_bar: false
+  graticule: false
+  coast_width: 0.8
+caption:
+  sidecar: true
+  footer_source: false

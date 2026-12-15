@@ -6,7 +6,7 @@ modules: [src/swanagent/operations.py]
 scripts: [scripts/operations.py]
 tests: [tests/test_operations.py]
 related: [wave-energy, design-waves, water-levels, site-report]
-verified: 2026-12-12 f204832
+verified: 2026-12-15 c3a1ae0
 ---
 
 # Operational weather windows and downtime

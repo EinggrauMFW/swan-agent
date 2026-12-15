@@ -120,20 +120,18 @@ def case_setup(out):
     return res, (x, h, hs, hs_r, su, su_r)
 
 
-def figure(curves, setup_data, path):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from swanagent.plots import SERIES, REF_GREY, _mpl
-    _mpl()
+def figure(curves, setup_data, path, theme=None):
+    from swanagent import style
+    plt = style.use(theme)
     fig, axs = plt.subplots(2, 2, figsize=(11, 7.5))
     for ax, k in zip((axs[0, 0], axs[0, 1]), (3, 9)):
         xs, sw, ref = curves[("diffr", k)]
         _, sw0, _ = curves[("nodiffr", k)]
-        ax.plot(xs, ref, color=REF_GREY, lw=2.2, label="Fresnel half-plane, random waves (reference)")
-        ax.plot(xs, sw, color=SERIES[0], lw=1.6, label="SWAN with DIFFRACTION")
-        ax.plot(xs, sw0, color=SERIES[1], lw=1.4, ls=(0, (4, 3)), label="SWAN without")
-        ax.axvline(800, color="#aaaaaa", lw=0.8)
+        ax.plot(xs, ref, color=style.color("reference", theme), lw=2.2,
+                label="Fresnel half-plane, random waves (reference)")
+        ax.plot(xs, sw, color=style.series(0, theme), lw=1.6, label="SWAN with DIFFRACTION")
+        ax.plot(xs, sw0, color=style.series(1, theme), lw=1.4, ls=(0, (4, 3)), label="SWAN without")
+        ax.axvline(800, color=style.color("border", theme), lw=0.8)
         ax.set_title(f"Behind a breakwater tip, {k} wavelengths downwave", loc="left")
         ax.set_xlabel("x (m); breakwater left of x = 800 m")
         ax.set_ylabel("Hs / Hs incident")
@@ -142,31 +140,36 @@ def figure(curves, setup_data, path):
     axs[0, 0].legend(fontsize=8, loc="upper left")
     x, h, hs, hs_r, su, su_r = setup_data
     ax = axs[1, 0]
-    ax.plot(x, hs_r, color=REF_GREY, lw=2.2, label="1D Battjes-Janssen (reference)")
-    ax.plot(x, hs, color=SERIES[0], lw=1.6, label="SWAN")
+    ax.plot(x, hs_r, color=style.color("reference", theme), lw=2.2, label="1D Battjes-Janssen (reference)")
+    ax.plot(x, hs, color=style.series(0, theme), lw=1.6, label="SWAN")
     ax.set_title("Hs across a 1:50 beach", loc="left")
     ax.set_xlabel("x (m); shoreline at x = 500 m")
     ax.set_ylabel("Hs (m)")
     ax.legend(fontsize=8)
     ax.grid(True, axis="y")
     ax = axs[1, 1]
-    ax.axhline(0, color="#aaaaaa", lw=0.8)
-    ax.plot(x, su_r, color=REF_GREY, lw=2.2, label="1D momentum balance (reference)")
-    ax.plot(x, su, color=SERIES[2], lw=1.6, label="SWAN SETUP")
+    ax.axhline(0, color=style.color("border", theme), lw=0.8)
+    ax.plot(x, su_r, color=style.color("reference", theme), lw=2.2, label="1D momentum balance (reference)")
+    ax.plot(x, su, color=style.series(2, theme), lw=1.6, label="SWAN SETUP")
     ax.set_title("Wave setup across the beach", loc="left")
     ax.set_xlabel("x (m)")
     ax.set_ylabel("Setup (m)")
     ax.legend(fontsize=8)
     ax.grid(True, axis="y")
     fig.tight_layout()
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path)
+    style.save(fig, path, theme=theme, close=True, meta={
+        "figure_id": "D3",
+        "caption": "Coastal physics benchmarks: breakwater diffraction and 1D wave setup vs reference solutions.",
+        "units": {"Hs": "m", "setup": "m", "x": "m"},
+        "source_footer": "Source: SWAN 41.51 coastal benchmarks",
+    })
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("-o", "--out", default="runs/coastal")
     ap.add_argument("--fig", default=None, help="figure path (default OUT/coastal_validation.png)")
+    ap.add_argument("--style", default=None, help="figure style theme name or YAML path")
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -181,7 +184,7 @@ def main(argv=None):
     verdict["setup"] = su["hs_max_rel_err"] <= su["tol_hs"] and su["setup_rel_err"] <= su["tol_setup"]
     res["verdict"] = {k: "PASS" if v else "FAIL" for k, v in verdict.items()}
     (out / "results.json").write_text(json.dumps(res, indent=2))
-    figure(curves, sdata, a.fig or out / "coastal_validation.png")
+    figure(curves, sdata, a.fig or out / "coastal_validation.png", theme=a.style)
     print(json.dumps(res, indent=2))
     return 0 if all(verdict.values()) else 1
 

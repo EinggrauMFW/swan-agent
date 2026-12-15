@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py]
 scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-15 c88fe2a
+verified: 2026-12-15 c3a1ae0
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits

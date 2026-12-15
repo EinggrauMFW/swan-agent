@@ -6,7 +6,7 @@ modules: [src/swanagent/tide.py, src/swanagent/waterlevel.py, src/swanagent/gtsm
 scripts: [scripts/compare_tide.py]
 tests: [tests/test_water_level.py, tests/test_waterlevel.py, tests/test_gtsm.py]
 related: [swan-runs, forcing, design-waves, coastal-impact]
-verified: 2026-12-11 14cf811
+verified: 2026-12-15 c3a1ae0
 ---
 
 # Water levels (tide and storm surge)

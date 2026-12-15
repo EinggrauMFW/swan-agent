@@ -1,0 +1,46 @@
+name: report
+description: Engineering site report (A4 160 mm width, sans-serif 9 pt, cmocean, PNG 200 dpi)
+base: swan
+font:
+  family: [DejaVu Sans, sans-serif]
+  size: 9
+  title: 10
+  label: 9
+  tick: 8
+  legend: 8
+size_mm:
+  1col: 90
+  1.5col: 140
+  2col: 160
+  report: 160
+  slide: 254
+frame:
+  spines: [left, bottom]
+  grid: major
+  grid_color: "#e5e5e5"
+  tick_dir: out
+lines:
+  width: 1.2
+  marker_size: 3.5
+dpi:
+  screen: 110
+  raster: 200
+formats: [png]
+cmaps:
+  hs: thermal
+  period: haline
+  power: matter
+  depth: deep
+  spectrum: magma_r
+  occurrence: tempo
+  difference: balance
+  direction: phase
+  probability: cividis
+map:
+  north_arrow: true
+  scale_bar: true
+  graticule: true
+  coast_width: 0.7
+caption:
+  sidecar: true
+  footer_source: true
