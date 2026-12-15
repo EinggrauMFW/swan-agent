@@ -549,82 +549,120 @@ def write_outputs(res: dict, out, plots: bool = True) -> list[Path]:
 
 # --------------------------------------------------------------------------- figures
 
-def plot_all(res: dict, out) -> list[Path]:
-    import matplotlib
-    matplotlib.use("Agg")
+def plot_all(res: dict, out, theme=None) -> list[Path]:
+    from . import style
+    style.use(theme)
     out = Path(out)
-    return [plot_occurrence(res, out / "occurrence_hs_te.png"), plot_monthly(res, out / "monthly_power.png"),
-            plot_exceedance(res, out / "exceedance.png")] + \
-           ([plot_rose(res, out / "power_rose.png")] if "directional" in res else [])
+    return [plot_occurrence(res, out / "occurrence_hs_te.png", theme=theme),
+            plot_monthly(res, out / "monthly_power.png", theme=theme),
+            plot_exceedance(res, out / "exceedance.png", theme=theme)] + \
+           ([plot_rose(res, out / "power_rose.png", theme=theme)] if "directional" in res else [])
 
 
-def plot_occurrence(res, path):
-    import matplotlib.pyplot as plt
-    from matplotlib.colors import LogNorm
+def plot_occurrence(res, path, theme=None):
+    from . import style
+    plt = style.use(theme)
     tab = res["occurrence"]
     he, te = np.array(tab["hs_edges"]), np.array(tab["te_edges"])
     h = np.array(tab["hours_per_year"]); e = np.array(tab["energy_mwh_per_m_year"])
     fig, ax = plt.subplots(1, 2, figsize=(11, 4.6), constrained_layout=True)
-    for a, v, lab, cmap in ((ax[0], h, "hours per year", "Blues"), (ax[1], e, "MWh/m per year", "Oranges")):
+    for a, v, lab, role in ((ax[0], h, "hours per year", "occurrence"), (ax[1], e, "MWh/m per year", "power")):
         vm = np.where(v > 0, v, np.nan)
-        pc = a.pcolormesh(te, he, vm, cmap=cmap, norm=LogNorm(vmin=max(np.nanmin(vm), 1e-2), vmax=np.nanmax(vm)))
+        pc = a.pcolormesh(te, he, vm, cmap=style.cmap(role, theme),
+                          norm=style.norm("occurrence", max(float(np.nanmin(vm)), 1e-2), float(np.nanmax(vm))))
         fig.colorbar(pc, ax=a, label=lab)
         a.set_xlabel("Te (s)"); a.set_ylabel("Hs (m)")
         # iso-power lines (deep water)
         T, H = np.meshgrid(np.linspace(te[0], te[-1], 60), np.linspace(he[0] + 1e-3, he[-1], 60))
-        cs = a.contour(T, H, power(H, T), levels=[5, 10, 20, 40, 80], colors="0.4", linewidths=0.6)
+        cs = a.contour(T, H, power(H, T), levels=[5, 10, 20, 40, 80], colors=style.color("reference", theme), linewidths=0.6)
         a.clabel(cs, fmt="%g kW/m", fontsize=7)
         rows = np.flatnonzero(h.sum(1) > 0)
         cols = np.flatnonzero(h.sum(0) > 0)
         a.set_ylim(he[rows[0]], he[rows[-1] + 1]); a.set_xlim(te[cols[0]], te[cols[-1] + 1])
     ax[0].set_title("Occurrence"); ax[1].set_title("Wave energy")
     fig.suptitle(f"Hs-Te scatter, {res.get('site') or ''} ({res['years']:.0f} years)")
-    fig.savefig(path, dpi=130); plt.close(fig)
-    return Path(path)
+    sm = res.get("standards_meta") or {}
+    return style.save(fig, path, theme=theme, close=True, meta={
+        "figure_id": "F3",
+        "caption": f"Hs-Te occurrence and wave energy scatter ({res['years']:.0f} yr).",
+        "units": {"Hs": "m", "Te": "s", "energy": "MWh/m/yr"},
+        "guessed_inputs": sm.get("guessed_inputs", []),
+        "defaulted_inputs": sm.get("defaulted_inputs", []),
+        "extrapolated": sm.get("extrapolated", []),
+        "source_footer": "Source: swan-agent wave energy analysis",
+    })
 
 
-def plot_monthly(res, path):
-    import matplotlib.pyplot as plt
+def plot_monthly(res, path, theme=None):
+    from . import style
+    plt = style.use(theme)
     m = res["monthly"]; x = np.arange(12)
+    c0 = style.series(0, theme)
     fig, ax = plt.subplots(figsize=(8, 4), constrained_layout=True)
-    ax.fill_between(x, [r["p10_kw"] for r in m], [r["p90_kw"] for r in m], color="#9ecae1", alpha=0.6,
+    ax.fill_between(x, [r["p10_kw"] for r in m], [r["p90_kw"] for r in m], color=c0, alpha=0.2,
                     label="10-90% of hours")
-    ax.vlines(x, [r["min_year_mean_kw"] for r in m], [r["max_year_mean_kw"] for r in m], color="#3182bd",
-              lw=3, alpha=0.6, label="range of yearly monthly means")
-    ax.plot(x, [r["mean_kw"] for r in m], "o-", color="#08519c", label="mean")
-    ax.plot(x, [r["p50_kw"] for r in m], "--", color="#08519c", lw=1, label="median")
+    ax.vlines(x, [r["min_year_mean_kw"] for r in m], [r["max_year_mean_kw"] for r in m], color=c0,
+              lw=3, alpha=0.45, label="range of yearly monthly means")
+    ax.plot(x, [r["mean_kw"] for r in m], marker="o", color=c0, ls=style.line_style(0, theme), label="mean")
+    ax.plot(x, [r["p50_kw"] for r in m], "--", color=c0, lw=1, label="median")
     ax.set_xticks(x, MONTHS); ax.set_ylabel("wave power (kW/m)"); ax.set_ylim(bottom=0)
     ax.grid(alpha=0.3); ax.legend(fontsize=8, loc="upper left")
     ax.set_title(f"Monthly wave power, {res.get('site') or ''} (annual mean {res['mean_power_kw']:.1f} kW/m)")
-    fig.savefig(path, dpi=130); plt.close(fig)
-    return Path(path)
+    sm = res.get("standards_meta") or {}
+    return style.save(fig, path, theme=theme, close=True, meta={
+        "figure_id": "F4",
+        "caption": f"Monthly mean wave power and P10-P90 variability (annual mean {res['mean_power_kw']:.1f} kW/m).",
+        "units": {"P": "kW/m"},
+        "guessed_inputs": sm.get("guessed_inputs", []),
+        "defaulted_inputs": sm.get("defaulted_inputs", []),
+        "source_footer": "Source: swan-agent wave energy analysis",
+    })
 
 
-def plot_exceedance(res, path):
-    import matplotlib.pyplot as plt
+def plot_exceedance(res, path, theme=None):
+    from . import style
+    plt = style.use(theme)
     fig, ax = plt.subplots(1, 2, figsize=(10, 3.8), constrained_layout=True)
+    c0 = style.series(0, theme)
     for a, key, lab in ((ax[0], "exceedance_power", "wave power (kW/m)"), (ax[1], "exceedance_hs", "Hs (m)")):
         e = res[key]
-        a.plot(e["percent"], e["levels"], color="#08519c")
+        a.plot(e["percent"], e["levels"], color=c0, ls=style.line_style(0, theme))
         a.set_xlabel("% of time exceeded"); a.set_ylabel(lab); a.grid(alpha=0.3); a.set_xlim(0, 100)
-    ax[0].axhline(res["mean_power_kw"], color="0.5", ls="--", lw=1)
+    ax[0].axhline(res["mean_power_kw"], color=style.color("reference", theme), ls="--", lw=1)
     ax[0].text(60, res["mean_power_kw"], f" mean {res['mean_power_kw']:.1f}", va="bottom", fontsize=8)
     fig.suptitle(f"Exceedance, {res.get('site') or ''}")
-    fig.savefig(path, dpi=130); plt.close(fig)
-    return Path(path)
+    sm = res.get("standards_meta") or {}
+    return style.save(fig, path, theme=theme, close=True, meta={
+        "figure_id": "F5",
+        "caption": f"Wave power and Hs exceedance curves ({res['years']:.0f} yr).",
+        "units": {"P": "kW/m", "Hs": "m"},
+        "guessed_inputs": sm.get("guessed_inputs", []),
+        "defaulted_inputs": sm.get("defaulted_inputs", []),
+        "source_footer": "Source: swan-agent wave energy analysis",
+    })
 
 
-def plot_rose(res, path):
-    import matplotlib.pyplot as plt
+def plot_rose(res, path, theme=None):
+    from . import style
+    plt = style.use(theme)
     d = res["directional"]
     th = np.deg2rad(d["centres"]); w = 2 * np.pi / len(th)
     fig = plt.figure(figsize=(4.6, 4.6), constrained_layout=True)
     ax = fig.add_subplot(projection="polar")
     ax.set_theta_zero_location("N"); ax.set_theta_direction(-1)
-    ax.bar(th, d["energy_percent"], width=w * 0.9, color="#e6550d", alpha=0.8, edgecolor="k", lw=0.4)
+    ax.bar(th, d["energy_percent"], width=w * 0.9, color=style.series(1, theme), alpha=0.8,
+           edgecolor=style.color("coast", theme), lw=0.4)
     ax.set_title("Share of wave energy by direction (coming from), %", fontsize=9)
-    fig.savefig(path, dpi=130); plt.close(fig)
-    return Path(path)
+    sm = res.get("standards_meta") or {}
+    return style.save(fig, path, theme=theme, close=True, meta={
+        "figure_id": "F6",
+        "caption": "Directional distribution of wave energy (nautical coming-from).",
+        "units": {"energy_share": "%"},
+        "direction_convention": "nautical coming-from (clockwise from N)",
+        "guessed_inputs": sm.get("guessed_inputs", []),
+        "defaulted_inputs": sm.get("defaulted_inputs", []),
+        "source_footer": "Source: swan-agent wave energy analysis",
+    })
 
 
 # --------------------------------------------------------------------------- ERA5 record

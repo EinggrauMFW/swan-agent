@@ -255,12 +255,14 @@ def _plot_maps(run, m, wm, out: Path, tag: str, site: str):
     from matplotlib.colors import Normalize
 
     from swanagent import plots as PL
+    from swanagent import style
+    plt = style.use(getattr(a, "style", None) if "a" in locals() else None)
     vmax = float(np.nanpercentile(wm["year"], 99.5)) if np.isfinite(wm["year"]).any() else 1.0
     vmax = max(vmax, max(float(np.nanpercentile(wm[s], 99.5)) for s in EN.SEASONS))
     norm = Normalize(0, vmax)
 
     def panel(ax, v, title):
-        pc = PL._draw_scalar_map(ax, m, v, "viridis", norm)
+        pc = PL._draw_scalar_map(ax, m, v, style.cmap("power"), norm)
         PL._draw_land_and_depth(ax, run, m, contours=False)
         PL._draw_points(ax, run, m)
         x = m.x if m.x.ndim == 1 else m.x[0]; y = m.y if m.y.ndim == 1 else m.y[:, 0]
@@ -271,13 +273,23 @@ def _plot_maps(run, m, wm, out: Path, tag: str, site: str):
     fig, ax = plt.subplots(figsize=(7, 6), constrained_layout=True)
     pc = panel(ax, wm["year"], f"Mean wave power, {site} ({tag})")
     fig.colorbar(pc, ax=ax, label="kW/m", shrink=0.8)
-    fig.savefig(out / f"power_map_year_{tag}.png", dpi=130); plt.close(fig)
+    style.save(fig, out / f"power_map_year_{tag}.png", close=True, meta={
+        "figure_id": "F1",
+        "caption": f"Annual mean wave power map, {site} ({tag}).",
+        "units": {"P": "kW/m"},
+        "source_footer": "Source: SWAN 41.51 wave energy resource",
+    })
 
     fig, axs = plt.subplots(2, 2, figsize=(10, 8.5), constrained_layout=True)
     for a_, s in zip(axs.ravel(), EN.SEASONS):
         pc = panel(a_, wm[s], f"{s} mean wave power")
     fig.colorbar(pc, ax=axs, label="kW/m", shrink=0.7)
-    fig.savefig(out / f"power_map_seasons_{tag}.png", dpi=110); plt.close(fig)
+    style.save(fig, out / f"power_map_seasons_{tag}.png", close=True, meta={
+        "figure_id": "F2",
+        "caption": f"Seasonal mean wave power maps, {site} ({tag}).",
+        "units": {"P": "kW/m"},
+        "source_footer": "Source: SWAN 41.51 wave energy resource",
+    })
 
     fig, axs = plt.subplots(3, 4, figsize=(14, 9.5), constrained_layout=True)
     for a_, s in zip(axs.ravel(), EN.MONTHS):
@@ -285,7 +297,12 @@ def _plot_maps(run, m, wm, out: Path, tag: str, site: str):
         a_.set_xlabel(""); a_.set_ylabel("")
     fig.colorbar(pc, ax=axs, label="kW/m", shrink=0.6)
     fig.suptitle(f"Monthly mean wave power, {site} ({tag})")
-    fig.savefig(out / f"power_map_months_{tag}.png", dpi=100); plt.close(fig)
+    style.save(fig, out / f"power_map_months_{tag}.png", close=True, meta={
+        "figure_id": "F2",
+        "caption": f"Monthly mean wave power maps, {site} ({tag}).",
+        "units": {"P": "kW/m"},
+        "source_footer": "Source: SWAN 41.51 wave energy resource",
+    })
 
 
 def main(argv=None):
@@ -301,13 +318,18 @@ def main(argv=None):
     o.add_argument("--max-states", type=int, default=80)
     o.add_argument("--spread", type=float, default=SPREAD_DEFAULT, help="directional spread of the states (deg)")
     o.add_argument("--wind", action="store_true", help="keep the template's wind (default: no local wind)")
+    o.add_argument("--style", default=None, help="figure style theme name or YAML path")
     o.add_argument("-o", "--out", required=True)
     m = sub.add_parser("maps", help="power maps and point statistics from the state runs")
     m.add_argument("runs", help="the folder `offshore` wrote")
     m.add_argument("--out-runs", help="batch output folder (default RUNS/out)")
     m.add_argument("--no-plot", action="store_true")
+    m.add_argument("--style", default=None, help="figure style theme name or YAML path")
     m.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
+    if a.style:
+        from swanagent import style
+        style.use(a.style)
     if a.cmd == "offshore":
         Path(a.out).mkdir(parents=True, exist_ok=True)
         return offshore(a)

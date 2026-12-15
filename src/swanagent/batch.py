@@ -38,19 +38,19 @@ def is_done(rundir: Path) -> bool:
     return (rundir / DONE).is_file()
 
 
-def _one(req: str, rundir: str, threads, timeout, plot) -> tuple[str, float]:
+def _one(req: str, rundir: str, threads, timeout, plot, theme=None) -> tuple[str, float]:
     from . import pipeline as PL
     t0 = time.time()
     out = PL.run_request(req, rundir, omp_threads=threads, timeout=timeout)
     if plot:
-        PL.make_figures(out, animate=False, three_d=False)
+        PL.make_figures(out, animate=False, three_d=False, theme=theme)
     dt = time.time() - t0
     Path(rundir, DONE).write_text(json.dumps({"status": out.status, "minutes": round(dt / 60, 2)}))
     return out.status, dt
 
 
 def run_batch(paths, out_root, jobs: int = 1, threads: int | None = None, timeout: float = 21600,
-              redo: bool = False, plot: bool = True, log=print) -> dict:
+              redo: bool = False, plot: bool = True, theme=None, log=print) -> dict:
     out_root = Path(out_root)
     out_root.mkdir(parents=True, exist_ok=True)
     reqs = read_list(paths)
@@ -68,7 +68,7 @@ def run_batch(paths, out_root, jobs: int = 1, threads: int | None = None, timeou
          f"({jobs} at a time, {threads or 'all'} threads each)")
     status = {}
     with ProcessPoolExecutor(max_workers=max(1, jobs)) as ex:
-        fut = {ex.submit(_one, str(r), str(out_root / r.stem), threads, timeout, plot): r for r in todo}
+        fut = {ex.submit(_one, str(r), str(out_root / r.stem), threads, timeout, plot, theme): r for r in todo}
         for k, f in enumerate(as_completed(fut), 1):
             r = fut[f]
             try:

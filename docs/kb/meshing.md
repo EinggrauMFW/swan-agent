@@ -6,7 +6,7 @@ modules: [src/swanagent/mesh.py, src/swanagent/coast.py]
 scripts: []
 tests: [tests/test_mesh.py]
 related: [swan-runs, forcing, coastal-structures]
-verified: 2026-12-12 ad46413
+verified: 2026-12-15 c3a1ae0
 ---
 
 # Unstructured mesh generation (coastline, size function, Triangle, SWAN rules)
