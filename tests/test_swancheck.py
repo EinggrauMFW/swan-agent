@@ -12,7 +12,7 @@ import pytest
 from swancheck import parsers as P
 from swancheck.checks import Options, check_case
 from swancheck.cli import case_dir, extract_reference, main
-from swancheck.spectra import hs_tm01
+from swancheck.spectra import hs_tm01, tail_moment, tail_share
 
 REPO = Path(os.environ.get("SWAN_REPO", "/nonexistent"))
 
@@ -71,8 +71,33 @@ def test_spc_hs_matches_table(ref_root):
     d = case_dir(ref_root, "shoal")
     sp = P.parse_spc(d / "a21sho01.spc")
     tab = P.parse_table(d / "a21sho01.tbl")
-    hs = [hs_tm01(sp.freqs, sp.energy_1d(0, i))[0] for i in range(len(sp.locations))]
+    hs = [hs_tm01(sp.freqs, sp.energy_1d(0, i), pwtail=4)[0] for i in range(len(sp.locations))]
     np.testing.assert_allclose(hs, tab["HS"], rtol=1e-3)
+
+
+def test_spectral_tail_matches_swan():
+    # E ~ f^-4 above the top frequency: the tail adds E(fh) fh / 3 to m0, E(fh) fh^2 / 2 to m1
+    f = np.geomspace(0.05, 1.0, 32)
+    e = np.where(f < 0.8, 0.0, 1.0)              # all energy at the top: short local wind sea
+    assert tail_moment(f, e, 0, 4) == pytest.approx(1.0 / 3)
+    assert tail_moment(f, e, 1, 4) == pytest.approx(0.5)
+    assert tail_moment(f, e, 0, 1) == 0.0       # not integrable: no tail
+    hs0, _ = hs_tm01(f, e)
+    hs4, _ = hs_tm01(f, e, pwtail=4)
+    m0 = np.trapezoid(e, f)
+    assert hs4 == pytest.approx(4 * np.sqrt(m0 + 1 / 3)) and hs4 > hs0
+    assert hs_tm01(f, e, fmax=0.9, pwtail=4) == hs_tm01(f, e, fmax=0.9)   # band-limited: no tail
+    assert tail_share(f, e, 4) == pytest.approx((1 / 3) / (m0 + 1 / 3))
+
+
+def test_pwtail_from_swn(tmp_path):
+    def pw(body):
+        p = tmp_path / "t.swn"
+        p.write_text("PROJ 'x' 'A1'\n" + body + "\nCOMPUTE\nSTOP\n")
+        return P.parse_swn(p).pwtail
+    assert pw("GEN3") == 4 and pw("GEN3 WESTH") == 4 and pw("") == 4
+    assert pw("GEN3 JANSSEN") == 5 and pw("GEN1") == 5
+    assert pw("GEN3\nSET PWTAIL=4.5") == 4.5 and pw("SET PWTAIL 3\nGEN3 JANS") == 5
 
 
 def test_spc_2d_synthetic(tmp_path):

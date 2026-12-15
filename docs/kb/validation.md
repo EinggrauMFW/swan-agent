@@ -6,7 +6,7 @@ modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swancheck/cases
 scripts: [scripts/verify_refrac.py]
 tests: [tests/test_validate.py, tests/test_swancheck.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-11 d5311d4
+verified: 2026-12-15 c88fe2a
 ---
 
 # Validation and benchmarks
@@ -59,7 +59,7 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 ### SWAN test bench and spectral integration (`src/swanagent/bench.py`, `src/swancheck/`)
 
 1. **Pipeline (`run_benchmarks`):** For each of the 12 runs across 6 cases registered in `swancheck.cases.CASES`, generate `.swn` from `swangen` spec (or use the tarball's `.swn` when no spec exists), stage input files while excluding declared outputs and `norm_end`, execute SWAN, and run `swancheck`.
-2. **Spectral moments (`src/swancheck/spectra.py`):** Measured 1D buoy variance-density spectra $E(f)$ are integrated by trapezoidal rule over $[f_{\min}, f_{\max}]$ (without a high-frequency tail):
+2. **Spectral moments (`src/swancheck/spectra.py`):** Measured 1D buoy variance-density spectra $E(f)$ are integrated by trapezoidal rule over $[f_{\min}, f_{\max}]$ (without a high-frequency tail). For a SWAN `.spc` compared with SWAN's own table, `hs_tm01(..., pwtail=p)` (no `fmax`) also adds SWAN's diagnostic tail, $E(f_h) f_h^{n+1}/(p-n-1)$ to $m_n$ (technical manual eq. 3.77), as SWAN does for its integral outputs:
    $$m_n = \int_{f_{\min}}^{f_{\max}} f^n E(f)\,df, \qquad H_{m0} = 4\sqrt{m_0}, \qquad T_{m01} = \frac{m_0}{m_1}$$
 3. **Comparison rules:**
    - *Analytical cases* (`a11refr`, `a21sho01`, `a21sho02`, `a33curs`): transect `HS` vs `.ana` file where depth $\ge$ `min_depth` and coordinate $\le$ `max_coord`, checked against `AnalyticSpec.hs_rtol`.

@@ -16,7 +16,7 @@ import numpy as np
 
 from . import parsers as P
 from .cases import CASES, RunSpec
-from .spectra import hs_tm01
+from .spectra import hs_tm01, tail_share
 
 PASS, FAIL, WARN, SKIP = "PASS", "FAIL", "WARN", "SKIP"
 
@@ -59,12 +59,23 @@ class Options:
     abs_floor: float = 0.02          # m or s; ignore diffs below this
     require_norm_end: bool = True
     min_accuracy: float | None = None   # default: what the .prt says is required (99.5)
-    spc_hs_rtol: float = 0.05        # table Hs vs Hs integrated from .spc
+    spc_hs_rtol: float = 0.05        # table Hs vs Hs integrated from .spc (tail added as SWAN does)
+    tail_share_max: float = 0.25     # WARN when more of m0 than this is in SWAN's diagnostic tail
     fail_on_measured: bool = False   # field data: report only by default
     # field cases with buoy data are judged on the buoys; diffs vs an old-version
     # reference run are warnings (decided 2026-12-08: SWAN 41.51 changed GEN3/TRIAD defaults)
     strict_reference: bool = False
 
+
+
+def _point_names(run_dir: Path, sname: str, n: int) -> list[str]:
+    """Point names from <sname>.names (written by swanagent's request builder), else SNAME#i."""
+    p = Path(run_dir) / f"{sname}.names"
+    if p.exists():
+        names = [ln.strip() for ln in p.read_text().splitlines() if ln.strip()]
+        if len(names) == n:
+            return names
+    return [f"{sname}#{i + 1}" for i in range(n)]
 
 def _find_prt(run_dir: Path, swn: P.SwnInput) -> Path | None:
     cands = [run_dir / (swn.path.stem + ".prt"), run_dir / "PRINT"]
@@ -204,12 +215,28 @@ def check_run(run_dir: str | Path, swn_name: str, case: str = "", ref_dir: str |
                    if t.fname in tables and t.sname == s.sname and tables[t.fname].has("HS")), None)
         if pt is None or pt.data.shape[0] != len(sp.locations):
             continue
-        hs_spc = np.array([hs_tm01(sp.freqs, sp.energy_1d(-1, i))[0] if sp.data[-1][i] is not None else np.nan
-                           for i in range(len(sp.locations))])
+        # SWAN adds an f^-pwtail tail above the top frequency to its table Hs (user manual,
+        # QUANTITY/output warning; tech manual 3.77); add it here too or short wind sea near
+        # the top frequency shows up as a false mismatch
+        e1 = [sp.energy_1d(-1, i) if sp.data[-1][i] is not None else None for i in range(len(sp.locations))]
+        hs_spc = np.array([hs_tm01(sp.freqs, e, pwtail=swn.pwtail)[0] if e is not None else np.nan for e in e1])
         rel = _rel_diff(hs_spc, pt["HS"], opts.abs_floor)
         mx = float(np.nanmax(rel)) if np.isfinite(rel).any() else 0.0
         rep.add(f"consistency:{s.fname}", PASS if mx <= opts.spc_hs_rtol else WARN,
-                f"Hs from spectra vs {Path(pt.source).name}: max rel diff {mx:.2%}", {"max_rel": mx})
+                f"Hs from spectra (+ f^-{swn.pwtail:g} tail) vs {Path(pt.source).name}: max rel diff {mx:.2%}",
+                {"max_rel": mx, "pwtail": swn.pwtail})
+        # energy SWAN only carries as a diagnostic tail is not propagated, refracted or
+        # diffracted: the top frequency is too low for these points
+        share = np.array([tail_share(sp.freqs, e, swn.pwtail) if e is not None else np.nan for e in e1])
+        names = _point_names(run_dir, s.sname, len(share))
+        hi = [(names[i], share[i]) for i in range(len(share)) if np.isfinite(share[i]) and share[i] > opts.tail_share_max]
+        if hi:
+            top = float(sp.freqs[-1])
+            rep.add(f"resolution:{s.fname}", WARN,
+                    f"{len(hi)} of {len(share)} points have over {opts.tail_share_max:.0%} of their energy above the "
+                    f"top frequency {top:g} Hz ({', '.join(f'{n} {v:.0%}' for n, v in hi)}): SWAN only adds that part "
+                    "as a tail and does not propagate it; raise fhigh (spectrum: {fhigh: ...})",
+                    {"tail_share": {n: float(v) for n, v in hi}, "fhigh": top})
 
     # 6. compare with reference outputs ---------------------------------
     if ref_dir and (spec is None or spec.has_reference) and Path(ref_dir).resolve() != run_dir.resolve():
