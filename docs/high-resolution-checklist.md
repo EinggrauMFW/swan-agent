@@ -43,7 +43,7 @@ See also: [README](../README.md) (request format), [knowledge base](kb/README.md
   - Check `report.txt` for any coarse-cell warnings when `diffraction: true` is active.
 - [ ] **Verify spectral grid resolution (`flow`, `fhigh`, `msc`, `mdc`):**
   - Lowest frequency: `flow < 0.7 * f_peak_min` (typically `0.03–0.04 Hz` for ocean swell).
-  - Highest frequency: `fhigh >= 2.5–3 * f_peak_max` (usually capped at `<= 1.0 Hz`).
+  - Highest frequency: `fhigh >= 2.5–3 * f_peak_max`. The request builder uses 1.0 Hz, and 2.0 Hz on grids with cells <= 20 m (harbour basins with local wind sea). If `swancheck` reports `resolution:<spc>` (over 25% of a point's energy above `fhigh`), raise it further.
   - Frequency spacing: logarithmic with `df / f ~ 0.1` (`msc = ceil(ln(fhigh/flow) / ln(1.1))`, required by DIA quadruplets).
   - Directional bins (`mdc`): `10°–15°` (`mdc = 24–36`) for broad wind sea; refine to `2°–5°` (`mdc = 72–180`) for narrow swell or steep-slope refraction. Refine spatial and directional grids **together** over steep bathymetry to avoid numerical focusing.
 - [ ] **Check SWAN naming limits:**
