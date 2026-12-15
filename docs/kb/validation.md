@@ -6,7 +6,7 @@ modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swancheck/cases
 scripts: [scripts/verify_refrac.py]
 tests: [tests/test_validate.py, tests/test_swancheck.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-15 c88fe2a
+verified: 2026-12-15 c3a1ae0
 ---
 
 # Validation and benchmarks

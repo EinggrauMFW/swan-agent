@@ -472,43 +472,67 @@ def write_outputs(res: dict, out, meta: dict | None = None, plots: bool = True) 
     return files
 
 
-def plot_all(res: dict, out) -> list[Path]:
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+def plot_all(res: dict, out, theme=None) -> list[Path]:
+    from . import style
+    plt = style.use(theme)
     out = Path(out)
     op = res["operation"]
     rows = [r for r in res["monthly"] if r.get("hours")]
     x = np.arange(len(rows)); names = [r["month"] for r in rows]
+    sm = res.get("standards_meta") or {}
+    base_meta = {
+        "guessed_inputs": sm.get("guessed_inputs", []),
+        "defaulted_inputs": sm.get("defaulted_inputs", []),
+        "extrapolated": sm.get("extrapolated", []),
+        "source_footer": "Source: swan-agent operations analysis",
+    }
     files = []
 
     fig, ax = plt.subplots(figsize=(8, 4))
-    for key, lab, off in (("workable", "workable hours", -0.2), ("operability", f"start hours feasible for TR {op['tr_h']} h", 0.2)):
+    for idx, (key, lab, off) in enumerate((("workable", "workable hours", -0.2),
+                                           ("operability", f"start hours feasible for TR {op['tr_h']} h", 0.2))):
         v = np.array([100 * r[key] for r in rows])
         yrs = [r[f"{key}_years"] for r in rows]
         lo = np.array([100 * (y["p10"] if y["p10"] is not None else r[key]) for y, r in zip(yrs, rows)])
         hi = np.array([100 * (y["p90"] if y["p90"] is not None else r[key]) for y, r in zip(yrs, rows)])
-        ax.bar(x + off, v, 0.4, label=lab)
+        ax.bar(x + off, v, 0.4, color=style.series(idx, theme), label=lab)
         ax.errorbar(x + off, v, yerr=[np.clip(v - lo, 0, None), np.clip(hi - v, 0, None)], fmt="none",
-                    ecolor="k", capsize=2, lw=0.8)
+                    ecolor=style.color("coast", theme), capsize=2, lw=0.8)
     ax.set_xticks(x, names); ax.set_ylim(0, 100); ax.set_ylabel("% of hours")
     ax.set_title(f"{op['name']} at {res.get('label') or 'point'} (bars: P10–P90 across years)")
     ax.legend(fontsize=8, loc="lower left"); fig.tight_layout()
-    files.append(out / "monthly_operability.png"); fig.savefig(files[-1], dpi=130); plt.close(fig)
+    files.append(style.save(fig, out / "monthly_operability.png", theme=theme, close=True, meta={
+        **base_meta,
+        "figure_id": "E5_mon",
+        "caption": f"Monthly workability and operability for {op['name']} (TR {op['tr_h']} h).",
+        "units": {"operability": "%"},
+    }))
 
     fig, ax = plt.subplots(figsize=(8, 4))
     med = [r.get("wait_median_h") or np.nan for r in rows]; p90 = [r.get("wait_p90_h") or np.nan for r in rows]
-    ax.plot(x, med, "o-", label="median"); ax.plot(x, p90, "s--", label="P90")
+    ax.plot(x, med, marker="o", color=style.series(0, theme), ls=style.line_style(0, theme), label="median")
+    ax.plot(x, p90, "s--", color=style.series(1, theme), label="P90")
     ax.set_xticks(x, names); ax.set_ylabel("hours"); ax.set_title(f"Waiting time to start {op['name']} (TR {op['tr_h']} h)")
     ax.legend(fontsize=8); fig.tight_layout()
-    files.append(out / "waiting_time.png"); fig.savefig(files[-1], dpi=130); plt.close(fig)
+    files.append(style.save(fig, out / "waiting_time.png", theme=theme, close=True, meta={
+        **base_meta,
+        "figure_id": "E5",
+        "caption": f"Median and P90 waiting time to start {op['name']} (TR {op['tr_h']} h).",
+        "units": {"waiting_time": "h"},
+    }))
 
     fig, ax = plt.subplots(figsize=(7, 4))
-    for sname, sd in res["seasons"].items():
+    for idx, (sname, sd) in enumerate(res["seasons"].items()):
         ex = sd["window_exceedance"]
         if ex:
-            ax.plot([float(k) for k in ex], [100 * v for v in ex.values()], "o-", label=sname)
+            ax.plot([float(k) for k in ex], [100 * v for v in ex.values()], marker="o",
+                    color=style.series(idx, theme), ls=style.line_style(idx, theme), label=sname)
     ax.set_xscale("log"); ax.set_xlabel("window length (h)"); ax.set_ylabel("% of windows at least this long")
     ax.set_title(f"Workable window lengths, {op['name']}"); ax.legend(fontsize=8); fig.tight_layout()
-    files.append(out / "window_lengths.png"); fig.savefig(files[-1], dpi=130); plt.close(fig)
+    files.append(style.save(fig, out / "window_lengths.png", theme=theme, close=True, meta={
+        **base_meta,
+        "figure_id": "E5_win",
+        "caption": f"Seasonal exceedance of workable weather-window lengths for {op['name']}.",
+        "units": {"window_length": "h", "exceedance": "%"},
+    }))
     return files

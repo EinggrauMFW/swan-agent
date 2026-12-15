@@ -1,0 +1,28 @@
+name: forthewave
+description: House theme — journal layout with serif typography, clean frame, cmocean maps, and swan-agent SERIES palette
+base: journal
+font:
+  family: [DejaVu Serif, serif]
+  size: 8
+  title: 9
+  label: 8
+  tick: 7
+  legend: 7
+frame:
+  spines: [left, bottom]
+  grid: major
+  grid_color: "#e5e5e5"
+  tick_dir: out
+series:
+  - "#257de0"
+  - "#d9480f"
+  - "#008a6e"
+  - "#e09f00"
+  - "#c44d82"
+  - "#008a17"
+  - "#6a4ce2"
+  - "#d62828"
+formats: [pdf, png]
+caption:
+  sidecar: true
+  footer_source: false

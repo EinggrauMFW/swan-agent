@@ -818,31 +818,44 @@ def to_markdown(res: dict) -> str:
     return "\n".join(L) + "\n"
 
 
-def plot_results(res: dict, out) -> list:
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+def plot_results(res: dict, out, theme=None) -> list:
+    from . import style
+    plt = style.use(theme)
     out = Path(out); files = []
+    sm = res.get("standards_meta") or {}
+    datum = res.get("datum") or sm.get("datum") or "MSL"
     for s in res["structures"]:
         tag = s["name"].lower().replace(" ", "_")
         levels = list(dict.fromkeys(r["level"] for r in s["rows"]))
-        cols = ["#2c6fbb", "#e67e22", "#c0392b", "#16a085"]
+        guessed = list(s.get("estimated") or [])
         if s["type"] == "beach":
             fig, ax = plt.subplots(figsize=(6.5, 4), constrained_layout=True)
-            for c, lv in zip(cols, levels):
+            for idx, lv in enumerate(levels):
+                c = style.series(idx, theme)
                 rr = [r for r in s["rows"] if r["level"] == lv]
-                ax.plot([r["T"] for r in rr], [r["twl"] for r in rr], "-o", color=c, label=f"SWL {lv} + R2")
+                ax.plot([r["T"] for r in rr], [r["twl"] for r in rr], marker="o", color=c,
+                        ls=style.line_style(idx, theme), label=f"SWL {lv} + R2")
             for k, ls in (("dune_toe", "--"), ("dune_crest", ":")):
                 if s["geometry"].get(k) is not None:
-                    ax.axhline(s["geometry"][k], color="k", ls=ls, lw=0.8, label=k.replace("_", " ") + " (guessed)"
-                               if k in s["estimated"] else k.replace("_", " "))
-            ax.set_xscale("log"); ax.set_xlabel("return period of Hs (years)"); ax.set_ylabel("level (m)")
+                    ax.axhline(s["geometry"][k], color=style.color("coast", theme), ls=ls, lw=0.8,
+                               label=k.replace("_", " ") + " (guessed)" if k in s["estimated"] else k.replace("_", " "))
+            ax.set_xscale("log"); ax.set_xlabel("return period of Hs (years)"); ax.set_ylabel(f"level (m {datum})")
             ax.set_title(f"{s['name']}: total water level (Stockdon 2% run-up)", fontsize=9); ax.legend(fontsize=7)
-            f = out / f"runup_{tag}.png"; fig.savefig(f, dpi=130); plt.close(fig); files.append(f)
+            files.append(style.save(fig, out / f"runup_{tag}.png", theme=theme, close=True, meta={
+                "figure_id": "H5",
+                "caption": f"{s['name']}: Stockdon 2% beach run-up and total water level vs return period.",
+                "units": {"level": f"m {datum}", "T": "yr"},
+                "vertical_datum": datum,
+                "guessed_inputs": guessed,
+                "defaulted_inputs": sm.get("defaulted_inputs", []),
+                "extrapolated": sm.get("extrapolated", []),
+                "source_footer": "Source: swan-agent coastal impact (Stockdon 2006)",
+            }))
             continue
         fig, axs = plt.subplots(1, 2, figsize=(11, 4.2), constrained_layout=True)
         ax = axs[0]
-        for c, lv in zip(cols, levels):
+        for idx, lv in enumerate(levels):
+            c = style.series(idx, theme)
             rr = [r for r in s["rows"] if r["level"] == lv]
             T = [r["T"] for r in rr]
             ax.plot(T, [max(r["q_mean_l"], 1e-4) for r in rr], "-o", color=c, label=f"{lv}, mean")
@@ -853,9 +866,10 @@ def plot_results(res: dict, out) -> list:
             for k, ch in r["checks"].items():
                 if np.isfinite(ch["limit_l"]) and k not in ("people", "cars"):
                     seen.setdefault(ch["limit_l"], set()).add(k.replace("_", " "))
+        ref_col = style.color("reference", theme)
         for v, names in seen.items():
-            ax.axhline(v, color="grey", lw=0.7, ls=":")
-            ax.annotate(", ".join(sorted(names)), (s["rows"][0]["T"], v), fontsize=6, color="grey",
+            ax.axhline(v, color=ref_col, lw=0.7, ls=":")
+            ax.annotate(", ".join(sorted(names)), (s["rows"][0]["T"], v), fontsize=6, color=ref_col,
                         xytext=(2, 2), textcoords="offset points")
         ax.set_xscale("log"); ax.set_yscale("log"); ax.set_ylim(1e-4, None)
         ax.set_xlabel("return period of Hs (years)"); ax.set_ylabel("mean overtopping q (l/s per m)")
@@ -863,14 +877,23 @@ def plot_results(res: dict, out) -> list:
         cs = s.get("crest_sensitivity")
         ax = axs[1]
         if cs:
-            ax.plot(cs["crest"], np.maximum(cs["q_l"], 1e-4), "-", color="#c0392b")
-            ax.axvline(s["geometry"]["crest"], color="k", lw=0.8, ls="--",
+            ax.plot(cs["crest"], np.maximum(cs["q_l"], 1e-4), "-", color=style.series(1, theme))
+            ax.axvline(s["geometry"]["crest"], color=style.color("coast", theme), lw=0.8, ls="--",
                        label="crest used" + (" (guessed)" if "crest" in s["estimated"] else ""))
             for v in seen:
-                ax.axhline(v, color="grey", lw=0.7, ls=":")
+                ax.axhline(v, color=ref_col, lw=0.7, ls=":")
             ax.set_yscale("log"); ax.set_ylim(1e-4, None)
-            ax.set_xlabel("crest level (m)"); ax.set_ylabel("q design (l/s per m)")
+            ax.set_xlabel(f"crest level (m {datum})"); ax.set_ylabel("q design (l/s per m)")
             ax.set_title(f"Crest sensitivity: {cs['T']:.0f}-yr Hs, {cs['level']} (SWL {cs['swl']:+.2f} m)", fontsize=9)
             ax.legend(fontsize=7)
-        f = out / f"overtopping_{tag}.png"; fig.savefig(f, dpi=130); plt.close(fig); files.append(f)
+        files.append(style.save(fig, out / f"overtopping_{tag}.png", theme=theme, close=True, meta={
+            "figure_id": "D5",
+            "caption": f"{s['name']}: EurOtop 2018 overtopping discharge and crest sensitivity.",
+            "units": {"q": "l/s/m", "crest": f"m {datum}", "T": "yr"},
+            "vertical_datum": datum,
+            "guessed_inputs": guessed,
+            "defaulted_inputs": sm.get("defaulted_inputs", []),
+            "extrapolated": sm.get("extrapolated", []),
+            "source_footer": "Source: swan-agent coastal impact (EurOtop 2018)",
+        }))
     return files

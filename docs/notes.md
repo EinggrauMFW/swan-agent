@@ -68,6 +68,23 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   (`src/swanagent/sweep.py`): variant requests in OUT/variants, runs via `batch` (resume), and
   `sweep.md/csv/json` comparing Hs/period/direction per point and grid. Paths take list item
   names and find a unique nest. Skill `swan-wave-model` section 5 tells agents to use it.
+- **2026-12-15 (Antigravity, Phase 1 figure style system)**:
+  - Added `src/swanagent/style.py` and 6 built-in themes in `src/swanagent/themes/`
+    (`swan`, `journal` targeting Elsevier 90/190 mm 8 pt sans-serif, `report`, `slides`,
+    `mono`, and Faris's house theme `forthewave` with serif typography and `cmocean` maps).
+  - Routed every existing plotting routine across `src/swanagent/` (`plots.py`, `energy.py`,
+    `extremes.py`, `mesh.py`, `operations.py`, `overtopping.py`, `validate.py`) and
+    `scripts/` (`coastal_impact.py`, `design_waves.py`, `wave_energy.py`, `operations.py`,
+    `compare_tide.py`, `compare_obstacles.py`, `compare_spectra.py`, `validate_coastal.py`)
+    through `style.*`, replacing `RdYlGn` and `hsv` with semantic `difference` and `direction`.
+  - Added `swanagent style list|show|check|preview` and `--style` / `--allow-unsafe-palette`
+    across CLIs, `SWANAGENT_STYLE` env var, and `Figure style:` in
+    `docs/kb/guides/project-context-template.md`.
+  - Added PNG/PDF provenance metadata + `<stem>.json` caption/source/guessed sidecars and
+    wired sidecar reading into `.agents/skills/swan-site-report/SKILL.md`.
+  - Added `docs/kb/figures.md` and `tests/test_style.py` (schema, CVD/contrast/colormap checks,
+    all-theme preview smoke test, and repo-wide lint test banning hard-coded colours/dpi/cmaps).
+
 - **2026-12-15 (Claude, fine-grid top frequency)**: `request._spectrum` defaults `fhigh` to 2 Hz
   on grids with cells <= 20 m (1 Hz elsewhere) and recomputes `msc` when a request overrides
   `flow`/`fhigh` without it. Checked on the PPN port grid: inner-basin tail share 70% -> 12%.

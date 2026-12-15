@@ -1,0 +1,47 @@
+name: journal
+description: Elsevier Coastal Engineering / Ocean Engineering target (90/190 mm, 8 pt sans-serif, cmocean, PDF+PNG 300 dpi)
+base: swan
+font:
+  family: [DejaVu Sans, sans-serif]
+  size: 8
+  title: 9
+  label: 8
+  tick: 7
+  legend: 7
+size_mm:
+  1col: 90
+  1.5col: 140
+  2col: 190
+  report: 160
+  slide: 254
+frame:
+  spines: [left, bottom]
+  grid: major
+  grid_color: "#e5e5e5"
+  tick_dir: out
+lines:
+  width: 1.0
+  marker_size: 3
+dpi:
+  screen: 110
+  raster: 300
+formats: [pdf, png]
+background: "#ffffff"
+cmaps:
+  hs: thermal
+  period: haline
+  power: matter
+  depth: deep
+  spectrum: magma_r
+  occurrence: tempo
+  difference: balance
+  direction: phase
+  probability: cividis
+map:
+  north_arrow: true
+  scale_bar: true
+  graticule: true
+  coast_width: 0.6
+caption:
+  sidecar: true
+  footer_source: false

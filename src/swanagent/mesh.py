@@ -961,11 +961,10 @@ def check_text(res: dict) -> str:
     return "\n".join(L)
 
 
-def plot_mesh(path, out=None) -> Path:
+def plot_mesh(path, out=None, theme=None) -> Path:
     """Mesh coloured by element size, with a zoom on the finest part and angle histograms."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from . import style
+    plt = style.use(theme)
     from .coast import LocalProj
     nodes, tris, markers = read_mesh_any(path)
     sph = bool(np.all(np.abs(nodes[:, 1]) <= 90) and np.ptp(nodes[:, 0]) < 20)
@@ -976,39 +975,43 @@ def plot_mesh(path, out=None) -> Path:
     h = np.sqrt(4 * 0.5 * np.abs(u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]) / math.sqrt(3))
     fig = plt.figure(figsize=(15, 6.5))
     ax = fig.add_axes([0.04, 0.08, 0.45, 0.85])
-    tp = ax.tripcolor(nodes[:, 0], nodes[:, 1], tris, facecolors=h, cmap="viridis", edgecolors="none")
+    tp = ax.tripcolor(nodes[:, 0], nodes[:, 1], tris, facecolors=h, cmap=style.cmap("hs", theme), edgecolors="none")
     fig.colorbar(tp, ax=ax, shrink=0.8, label="element size (m)")
     if markers is not None:
-        for k in sorted(set(np.asarray(markers).tolist()) - {0}):
+        for idx, k in enumerate(sorted(set(np.asarray(markers).tolist()) - {0})):
             m = np.asarray(markers) == k
-            ax.plot(nodes[m, 0], nodes[m, 1], ".", ms=1.5, label="land" if k == LAND_MARKER else f"side {k}")
+            ax.plot(nodes[m, 0], nodes[m, 1], ".", ms=1.5, color=style.series(idx, theme),
+                    label="land" if k == LAND_MARKER else f"side {k}")
         ax.legend(loc="lower left", fontsize=7, markerscale=5)
     ax.set_aspect(1 / math.cos(math.radians(pr.lat0)) if sph else 1)
     ax.set_title(f"{Path(path).name}: {len(nodes)} nodes, {len(tris)} triangles")
     az = fig.add_axes([0.53, 0.08, 0.27, 0.85])
     c = nodes[tris[np.argmin(h)]].mean(axis=0)
     r = 25 * float(np.percentile(h, 5)) / (pr.kx if sph else 1)
-    az.triplot(nodes[:, 0], nodes[:, 1], tris, lw=0.3, color="k")
+    az.triplot(nodes[:, 0], nodes[:, 1], tris, lw=0.3, color=style.color("coast", theme))
     az.set_xlim(c[0] - r, c[0] + r)
     az.set_ylim(c[1] - r, c[1] + r)
     az.set_aspect(1 / math.cos(math.radians(pr.lat0)) if sph else 1)
     az.set_title("zoom on the finest elements", fontsize=9)
     ah = fig.add_axes([0.85, 0.55, 0.13, 0.35])
     a = angles(P, tris)
-    ah.hist(a.min(axis=1), bins=30, color="tab:blue", alpha=0.7, label="min")
-    ah.hist(a.max(axis=1), bins=30, color="tab:red", alpha=0.7, label="max")
-    ah.axvline(SWAN_MAX_ANGLE, color="k", lw=0.8, ls="--")
+    ah.hist(a.min(axis=1), bins=30, color=style.series(0, theme), alpha=0.7, label="min")
+    ah.hist(a.max(axis=1), bins=30, color=style.series(1, theme), alpha=0.7, label="max")
+    ah.axvline(SWAN_MAX_ANGLE, color=style.color("coast", theme), lw=0.8, ls="--")
     ah.set_title("angles (deg); SWAN max 143", fontsize=8)
     ah.legend(fontsize=7)
     av = fig.add_axes([0.85, 0.1, 0.13, 0.3])
     val = np.bincount(tris.ravel(), minlength=len(nodes))
     be = np.unique(boundary_edges(tris))
     inner = np.setdiff1d(np.arange(len(nodes)), be)
-    av.hist(val[inner], bins=np.arange(2.5, 13.5), color="tab:green")
-    av.axvspan(SWAN_VALENCE[0] - 0.5, SWAN_VALENCE[1] + 0.5, color="0.9", zorder=0)
+    av.hist(val[inner], bins=np.arange(2.5, 13.5), color=style.series(2, theme))
+    av.axvspan(SWAN_VALENCE[0] - 0.5, SWAN_VALENCE[1] + 0.5, color=style.color("light_fill", theme), zorder=0)
     av.set_title("triangles per interior vertex", fontsize=8)
     out = Path(out) if out else Path(str(Path(path).with_suffix("")) + "_mesh.png")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out, dpi=120)
-    plt.close(fig)
-    return out
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "I2",
+        "caption": f"Unstructured mesh {Path(path).name} ({len(nodes)} nodes, {len(tris)} triangles), element size and quality histograms.",
+        "units": {"element_size": "m", "angle": "deg"},
+        "sources": [str(path)],
+        "source_footer": "Source: swan-agent mesh QA",
+    })

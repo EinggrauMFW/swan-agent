@@ -492,6 +492,19 @@ Just the statistics on your own record (Python):
 - **Runs:** your computer; the 6-day Pelabuhan Ratu event takes 16 min serial with 3 km offshore
   elements and 40 min steps, against 61 min for its bay + harbour nests (coastal Hs within 2.4%).
 
+## 20. Figure styles, palettes and vector output
+
+- **Ask:** "Redraw the figures for an Elsevier Coastal Engineering paper (PDF, 300 dpi)" or
+  "check my custom colour theme for colour-blind safety."
+- **Commands:** `swanagent style list`, `swanagent style show journal`,
+  `swanagent style check mytheme.yaml`, `swanagent style preview journal -o preview.png`;
+  pass `--style journal|report|slides|mono|forthewave|path/to/theme.yaml` to any plotting
+  command (`swanagent plot`, `swanagent request`, `swanagent validate`, `scripts/*.py`), or set
+  `SWANAGENT_STYLE` / `Figure style:` in `project-context.md`.
+- **Gives:** themed PNG/PDF/SVG figures with embedded metadata and `<figure>.json` caption &
+  provenance sidecars (read by `swan-site-report`). Details: `docs/kb/figures.md`.
+- **Runs:** your computer.
+
 ---
 
 ## Not covered yet

@@ -447,9 +447,9 @@ def write_colocated(col, path):
 # ---------------------------------------------------------------------------
 # figures
 # ---------------------------------------------------------------------------
-def plot_scatter(col, res, out, title=""):
-    from .plots import _mpl, _save, SERIES, REF_GREY
-    plt = _mpl()
+def plot_scatter(col, res, out, title="", theme=None):
+    from . import style
+    plt = style.use(theme)
     used = [r for r in col if r["use"]]
     near = [r for r in col if r["why"].startswith("within") and np.isfinite(r["model_hs"])]
     panels = [("model_hs", "SWAN", res["swan"])]
@@ -460,14 +460,15 @@ def plot_scatter(col, res, out, title=""):
     lim = (0, max(vals) * 1.12 if vals else 1)
     missions = res["missions"]
     for ax, (k, lab, st) in zip(axs[0], panels):
-        ax.plot(lim, lim, color=REF_GREY, lw=1, ls="--", zorder=1)
+        ax.plot(lim, lim, color=style.color("reference", theme), lw=1, ls="--", zorder=1)
         if k == "model_hs" and near:
-            ax.scatter([r["hs"] for r in near], [r[k] for r in near], s=16, facecolor="none", edgecolor="#b5b5b5",
+            ax.scatter([r["hs"] for r in near], [r[k] for r in near], s=16, facecolor="none",
+                       edgecolor=style.color("border", theme),
                        lw=0.8, zorder=2, label=f"< {res['min_coast_km']:g} km from coast (not scored)")
         for i, ms in enumerate(missions):
             p = [r for r in used if r["mission"] == ms and np.isfinite(r[k])]
-            ax.scatter([r["hs"] for r in p], [r[k] for r in p], s=20, color=SERIES[i % len(SERIES)],
-                       edgecolor="white", lw=0.5, zorder=3, label=ms)
+            ax.scatter([r["hs"] for r in p], [r[k] for r in p], s=20, color=style.series(i, theme),
+                       edgecolor=style.color("white", theme), lw=0.5, zorder=3, label=ms)
         if st.get("n"):
             ax.text(0.04, 0.96, f"bias {st['bias']:+.2f} m\nRMSE {st['rmse']:.2f} m\nSI {st['si']:.2f}\n"
                     f"r {st['r']:.2f}\nn {st['n']} ({res['n_passes']} passes)",
@@ -480,30 +481,36 @@ def plot_scatter(col, res, out, title=""):
         ax.grid(True)
     axs[0][0].legend(fontsize=7, loc="lower right")
     fig.suptitle(f"{title}: model vs satellite altimetry (dashed: 1:1)", x=0.02, y=0.98, ha="left", fontsize=10)
-    return _save(fig, out)
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "G1",
+        "caption": f"{title}: SWAN vs satellite altimetry Hs scatter (n={res['swan'].get('n', 0)}, {res['n_passes']} passes).",
+        "units": {"Hs": "m"},
+        "source_footer": "Source: SWAN 41.51 + IMOS satellite altimetry",
+    })
 
 
-def plot_tracks(col, res, rundir, out, title=""):
+def plot_tracks(col, res, rundir, out, title="", theme=None):
     """Altimeter points on the run's domain, coloured by SWAN minus altimeter."""
-    from .plots import _mpl, _save, _draw_land_and_depth, _setup_xy_axes, _draw_nests, _halo, load_run
-    plt = _mpl()
-    from matplotlib.colors import TwoSlopeNorm
+    from . import style
+    from .plots import _draw_land_and_depth, _setup_xy_axes, _draw_nests, _halo, load_run
+    plt = style.use(theme)
     run = load_run(rundir)
     m = run.maps[0]
     fig, ax = plt.subplots(figsize=(7.4, 6.2))
-    ax.set_facecolor("#f4f6f8")
+    ax.set_facecolor(style.color("light_fill", theme))
     _draw_land_and_depth(ax, run, m, contours=True)
     _draw_nests(ax, run, label=False)
     other = [r for r in col if not r["use"]]
     ax.scatter([r["lon"] for r in other], [r["lat"] for r in other], s=10, facecolor="none",
-               edgecolor="#8a8a8a", lw=0.7, zorder=5, label="not scored (coast, flag, spin-up)")
+               edgecolor=style.color("reference", theme), lw=0.7, zorder=5, label="not scored (coast, flag, spin-up)")
     used = [r for r in col if r["use"]]
     sc = None
     if used:
         d = np.array([r["model_hs"] - r["hs"] for r in used])
         lim = max(0.25, float(np.nanmax(np.abs(d))))
-        sc = ax.scatter([r["lon"] for r in used], [r["lat"] for r in used], c=d, cmap="RdBu_r",
-                        norm=TwoSlopeNorm(0, -lim, lim), s=26, edgecolor="#333333", lw=0.4, zorder=6)
+        sc = ax.scatter([r["lon"] for r in used], [r["lat"] for r in used], c=d, cmap=style.cmap("difference", theme),
+                        norm=style.norm("difference", -lim, lim), s=26, edgecolor=style.color("coast", theme),
+                        lw=0.4, zorder=6)
         cb = fig.colorbar(sc, ax=ax, shrink=0.8, pad=0.02)
         cb.set_label("SWAN − altimeter Hs (m)")
     for p in (res["passes"] if len(res["passes"]) <= 8 else []):     # labels only while they stay legible
@@ -515,14 +522,19 @@ def plot_tracks(col, res, rundir, out, title=""):
     ax.legend(fontsize=7, loc="lower left")
     ax.set_title(f"{title}: altimeter tracks, {len(res['passes'])} scored passes "
                  f"(filled: scored, colour = SWAN − altimeter)", loc="left")
-    return _save(fig, out)
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "G5",
+        "caption": f"{title}: spatial bias map along {len(res['passes'])} scored satellite altimeter tracks.",
+        "units": {"dHs": "m"},
+        "source_footer": "Source: SWAN 41.51 + IMOS satellite altimetry",
+    })
 
 
-def plot_passes(col, res, out, title="", max_panels=12):
+def plot_passes(col, res, out, title="", max_panels=12, theme=None):
     """Hs along each scored pass: altimeter dots, SWAN line, ERA5 dashed. With more than
     ``max_panels`` passes, the passes with the most scored points are drawn (in time order)."""
-    from .plots import _mpl, _save, SERIES, REF_GREY
-    plt = _mpl()
+    from . import style
+    plt = style.use(theme)
     passes = res["passes"]
     if not passes:
         return None
@@ -539,15 +551,16 @@ def plot_passes(col, res, out, title="", max_panels=12):
         lat = np.array([r["lat"] for r in pts])
         near = np.array([r["why"].startswith("within") for r in pts])
         for i in np.where(near)[0]:
-            ax.axvspan(lat[i] - 0.03, lat[i] + 0.03, color="#eeeeee", lw=0, zorder=0)
+            ax.axvspan(lat[i] - 0.03, lat[i] + 0.03, color=style.color("light_fill", theme), lw=0, zorder=0)
         use = np.array([r["use"] for r in pts])
-        ax.plot(lat, [r["model_hs"] for r in pts], color=SERIES[0], lw=2, label="SWAN", zorder=3)
+        ax.plot(lat, [r["model_hs"] for r in pts], color=style.color("model", theme), lw=2, label="SWAN", zorder=3)
         if "era5" in res:
-            ax.plot(lat, [r["era5_hs"] for r in pts], color=SERIES[1], lw=1.6, ls="--", label="ERA5", zorder=2)
+            ax.plot(lat, [r["era5_hs"] for r in pts], color=style.color("observed", theme), lw=1.6, ls="--",
+                    label="ERA5", zorder=2)
         hs = np.array([r["hs"] for r in pts])
-        ax.scatter(lat[use], hs[use], s=14, color="#222222", zorder=4, label="altimeter")
-        ax.scatter(lat[~use], hs[~use], s=14, facecolor="none", edgecolor=REF_GREY, lw=0.8, zorder=4,
-                   label="altimeter, not scored")
+        ax.scatter(lat[use], hs[use], s=14, color=style.color("coast", theme), zorder=4, label="altimeter")
+        ax.scatter(lat[~use], hs[~use], s=14, facecolor="none", edgecolor=style.color("reference", theme),
+                   lw=0.8, zorder=4, label="altimeter, not scored")
         ax.set_title(f"{p['mission']} {p['time']}  bias {p['bias']:+.2f} m", loc="left", fontsize=8)
         ax.set_xlabel("Latitude (°)")
         ax.grid(True, axis="y")
@@ -560,12 +573,17 @@ def plot_passes(col, res, out, title="", max_panels=12):
     fig.suptitle(f"{title}: Hs along {what} (grey band: within {res['min_coast_km']:g} km of the coast)",
                  x=0.02, ha="left", fontsize=10)
     fig.tight_layout(rect=(0, 0, 1, 1 - 0.35 / (2.7 * nr)))
-    return _save(fig, out)
+    return style.save(fig, out, theme=theme, close=True, meta={
+        "figure_id": "G3",
+        "caption": f"{title}: Hs along {what}.",
+        "units": {"Hs": "m"},
+        "source_footer": "Source: SWAN 41.51 + IMOS satellite altimetry",
+    })
 
 
 # ---------------------------------------------------------------------------
 def validate_run(rundirs, *, obs=None, outdir=None, min_coast_km=15.0, qc_ok=(1,), spinup_h=12.0,
-                 missions=None, era5=None, plots=True, nested=True, title=None, log=None) -> dict:
+                 missions=None, era5=None, plots=True, nested=True, title=None, theme=None, log=None) -> dict:
     """Fetch (or read the ``obs`` CSV), colocate, score and draw. ``rundirs`` is one run
     folder or several (e.g. consecutive months of the same site), scored together.
     Writes into ``outdir`` (default RUNDIR/validation of the first run); returns the stats."""
@@ -627,7 +645,7 @@ def validate_run(rundirs, *, obs=None, outdir=None, min_coast_km=15.0, qc_ok=(1,
                          (plot_tracks, (col, res, rundirs[0], outdir / "altimetry_tracks.png", title)),
                          (plot_passes, (col, res, outdir / "altimetry_passes.png", title))):
             try:
-                f = fn(*args)
+                f = fn(*args, theme=theme)
                 if f:
                     res["figures"].append(str(f))
             except ImportError:
