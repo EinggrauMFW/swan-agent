@@ -278,6 +278,10 @@ Tide and surge at each storm (ask: "add tide and surge to the design storms"):
 Just the statistics on your own record (Python):
 `from swanagent.extremes import analyse; analyse(time, hs, periods=(1, 10, 50, 100))`.
 
+Full metocean core suite (IFORM/ISORM contours, wind stats & extremes, directional/seasonal EVA, climate tables, KS/AD diagnostics):
+`python scripts/design_waves.py metocean rec/ --lon 106.25 --lat -7.5 -o runs/metocean --site "Pelabuhan Ratu"`
+(writes `metocean.json`, `metocean.md`, CSV appendix tables, and rose/scatter/contour/monthly figures).
+
 ## 11. Long runs and many runs
 
 - **Ask:** "Run the 38 design storms tonight" or "run the tide and no-tide weeks".

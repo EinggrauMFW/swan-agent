@@ -64,6 +64,23 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 2: Metocean core)**:
+  - Added `src/swanagent/metocean.py` implementing all 5 P1 metocean core deliverables:
+    1. Joint $H_s\text{–}T_p$ Weibull-lognormal model & **IFORM / ISORM environmental contours**
+       with design sea states per return period (DNV-RP-C205 Sec. 3.6.3, 3.7.2); upgraded
+       `extremes.plot_env_contours` to support both `iform` and `isorm`.
+    2. **Wind statistics & extremes** (`wind_statistics`): U10 rose, Weibull fit, monthly table,
+       and GEV/GPD return levels for 1-h, 10-min, and 3-s gust (default gust factors `1.06`/`1.35`
+       disclosed in `standards_meta.defaulted_inputs`).
+    3. **Directional & seasonal extremes** (`directional_extremes`, `seasonal_extremes`) with
+       omni-directional consistency checks (max-subset ratio + independent annual non-exceedance product).
+    4. **Wave climate summary tables** (`hs_dir_table`, `hs_tp_table`, `monthly_statistics` + CSV writers).
+    5. **EVA diagnostics** (`goodness_of_fit` KS + Anderson–Darling with parametric bootstrap p-values,
+       `declustering_sensitivity`, `eva_diagnostics`).
+  - Wired `scripts/design_waves.py metocean` CLI, added `tests/test_metocean.py` (6 tests), and
+    updated `docs/kb/design-waves.md`, `docs/kb/README.md`, `docs/cheatsheet.md`, and
+    `.agents/skills/swan-design-waves/SKILL.md`.
+
 - **2026-12-15 (Antigravity, Workflow Gaps Batch 1: reproducibility bundle, decision framing, out-of-scope KB)**:
   - Added reproducibility bundle exporter & verifier `src/swanagent/bundle.py` (`export_bundle`,
     `verify_bundle`) and CLI `swanagent export SOURCE ... -o OUT [--zip] [--context FILE]` /

@@ -125,6 +125,22 @@ Run the transfer fit and nearshore GEV/GPD analysis (matching the command in
 python scripts/design_waves.py nearshore runs/ -o runs/results
 ```
 
+## Step 5 (Optional): Full Metocean Core Suite
+
+For environmental contours (IFORM & ISORM), wind statistics and extremes (1-h, 10-min, 3-s gust),
+directional-sector and seasonal extremes with omni-directional consistency checks, standard
+wave-climate summary tables (`Hs-Dir`, `Hs-Tp`, monthly P10/P50/P90/P99), and EVA goodness-of-fit
+diagnostics (KS, Anderson-Darling, threshold stability, declustering sensitivity):
+
+```bash
+python scripts/design_waves.py metocean rec/ --lon <LON> --lat <LAT> -o runs/metocean --site "<Site>"
+```
+
+Writes `metocean.json` (with `standards_meta`), `metocean.md`, CSV appendix tables, and figures
+(`wave_rose.png`, `wind_rose.png`, `scatter_hs_tp.png`, `env_contours_iform.png`,
+`env_contours_isorm.png`, `monthly_hs_box.png`). Disclose the code-default gust factors
+(`1.06`, `1.35`) and sea-state duration (`3 h`) whenever wind extremes or contours are reported.
+
 ## Inspect and Report
 
 Inspect the generated plots in `runs/results/` (offshore and per-point
