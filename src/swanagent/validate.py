@@ -358,10 +358,320 @@ def stats(m, o) -> dict:
         return dict(n=0)
     d = m - o
     rmse = float(np.sqrt(np.mean(d ** 2)))
-    return dict(n=n, obs_mean=float(o.mean()), model_mean=float(m.mean()), bias=float(d.mean()),
-                rmse=rmse, si=rmse / float(o.mean()),
+    mae = float(np.mean(np.abs(d)))
+    obs_mean = float(o.mean())
+    mod_mean = float(m.mean())
+    # Hanna-Heinold (Mentaschi et al. 2013): sqrt(sum((m-o)^2) / sum(m*o))
+    mo_sum = float(np.sum(m * o))
+    hh = float(np.sqrt(np.sum(d ** 2) / mo_sum)) if mo_sum > 0 else float("nan")
+    # Willmott (1981) index of agreement d in [0, 1]
+    denom_w = float(np.sum((np.abs(m - obs_mean) + np.abs(o - obs_mean)) ** 2))
+    willmott_d = float(1.0 - np.sum(d ** 2) / denom_w) if denom_w > 0 else float("nan")
+    # Q-Q tail diagnostics (P90, P95, P99)
+    qq_tails = {}
+    if n >= 10:
+        for q in (90, 95, 99):
+            qm = float(np.percentile(m, q))
+            qo = float(np.percentile(o, q))
+            qq_tails[f"p{q}_bias"] = round(qm - qo, 4)
+            qq_tails[f"p{q}_ratio"] = round(qm / max(qo, 1e-9), 4)
+    return dict(n=n, obs_mean=obs_mean, model_mean=mod_mean, bias=float(d.mean()),
+                mae=mae, rmse=rmse, si=rmse / max(obs_mean, 1e-9), hh=hh, willmott_d=willmott_d,
                 r=float(np.corrcoef(m, o)[0, 1]) if n > 2 and o.std() > 0 and m.std() > 0 else float("nan"),
-                slope=float(np.sqrt(np.sum(m ** 2) / np.sum(o ** 2))))
+                slope=float(np.sqrt(np.sum(m ** 2) / max(float(np.sum(o ** 2)), 1e-12))),
+                qq_tails=qq_tails)
+
+
+def dir_stats(m_dir, o_dir) -> dict:
+    """Circular directional skill metrics (nautical coming-from degrees, wrapped to [-180, 180))."""
+    m = np.asarray(m_dir, dtype=float)
+    o = np.asarray(o_dir, dtype=float)
+    ok = np.isfinite(m) & np.isfinite(o)
+    m, o = m[ok], o[ok]
+    n = int(m.size)
+    if n == 0:
+        return dict(n=0)
+    diff = ((m - o + 180.0) % 360.0) - 180.0
+    return dict(
+        n=n,
+        bias_deg=round(float(np.mean(diff)), 2),
+        mae_deg=round(float(np.mean(np.abs(diff))), 2),
+        rmse_deg=round(float(np.sqrt(np.mean(diff ** 2))), 2),
+    )
+
+
+def peak_timing_stats(time, m, o, *, threshold_q: float = 0.90, min_gap_h: float = 24.0,
+                      search_window_h: float = 12.0) -> dict:
+    """Storm peak magnitude and timing errors (positive timing error = model peak late)."""
+    from . import extremes as EV
+    t = np.asarray(time, dtype="datetime64[m]")
+    m_a = np.asarray(m, dtype=float)
+    o_a = np.asarray(o, dtype=float)
+    ok = np.isfinite(m_a) & np.isfinite(o_a)
+    t, m_a, o_a = t[ok], m_a[ok], o_a[ok]
+    if o_a.size < 10:
+        return dict(n_peaks=0)
+    u = float(np.percentile(o_a, 100.0 * threshold_q))
+    pk = EV.storm_peaks(t.astype("datetime64[h]"), o_a, u, min_gap_h=min_gap_h)
+    if pk.size == 0:
+        return dict(n_peaks=0)
+    t_min = t.astype("int64")
+    win_min = float(search_window_h) * 60.0
+    p_err, p_rel, dt_err = [], [], []
+    for k in pk:
+        t0 = t_min[k]
+        sel = np.flatnonzero(np.abs(t_min - t0) <= win_min)
+        if sel.size == 0:
+            continue
+        km = sel[int(np.argmax(m_a[sel]))]
+        p_err.append(float(m_a[km] - o_a[k]))
+        p_rel.append(100.0 * float(m_a[km] - o_a[k]) / max(float(o_a[k]), 1e-9))
+        dt_err.append(float(t_min[km] - t0) / 60.0)
+    if not p_err:
+        return dict(n_peaks=0)
+    pe = np.asarray(p_err, dtype=float)
+    de = np.asarray(dt_err, dtype=float)
+    return dict(
+        n_peaks=int(pe.size),
+        peak_bias=round(float(np.mean(pe)), 3),
+        peak_rmse=round(float(np.sqrt(np.mean(pe ** 2))), 3),
+        peak_rel_bias_pct=round(float(np.mean(p_rel)), 2),
+        timing_mean_h=round(float(np.mean(de)), 2),
+        timing_mae_h=round(float(np.mean(np.abs(de))), 2),
+    )
+
+
+def _pick_col(headers: list[str], candidates: tuple[str, ...]) -> str | None:
+    low = {h.strip().lower(): h for h in headers}
+    for c in candidates:
+        if c in low:
+            return low[c]
+    return None
+
+
+def read_insitu(path: str | Path, *, fmt: str = "auto", qc_ok=(1,)) -> dict:
+    """Read user buoy / ADCP / AWAC observations (CSV, NDBC stdmet .txt, or CMEMS NetCDF).
+
+    Returns ``{"time": datetime64[m], "hs": float[], "tp": float[]|None, "dir": float[]|None,
+    "source": str, "format": str}``.
+    """
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"Observation file not found: {p}")
+    ext = p.suffix.lower()
+    if fmt == "auto":
+        if ext in (".nc", ".nc4", ".cdf"):
+            fmt = "cmems"
+        elif ext in (".txt", ".stdmet"):
+            first = p.read_text(encoding="utf-8", errors="replace").splitlines()[:2]
+            fmt = "ndbc" if any("WVHT" in ln or "#YY" in ln for ln in first) else "csv"
+        else:
+            fmt = "csv"
+
+    if fmt == "ndbc":
+        times, hs, tp, dr = [], [], [], []
+        header = None
+        for raw in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith("#"):
+                toks = line.lstrip("#").split()
+                if "WVHT" in toks:
+                    header = toks
+                continue
+            if header is None:
+                continue
+            parts = line.split()
+            if len(parts) < len(header):
+                continue
+            row = dict(zip(header, parts))
+            yy = row.get("YY") or row.get("YYYY")
+            mm, dd, hh = row.get("MM"), row.get("DD"), row.get("hh")
+            mi = row.get("mm", "00")
+            if not (yy and mm and dd and hh):
+                continue
+            if len(yy) == 2:
+                yy = ("19" if int(yy) >= 70 else "20") + yy
+            def _ndbc_f(val, sentinel=99.0):
+                if val is None or val in ("MM", "99.00", "99.0", "999", "999.0"):
+                    return float("nan")
+                v = float(val)
+                return float("nan") if v >= sentinel else v
+            times.append(np.datetime64(f"{yy}-{mm}-{dd}T{hh}:{mi}", "m"))
+            hs.append(_ndbc_f(row.get("WVHT"), 99.0))
+            tp.append(_ndbc_f(row.get("DPD"), 99.0))
+            dr.append(_ndbc_f(row.get("MWD"), 999.0))
+        return {
+            "time": np.array(times, dtype="datetime64[m]"),
+            "hs": np.array(hs, dtype=float),
+            "tp": np.array(tp, dtype=float) if np.isfinite(tp).any() else None,
+            "dir": np.array(dr, dtype=float) if np.isfinite(dr).any() else None,
+            "source": str(p.name),
+            "format": "ndbc",
+        }
+
+    if fmt == "cmems":
+        import netCDF4 as nc
+        with nc.Dataset(p, "r") as ds:
+            tvar = ds.variables["TIME"]
+            dt_list = nc.num2date(tvar[:], units=tvar.units, calendar=getattr(tvar, "calendar", "standard"))
+            times = np.array([np.datetime64(d.strftime("%Y-%m-%dT%H:%M"), "m") for d in dt_list], dtype="datetime64[m]")
+            hs = np.asarray(ds.variables["VHM0"][:], dtype=float).reshape(-1)
+            if "VHM0_QC" in ds.variables:
+                qc = np.asarray(ds.variables["VHM0_QC"][:], dtype=int).reshape(-1)
+                hs = np.where(np.isin(qc, list(qc_ok)), hs, np.nan)
+            tp = np.asarray(ds.variables["VTPK"][:], dtype=float).reshape(-1) if "VTPK" in ds.variables else None
+            dr = np.asarray(ds.variables["VMDR"][:], dtype=float).reshape(-1) if "VMDR" in ds.variables else None
+        return {"time": times, "hs": hs, "tp": tp, "dir": dr, "source": str(p.name), "format": "cmems"}
+
+    # Generic CSV
+    with p.open(encoding="utf-8-sig") as fh:
+        reader = csv.DictReader(fh)
+        headers = reader.fieldnames or []
+        c_time = _pick_col(headers, ("time", "datetime", "timestamp", "date", "utc"))
+        c_hs = _pick_col(headers, ("hs", "hm0", "swh", "wvht", "hs_m", "vhm0"))
+        c_tp = _pick_col(headers, ("tp", "dpd", "vtpk", "tp_s"))
+        c_dir = _pick_col(headers, ("dir", "mwd", "vmdr", "direction", "dir_deg"))
+        if not c_time or not c_hs:
+            raise ValueError(f"CSV must contain time and Hs columns (found: {headers})")
+        times, hs, tp, dr = [], [], [], []
+        for row in reader:
+            ts = (row.get(c_time) or "").strip()
+            if not ts:
+                continue
+            times.append(np.datetime64(ts.replace(" ", "T")[:16], "m"))
+            hs.append(float(row[c_hs]) if row.get(c_hs) not in (None, "", "NaN", "nan") else float("nan"))
+            if c_tp:
+                tp.append(float(row[c_tp]) if row.get(c_tp) not in (None, "", "NaN", "nan") else float("nan"))
+            if c_dir:
+                dr.append(float(row[c_dir]) if row.get(c_dir) not in (None, "", "NaN", "nan") else float("nan"))
+    return {
+        "time": np.array(times, dtype="datetime64[m]"),
+        "hs": np.array(hs, dtype=float),
+        "tp": np.array(tp, dtype=float) if c_tp else None,
+        "dir": np.array(dr, dtype=float) if c_dir else None,
+        "source": str(p.name),
+        "format": "csv",
+    }
+
+
+def validate_insitu(
+    model_time,
+    model_hs,
+    obs: str | Path | dict,
+    *,
+    model_tp=None,
+    model_dir=None,
+    outdir: str | Path | None = None,
+    max_dt_min: float = 30.0,
+    spinup_h: float = 12.0,
+    title: str = "",
+    plots: bool = True,
+    theme=None,
+) -> dict:
+    """Validate a model point time series against in-situ buoy / ADCP / AWAC observations."""
+    obs_d = read_insitu(obs) if isinstance(obs, (str, Path)) else dict(obs)
+    mt = np.asarray(model_time, dtype="datetime64[m]")
+    mh = np.asarray(model_hs, dtype=float)
+    mtp = np.asarray(model_tp, dtype=float) if model_tp is not None else None
+    mdr = np.asarray(model_dir, dtype=float) if model_dir is not None else None
+
+    ot = np.asarray(obs_d["time"], dtype="datetime64[m]")
+    oh = np.asarray(obs_d["hs"], dtype=float)
+    otp = np.asarray(obs_d["tp"], dtype=float) if obs_d.get("tp") is not None else None
+    odr = np.asarray(obs_d["dir"], dtype=float) if obs_d.get("dir") is not None else None
+
+    # Exclude spin-up at start of model series
+    t_start = mt[0] + np.timedelta64(int(round(spinup_h * 60)), "m") if mt.size else np.datetime64("NaT", "m")
+    mt_i = mt.astype("int64")
+    ot_i = ot.astype("int64")
+    tol = float(max_dt_min)
+
+    col_t, col_mh, col_oh, col_mtp, col_otp, col_mdr, col_odr = [], [], [], [], [], [], []
+    for k in range(ot.size):
+        if ot[k] < t_start or not np.isfinite(oh[k]):
+            continue
+        j = int(np.argmin(np.abs(mt_i - ot_i[k])))
+        if abs(mt_i[j] - ot_i[k]) <= tol and np.isfinite(mh[j]):
+            col_t.append(ot[k])
+            col_mh.append(mh[j])
+            col_oh.append(oh[k])
+            if mtp is not None and otp is not None:
+                col_mtp.append(mtp[j]); col_otp.append(otp[k])
+            if mdr is not None and odr is not None:
+                col_mdr.append(mdr[j]); col_odr.append(odr[k])
+
+    t_c = np.array(col_t, dtype="datetime64[m]")
+    mh_c = np.array(col_mh, dtype=float)
+    oh_c = np.array(col_oh, dtype=float)
+
+    hs_st = stats(mh_c, oh_c)
+    pk_st = peak_timing_stats(t_c, mh_c, oh_c) if t_c.size >= 10 else dict(n_peaks=0)
+    tp_st = stats(col_mtp, col_otp) if col_mtp else None
+    dr_st = dir_stats(col_mdr, col_odr) if col_mdr else None
+
+    from .standards import standards_meta
+    res = {
+        "source": obs_d.get("source", "in-situ"),
+        "format": obs_d.get("format", "dict"),
+        "spinup_h": float(spinup_h),
+        "max_dt_min": float(max_dt_min),
+        "hs": hs_st,
+        "peaks_and_timing": pk_st,
+        "tp": tp_st,
+        "dir": dr_st,
+        "figures": [],
+        "standards_meta": standards_meta(
+            workflow="insitu_validation",
+            standards=["IEC TS 62600-101 Cl. 7.6", "BS 6349-1-1:2013 Cl. 6.2 & 10"],
+            defaulted_inputs=[f"spinup_h={spinup_h:g}h", f"max_dt_min={max_dt_min:g}min"],
+        ),
+    }
+
+    if outdir is not None:
+        out = Path(outdir); out.mkdir(parents=True, exist_ok=True)
+        (out / "insitu_stats.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
+        with (out / "insitu_colocated.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["time", "obs_hs", "model_hs"])
+            for ti, oi, mi in zip(t_c, oh_c, mh_c):
+                w.writerow([str(ti), f"{oi:.4f}", f"{mi:.4f}"])
+        if plots and t_c.size >= 3:
+            try:
+                f_qq = plot_qq(mh_c, oh_c, out / "insitu_qq.png", title=title or f"In-situ Q-Q ({res['source']})", theme=theme)
+                f_ts = plot_validation_timeseries(t_c, mh_c, oh_c, out / "insitu_timeseries.png",
+                                                  obs_label=res["source"], title=title or f"In-situ validation ({res['source']})", theme=theme)
+                res["figures"] = [str(f_qq), str(f_ts)]
+            except ImportError:
+                pass
+        md_lines = [
+            f"# In-situ Validation: {title or res['source']}",
+            "",
+            f"- Matched points: **{hs_st.get('n', 0)}** (spin-up {spinup_h:g} h excluded, tolerance ±{max_dt_min:g} min).",
+        ]
+        if hs_st.get("n"):
+            md_lines.extend([
+                "",
+                "| Metric | Hs |",
+                "|---|---|",
+                f"| Bias (m) | {hs_st['bias']:+.3f} |",
+                f"| MAE (m) | {hs_st['mae']:.3f} |",
+                f"| RMSE (m) | {hs_st['rmse']:.3f} |",
+                f"| SI | {hs_st['si']:.3f} |",
+                f"| HH (Hanna–Heinold) | {hs_st['hh']:.3f} |",
+                f"| Willmott d | {hs_st['willmott_d']:.3f} |",
+                f"| r | {hs_st['r']:.3f} |",
+                f"| Symmetric slope | {hs_st['slope']:.3f} |",
+            ])
+        if pk_st.get("n_peaks"):
+            md_lines.append(
+                f"\n- Storm peaks (n={pk_st['n_peaks']}): peak bias {pk_st['peak_bias']:+.2f} m "
+                f"({pk_st['peak_rel_bias_pct']:+.1f}%), timing mean {pk_st['timing_mean_h']:+.2f} h "
+                f"(MAE {pk_st['timing_mae_h']:.2f} h)."
+            )
+        (out / "insitu.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+    return res
 
 
 def summarise(col: list[dict], min_coast_km: float) -> dict:

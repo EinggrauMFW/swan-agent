@@ -78,6 +78,37 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   `BOUNDSPEC SEGMENT/VARIABLE`) on 1 process, and the mesh spin-up passes per-process hot files
   (`INITIAL HOTSTART MULTIPLE`). Skill `swan-wave-model` step 2 mentions `--mpi`. Guide:
   `docs/kb/guides/parallel-runs.md`. CI: `.github/workflows/mpi.yml`.
+- **2026-12-16 (Claude, PR 84 conflicts)**: retargeted to main with PR 83 merged in; Birkemeier and
+  Dean A(ws) checked. `docs/kb/coastal-impact.md` is now 24,572 of 24,576 bytes: split it (e.g. a
+  separate run-up/overtopping page) before adding anything more.
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 7: Sediment & morphology)**:
+  - Extended `src/swanagent/sediment.py` and `scripts/coastal_impact.py` (`morphology` subcommand):
+    1. **Closure depth & active profile**: added Birkemeier (1985) closure depth (`Dc_birkemeier`, `Dc_birkemeier_simple`) to `closure_depth()`, plus Ferguson & Church (2004) `settling_velocity()` and Dean (1977/1991) equilibrium profile `dean_profile()` ($h = Ax^{2/3}$, active width $W_*$).
+    2. **Equilibrium shoreline orientation** (`equilibrium_orientation`): sweeps shore-normal bearing for zero net longshore drift, classifying roots as stable/unstable and reporting angular offset from current shoreline normal.
+    3. **Empirical cross-shore storm erosion screening** (`storm_erosion_kriebel_dean`): Kriebel & Dean (1993) convolution model for bermed sandy beaches (potential retreat $R_\infty$, time-dependent $R_{\max}$, eroded volume, explicitly flagging **XBeach** for process-based dune erosion).
+  - Added tests in `tests/test_coastal_impact.py` and updated `docs/kb/coastal-impact.md`.
+
+- **2026-12-16 (Claude, PR 83 conflicts)**: retargeted to main with PR 82 merged in; dropped the
+  unchecked ISO 19901-1 clause citation in `validate_insitu`. HH and Willmott d checked against
+  their definitions.
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 6: In-situ validation & extended skill metrics)**:
+  - Upgraded `src/swanagent/validate.py` and `swanagent validate`:
+    1. Extended `stats()` with **Hanna–Heinold `hh`** (Mentaschi et al. 2013), **Willmott `willmott_d`** (1981), `mae`, and **Q-Q tail diagnostics** (P90/P95/P99 bias and ratio).
+    2. Added `dir_stats()` (circular directional bias/MAE/RMSE wrapped on $[-180, 180)$) and `peak_timing_stats()` (storm peak magnitude bias/RMSE and timing lag in hours).
+    3. Added `read_insitu()` (CSV, NDBC `.txt` stdmet with `99.00`/`999`/`MM` sentinel filtering, CMEMS In-Situ NetCDF) and `validate_insitu()` (colocation, spin-up exclusion, `insitu_stats.json`, `insitu.md`, `insitu_colocated.csv`, `insitu_qq.png`, `insitu_timeseries.png`), wired to `swanagent validate RUNDIR --insitu FILE [--point NAME]`.
+  - Added tests in `tests/test_validate.py` and updated `docs/kb/validation.md` and `docs/kb/README.md`.
+
+- **2026-12-16 (Claude, PR 82 conflicts)**: PRs 79-81 had been merged into their stacked base
+  branches, not main; PR 85 lands them. PR 82 retargeted to main with that work merged in; IEC TS
+  62600-101 clause numbers 9.2.x removed from citations (paywalled, not checked, and the unchecked list
+  may only shrink).
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 5: Renewables — WEC yield CLI & IEC 62600-101)**:
+  - Extended `src/swanagent/energy.py` and `scripts/wave_energy.py` with:
+    1. **WEC device yield CLI** (`wave_energy.py yield`, `load_power_matrix` YAML/CSV, `wec_yield_assessment`): gross/net AEP, mean electrical power, capacity factor, capture width ratio, interannual uncertainty, and `standards_meta` (disclosing default availability/rated power).
+    2. **Full IEC TS 62600-101 parameter set** (`iec_parameters` for 1D/2D spectra: $J$, $T_e$, $H_{m0}$, spectral width $\epsilon_0$, directionally resolved $J_{\theta,\max}$, $\theta_{J_{\max}}$, directionality coefficient $d$; plus `directionality_from_series` automatically attached to `analyse()` when `direction` is present).
+    3. **Variability & persistence** (`seasonal_variability_index` SVI added alongside MVI & COV; `power_persistence` above device cut-in threshold).
+  - Added tests in `tests/test_energy.py` and updated `docs/kb/wave-energy.md` and `docs/kb/README.md`.
+
 - **2026-12-15 (Claude, review fixes on Batch 4, PR 81)**: merged PR 80; `armour_design` feeds Van der
   Meer 1988 the mean period Tm (`tm=` or estimated from Tm-1,0 via DNV-RP-C205 JONSWAP Tz/Tp),
   Hudson H=Hm0 caveat; `agitation_study` reports offshore sea states outside the modelled cases;

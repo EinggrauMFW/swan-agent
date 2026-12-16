@@ -330,6 +330,7 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
                         "mean_te": float(np.mean(te[sel])) if sel.any() else math.nan})
     seasonal = {s: float(np.mean(p[np.isin(mon, ms)])) for s, ms in SEASONS.items()}
     mm = [x["mean_kw"] for x in monthly]
+    sv = list(seasonal.values())
     res = {
         "site": site, "n": int(len(t)), "start": str(t[0]) if len(t) else None,
         "end": str(t[-1]) if len(t) else None, "years": years_span, "step_h": step_h,
@@ -343,6 +344,7 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
         "cov_annual": float(np.std(a) / np.mean(a)) if len(a) > 1 else math.nan,
         "seasonal_index": float(max(mm) / min(mm)) if min(mm) > 0 else math.nan,  # most / least energetic month
         "monthly_variability_index": float((max(mm) - min(mm)) / np.mean(p)) if np.mean(p) > 0 else math.nan,
+        "seasonal_variability_index": float((max(sv) - min(sv)) / np.mean(p)) if (sv and np.mean(p) > 0) else math.nan,
         "annual_mean_kw": {str(k): v for k, v in annual.items()},
         "monthly": monthly, "seasonal_mean_kw": seasonal,
         "exceedance_power": exceedance(p), "exceedance_hs": exceedance(hs),
@@ -351,8 +353,12 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
     if tp is not None:
         res["occurrence_hs_tp"] = occurrence_table(hs, tp, p, years=years_span)
         res["mean_tp"] = float(np.mean(tp))
+    na_list = ["spectral_width_eps0", "wec_aep"]
     if direction is not None:
         res["directional"] = directional(p, direction)
+        res["iec_directionality"] = directionality_from_series(p, direction)
+    else:
+        na_list.append("directionally_resolved_power_J_theta_max")
     if len(a) > 1:
         yy = np.array(full_years, float)
         slope = np.polyfit(yy, a, 1)[0]
@@ -364,11 +370,278 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
         standards=["IEC TS 62600-101 Cl. 5, 9, 10"],
         datum="bathymetry MSL" if depth is not None else "deep water",
         iec_class=iec_class,
-        # device_yield() is a separate call; analyse() itself never computes a WEC AEP
-        not_assessed=["directionally_resolved_power_J_theta_max", "wec_aep"],
+        not_assessed=na_list,
         caveats=["Omnidirectional wave power evaluated; linear trend is descriptive only"],
     )
     return res
+
+
+# --------------------------------------------------------------------------- IEC TS 62600-101 & WEC yield
+
+def _cg_freq(f: np.ndarray, depth: float | None = None) -> np.ndarray:
+    """Group velocity c_g(f, h) in m/s (deep water when depth is None)."""
+    f = np.maximum(np.asarray(f, dtype=float), 1e-4)
+    if depth is None:
+        return G / (4.0 * math.pi * f)
+    h = max(float(depth), 0.1)
+    omega = 2.0 * math.pi * f
+    # Fenton & McKee (1990) dispersion approximation, refined by 3 Newton steps
+    k0 = omega ** 2 / G
+    k = k0 / (np.tanh((k0 * h) ** 0.75) ** (2.0 / 3.0))
+    for _ in range(3):
+        th = np.tanh(k * h)
+        fk = G * k * th - omega ** 2
+        dfk = G * (th + k * h * (1.0 - th ** 2))
+        k = np.maximum(k - fk / np.maximum(dfk, 1e-12), 1e-6)
+    kh = k * h
+    c = omega / k
+    n_fac = 0.5 * (1.0 + np.where(kh > 30.0, 0.0, 2.0 * kh / np.sinh(np.minimum(2.0 * kh, 60.0))))
+    return c * n_fac
+
+
+def iec_parameters(f, spectrum, *, dirs_deg=None, depth: float | None = None, n_angles: int = 72) -> dict:
+    """Full IEC TS 62600-101 parameter set from a 1D S(f) or 2D E(f, theta) spectrum.
+
+    Computes ``Hm0`` (m), ``Te`` (s), spectral width ``eps0``, omnidirectional
+    wave power ``J`` (kW/m), and — when a 2D spectrum + ``dirs_deg`` (nautical
+    coming-from degrees) are supplied — directionally resolved maximum power ``J_theta_max``
+    (kW/m), its direction ``theta_j_max_deg``, and directionality coefficient ``d = J_theta_max / J``
+   .
+    """
+    f_arr = np.asarray(f, dtype=float)
+    S = np.asarray(spectrum, dtype=float)
+    _trapz = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
+
+    if S.ndim == 2:
+        if dirs_deg is None:
+            raise ValueError("dirs_deg is required for a 2D directional spectrum E(f, theta)")
+        d_deg = np.asarray(dirs_deg, dtype=float) % 360.0
+        # Assume E(f, theta) in m^2/Hz/deg; integrate over theta
+        dtheta = 360.0 / max(len(d_deg), 1)
+        S1d = np.sum(S, axis=1) * dtheta
+    elif S.ndim == 1:
+        S1d = S
+        d_deg = None
+        dtheta = None
+    else:
+        raise ValueError("spectrum must be 1D S(f) or 2D E(f, theta)")
+
+    ok = np.isfinite(f_arr) & (f_arr > 0) & np.isfinite(S1d)
+    f_ok = f_arr[ok]
+    S_ok = np.maximum(S1d[ok], 0.0)
+    m0 = float(_trapz(S_ok, f_ok))
+    m_1 = float(_trapz(S_ok / f_ok, f_ok))
+    m_2 = float(_trapz(S_ok / (f_ok ** 2), f_ok))
+    hm0 = 4.0 * math.sqrt(max(m0, 0.0))
+    te = m_1 / max(m0, 1e-12)
+    eps0 = math.sqrt(max(0.0, (m0 * m_2) / max(m_1 ** 2, 1e-18) - 1.0))
+    cg = _cg_freq(f_ok, depth)
+    J = float(RHO * G * _trapz(cg * S_ok, f_ok) / 1000.0)
+
+    out = {
+        "hm0_m": round(hm0, 4),
+        "te_s": round(te, 3),
+        "eps0": round(eps0, 4),
+        "J_kw_m": round(J, 3),
+        "m0": round(m0, 6),
+        "m_1": round(m_1, 6),
+        "m_2": round(m_2, 6),
+    }
+
+    if S.ndim == 2 and d_deg is not None:
+        S2_ok = np.maximum(S[ok, :], 0.0)
+        # Power per direction bin (kW/m)
+        J_dir = RHO * G * np.array([float(_trapz(cg * S2_ok[:, j], f_ok)) for j in range(len(d_deg))]) * dtheta / 1000.0
+        probe = np.linspace(0.0, 360.0, int(n_angles), endpoint=False)
+        J_res = np.array([
+            float(np.sum(J_dir * np.maximum(0.0, np.cos(np.deg2rad(d_deg - th0)))))
+            for th0 in probe
+        ])
+        kmax = int(np.argmax(J_res))
+        J_max = float(J_res[kmax])
+        out["J_theta_max_kw_m"] = round(J_max, 3)
+        out["theta_j_max_deg"] = round(float(probe[kmax]), 1)
+        out["directionality_coeff"] = round(J_max / max(J, 1e-9), 4)
+    return out
+
+
+def directionality_from_series(p, direction, *, n_angles: int = 72) -> dict:
+    """IEC TS 62600-101 directionally resolved mean wave power from (P, dir) series."""
+    p_a = np.asarray(p, dtype=float)
+    d_a = np.asarray(direction, dtype=float) % 360.0
+    ok = np.isfinite(p_a) & np.isfinite(d_a) & (p_a >= 0)
+    p_a, d_a = p_a[ok], d_a[ok]
+    if p_a.size == 0:
+        return {"J_kw_m": 0.0, "J_theta_max_kw_m": 0.0, "theta_j_max_deg": None, "directionality_coeff": None}
+    J = float(np.mean(p_a))
+    probe = np.linspace(0.0, 360.0, int(n_angles), endpoint=False)
+    J_res = np.array([
+        float(np.mean(p_a * np.maximum(0.0, np.cos(np.deg2rad(d_a - th0)))))
+        for th0 in probe
+    ])
+    kmax = int(np.argmax(J_res))
+    J_max = float(J_res[kmax])
+    return {
+        "J_kw_m": round(J, 3),
+        "J_theta_max_kw_m": round(J_max, 3),
+        "theta_j_max_deg": round(float(probe[kmax]), 1),
+        "directionality_coeff": round(J_max / max(J, 1e-9), 4),
+    }
+
+
+def power_persistence(time, p, *, cut_in_kw_m: float) -> dict:
+    """Persistence of wave power above a device cut-in threshold (kW/m)."""
+    t = np.asarray(time, dtype="datetime64[h]")
+    p_a = np.asarray(p, dtype=float)
+    ok = np.isfinite(p_a)
+    t, p_a = t[ok], p_a[ok]
+    if p_a.size == 0:
+        raise ValueError("power_persistence received no finite samples")
+    dt_h = float(np.median(np.diff(t).astype(float))) if t.size > 1 else 1.0
+    years = max(t.size * dt_h / HOURS_PER_YEAR, 1e-6)
+    above = p_a >= float(cut_in_kw_m)
+
+    def _run_lengths(mask: np.ndarray) -> np.ndarray:
+        if not np.any(mask):
+            return np.array([], dtype=float)
+        padded = np.concatenate(([False], mask, [False]))
+        starts = np.flatnonzero(padded[1:] & ~padded[:-1])
+        ends = np.flatnonzero(~padded[1:] & padded[:-1])
+        return (ends - starts).astype(float) * dt_h
+
+    up_runs = _run_lengths(above)
+    down_runs = _run_lengths(~above)
+    return {
+        "cut_in_kw_m": float(cut_in_kw_m),
+        "pct_above_cut_in": round(100.0 * float(np.mean(above)), 2),
+        "hours_per_yr_above": round(float(np.sum(above)) * dt_h / years, 1),
+        "runs_per_yr": round(float(up_runs.size) / years, 2),
+        "mean_run_h": round(float(np.mean(up_runs)), 1) if up_runs.size else 0.0,
+        "median_run_h": round(float(np.median(up_runs)), 1) if up_runs.size else 0.0,
+        "max_run_h": round(float(np.max(up_runs)), 1) if up_runs.size else 0.0,
+        "mean_lull_h": round(float(np.mean(down_runs)), 1) if down_runs.size else 0.0,
+        "max_lull_h": round(float(np.max(down_runs)), 1) if down_runs.size else 0.0,
+    }
+
+
+def load_power_matrix(path: str | Path) -> dict:
+    """Load a WEC power matrix from YAML or CSV.
+
+    YAML format: ``{name?, source?, rated_power_kw?, capture_width_m?, hs_centres: [...],
+    te_centres: [...], power_kw: [[...], ...]}``.
+    CSV format: first row = ``Hs, <te1>, <te2>, ...``; subsequent rows = ``<hs_i>, <kw>, ...``.
+    """
+    import csv
+    import yaml
+
+    p = Path(path)
+    if p.suffix.lower() in (".yaml", ".yml"):
+        d = yaml.safe_load(p.read_text(encoding="utf-8"))
+        return {
+            "name": str(d.get("name", p.stem)),
+            "source": str(d.get("source", str(p.name))),
+            "rated_power_kw": float(d["rated_power_kw"]) if d.get("rated_power_kw") is not None else None,
+            "capture_width_m": float(d["capture_width_m"]) if d.get("capture_width_m") is not None else None,
+            "hs_centres": [float(v) for v in d["hs_centres"]],
+            "te_centres": [float(v) for v in d["te_centres"]],
+            "power_kw": [[float(x) for x in row] for row in d["power_kw"]],
+        }
+    with p.open(encoding="utf-8") as fh:
+        rows = list(csv.reader(fh))
+    te_c = [float(v) for v in rows[0][1:]]
+    hs_c, mat = [], []
+    for r in rows[1:]:
+        if not r or not r[0].strip():
+            continue
+        hs_c.append(float(r[0]))
+        mat.append([float(x) for x in r[1:]])
+    return {
+        "name": p.stem,
+        "source": str(p.name),
+        "rated_power_kw": float(np.nanmax(mat)) if mat else None,
+        "capture_width_m": None,
+        "hs_centres": hs_c,
+        "te_centres": te_c,
+        "power_kw": mat,
+    }
+
+
+def wec_yield_assessment(
+    energy_or_table: dict | str | Path,
+    power_matrix: dict | str | Path,
+    *,
+    rated_power_kw: float | None = None,
+    availability: float = 1.0,
+    capture_width_m: float | None = None,
+    annual_aep_mwh: list[float] | None = None,
+    device_name: str | None = None,
+) -> dict:
+    """Full WEC device yield assessment: AEP, mean power, capacity factor, and uncertainty."""
+    import json
+
+    e_obj = json.loads(Path(energy_or_table).read_text(encoding="utf-8")) if isinstance(energy_or_table, (str, Path)) else dict(energy_or_table)
+    table = e_obj["occurrence"] if "occurrence" in e_obj else e_obj
+    pm = load_power_matrix(power_matrix) if isinstance(power_matrix, (str, Path)) else dict(power_matrix)
+
+    mat = np.asarray(pm["power_kw"], dtype=float)
+    raw = device_yield(table, mat, matrix_hs=pm.get("hs_centres"), matrix_te=pm.get("te_centres"))
+    avail = float(availability)
+    aep_net = raw["annual_energy_mwh"] * avail
+    mean_kw = raw["mean_power_kw"] * avail
+
+    rated = float(rated_power_kw) if rated_power_kw is not None else (
+        float(pm["rated_power_kw"]) if pm.get("rated_power_kw") is not None else float(np.nanmax(mat))
+    )
+    cf_pct = 100.0 * mean_kw / max(rated, 1e-9)
+
+    cw = capture_width_m if capture_width_m is not None else pm.get("capture_width_m")
+    cwr = None
+    mean_j = e_obj.get("mean_power_kw")
+    if cw is not None and mean_j and mean_j > 0:
+        cwr = round(mean_kw / (float(mean_j) * float(cw)), 4)
+
+    interannual = None
+    if annual_aep_mwh and len(annual_aep_mwh) > 1:
+        arr = np.asarray(annual_aep_mwh, dtype=float) * avail
+        interannual = {
+            "n_years": int(arr.size),
+            "mean_mwh": round(float(np.mean(arr)), 1),
+            "std_mwh": round(float(np.std(arr, ddof=1)), 1),
+            "cov": round(float(np.std(arr, ddof=1) / max(np.mean(arr), 1e-9)), 3),
+            "p10_mwh": round(float(np.percentile(arr, 10)), 1),
+            "p50_mwh": round(float(np.percentile(arr, 50)), 1),
+            "p90_mwh": round(float(np.percentile(arr, 90)), 1),
+        }
+
+    from .standards import standards_meta
+    defaulted = []
+    if availability == 1.0:
+        defaulted.append("availability=1.0 (100% gross; no maintenance/electrical losses)")
+    if rated_power_kw is None and pm.get("rated_power_kw") is None:
+        defaulted.append(f"rated_power_kw={rated:g} (max cell in power matrix)")
+
+    return {
+        "device": device_name or pm.get("name") or "WEC",
+        "matrix_source": pm.get("source") or "user-supplied",
+        "rated_power_kw": round(rated, 2),
+        "availability": avail,
+        "gross_aep_mwh": round(raw["annual_energy_mwh"], 2),
+        "net_aep_mwh": round(aep_net, 2),
+        "mean_power_kw": round(mean_kw, 2),
+        "capacity_factor_pct": round(cf_pct, 2),
+        "operating_hours_per_yr": round(raw["operating_hours"], 1),
+        "capture_width_ratio": cwr,
+        "interannual": interannual,
+        "standards_meta": standards_meta(
+            workflow="wec_device_yield",
+            standards=["IEC TS 62600-101 Cl. 9 & Annex A (Ed. 2)"],
+            defaulted_inputs=defaulted,
+            caveats=[
+                "Power-matrix lookup neglects wave directionality, spectral shape effects, "
+                "and array/farm wake losses unless embedded in the supplied matrix."
+            ],
+        ),
+    }
 
 
 # --------------------------------------------------------------------------- SWAN sea states

@@ -369,7 +369,15 @@ def closure_depth(hs, te=None, tp=None, time=None, hours_per_year=12.0) -> dict:
     sel = ok & (hs >= he)
     T = float(np.nanmedian(per[sel])) if sel.any() else float(np.nanmedian(per))
     dc = 2.28 * he - 68.5 * he ** 2 / (G * T ** 2)
-    return {"He": he, "Te": T, "Dc": dc, "hours_per_year": hours_per_year, "years": n_years}
+    dc_birk = 1.75 * he - 57.9 * he ** 2 / (G * T ** 2)
+    dc_birk_simple = 1.57 * he
+    return {
+        "He": he, "Te": T, "Dc": dc,
+        "Dc_hallermeier": dc,
+        "Dc_birkemeier": dc_birk,
+        "Dc_birkemeier_simple": dc_birk_simple,
+        "hours_per_year": hours_per_year, "years": n_years,
+    }
 
 
 def smooth_along(v, window=3):
@@ -417,3 +425,195 @@ def hotspots(names, x_mid, rate, threshold=1.0, turn=None, top=None) -> list[dic
                         "kind": "erosion" if r < 0 else "accretion"})
     out.sort(key=lambda d: -abs(d["rate_m_per_yr"]))
     return out[:top] if top else out
+
+
+# --------------------------------------------------------------------------- active profile, equilibrium & storm erosion
+
+def settling_velocity(d50_mm: float, *, rho_s: float = RHO_S, rho: float = RHO, nu: float = 1.05e-6) -> float:
+    """Fall velocity w_s (m/s) of natural quartz sand (Ferguson & Church 2004, C1=18, C2=1.0)."""
+    d = max(float(d50_mm) / 1000.0, 1e-6)
+    R = (float(rho_s) - float(rho)) / float(rho)
+    return float((R * G * d ** 2) / (18.0 * float(nu) + math.sqrt(0.75 * 1.0 * R * G * d ** 3)))
+
+
+def dean_profile(d50_mm: float, dc: float, *, n_points: int = 50) -> dict:
+    """Dean (1977, 1991) equilibrium beach profile h(x) = A * x^(2/3) to closure depth ``dc``.
+
+    Uses ``A = 0.067 * (w_s_cm_s)^0.44`` (m^(1/3), Dean 1987/1991) with settling velocity
+    from Ferguson & Church (2004).
+    """
+    ws = settling_velocity(d50_mm)
+    A = 0.067 * ((ws * 100.0) ** 0.44)
+    dc_f = max(float(dc), 0.1)
+    width = (dc_f / A) ** 1.5
+    x = np.linspace(0.0, width, max(int(n_points), 5))
+    h = A * (x ** (2.0 / 3.0))
+    return {
+        "d50_mm": float(d50_mm),
+        "ws_m_s": round(ws, 4),
+        "dean_A": round(A, 4),
+        "closure_depth_m": round(dc_f, 3),
+        "active_width_m": round(width, 1),
+        "mean_slope": round(dc_f / max(width, 1e-6), 5),
+        "x_m": [round(float(v), 2) for v in x],
+        "depth_m": [round(float(v), 3) for v in h],
+    }
+
+
+def equilibrium_orientation(
+    hs,
+    tp,
+    direction,
+    depth: float,
+    *,
+    current_normal: float | None = None,
+    formula: str = "kamphuis",
+    slope: float = GUESS["beach_slope"],
+    d50_mm: float = GUESS["d50_mm"],
+    step_deg: float = 2.0,
+) -> dict:
+    """Sweep candidate shore-normal bearings to find the zero-net-drift equilibrium orientation.
+
+    Returns the transport curve ``Q(normal)`` (m3/yr) and all zero-crossing roots classified
+    as ``stable`` (waves approach head-on; ``dQ/d(normal) > 0``) or ``unstable``.
+    """
+    hs_a = np.asarray(hs, dtype=float)
+    tp_a = np.asarray(tp, dtype=float)
+    dr_a = np.asarray(direction, dtype=float) % 360.0
+    ok = np.isfinite(hs_a) & np.isfinite(tp_a) & np.isfinite(dr_a) & (hs_a > 0) & (tp_a > 0)
+    hs_a, tp_a, dr_a = hs_a[ok], tp_a[ok], dr_a[ok]
+    if hs_a.size == 0:
+        raise ValueError("equilibrium_orientation received no finite wave samples")
+
+    bearings = np.arange(0.0, 360.0, float(step_deg))
+    q_yr = np.empty(bearings.size, dtype=float)
+    for i, bn in enumerate(bearings):
+        tr = transport(hs_a, tp_a, dr_a, float(depth), float(bn), slope=slope, d50_mm=d50_mm)
+        q_yr[i] = float(np.mean(tr[formula])) * SEC_PER_YEAR
+
+    roots = []
+    n = bearings.size
+    for i in range(n):
+        j = (i + 1) % n
+        q0, q1 = float(q_yr[i]), float(q_yr[j])
+        if q0 == 0.0 or (q0 * q1 < 0.0):
+            frac = 0.0 if q0 == 0.0 else (-q0 / (q1 - q0))
+            b_root = (float(bearings[i]) + frac * float(step_deg)) % 360.0
+            dq = (q1 - q0) / float(step_deg)
+            roots.append({
+                "normal_deg": round(b_root, 1),
+                "stability": "stable" if dq > 0 else "unstable",
+                "dq_dtheta_m3_yr_deg": round(dq, 1),
+            })
+
+    stable_roots = [r for r in roots if r["stability"] == "stable"]
+    primary = None
+    if stable_roots:
+        if current_normal is not None:
+            primary = min(stable_roots, key=lambda r: abs(((r["normal_deg"] - current_normal + 180) % 360) - 180))
+        else:
+            primary = max(stable_roots, key=lambda r: r["dq_dtheta_m3_yr_deg"])
+
+    offset = None
+    if primary is not None and current_normal is not None:
+        offset = round(((primary["normal_deg"] - float(current_normal) + 180.0) % 360.0) - 180.0, 1)
+
+    return {
+        "formula": formula,
+        "current_normal_deg": float(current_normal) if current_normal is not None else None,
+        "equilibrium_normal_deg": primary["normal_deg"] if primary else None,
+        "offset_from_current_deg": offset,
+        "roots": roots,
+        "curve": {
+            "normal_deg": [round(float(v), 1) for v in bearings],
+            "q_net_m3_yr": [round(float(v), 1) for v in q_yr],
+        },
+    }
+
+
+def storm_erosion_kriebel_dean(
+    hs_off: float,
+    tp: float,
+    surge: float,
+    duration_h: float,
+    *,
+    d50_mm: float = GUESS["d50_mm"],
+    berm_height: float = GUESS["berm_height"],
+    beach_slope: float = GUESS["beach_slope"],
+    gamma_b: float = GAMMA_B,
+    guessed: list[str] | tuple[str, ...] = (),
+) -> dict:
+    """Empirical cross-shore storm erosion screening (Kriebel & Dean 1993 convolution model).
+
+    For a bermed sandy beach exposed to storm surge ``surge`` (m) of duration ``duration_h`` (h)
+    with a ``sin^2(pi*t/T_D)`` hydrograph and offshore storm wave ``(hs_off, tp)``.
+    Empirical screening only; process-based dune/beach storm erosion requires **XBeach**.
+    """
+    H0 = float(hs_off)
+    T = float(tp)
+    S = float(surge)
+    TD = float(duration_h)
+    B = float(berm_height)
+    m = float(beach_slope)
+    if H0 <= 0 or T <= 0 or S <= 0 or TD <= 0 or B <= 0 or m <= 0:
+        raise ValueError("hs_off, tp, surge, duration_h, berm_height, and beach_slope must be positive")
+
+    # Komar & Gaughan (1972) breaker height from deep-water Hs
+    L0 = G * T ** 2 / (2.0 * math.pi)
+    Hb = 0.39 * (G ** 0.2) * ((T * H0 ** 2) ** 0.4)
+    hb = Hb / float(gamma_b)
+
+    ws = settling_velocity(d50_mm)
+    A = 0.067 * ((ws * 100.0) ** 0.44)
+    Wb = (hb / A) ** 1.5
+
+    # Potential equilibrium retreat R_inf (Kriebel & Dean 1993)
+    denom = max(B + hb - 0.5 * S, 0.2)
+    r_inf = max(0.0, S * max(Wb - hb / m, 0.5 * Wb) / denom)
+
+    # Characteristic erosion timescale T_s (hours; Kriebel & Dean 1993 Eq. 20)
+    ts_sec = 320.0 * (Hb ** 1.5) / (math.sqrt(G) * (A ** 3)) / (1.0 + hb / B + m * Wb / max(hb, 0.1))
+    ts_h = max(ts_sec / 3600.0, 0.5)
+
+    # Exact step integration of dR/dt = (R_inf * sin^2(pi*t/T_D) - R) / T_s over [0, T_D]
+    n_steps = 400
+    dt = TD / n_steps
+    R = 0.0
+    r_max = 0.0
+    t_peak = 0.0
+    decay = math.exp(-dt / ts_h)
+    for k in range(n_steps):
+        tm = (k + 0.5) * dt
+        forcing = r_inf * (math.sin(math.pi * tm / TD) ** 2)
+        R = R * decay + forcing * (1.0 - decay)
+        if R > r_max:
+            r_max = R
+            t_peak = (k + 1) * dt
+
+    eroded_vol = r_max * (B + hb)
+    from .standards import standards_meta
+    return {
+        "inputs": {
+            "hs_off_m": round(H0, 3), "tp_s": round(T, 2), "surge_m": round(S, 3),
+            "duration_h": round(TD, 2), "d50_mm": float(d50_mm),
+            "berm_height_m": round(B, 3), "beach_slope": round(m, 4),
+        },
+        "breaking": {"hb_m": round(Hb, 3), "depth_b_m": round(hb, 3), "surf_width_m": round(Wb, 1)},
+        "dean_A": round(A, 4),
+        "timescale_ts_h": round(ts_h, 2),
+        "r_inf_m": round(r_inf, 2),
+        "r_max_m": round(r_max, 2),
+        "response_ratio": round(r_max / max(r_inf, 1e-9), 3),
+        "time_of_max_h": round(t_peak, 2),
+        "eroded_volume_m3_per_m": round(eroded_vol, 1),
+        "standards_meta": standards_meta(
+            workflow="storm_erosion_screening",
+            standards=["USACE EM 1110-2-1100 Part III Ch. III-3"],
+            guessed_inputs=list(guessed),
+            defaulted_inputs=[f"gamma_b={gamma_b:g}", "hydrograph=sin2"],
+            caveats=[
+                "Kriebel & Dean (1993) is an empirical equilibrium screening model for sandy "
+                "bermed beaches; process-based dune erosion and overwash require XBeach."
+            ],
+        ),
+    }
