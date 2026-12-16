@@ -2,11 +2,11 @@
 workflow: coastal-impact
 title: Coastal impact (longshore transport, shoreline change, run-up and overtopping)
 skills: [swan-coastal-impact]
-modules: [src/swanagent/sediment.py, src/swanagent/overtopping.py]
+modules: [src/swanagent/sediment.py, src/swanagent/overtopping.py, src/swanagent/onshore.py]
 scripts: [scripts/coastal_impact.py]
-tests: [tests/test_coastal_impact.py]
+tests: [tests/test_coastal_impact.py, tests/test_onshore.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures]
-verified: 2026-12-15 PR 78
+verified: 2026-12-15 PR 80
 ---
 
 # Coastal impact (longshore transport, shoreline change, run-up and overtopping)
@@ -22,6 +22,7 @@ Answers:
 - What are the 2% wave run-up and mean overtopping discharges (mean and design/assessment approaches) on a rubble-mound breakwater, sloping dike/revetment, or vertical wall, and do they meet EurOtop tolerable limits (`coastal_impact.py overtopping`)?
 - How sensitive is overtopping to the assumed structure crest elevation?
 - What is the 2% beach run-up, total water level, and Sallenger storm-impact regime (swash, collision, overwash)?
+- What are the combined return-period structure-toe design conditions ($H_{m0}$, $T_{m-1,0}$, direction, SWL), concurrent $H_s\text{–SWL}$ joint probability pairs, time-series TWL coastal flooding exceedance rates, and user-selected sea-level rise (SLR) impacts (`coastal_impact.py toe`, `twl`, `slr`)?
 
 Does not answer:
 
@@ -39,6 +40,9 @@ CLI entry point: `scripts/coastal_impact.py` (see [cheatsheet.md](../cheatsheet.
 2. Sea states: run `scripts/wave_energy.py offshore ... --template coast/template.yaml` and `swanagent batch` (see [`wave-energy`](wave-energy.md)).
 3. `longshore RUNS --stations stations.json -o OUT`: optional `--d50`, `--slope`, `--berm`, `--formula kamphuis|cerc`, `--threshold` (1.0 m/yr), `--smooth-q` (3 stations), `--max-turn` (30°), `--top` (10), `--only`. Writes `longshore.json` (with `standards_meta` citing USACE EM 1110-2-1100 Part III and SE Dirjen SDA 11/SE/D/2021 [@pupr_se11_2021], plus `K_kamphuis` and `guessed` list), `longshore.md` (printing the active `K_kamphuis` value), `longshore_profile.png`, `longshore_monthly.png`, and `longshore_map.png`.
 4. `overtopping structures.yaml -o OUT`: structures YAML with `water_levels`, `datum`, and `structures` (`type`: `rubble_mound`, `slope`, `vertical`, or `beach`; geometry; `estimated` list; `limits`; `waves` pointing to `design.json` or explicit `hs`/`tp`/`dir`). Writes `overtopping.json` (with `standards_meta` citing EurOtop 2018, USACE EM 1110-2-1100, and Indonesian PUPR guidelines), `overtopping.md`, and `overtopping_<name>.png` / `runup_<name>.png`.
+5. `toe DESIGN.json --point NAME [--water-levels WL.json] [--toe-depth D] -o OUT`: return-period $H_{m0}$, $T_{m-1,0}$, direction, SWL, and toe breaking check (`toe_design.json`/`.md`).
+6. `twl SERIES.csv --beach-slope B [--dune-toe DT] [--crest C] [--slr ...] [--joint] -o OUT`: Stockdon TWL flooding hours/yr, events/yr, Sallenger regimes, optional Gaussian-copula $H_s\text{–SWL}$ (`--joint`), and SLR screening (`twl_screening.json`, `twl_timeseries.png`).
+7. `slr --slr ... --hs H --tp T --swl Z [--structure-type ... --crest C] [--beach-slope B] [--toe-depth D] [--wl-k K] -o OUT`: user-selected SLR offsets on toe $H_s$, EurOtop $q$, crest raise, and TWL (`slr_scenarios.json`/`.md`).
 
 ## Method
 
@@ -128,7 +132,7 @@ None known. All inputs come from upstream workflows ([`wave-energy`](wave-energy
 
 ## Checks and validation
 
-Verified offline by `tests/test_coastal_impact.py` (21 tests, last verified 2026-12-12):
+Verified offline by `tests/test_coastal_impact.py` (21 tests) and `tests/test_onshore.py` (7 tests, covering `toe_design_table` (Goda cap), `joint_hs_swl` dependence vs independence, `twl_flooding_screening` with SLR, `slr_scenarios` for structures and beaches, and `coastal_impact.py toe|twl|slr` CLIs):
 
 - Breaking transformation checked against Komar and Gaughan (1972) within 15%, Snell invariant $\sin\alpha/c$ conservation, and zero transport for offshore-going waves.
 - Hand-checked CERC and Kamphuis ($C = 2.27$) formulas, sign convention (`station_sign`), annual/monthly aggregation, Hallermeier closure depth, and one-line shoreline change / hotspot ranking.
@@ -143,7 +147,7 @@ No field calibration against measured dredging volumes, shoreline surveys, or ph
 - **Sea-state and nearshore simplifications:** inherits stationary, windless, unimodal sea states from [`wave-energy`](wave-energy.md) with no tide or SWAN wave-driven currents; inshore of the 10 m station, refraction assumes straight parallel contours.
 - **Instantaneous one-line rate only:** no time-stepped shoreline evolution, cross-shore storm erosion, river sediment supply, subsidence, or sea-level rise. Pooled multi-year quantile for $H_e$ differs slightly from Hallermeier's annual-record mean.
 - **Guessed inputs:** `d50_mm = 0.3`, `beach_slope = 0.05`, `berm_height = 2.0`, and typically structure crest/toe/slope/armour geometry and beach foreshore/dune levels are guesses unless surveyed; every output lists them under `guessed` / `estimated`.
-- **EurOtop and Goda gaps:** Goda's toe waves assume straight parallel foreshore contours, normal incidence and linear shoaling (Goda uses nonlinear shoaling), and give $H_{1/3}$, used as $H_{m0}$; the foreshore slope is a guess unless surveyed. Chapter 7 coefficients (eqs. 7.1–7.20, including composite walls 7.12–7.15 and obliquity 7.16–7.20) and eqs. 5.18–5.19 were checked against the full 2018 manual text on 2026-12-12 and match. Three choices remain the code's own: (1) EurOtop gives $k_\beta$ only at 15°, 30° and 60°, and the code interpolates linearly between them; (2) eqs. 7.18–7.19 are given for $1.35 \le R_c/H_{m0} \le 4$, and outside that range the code still applies them and adds `k_beta extrapolated` to the `eq` field; (3) for the design approach at $\beta \ge 60°$, eq. 7.20 says "as per non-impulsive $\beta = 0°$ (Eq. 7.5)", and the code uses the design form, eq. 7.6. No real site has a vertical wall yet (the PPN west breakwater is a rubble mound), so ch. 7 is checked by tests only. `runup(..., approach="design")` keeps the mean surging cap; EurOtop discharges scatter by a factor of 2–3 around the mean.
+- **EurOtop and Goda gaps:** Goda toe waves assume straight parallel contours, normal incidence, linear shoaling, and $H_{1/3} \approx H_{m0}$ (foreshore slope guessed unless surveyed). Ch. 7 (eqs. 7.1–7.20) and eqs. 5.18–5.19 match the 2018 text; code-own choices are linear $k_\beta$ interpolation between 15°/30°/60°, flagging `k_beta extrapolated` outside $1.35 \le R_c/H_{m0} \le 4$, and eq. 7.6 for design at $\beta \ge 60°$. No real site has a vertical wall yet; `runup(..., approach="design")` keeps the mean surging cap; EurOtop $q$ scatters by a factor 2–3.
 - **Not implemented:** armour-unit stability (Hudson / Van der Meer), cross-shore storm erosion, time-stepped shoreline evolution, and Sallenger inundation separation.
 
 ## Lessons from sites
@@ -154,6 +158,7 @@ No field calibration against measured dredging volumes, shoreline surveys, or ph
 
 ## Decisions
 
+- `2026-12-15 (Claude, PR 80 review)`: `onshore` toe caps now call `goda_hm0_toe` (Hs taken at the toe; foreshore slope used, default disclosed) instead of a silent 0.55 h cap; `joint_hs_swl` takes the sea-state step from the time stamps.
 - `2026-12-10 (Claude)`: reuse the `wave-energy` representative sea states (with shore stations appended) to drive longshore transport instead of running a separate multi-decade SWAN batch.
 - `2026-12-10 (Claude)`: report both CERC and Kamphuis rates, and explicitly tag every guessed sediment/beach/structure input in all JSON and Markdown outputs.
 - `2026-12-11 (Claude)`: fixed `K_KAMPHUIS` from `2.33` to `2.27` (Kamphuis 1991 simplified immersed-mass coefficient, as in Bosboom & Stive sec. 8.2.3 and Mil-Homens 2016 eq. 2.8) and corrected the docstring that previously misattributed it to Mil-Homens et al. (2013). Pre-fix Kamphuis rates were 2.6% high.

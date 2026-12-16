@@ -526,6 +526,109 @@ def overtopping(a):
     return 0
 
 
+def toe(a):
+    from swanagent import onshore as ON
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    periods = tuple(float(v) for v in a.periods.replace(",", " ").split())
+    res = ON.toe_design_table(
+        a.design, a.water_levels, point=a.point, periods=periods, method=a.method,
+        toe_depth=a.toe_depth, foreshore_slope=a.foreshore_slope,
+        tp_by_period=a.tp, dir_deg=a.dir, datum=a.datum, swl_fixed=a.swl,
+    )
+    (out / "toe_design.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
+    lines = [
+        f"# Structure-Toe Design Conditions: {res['point']} (datum: {res['datum']})",
+        "",
+        "| T (yr) | Hm0 (m) | Hm0 at toe (m) | Depth-lim. | Tp (s) | Tm-1,0 (s) | Dir (deg) | SWL (m) | Toe depth h (m) |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in res["rows"]:
+        dr = f"{r['dir_deg']:.0f}" if r["dir_deg"] is not None else "—"
+        ht = f"{r['water_depth_toe']:.2f}" if r["water_depth_toe"] is not None else "—"
+        lines.append(
+            f"| {r['return_period_yr']:g} | {r['hm0']:.2f} | {r['hm0_toe']:.2f} | "
+            f"{'yes' if r['depth_limited'] else 'no'} | {r['tp']:.1f} | {r['tm10']:.1f} | "
+            f"{dr} | {r['swl']:+.2f} | {ht} |"
+        )
+    md = "\n".join(lines) + "\n"
+    (out / "toe_design.md").write_text(md, encoding="utf-8")
+    print(md)
+    return 0
+
+
+def twl_cmd(a):
+    import csv
+    from swanagent import onshore as ON
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    times, swl, hs, tp = [], [], [], []
+    with Path(a.series).open(encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            times.append(np.datetime64(row["time"][:16], "h"))
+            swl.append(float(row["swl"]))
+            hs.append(float(row["hs"]))
+            tp.append(float(row["tp"]))
+    t_arr = np.array(times, dtype="datetime64[h]")
+    swl_arr = np.array(swl, dtype=float)
+    hs_arr = np.array(hs, dtype=float)
+    tp_arr = np.array(tp, dtype=float)
+    slr_list = [float(v) for v in a.slr.replace(",", " ").split()] if a.slr else None
+    periods = tuple(float(v) for v in a.periods.replace(",", " ").split())
+    res = ON.twl_flooding_screening(
+        t_arr, swl_arr, hs_arr, tp_arr, beach_slope=a.beach_slope,
+        dune_toe=a.dune_toe, crest=a.crest, datum=a.datum, periods=periods,
+        slr_offsets=slr_list,
+    )
+    if a.joint and len(t_arr) >= 100:
+        res["joint_hs_swl"] = ON.joint_hs_swl(t_arr, hs_arr, swl_arr, periods=periods, datum=a.datum)
+    (out / "twl_screening.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
+    if not a.no_plot:
+        OT.plot_twl_timeseries(
+            t_arr, swl_arr, hs_arr, tp_arr, a.beach_slope, out / "twl_timeseries.png",
+            crest=a.crest, dune_toe=a.dune_toe, datum=a.datum, theme=a.style,
+        )
+    print(f"TWL screening: max {res['summary']['max_twl']:.2f} m {a.datum} (P99 {res['summary']['p99_twl']:.2f} m); wrote {out / 'twl_screening.json'}")
+    return 0
+
+
+def slr_cmd(a):
+    from swanagent import onshore as ON
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    offsets = [float(v) for v in a.slr.replace(",", " ").split()]
+    struct = None
+    if a.crest is not None and a.structure_type:
+        struct = {
+            "type": a.structure_type, "crest": a.crest, "slope": a.slope,
+            "armour": a.armour, "beta": a.beta, "crest_width": a.crest_width,
+        }
+    res = ON.slr_scenarios(
+        offsets, baseline_hs=a.hs, baseline_tp=a.tp, baseline_swl=a.swl,
+        structure=struct, beach_slope=a.beach_slope, dune_toe=a.dune_toe,
+        crest=a.crest if struct is None else None, toe_depth=a.toe_depth,
+        wl_response_k=a.wl_k, q_limit=a.q_limit, datum=a.datum,
+    )
+    (out / "slr_scenarios.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
+    lines = [
+        f"# Sea-Level Rise Scenarios (datum: {a.datum})",
+        "",
+        "| Scenario | SLR (m) | SWL (m) | Hs toe (m) | dHs (%) | q design (l/s/m) | Crest raise (m) | Beach TWL (m) |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for s in res["scenarios"]:
+        ov = s.get("overtopping") or {}
+        bc = s.get("beach") or {}
+        qd = f"{ov['q_design_l_s_m']:.2f}" if "q_design_l_s_m" in ov else "—"
+        cr = f"{ov['crest_raise_needed_m']:+.2f}" if ov.get("crest_raise_needed_m") is not None else "—"
+        tw = f"{bc['twl_m']:.2f}" if "twl_m" in bc else "—"
+        lines.append(
+            f"| {s['label']} | {s['slr_m']:+.2f} | {s['swl']:+.2f} | {s['hs_toe']:.2f} | "
+            f"{s['delta_hs_pct']:+.1f}% | {qd} | {cr} | {tw} |"
+        )
+    md = "\n".join(lines) + "\n"
+    (out / "slr_scenarios.md").write_text(md, encoding="utf-8")
+    print(md)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -573,11 +676,60 @@ def main(argv=None):
     ov.add_argument("--no-plot", action="store_true")
     ov.add_argument("--style", default=None, help="figure style theme name or YAML path")
     ov.add_argument("-o", "--out", required=True)
+    t_p = sub.add_parser("toe", help="structure-toe design table combining design.json and water_levels.json")
+    t_p.add_argument("design", help="design.json from design_waves.py nearshore")
+    t_p.add_argument("--point", required=True, help="output point name in design.json")
+    t_p.add_argument("--water-levels", default=None, help="water_levels.json (optional)")
+    t_p.add_argument("--periods", default="1,10,50,100")
+    t_p.add_argument("--method", choices=("gpd", "gev"), default="gpd")
+    t_p.add_argument("--toe-depth", type=float, default=None, help="seabed depth at toe below datum (m, positive down)")
+    t_p.add_argument("--foreshore-slope", type=float, default=None)
+    t_p.add_argument("--tp", type=float, default=None, help="override peak period Tp (s)")
+    t_p.add_argument("--dir", type=float, default=None, help="dominant wave direction (nautical coming-from, deg)")
+    t_p.add_argument("--swl", type=float, default=None, help="fixed SWL (m) if --water-levels not given")
+    t_p.add_argument("--datum", default=None)
+    t_p.add_argument("-o", "--out", required=True)
+    tw_p = sub.add_parser("twl", help="total water level flooding screening & optional joint Hs-SWL analysis")
+    tw_p.add_argument("series", help="CSV with columns time,swl,hs,tp")
+    tw_p.add_argument("--beach-slope", type=float, required=True, help="foreshore slope tan(beta)")
+    tw_p.add_argument("--dune-toe", type=float, default=None)
+    tw_p.add_argument("--crest", type=float, default=None)
+    tw_p.add_argument("--slr", default=None, help="comma-separated user-selected SLR offsets in m (e.g. 0,0.3,0.5,1.0)")
+    tw_p.add_argument("--periods", default="1,10,50,100")
+    tw_p.add_argument("--datum", default="MSL")
+    tw_p.add_argument("--joint", action="store_true", help="also run concurrent Hs-SWL Gaussian copula joint probability")
+    tw_p.add_argument("--no-plot", action="store_true")
+    tw_p.add_argument("--style", default=None)
+    tw_p.add_argument("-o", "--out", required=True)
+    sl_p = sub.add_parser("slr", help="evaluate user-selected sea-level rise scenarios on toe Hs, overtopping q, and TWL")
+    sl_p.add_argument("--slr", required=True, help="comma-separated user-selected SLR offsets in m (e.g. 0,0.3,0.5,1.0)")
+    sl_p.add_argument("--hs", type=float, required=True, help="baseline design Hs (m)")
+    sl_p.add_argument("--tp", type=float, required=True, help="baseline design Tp (s)")
+    sl_p.add_argument("--swl", type=float, required=True, help="baseline SWL (m above datum)")
+    sl_p.add_argument("--structure-type", choices=("rubble_mound", "slope", "vertical"), default=None)
+    sl_p.add_argument("--crest", type=float, default=None, help="structure or beach crest elevation (m datum)")
+    sl_p.add_argument("--slope", type=float, default=0.5, help="structure front slope tan(alpha)")
+    sl_p.add_argument("--armour", default="rock_2_layers_permeable")
+    sl_p.add_argument("--beta", type=float, default=0.0, help="wave obliquity (deg)")
+    sl_p.add_argument("--crest-width", type=float, default=0.0, help="armour crest width Gc (m)")
+    sl_p.add_argument("--beach-slope", type=float, default=None, help="foreshore beach slope tan(beta)")
+    sl_p.add_argument("--dune-toe", type=float, default=None)
+    sl_p.add_argument("--toe-depth", type=float, default=None, help="seabed depth at toe below datum (m)")
+    sl_p.add_argument("--wl-k", type=float, default=0.0, help="water-level response k from paired MSL/WL runs")
+    sl_p.add_argument("--q-limit", type=float, default=1.0, help="tolerable design overtopping limit (l/s/m)")
+    sl_p.add_argument("--datum", default="MSL")
+    sl_p.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "stations":
         return stations(a)
     if a.cmd == "longshore":
         return longshore(a)
+    if a.cmd == "toe":
+        return toe(a)
+    if a.cmd == "twl":
+        return twl_cmd(a)
+    if a.cmd == "slr":
+        return slr_cmd(a)
     return overtopping(a)
 
 
