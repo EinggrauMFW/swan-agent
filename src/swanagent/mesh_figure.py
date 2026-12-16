@@ -1,4 +1,4 @@
-"""Diagnostic figure (I3) for unstructured / flexible SWAN meshes.
+"""Diagnostic figure (I4) for unstructured / flexible SWAN meshes.
 
 Renders a main bathymetry + mesh wireframe map with land/open-side markers,
 refinement zone boxes, output points, up to 4 zoomed inset panels, and a
@@ -175,7 +175,7 @@ def plot_mesh_diagnostic(
     points: list[dict[str, Any]] | None = None,
     theme: str | Path | dict[str, Any] | None = None,
 ) -> Path:
-    """Create the I3 diagnostic figure for an unstructured / flexible mesh.
+    """Create the I4 diagnostic figure for an unstructured / flexible mesh.
 
     Parameters
     ----------
@@ -241,7 +241,7 @@ def plot_mesh_diagnostic(
             vmax = vmin + 1.0
         cbar_label = "Element size (m)"
 
-    fig = plt.figure(figsize=(14.0, 8.0))
+    fig = plt.figure(figsize=(14.0, 7.0))
     outer = gridspec.GridSpec(1, 2, figure=fig, width_ratios=[1.35, 1.0], wspace=0.22)
     left = gridspec.GridSpecFromSubplotSpec(2, 1, subplot_spec=outer[0], height_ratios=[4.3, 1.0], hspace=0.26)
     ax_main = fig.add_subplot(left[0])
@@ -395,7 +395,9 @@ def plot_mesh_diagnostic(
         f"Coordinates: {'spherical (deg)' if sph else 'cartesian (m)'}",
         f"Edge length (m): min {edge_min:.1f}, max {edge_max:.1f}    "
         f"Angles (deg): min {q['min_angle']:.1f}, max {q['max_angle']:.1f} (SWAN max {MS.SWAN_MAX_ANGLE:g})",
-        f"Neighbour size ratio: p99 = {q['size_ratio_p99']:.3f}, max = {q['size_ratio_max']:.3f}    "
+        (f"Neighbour size ratio (node-based): p90 = {q['node_size_ratio']['p90']:.2f}, "
+         f"max = {q['node_size_ratio']['max']:.2f}    " if "node_size_ratio" in q else
+         f"Neighbour size ratio: p99 = {q['size_ratio_p99']:.3f}, max = {q['size_ratio_max']:.3f}    ") +
         f"Hard checks: {len(q['hard'])} failed, {len(q['warn'])} warnings",
     ]
     box_rect = patches.FancyBboxPatch(
@@ -432,7 +434,7 @@ def plot_mesh_diagnostic(
         theme=theme,
         close=True,
         meta={
-            "figure_id": "I3",
+            "figure_id": "I4",
             "caption": (
                 f"Diagnostic mesh figure for {base.name} ({q['nodes']:,} nodes, "
                 f"{q['triangles']:,} triangles; QA {status_str}): "

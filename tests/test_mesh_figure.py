@@ -1,4 +1,4 @@
-"""Tests for the I3 mesh diagnostic figure (src/swanagent/mesh_figure.py).
+"""Tests for the I4 mesh diagnostic figure (src/swanagent/mesh_figure.py).
 
 Constructs synthetic triangular meshes directly with numpy + ``mesh.write_triangle``,
 so no Triangle dependency is required.
@@ -102,7 +102,7 @@ def test_plot_mesh_diagnostic_cartesian_zones_and_points(tmp_path):
     sidecar_path = saved.with_suffix(".json")
     assert sidecar_path.is_file()
     sc = json.loads(sidecar_path.read_text(encoding="utf-8"))
-    assert sc["figure_id"] == "I3"
+    assert sc["figure_id"] == "I4"
     assert sc["units"]["depth"] == "m"
     assert any("bay_cart.bot" in s for s in sc["sources"])
 
@@ -119,7 +119,7 @@ def test_plot_mesh_diagnostic_spherical_and_default_finest_inset(tmp_path):
     assert saved.is_file() and saved.stat().st_size > 5_000
 
     sc = json.loads(saved.with_suffix(".json").read_text(encoding="utf-8"))
-    assert sc["figure_id"] == "I3"
+    assert sc["figure_id"] == "I4"
     assert "QA PASS" in sc["caption"]
 
 
@@ -137,7 +137,7 @@ def test_plot_mesh_diagnostic_without_bot_file(tmp_path):
     assert saved.is_file() and saved.stat().st_size > 5_000
     sc = json.loads(saved.with_suffix(".json").read_text(encoding="utf-8"))
     assert "depth" not in sc["units"]
-    assert sc["figure_id"] == "I3"
+    assert sc["figure_id"] == "I4"
 
 
 def test_plot_mesh_diagnostic_failing_mesh_marks_fail(tmp_path):

@@ -64,6 +64,18 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-16 (Claude + Antigravity, flexible mesh, branch `feature/flexible-mesh`)**:
+  `domain.type: flexible` (`mesh.expand_flexible`) translates `resolution` / `refinement_zones`
+  into `type: unstructured` sizes, defaults disclosed as "default (not from data)". New in
+  `mesh.py`: `size.obstacles` refinement along obstacle lines, `check_points` (points outside
+  the mesh stop the build), node-based size ratio with growth-rate warning and hard fail > 3.0,
+  50k-node warning, I4 figure on every build. `request.py`: run-time estimate note; obstacle
+  corners no longer shifted on meshes (was a real bug: box-grid quarter-cell rule moved them up
+  to size.max/4). Antigravity built `mesh_figure.py` (I4; its draft said I3, which is taken by
+  boundary_spectrum), `mesh_cost.py`, `scripts/make_flexible_bay.py` + `examples/flexible_bay.yaml`
+  and the doc drafts (merged into `docs/kb/meshing.md`, cheatsheet 19b). Antigravity's clone is
+  `D:\forthewave\swan-agent-agy`; handoffs go to its gitignored `runs/` folder.
+
 - **2026-12-16 (Claude, PR 84 conflicts)**: retargeted to main with PR 83 merged in; Birkemeier and
   Dean A(ws) checked. `docs/kb/coastal-impact.md` is now 24,572 of 24,576 bytes: split it (e.g. a
   separate run-up/overtopping page) before adding anything more.

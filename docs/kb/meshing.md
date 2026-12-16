@@ -2,11 +2,11 @@
 workflow: meshing
 title: Unstructured mesh generation (coastline, size function, Triangle, SWAN rules)
 skills: [swan-wave-model]
-modules: [src/swanagent/mesh.py, src/swanagent/coast.py]
-scripts: []
-tests: [tests/test_mesh.py]
+modules: [src/swanagent/mesh.py, src/swanagent/coast.py, src/swanagent/mesh_figure.py, src/swanagent/mesh_cost.py]
+scripts: [scripts/make_flexible_bay.py]
+tests: [tests/test_mesh.py, tests/test_flexible_mesh.py, tests/test_mesh_figure.py, tests/test_mesh_cost.py]
 related: [swan-runs, forcing, coastal-structures]
-verified: 2026-12-15 c3a1ae0
+verified: 2026-12-16 ff43b74
 ---
 
 # Unstructured mesh generation (coastline, size function, Triangle, SWAN rules)
@@ -129,6 +129,65 @@ Triangle, Easymesh or `fort.14` mesh.
 The area factor was measured: Triangle leaves triangles at about 0.6 of the area limit, and 1.7
 brings the median size to about 0.97 of the target.
 
+### Flexible mesh (`domain.type: flexible`)
+
+A short form of the same mesh, in the style of Delft3D FM's flexible meshes: you give target
+sizes and zones, the builder works out `domain.mesh.size`. SWAN 41.51 only reads triangles, so the
+result is the same Triangle mesh as `type: unstructured` (no quads or mixed cells); one code path
+builds, checks and runs both (`mesh.expand_flexible`).
+
+```yaml
+domain:
+  type: flexible
+  origin: [0, 0]
+  length: [6000, 4000]
+  resolution:                 # all optional
+    offshore_m: 350           # -> size.max
+    nearshore_m: 100          # -> size.coast (also the shallow-water size)
+    poi_m: 40                 # -> size.points and size.obstacles
+    growth_rate: 1.2          # -> size.grade = size.growth = growth_rate - 1
+  refinement_zones:           # bbox | polygon | center + radius; resolution_m and/or coast_m
+    - {name: harbour, bbox: [4700, 400, 5450, 950], resolution_m: 30}
+  mesh: {coastline: {source: contour}, open_sides: [W]}   # any unstructured key; these win
+```
+
+| Key | Maps to | Default when missing (status `heuristic`) |
+|---|---|---|
+| `offshore_m` | `size.max` | domain short side / 25, within 100–5000 m, two significant digits |
+| `nearshore_m` | `size.coast` | `offshore_m` / 5, within 25–1500 m |
+| `poi_m` | `size.points`, `size.obstacles` | `nearshore_m` / 2, at least 10 m |
+| `growth_rate` | `size.grade`, `size.growth` | 1.2 |
+
+- `size.min` becomes the finest of `nearshore_m`, `poi_m` and the zone sizes. The wavelength and
+  shallow-depth criteria keep their unstructured defaults, so depth still refines the mesh.
+- Each default is printed as `default (not from data): ...` in the run notes and listed under
+  `flexible.defaulted` in `mesh/mesh_report.json`. Pelabuhan Ratu's domain (0.9° short side)
+  would get 4000 / 800 / 400 m; the example there used 3000 / 1100 / 165 m, so give real values
+  for a real site.
+- **Breakwaters:** every `obstacles` line gets `size.obstacles` elements within three element
+  sizes of it (also usable on `type: unstructured`). On meshes obstacle corners are no longer
+  shifted a quarter "cell" of the forcing box grid; before this change they were moved by up to
+  a quarter of `size.max` (83 m in the bay example, which changed the harbour Hs from 0.94 to
+  0.36 m).
+- **Checks added before the run:**
+  - every output point must lie in a mesh triangle (a point on land or in a basin the cleaning
+    removed now stops the build; before, only the bounding box was checked), with a warning when
+    its element has a node shallower than 1 m;
+  - node-based neighbour size ratio (local size = mean edge length at a node, ratio across each
+    edge) in the report; a warning when its 90th percentile exceeds 1 + 2 (growth_rate − 1) + 0.05
+    and a hard fail above 3.0 anywhere. Triangle does not hold the growth rate exactly: on the test
+    domain grade 0.1/0.2/0.3/0.6 gave p90 1.25/1.34/1.46/1.59, hence the margin (heuristic);
+  - a warning above 50,000 nodes, and an estimated serial run time in the notes
+    (`mesh_cost.estimate_runtime`, calibrated on the two Pelabuhan Ratu mesh timings; thread
+    scaling exponent 0.8 is a guess). On the cloud test machine the bay example took 16.5 s of
+    SWAN time against an estimate of 8 s: read it as an order of magnitude.
+- **Figure I4** (`figures/<name>_mesh_diag.png`, `mesh_figure.plot_mesh_diagnostic`): wireframe
+  over the node depths, zones and points, up to four zoom insets, and a QA box. Drawn on every
+  mesh build when matplotlib is installed.
+- **Example:** `examples/flexible_bay.yaml`, a synthetic 6 × 4 km bay with a headland, a harbour
+  and a breakwater (bathymetry made by `scripts/make_flexible_bay.py`); 2,029 nodes, about 20 s
+  in total, no downloads.
+
 ## Data sources and access
 
 - Overture Maps `base/land`, release `2026-11-18.0`, S3 bucket `overturemaps-us-west-2`,
@@ -161,8 +220,13 @@ brings the median size to about 0.97 of the target.
   below a regular grid at 3.6 km (lateral numerical diffusion into the absorbing sides); at 4 km
   width the two agree within 0.1% (`test_live_mesh_matches_regular_grid`). Keep domains wide
   compared with the distance waves travel.
-- `SETUP`, `SURFBEAT`, `GROUP` and diffraction smoothing are not available on meshes: the
-  builder refuses `setup` and `diffraction`. Obstacles are not moved off vertices on meshes.
+- `SETUP`, `SURFBEAT`, `GROUP` and diffraction smoothing are not available on meshes (manual,
+  41.51). Diffraction itself is allowed by SWAN, but the builder refuses `setup` and
+  `diffraction` (without smoothing SWAN's diffraction did not converge here). These are software
+  limits, not physics: coupled models get set-up on meshes from the flow model. Obstacles are not
+  moved off vertices on meshes (fixed 2026-12-16: they were shifted by the box-grid rule before).
+- SWAN allows a regular grid nested in a mesh and a mesh nested in a regular SWAN grid (not in
+  WAM or WAVEWATCH III); swan-agent does not build mesh nests yet.
 - `BOUNDSPEC SIDE k` takes one marker per side, and `[len]` is in degrees on spherical runs
   (checked: Hs 1.14/1.58/1.90 at 0/0.5/1 of a linear `VARIABLE` side).
 - `SEGMENT`/`VARIABLE` boundaries and unstructured meshes in general are not in the MPI build;
@@ -170,6 +234,12 @@ brings the median size to about 0.97 of the target.
 
 ## Checks and validation
 
+- `tests/test_flexible_mesh.py` (2026-12-16): resolution and zone translation, disclosed
+  defaults, user keys win, errors, point-in-mesh and shallow-point checks, size-ratio warning and
+  hard fail, `.swn` content with an unshifted obstacle, refinement along an obstacle, point on
+  land refused, `mesh build` on a flexible request, and the live bay example (offshore Hs 2.0 m,
+  harbour below 0.75 × bay centre, figure written). `tests/test_mesh_figure.py`,
+  `tests/test_mesh_cost.py`: figure and run-time estimate.
 - `tests/test_mesh.py` (2026-12-12): cleaning removals and logs, spike cutting, size function
   bounds and grading, zone refinement, Triangle mesh passes every hard rule, side chains,
   bad-mesh detection, file round trip, depth sampling and ramp, request `.swn` content, refusals,
@@ -189,6 +259,9 @@ brings the median size to about 0.97 of the target.
   Details: [`sites/pelabuhanratu.md`](sites/pelabuhanratu.md#unstructured-mesh-run).
 
 ## Limitations and open issues
+
+- Flexible-mesh defaults scale with the domain only, not with the bathymetry or the wave
+  climate; the growth rate is a target the size field obeys, not a guarantee on the triangles.
 
 - Each mesh point costs about 3.5 times a regular grid point, so a mesh only beats nesting when it
   has far fewer points: let elements grow offshore (`size.max` well above the coast size) and use
@@ -222,6 +295,10 @@ brings the median size to about 0.97 of the target.
   system OpenGL libraries); `domain.type: unstructured` instead of the spec's `grid.type`, to
   match `domain.type: curvilinear`; zone key `coast` added; stationary start as a separate
   hotstart run because of the SWAN abort on a second `COMPUTE`.
+
+- 2026-12-16 (Faris): add `domain.type: flexible` as a preset on top of the Triangle mesher
+  (no second mesher; meshkernel and gmsh considered, quads unusable by SWAN). Claude kept the
+  existing stricter angle rules (fail < 20°, warn < 25°) rather than the brief's 5°/20°.
 
 ## References
 
