@@ -118,6 +118,16 @@ level and Sallenger regime) and figures `overtopping_<name>.png`, `runup_<name>.
 `--legacy` to reproduce the earlier `0.55*h` toe cap, `1.8*Hm0` vertical run-up proxy, and
 Eq. 7.1-only vertical overtopping.
 
+## Onshore interface: toe table, TWL screening, joint Hs–SWL, and SLR scenarios
+
+- **Structure-toe design table:**
+  `python scripts/coastal_impact.py toe runs/results/design.json --point <NAME> --water-levels runs/results/water_levels.json --toe-depth <D> -o coast/toe`
+- **Total water level (TWL) flooding screening & joint Hs–SWL:**
+  `python scripts/coastal_impact.py twl series.csv --beach-slope <B> --dune-toe <DT> --crest <C> --slr 0,0.3,0.5,1.0 --joint -o coast/twl`
+  (writes `twl_screening.json` and `twl_timeseries.png`).
+- **Sea-level rise (SLR) scenarios** (always ask the user for SLR offsets; never invent IPCC projections silently):
+  `python scripts/coastal_impact.py slr --slr 0,0.3,0.5,1.0 --hs <H> --tp <T> --swl <Z> --structure-type rubble_mound --crest <C> -o coast/slr`
+
 ## Reporting
 
 - Quote transport as potential rates in 1000 m3/yr with the direction in words (towards

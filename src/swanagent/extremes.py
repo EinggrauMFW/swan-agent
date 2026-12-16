@@ -563,9 +563,9 @@ def plot_scatter_hs_tp(hs, tp, out, *, hs_step: float = 0.5, tp_step: float = 1.
 
 
 def plot_env_contours(hs, tp, out, *, periods=(1, 10, 50, 100), dt_hours: float = 3.0,
-                      title: str = "", theme=None):
-    """IFORM environmental contours (A4) for Hs-Tp (Weibull Hs + conditional lognormal Tp)."""
-    from scipy import stats
+                      method: str = "iform", title: str = "", theme=None):
+    """IFORM or ISORM environmental contours (A4) for Hs-Tp (Weibull Hs + conditional lognormal Tp)."""
+    from . import metocean as MO
     from . import style
     plt = style.use(theme)
     h = np.asarray(hs, dtype=float)
@@ -575,40 +575,21 @@ def plot_env_contours(hs, tp, out, *, periods=(1, 10, 50, 100), dt_hours: float 
     if h.size < 50:
         raise ValueError("plot_env_contours requires at least 50 finite (Hs, Tp) pairs")
 
-    # 1. Fit 2-parameter Weibull to Hs (loc=0)
-    shape_w, _, scale_w = stats.weibull_min.fit(h, floc=0.0)
-    # 2. Conditional lognormal Tp | Hs: mu(h) = a1 + a2 * h^a3 (linear in log(h+1)), sigma(h) = smooth
-    log_t = np.log(t)
-    # Bin Hs to fit smooth mean & std of ln(Tp)
-    q_edges = np.unique(np.percentile(h, np.linspace(0, 99, 14)))
-    hc, mu_b, sd_b = [], [], []
-    for lo, hi in zip(q_edges[:-1], q_edges[1:]):
-        sel = (h >= lo) & (h <= hi)
-        if sel.sum() >= 8:
-            hc.append(float(np.mean(h[sel])))
-            mu_b.append(float(np.mean(log_t[sel])))
-            sd_b.append(max(float(np.std(log_t[sel], ddof=1)), 0.04))
-    hc_arr = np.asarray(hc)
-    c_mu = np.polyfit(np.log1p(hc_arr), np.asarray(mu_b), 1)
-    c_sd = np.polyfit(hc_arr, np.asarray(sd_b), 1)
-
-    n_per_yr = 8766.0 / float(dt_hours)
-    theta = np.linspace(0, 2 * np.pi, 240)
+    res = MO.environmental_contours(h, t, periods=periods, method=method, dt_hours=dt_hours, n_angles=240)
+    meth_up = res["method"].upper()
 
     fig, ax = plt.subplots(figsize=(7.2, 5.4))
     ax.scatter(t, h, s=4, alpha=0.18, color=style.color("reference", theme), rasterized=True, label=f"Data (n={h.size})")
     for idx, T_yr in enumerate(periods):
-        p_exc = 1.0 / (float(T_yr) * n_per_yr)
-        beta = float(stats.norm.isf(p_exc))
-        u1 = beta * np.cos(theta)
-        u2 = beta * np.sin(theta)
-        p1 = np.clip(stats.norm.cdf(u1), 1e-12, 1.0 - 1e-12)
-        hs_c = stats.weibull_min.ppf(p1, shape_w, loc=0.0, scale=scale_w)
-        mu_c = np.polyval(c_mu, np.log1p(hs_c))
-        sd_c = np.clip(np.polyval(c_sd, hs_c), 0.04, 0.35)
-        tp_c = np.exp(mu_c + sd_c * u2)
+        key = f"{float(T_yr):g}"
+        c = res["contours"][key]
+        tp_c = np.asarray(c["tp"], dtype=float)
+        hs_c = np.asarray(c["hs"], dtype=float)
+        # Close loop for plotting
+        tp_loop = np.append(tp_c, tp_c[0])
+        hs_loop = np.append(hs_c, hs_c[0])
         col = style.series(idx, theme)
-        ax.plot(tp_c, hs_c, color=col, lw=1.6, ls=style.line_style(idx, theme), label=f"{T_yr:g}-yr IFORM")
+        ax.plot(tp_loop, hs_loop, color=col, lw=1.6, ls=style.line_style(idx, theme), label=f"{T_yr:g}-yr {meth_up}")
         kmax = int(np.argmax(hs_c))
         ax.scatter([tp_c[kmax]], [hs_c[kmax]], color=col, s=28, zorder=5)
         ax.annotate(f"{hs_c[kmax]:.2f} m", (tp_c[kmax], hs_c[kmax]), xytext=(4, 2),
@@ -620,13 +601,13 @@ def plot_env_contours(hs, tp, out, *, periods=(1, 10, 50, 100), dt_hours: float 
     ax.set_ylim(bottom=0.0)
     ax.grid(True)
     ax.legend(loc="upper left")
-    ax.set_title(title or f"IFORM environmental contours (Weibull Hs + cond. lognormal Tp, n={h.size})")
+    ax.set_title(title or f"{meth_up} environmental contours (Weibull Hs + cond. lognormal Tp, n={h.size})")
     fig.tight_layout()
     return style.save(fig, out, theme=theme, close=True, meta={
         "figure_id": "A4",
-        "caption": f"IFORM environmental contours ({', '.join(f'{p:g}' for p in periods)} yr) from Weibull Hs + conditional lognormal Tp (n={h.size}).",
+        "caption": f"{meth_up} environmental contours ({', '.join(f'{p:g}' for p in periods)} yr) from Weibull Hs + conditional lognormal Tp (n={h.size}).",
         "units": {"Hs": "m", "Tp": "s"},
-        "source_footer": "Source: swan-agent metocean extremes (IFORM)",
+        "source_footer": f"Source: swan-agent metocean extremes ({meth_up})",
     })
 
 

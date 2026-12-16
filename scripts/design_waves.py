@@ -517,6 +517,123 @@ def _transfer_plot(fits, sim, idx, hs, tp, dr, path, wl=None, theme=None):
     })
 
 
+def _load_optional_var(folder, cell, var):
+    files = sorted(Path(folder).glob("era5_*.npz"))
+    vals = []
+    for f in files:
+        d = np.load(f)
+        if var not in d:
+            return None
+        vals.append(d[var][:, cell[0], cell[1]])
+    return np.concatenate(vals).astype(float)
+
+
+def metocean(a):
+    """Run full metocean core suite: contours, wind, directional/seasonal EVA, tables, diagnostics."""
+    from swanagent import metocean as MO
+    from swanagent.standards import standards_meta
+
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    periods = tuple(float(v) for v in a.periods.replace(",", " ").split())
+    t, hs, cell = load_record(a.record, a.lon, a.lat, var="hs")
+    ci, cj, clat, clon = cell
+    tp = _load_optional_var(a.record, cell, "tp")
+    dr = _load_optional_var(a.record, cell, "dir")
+    u10 = _load_optional_var(a.record, cell, "u10")
+    v10 = _load_optional_var(a.record, cell, "v10")
+
+    site = a.site or f"ERA5 ({clat:.2f}N, {clon:.2f}E)"
+    results: dict = {
+        "site": site,
+        "era5_cell": {"lat": clat, "lon": clon},
+        "record": [str(t[0]), str(t[-1])],
+        "years": round(float(EV.record_years(t, hs)), 3),
+    }
+    not_assessed: list[str] = []
+
+    results["eva_diagnostics"] = MO.eva_diagnostics(
+        t, hs, periods=periods, rate=a.rate, min_gap_h=a.gap,
+        n_boot_gof=min(a.boot, 200), n_boot_ev=a.boot,
+    )
+    results["monthly_hs"] = MO.monthly_statistics(t, hs, name="Hs")
+    MO.write_monthly_csv(results["monthly_hs"], out / "monthly_hs.csv")
+    results["seasonal"] = MO.seasonal_extremes(
+        t, hs, periods=periods, min_gap_h=a.gap, n_boot=min(a.boot, 300),
+    )
+
+    if tp is not None:
+        results["hs_tp_table"] = MO.hs_tp_table(hs, tp)
+        MO.write_table_csv(results["hs_tp_table"], out / "hs_tp_table.csv")
+        methods = ("iform", "isorm") if a.contour_method == "both" else (a.contour_method,)
+        for cm in methods:
+            results[f"contours_{cm}"] = MO.environmental_contours(
+                hs, tp, periods=periods, method=cm, dt_hours=a.dt_hours,
+            )
+    else:
+        not_assessed.extend(["hs_tp_table", "environmental_contours"])
+
+    if dr is not None:
+        results["hs_dir_table"] = MO.hs_dir_table(hs, dr, sectors=16)
+        MO.write_table_csv(results["hs_dir_table"], out / "hs_dir_table.csv")
+        results["directional"] = MO.directional_extremes(
+            t, hs, dr, sectors=a.sectors, periods=periods,
+            min_gap_h=a.gap, n_boot=min(a.boot, 300),
+        )
+    else:
+        not_assessed.extend(["hs_dir_table", "directional_extremes"])
+
+    if u10 is not None and v10 is not None:
+        results["wind"] = MO.wind_statistics(
+            t, u10, v10, periods=periods, rate=a.rate, min_gap_h=a.gap,
+            n_boot=min(a.boot, 500),
+            gust_factor_10min=a.gust_10min, gust_factor_3s=a.gust_3s,
+        )
+        MO.write_monthly_csv(results["wind"]["monthly"], out / "monthly_u10.csv")
+        MO.write_table_csv(results["wind"]["rose"], out / "u10_dir_table.csv")
+    else:
+        not_assessed.append("wind_statistics")
+
+    results["standards_meta"] = standards_meta(
+        workflow="metocean_core",
+        standards=[
+            "DNVGL-RP-C205 (2017) Sec. 2, 3.6 & 3.7",
+            "ISO 19901-1:2015 Cl. 5.5-5.7 & 8",
+            "BS 6349-1-1:2013 Cl. 10",
+        ],
+        defaulted_inputs=[
+            f"pot_rate={a.rate:g}/yr",
+            f"min_gap_h={a.gap:g}h",
+            f"dt_hours={a.dt_hours:g}",
+            f"sectors={a.sectors}",
+            f"gust_10min={a.gust_10min:g}",
+            f"gust_3s={a.gust_3s:g}",
+        ],
+        not_assessed=not_assessed,
+        caveats=["ERA5 assumed unbiased offshore; return periods > 2-3x record length are extrapolation."],
+    )
+
+    (out / "metocean.json").write_text(json.dumps(results, indent=1, default=float), encoding="utf-8")
+    md = MO.format_metocean_markdown(results, site=site)
+    (out / "metocean.md").write_text(md, encoding="utf-8")
+
+    if not a.no_plot:
+        EV.plot_monthly_box(t, hs, out / "monthly_hs_box.png", ylabel="Hs (m)", title=f"{site}: Monthly Hs", theme=a.style)
+        if dr is not None:
+            EV.plot_wave_rose(hs, dr, out / "wave_rose.png", title=f"{site}: Wave rose (Hs)", theme=a.style)
+        if tp is not None:
+            EV.plot_scatter_hs_tp(hs, tp, out / "scatter_hs_tp.png", title=f"{site}: Joint Hs-Tp", theme=a.style)
+            methods = ("iform", "isorm") if a.contour_method == "both" else (a.contour_method,)
+            for cm in methods:
+                EV.plot_env_contours(hs, tp, out / f"env_contours_{cm}.png", periods=periods,
+                                     dt_hours=a.dt_hours, method=cm, theme=a.style)
+        if u10 is not None and v10 is not None:
+            EV.plot_wind_rose(u10, v10, out / "wind_rose.png", title=f"{site}: Wind rose (U10)", theme=a.style)
+
+    print(md)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -553,11 +670,26 @@ def main(argv=None):
     p.add_argument("--half-window", type=int, default=3, help="hours around the offshore peak for the storm level")
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
     p.add_argument("--style", default=None, help="figure style theme name or YAML path")
+    p = sub.add_parser("metocean", help="environmental contours, wind stats/extremes, directional/seasonal EVA, climate tables, GoF diagnostics")
+    p.add_argument("record", help="folder of era5_<year>.npz files")
+    p.add_argument("--lon", type=float, required=True); p.add_argument("--lat", type=float, required=True)
+    p.add_argument("-o", "--out", required=True, help="output folder")
+    p.add_argument("--site", default=None, help="site label for tables and figure titles")
+    p.add_argument("--periods", default="1,10,50,100", help="return periods in years (comma-separated)")
+    p.add_argument("--contour-method", choices=("both", "iform", "isorm"), default="both")
+    p.add_argument("--dt-hours", type=float, default=3.0, help="sea-state duration for environmental contours (default 3 h)")
+    p.add_argument("--sectors", type=int, default=8, help="direction sectors for directional extremes (default 8)")
+    p.add_argument("--rate", type=float, default=3.0); p.add_argument("--gap", type=float, default=48.0)
+    p.add_argument("--gust-10min", type=float, default=1.06, help="1-h to 10-min wind factor (default 1.06)")
+    p.add_argument("--gust-3s", type=float, default=1.35, help="1-h to 3-s gust factor (default 1.35)")
+    p.add_argument("--boot", type=int, default=500, help="bootstrap replicates (default 500)")
+    p.add_argument("--no-plot", action="store_true", help="skip metocean figures")
+    p.add_argument("--style", default=None, help="figure style theme name or YAML path")
     a = ap.parse_args(argv)
     if a.style:
         from swanagent import style
         style.use(a.style)
-    return {"offshore": offshore, "nearshore": nearshore, "water-levels": water_levels}[a.cmd](a)
+    return {"offshore": offshore, "nearshore": nearshore, "water-levels": water_levels, "metocean": metocean}[a.cmd](a)
 
 
 if __name__ == "__main__":
