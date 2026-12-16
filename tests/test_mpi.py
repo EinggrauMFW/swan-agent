@@ -300,7 +300,10 @@ def test_live_mesh_hotstart_mpi(tmp_path):
            "time": {"start": "2024-03-08T00:00", "end": "2024-03-08T01:00", "step": "20 min", "output": "1 hr"},
            "points": [{"name": "D5", "x": 3600, "y": 2000}]}
     o = run_request(req, tmp_path / "run", mpi=2)
-    assert o.status in ("PASS", "WARN"), o.report_text()
+    spin = tmp_path / "run" / "spinup"
+    files = sorted(p.name for p in spin.iterdir()) if spin.exists() else []
+    prt = "".join(p.read_text(errors="replace")[-3000:] for p in spin.glob("*.prt*"))
+    assert o.status in ("PASS", "WARN"), f"{o.report_text()}\nspin-up files: {files}\n{prt}"
     assert (o.run or {}).get("mpi") == 2
     assert (tmp_path / "run" / "spinup" / "fl_spin.hot-002").exists()
     assert "HOTSTART MULTIPLE" in (tmp_path / "run" / "fl.swn").read_text()

@@ -211,7 +211,14 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
     out.stage = "run"
     try:
         _stage_inputs(workdir, text, Path(input_dir) if input_dir else None, input_files, exclude)
-        res = SR.run_swan(workdir / swn_name, workdir=workdir, exe=exe or swan_exe(),
+        if exe is None:
+            try:
+                exe = swan_exe()
+            except FileNotFoundError:
+                # an MPI run only needs the MPI build (found by swan_runner.find_mpi_swan_exe)
+                if (mpi if mpi is not None else SR._mpi_from_env() or 1) <= 1:
+                    raise
+        res = SR.run_swan(workdir / swn_name, workdir=workdir, exe=exe,
                           timeout=timeout, omp_threads=omp_threads, mpi=mpi)
     except Exception as e:  # noqa: BLE001
         out.error = f"{type(e).__name__}: {e}"
@@ -422,8 +429,14 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
                 main.spec.setdefault("boundary", {})["initial"] = {
                     "hotstart": {"file": main.hot_file, "multiple": True}}
         if hot is not None and not hot.exists() and not hot_parts:
+            why = ""
+            if spin is not None:
+                errs = ([spin.error] if spin.error else []) + list((spin.run or {}).get("errors") or [])
+                if errs:
+                    why = ": " + "; ".join(str(e) for e in errs[:3])
             out = RunOutcome(name=main.name, workdir=workdir, stage="run",
-                             error=f"stationary spin-up did not write {main.hot_file} (see {workdir / 'spinup'})")
+                             error=f"stationary spin-up did not write {main.hot_file} "
+                                   f"(see {workdir / 'spinup'}){why}")
             _finish(out)
             return out
         if hot is not None:
