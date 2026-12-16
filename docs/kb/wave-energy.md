@@ -20,7 +20,7 @@ Questions this workflow answers:
 - What are the $H_s \times T_e$ (and $H_s \times T_p$) occurrence ($\text{h/yr}$) and energy ($\text{MWh/m/yr}$) scatter tables, exceedance curves, interannual variability, and directional energy distribution?
 - How does wave power transform nearshore across a coastal grid and at named study points, and where are the most energetic nearshore locations?
 - Given a user-supplied wave energy converter (WEC) power matrix (YAML/CSV), what is the net AEP, mean electrical power, capacity factor, capture width ratio, and cut-in persistence (`scripts/wave_energy.py yield`, `energy.wec_yield_assessment`, `energy.power_persistence`)?
-- What are the IEC TS 62600-101 Cl. 9.2 parameters ($J$, $T_e$, $H_{m0}$, spectral width $\epsilon_0$, directionally resolved power $J_{\theta,\max}$, directionality coefficient $d$) and variability indices (COV, MVI, SVI)?
+- What are the IEC TS 62600-101 parameters ($J$, $T_e$, $H_{m0}$, spectral width $\epsilon_0$, directionally resolved power $J_{\theta,\max}$, directionality coefficient $d$) and variability indices (COV, MVI, SVI)?
 
 Questions it does **not** answer:
 - Return-period extreme wave heights (use [`design-waves.md`](design-waves.md)).
@@ -44,7 +44,7 @@ Full CLI examples are in [`../cheatsheet.md`](../cheatsheet.md); request keys ar
 
 **Step 4 — WEC device yield (`scripts/wave_energy.py yield`):**
 - `python scripts/wave_energy.py yield ENERGY_JSON --matrix POWER_MATRIX.yaml|csv [--rated-kw P] [--availability 0.95] [--capture-width W] -o OUT`: computes gross/net AEP (MWh/yr), mean electrical power (kW), capacity factor (%), optional capture width ratio, and writes `wec_yield.json` (with `standards_meta` citing IEC TS 62600-101 Annex A) and `wec_yield.md`.
-- Python API additions: `energy.iec_parameters(f, S, dirs_deg=..., depth=...)` (full IEC Cl. 9.2 set including $\epsilon_0$, $J_{\theta,\max}$, $d$), `energy.directionality_from_series(p, direction)` (attached automatically to `analyse()` when `direction` is present), `seasonal_variability_index` (SVI), and `energy.power_persistence(time, p, cut_in_kw_m=...)`.
+- Python API additions: `energy.iec_parameters(f, S, dirs_deg=..., depth=...)` (full IEC TS 62600-101 set including $\epsilon_0$, $J_{\theta,\max}$, $d$), `energy.directionality_from_series(p, direction)` (attached automatically to `analyse()` when `direction` is present), `seasonal_variability_index` (SVI), and `energy.power_persistence(time, p, cut_in_kw_m=...)`.
 
 **`standards_meta` fields:**
 - `energy.analyse` emits `workflow: "wave_energy_offshore"`, `standards: ["IEC TS 62600-101 Cl. 5, 9, 10"]`, `iec_class` (default `"Class 1 (Reconnaissance)"`, caller-overridable), `not_assessed: ["directionally_resolved_power_J_theta_max", "wec_aep"]`.

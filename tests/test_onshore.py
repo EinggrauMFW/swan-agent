@@ -170,3 +170,26 @@ def test_coastal_impact_cli_toe_twl_slr(tmp_path: Path):
     twl_json = json.loads((out_twl / "twl_screening.json").read_text(encoding="utf-8"))
     assert "joint_hs_swl" in twl_json
     assert len(twl_json["slr_screening"]) == 2
+
+
+def test_toe_cap_is_goda_and_uses_foreshore_slope():
+    from swanagent import overtopping as OT
+    design = {"points": {"P": {"gpd": {"periods": [1, 100], "levels": [3.0, 4.0]}}},
+              "storm_peaks_swan": {"P": [{"tp": 12.0, "dir": 200.0}]}}
+    flat = ON.toe_design_table(design, None, point="P", toe_depth=4.0, foreshore_slope=0.01)
+    steep = ON.toe_design_table(design, None, point="P", toe_depth=4.0, foreshore_slope=0.05)
+    for res, m in ((flat, 0.01), (steep, 0.05)):
+        r = res["rows"][-1]
+        goda, _, _ = OT.goda_hm0_toe(4.0, 12.0, 4.0, 4.0, m)
+        assert abs(r["hm0_toe"] - round(min(goda, 4.0), 3)) < 1e-3
+    assert flat["rows"][-1]["hm0_toe"] != steep["rows"][-1]["hm0_toe"]
+    dflt = ON.toe_design_table(design, None, point="P", toe_depth=4.0)
+    assert any("foreshore_slope" in d for d in dflt["standards_meta"]["defaulted_inputs"])
+
+
+def test_joint_hs_swl_takes_time_step_from_time_stamps():
+    t, hs, _, swl = _synthetic_concurrent_series(years=6, rho_true=0.6)
+    auto = ON.joint_hs_swl(t, hs, swl, periods=(10,), n_pairs=5)
+    assert auto["dt_hours"] == 3.0
+    hourly = ON.joint_hs_swl(t, hs, swl, periods=(10,), dt_hours=1.0, n_pairs=5)
+    assert hourly["curves"]["10"]["marginal_hs"] > auto["curves"]["10"]["marginal_hs"]

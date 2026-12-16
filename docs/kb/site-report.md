@@ -6,7 +6,7 @@ modules: [src/swanagent/standards.py, src/swanagent/numcheck.py, src/swanagent/r
 scripts: [scripts/render_report.py]
 tests: [tests/test_report.py, tests/test_numcheck.py, tests/test_refcheck.py, tests/test_disclosure.py, tests/test_bundle.py]
 related: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, figures]
-verified: 2026-12-15 c27dc6b
+verified: 2026-12-15 PR 78
 ---
 
 # Formal site report
@@ -146,6 +146,7 @@ and reports how many wrong values still pass (39% on the Pelabuhan Ratu report o
 
 ## Decisions
 
+- 2026-12-15 (Claude, review of PR 78): bundles never copy `.cdsapirc`, `.env`, `.netrc` or `credentials.json`; Python and SWAN paths are stored with the home folder as `~`; the git commit is the swan-agent checkout's, not the working folder's; the aggregated `standards_meta` is built with `standards_meta()`.
 - 2026-12-09 (Claude): Added `swan-site-report` skill, `scripts/render_report.py` (pandoc + headless browser PDF), and the Pelabuhan Ratu worked example (`docs/examples/pelabuhanratu/`).
 - 2026-12-11 (Antigravity): Standardized the mandatory 13-section structure (`docs/report_template.md`), `"Not assessed"` policy, `standards_meta` helper (`src/swanagent/standards.py`), `--check`/`--strict`/`--fill-missing`/`--scaffold` flags, and `tests/test_report.py`.
 - 2026-12-11 (Claude): Verified DNVGL-RP-C205 (August 2017) and BS 6349-1-1:2013 against full texts supplied by Faris; cited DNV as the 2017 edition (2019/2021 unchecked) and separated whole-section vs partial `Not assessed` in `render_report.py --check`.
