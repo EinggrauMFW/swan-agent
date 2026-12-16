@@ -39,7 +39,7 @@ jobs:
           python-version: "3.12"
       - name: Compilers and MPI (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q gfortran make perl openmpi-bin libopenmpi-dev libmetis-dev
+        run: (sudo apt-get update -q || echo "apt-get update had errors (a third-party runner repo); installing anyway") && sudo apt-get install -y -q gfortran make perl openmpi-bin libopenmpi-dev libmetis-dev
       - name: Compilers and MPI (macOS)
         if: runner.os == 'macOS'
         run: brew install gcc open-mpi metis
@@ -61,4 +61,7 @@ jobs:
       - name: Doctor on 2 MPI processes
         run: python -m swanagent doctor --mpi 2
       - name: MPI tests
-        run: python -m pytest -q -rs tests/test_mpi.py
+        run: python -m pytest -q -rs tests/test_mpi.py --basetemp="$RUNNER_TEMP/pt"
+      - name: Rerun a failed MPI spin-up by hand
+        if: failure()
+        run: python scripts/ci/mpi_debug.py "$RUNNER_TEMP/pt"
