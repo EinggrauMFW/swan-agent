@@ -6,7 +6,7 @@ modules: [src/swanagent/mesh.py, src/swanagent/coast.py, src/swanagent/mesh_figu
 scripts: [scripts/make_flexible_bay.py]
 tests: [tests/test_mesh.py, tests/test_flexible_mesh.py, tests/test_mesh_figure.py, tests/test_mesh_cost.py]
 related: [swan-runs, forcing, coastal-structures]
-verified: 2026-12-16 PR 86 + PR 87
+verified: 2026-12-16 PR 86 + PR 87 + Overture archipelago fix
 ---
 
 # Unstructured mesh generation (coastline, size function, Triangle, SWAN rules)
@@ -71,7 +71,8 @@ Triangle, Easymesh or `fort.14` mesh.
    projection about the domain centre ($x = R\cos\varphi_0\,\Delta\lambda$, $y = R\,\Delta\varphi$)
    and written back in degrees. Scale error under 2% across one degree near the equator.
 2. **Coastline.** Overture `base/land` (subtype `land` only; other subtypes are forest, wetland,
-   peaks) fetched anonymously from S3 with row-group pruning by bounding box (`fetch coast`), or
+   peaks; class `archipelago` is dropped too, since those OSM outlines cover the sea between islands,
+   e.g. 114-128 E over Nusa Tenggara, and left Sumba with no water on its open sides) fetched anonymously from S3 with row-group pruning by bounding box (`fetch coast`), or
    OSM, GSHHG [@wessel1996gshhg], a file, or the 0 m contour of the bathymetry.
 3. **Cleaning** (`coast.clean`, $h$ = coast size): repair and dissolve; clip to the domain with a
    $2h$ margin; remove land features thinner than $h$ (morphological opening) and close water
