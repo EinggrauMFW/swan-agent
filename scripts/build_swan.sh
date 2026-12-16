@@ -17,7 +17,7 @@
 # MPICH), macOS `brew install gcc open-mpi`. Windows: run this in an MSYS2 UCRT64 shell with
 # `pacman -S make perl mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-msmpi` and the
 # MS-MPI runtime (msmpisetup.exe) installed; the SWAN Makefile does not know MSYS2, so this
-# script writes macros.inc itself (gfortran + mpif.h + -lmsmpi) and copies the MSYS2 DLLs the
+# script writes macros.inc itself (gfortran + MSYS2's mpi.mod + -lmsmpifec -lmsmpi) and copies the MSYS2 DLLs the
 # build loads next to swan.exe (msmpi.dll comes from the MS-MPI runtime).
 #
 # Metis (MPI runs on unstructured meshes): SWAN 41.45A+ splits an unstructured mesh over the
@@ -85,31 +85,26 @@ FLAGS_OMP = -fopenmp
 FLAGS_MPI =
 INCS_SER =
 INCS_OMP =
-INCS_MPI =
+INCS_MPI = -I$MINGW_PREFIX/include
 LIBS_SER =
 LIBS_OMP =
-LIBS_MPI = -L$MINGW_PREFIX/lib -lmsmpi
+LIBS_MPI = -L$MINGW_PREFIX/lib -lmsmpifec -lmsmpi
 PART_OBJS =
 NCF_OBJS =
 OUT = -o 
 EXTO = o
 MAKE = make
 RM = rm -f
-swch = -unix -impi
+swch = -unix
 EOF
   if [ -n "$METIS" ]; then
     sed -i -e "s|^LIBS_MPI = |LIBS_MPI = -L$METIS/lib -lmetis |" -e 's|^PART_OBJS =.*|PART_OBJS = SwanParallel.o|' \
-        -e 's|^swch = .*|swch = -unix -impi -metis|' macros.inc
+        -e 's|^swch = .*|swch = -unix -metis|' macros.inc
   fi
-  # SWAN's own MODULE MPI (switch -impi) includes mpif.h. Copy the header (and the mpifptr.h it
-  # includes) here instead of adding -I$MINGW_PREFIX/include: that folder also holds MS-MPI's
-  # prebuilt mpi.mod, which gfortran would pick over SWAN's and which does not link.
-  if [ "$MODE" = mpi ]; then
-    cp "$MINGW_PREFIX/include/mpif.h" .
-    for f in "$MINGW_PREFIX/include/mpifptr.h" "$MINGW_PREFIX/include/x64/mpifptr.h"; do
-      [ -f "$f" ] && cp "$f" . && break
-    done
-  fi
+  # MSYS2's msmpi package is made for gfortran: its prebuilt mpi.mod (USE MPI) takes the MPI
+  # sentinels (MPI_IN_PLACE, MPI_STATUSES_IGNORE, ...) and a few replacement routines
+  # (mpi_allreduce_, mpi_waitall_, ...) from libmsmpifec.dll, because msmpi.dll's own copies
+  # have Intel Fortran layout. So no -impi (SWAN's MODULE MPI around mpif.h does not link here).
   make "$MODE"
   cp swan.exe "$PREFIX/bin/"
   [ -f hcat.exe ] && cp hcat.exe "$PREFIX/bin/"

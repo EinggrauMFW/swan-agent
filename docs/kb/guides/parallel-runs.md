@@ -53,7 +53,7 @@ What each system needs first (setup says which piece is missing):
   Microsoft MPI runtime (`msmpisetup.exe` from github.com/microsoft/Microsoft-MPI, needs an
   administrator). The MSYS2 DLLs the build loads (gfortran runtime, Metis) are copied next to
   it; `msmpi.dll` comes from the runtime. SWAN's own Makefile does not know MSYS2, so `build_swan.sh` writes `macros.inc`
-  itself (gfortran, `mpif.h` through SWAN's `-impi` switch, `-lmsmpi`).
+  itself (gfortran, MSYS2's `mpi.mod`, `-lmsmpifec -lmsmpi`).
 
 `python -m swanagent doctor --mpi 2` re-checks later: it names the MPI build and the
 launcher and runs the doctor test case on 2 processes.
