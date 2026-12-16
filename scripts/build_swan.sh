@@ -17,8 +17,8 @@
 # MPICH), macOS `brew install gcc open-mpi`. Windows: run this in an MSYS2 UCRT64 shell with
 # `pacman -S make perl mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-msmpi` and the
 # MS-MPI runtime (msmpisetup.exe) installed; the SWAN Makefile does not know MSYS2, so this
-# script writes macros.inc itself (gfortran + mpif.h + -lmsmpi, linked static so that only
-# msmpi.dll, from the MS-MPI runtime, is needed).
+# script writes macros.inc itself (gfortran + mpif.h + -lmsmpi) and copies the MSYS2 DLLs the
+# build loads next to swan.exe (msmpi.dll comes from the MS-MPI runtime).
 #
 # Metis (MPI runs on unstructured meshes): SWAN 41.45A+ splits an unstructured mesh over the
 # MPI processes with Metis itself (no ADCIRC adcprep). For mpi builds this script links Metis
@@ -29,7 +29,9 @@
 set -euo pipefail
 [ $# -ge 1 ] || { sed -n 2,13p "$0"; exit 2; }
 TARBALL=$(realpath "$1"); MODE=${2:-ser}
-PREFIX=$(realpath -m "${3:-${SWANAGENT_HOME:-$HOME/.local/share/swanagent}}")
+# (macOS realpath has no -m: create the folder, then resolve it)
+mkdir -p "${3:-${SWANAGENT_HOME:-$HOME/.local/share/swanagent}}"
+PREFIX=$(cd "${3:-${SWANAGENT_HOME:-$HOME/.local/share/swanagent}}" && pwd -P)
 command -v gfortran >/dev/null || { echo "gfortran not found (e.g. apt install gfortran, brew install gcc)" >&2; exit 1; }
 case "$(uname -s)" in MINGW*|UCRT*|CLANG*|MSYS*) ON_MSYS2=1;; *) ON_MSYS2=;; esac
 if [ "$MODE" = mpi ] && [ -z "$ON_MSYS2" ] && ! command -v mpifort >/dev/null && ! command -v mpif90 >/dev/null; then
@@ -84,9 +86,9 @@ FLAGS_MPI = -I$MINGW_PREFIX/include
 INCS_SER =
 INCS_OMP =
 INCS_MPI = -I$MINGW_PREFIX/include
-LIBS_SER = -static
-LIBS_OMP = -static
-LIBS_MPI = -L$MINGW_PREFIX/lib -lmsmpi -static
+LIBS_SER =
+LIBS_OMP =
+LIBS_MPI = -L$MINGW_PREFIX/lib -lmsmpi
 PART_OBJS =
 NCF_OBJS =
 OUT = -o 
@@ -102,6 +104,12 @@ EOF
   make "$MODE"
   cp swan.exe "$PREFIX/bin/"
   [ -f hcat.exe ] && cp hcat.exe "$PREFIX/bin/"
+  # MS-MPI ships only an import library (no static msmpi), so the build is dynamic: copy the
+  # MSYS2 DLLs it loads (gfortran runtime, Metis, ...) next to it; msmpi.dll itself comes
+  # from the Microsoft MPI runtime in System32
+  for dll in $(ldd swan.exe | awk '{print $3}' | grep -i "^$MINGW_PREFIX/bin/"); do
+    cp "$dll" "$PREFIX/bin/"
+  done
 else
   make config
   if [ -n "$METIS" ]; then

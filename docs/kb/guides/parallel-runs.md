@@ -51,8 +51,8 @@ What each system needs first (setup says which piece is missing):
   installs the packages with pacman (`make perl mingw-w64-ucrt-x86_64-gcc-fortran
   mingw-w64-ucrt-x86_64-msmpi`, add `mingw-w64-ucrt-x86_64-metis` for meshes) and the
   Microsoft MPI runtime (`msmpisetup.exe` from github.com/microsoft/Microsoft-MPI, needs an
-  administrator). The build is linked statically and needs only `msmpi.dll`, which the runtime
-  installs. SWAN's own Makefile does not know MSYS2, so `build_swan.sh` writes `macros.inc`
+  administrator). The MSYS2 DLLs the build loads (gfortran runtime, Metis) are copied next to
+  it; `msmpi.dll` comes from the runtime. SWAN's own Makefile does not know MSYS2, so `build_swan.sh` writes `macros.inc`
   itself (gfortran, `mpif.h` through SWAN's `-impi` switch, `-lmsmpi`).
 
 `python -m swanagent doctor --mpi 2` re-checks later: it names the MPI build and the

@@ -141,7 +141,7 @@ def _msys_path(p: Path) -> str:
 
 
 def _copy_msys_dlls(exe: Path) -> None:
-    """The build links gfortran statically; copy any UCRT64 DLL it still loads, just in case."""
+    """build_swan.sh copies the UCRT64 DLLs the build loads (ldd); add the usual ones if ldd missed any."""
     root = msys2_root()
     if root is None:
         return
