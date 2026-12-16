@@ -629,6 +629,47 @@ def slr_cmd(a):
     return 0
 
 
+def morphology_cmd(a):
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    dc_hall = 2.28 * a.he - 68.5 * (a.he ** 2) / (SD.G * (a.te ** 2))
+    dc_birk = 1.75 * a.he - 57.9 * (a.he ** 2) / (SD.G * (a.te ** 2))
+    prof = SD.dean_profile(a.d50, dc_hall)
+    res = {
+        "closure": {
+            "He_m": a.he, "Te_s": a.te,
+            "Dc_hallermeier_m": round(dc_hall, 3),
+            "Dc_birkemeier_m": round(dc_birk, 3),
+            "Dc_birkemeier_simple_m": round(1.57 * a.he, 3),
+        },
+        "dean_profile": prof,
+    }
+    if a.storm_hs is not None and a.surge is not None:
+        res["storm_erosion"] = SD.storm_erosion_kriebel_dean(
+            a.storm_hs, a.storm_tp or a.te, a.surge, a.duration_h,
+            d50_mm=a.d50, berm_height=a.berm, beach_slope=a.slope,
+        )
+    (out / "morphology.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    lines = [
+        "# Active Profile, Closure Depth & Storm Erosion Screening",
+        "",
+        f"- **Closure depth** (He={a.he:.2f} m, Te={a.te:.1f} s): Hallermeier **{dc_hall:.2f} m**, "
+        f"Birkemeier **{dc_birk:.2f} m** (simple: {1.57 * a.he:.2f} m).",
+        f"- **Dean equilibrium profile** (D50={a.d50:g} mm): A = {prof['dean_A']:.4f} m^(1/3), "
+        f"active width W* = **{prof['active_width_m']:.0f} m**, mean slope {prof['mean_slope']:.4f}.",
+    ]
+    if "storm_erosion" in res:
+        se = res["storm_erosion"]
+        lines.append(
+            f"- **Kriebel–Dean (1993) storm erosion screening** (Hs={a.storm_hs:.2f} m, surge={a.surge:.2f} m, "
+            f"TD={a.duration_h:g} h): R_max = **{se['r_max_m']:.1f} m** (R_inf = {se['r_inf_m']:.1f} m, "
+            f"eroded volume {se['eroded_volume_m3_per_m']:.0f} m3/m). *Empirical screening only; use XBeach for process-based dune erosion.*"
+        )
+    md = "\n".join(lines) + "\n"
+    (out / "morphology.md").write_text(md, encoding="utf-8")
+    print(md)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -719,6 +760,17 @@ def main(argv=None):
     sl_p.add_argument("--q-limit", type=float, default=1.0, help="tolerable design overtopping limit (l/s/m)")
     sl_p.add_argument("--datum", default="MSL")
     sl_p.add_argument("-o", "--out", required=True)
+    mo_p = sub.add_parser("morphology", help="closure depth (Hallermeier/Birkemeier), Dean profile & Kriebel-Dean storm erosion")
+    mo_p.add_argument("--d50", type=float, default=SD.GUESS["d50_mm"], help="median grain size D50 in mm (default 0.3)")
+    mo_p.add_argument("--he", type=float, required=True, help="Hs exceeded 12 h/yr (m)")
+    mo_p.add_argument("--te", type=float, required=True, help="associated period Te (s)")
+    mo_p.add_argument("--storm-hs", type=float, default=None, help="storm offshore Hs (m) for Kriebel-Dean erosion")
+    mo_p.add_argument("--storm-tp", type=float, default=None, help="storm Tp (s)")
+    mo_p.add_argument("--surge", type=float, default=None, help="peak storm surge (m)")
+    mo_p.add_argument("--duration-h", type=float, default=18.0, help="storm surge duration (h, default 18)")
+    mo_p.add_argument("--berm", type=float, default=SD.GUESS["berm_height"])
+    mo_p.add_argument("--slope", type=float, default=SD.GUESS["beach_slope"])
+    mo_p.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "stations":
         return stations(a)
@@ -730,6 +782,8 @@ def main(argv=None):
         return twl_cmd(a)
     if a.cmd == "slr":
         return slr_cmd(a)
+    if a.cmd == "morphology":
+        return morphology_cmd(a)
     return overtopping(a)
 
 
