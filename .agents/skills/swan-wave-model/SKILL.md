@@ -219,6 +219,11 @@ keys (and `examples/sloping_beach.yaml` as a starter):
    - `RUNDIR` is emptied before running; keep outputs under `runs/`
      (gitignored).
    - OpenMP uses all CPU cores by default; pass `--threads N` if requested.
+   - MPI only when asked or on a many-core server/cluster: `--mpi N` (needs
+     `python -m swanagent setup --mpi`; `doctor --mpi 2` shows if it is there).
+     Runs with wave set-up run on 1 process (SWAN limit). Several machines:
+     `--machinefile HOSTS`; many runs over several servers: `batch --shard K/N`.
+     See `docs/kb/guides/parallel-runs.md`.
    - During iterative grid/bathymetry tuning, pass `--no-animation --no-3d`
      (or `--no-plot`) to save time, then redraw full figures on the final run.
    - On Windows PowerShell 5.1, chain commands with `;` (not `&&`).

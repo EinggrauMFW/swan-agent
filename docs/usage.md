@@ -396,7 +396,8 @@ variants.
 comments) into `runs/out/<file stem>`, one line per finished run in `runs/out/batch.log`.
 Requests that finished (`batch_done.json` in their folder) are skipped, so the same command
 resumes after a stop or a reboot. `--jobs N` runs N at a time with the cores split between
-them. To keep it going after you close the terminal:
+them; `--mpi P` runs each on P MPI processes; `--shard K/N` runs only requests K, K+N, ... so
+N servers can share one list. To keep it going after you close the terminal:
 
 ```powershell
 # Windows

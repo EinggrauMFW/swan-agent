@@ -29,7 +29,7 @@ tests:
   - tests/test_zones.py
   - tests/test_results.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-16 PR 87
+verified: 2026-12-16 PR 86 + PR 87
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -58,7 +58,7 @@ Entry points (full request schema in [`.agents/skills/swan-wave-model/references
 - `swanagent request REQUEST.yaml -o RUNDIR [--threads N] [--timeout S] [--no-animation] [--no-3d]` -> `pipeline.run_request()`.
 - `swanagent spec REQUEST.yaml -o OUTDIR` -> dry-run `request.build_runs()` without executing SWAN.
 - `swanagent run SPEC.yaml -o RUNDIR --inputs DIR` -> `pipeline.run_spec()` from a `swangen` spec.
-- `swanagent swn FILE.swn -o RUNDIR --inputs DIR [--timeout 21600]` -> `pipeline.run_spec(swn=...)` on a raw `.swn` (default timeout 6 h).
+- `swanagent swn FILE.swn -o RUNDIR --inputs DIR [--timeout 21600]` -> `pipeline.run_spec(swn=...)` on a raw `.swn`.
 - `swanagent batch LIST.txt -o OUTROOT [--jobs J] [--threads N] [--timeout 21600] [--redo]` -> `batch.run_batch()` (resumable via `batch_done.json`, logs to `batch.log`, PID in `batch.pid`).
 - `swanagent results RUNDIR [--format csv|parquet]` -> `results.write()`; `results.load(RUNDIR)` returns a pandas DataFrame.
 - `swanagent plot RUNDIR` -> `plots.plot_run()`; `swanagent summary RUNDIR` -> reprints stored report (does not re-run checks).
@@ -93,7 +93,7 @@ The SWAN 41.51 defaults active under those bare keywords are:
 ### Grids, boundaries, nesting, and numerics
 
 - **Conventions:** Requests always write `SET NAUTICAL` (coming-from, clockwise from north), except ambient `currents` which use oceanographic going-towards (`u` east, `v` north). Spherical runs with `ElevationGrid` bathymetry set `SET DEPMIN 0.05`. Bare numeric durations default to minutes (`providers.parse_duration`). Relative paths resolve from the request file's directory (`request.resolve_paths`).
-- **Computational grid (`request._grid`):** Supports `regular` (optionally rotated in Cartesian; unrotated in spherical) and `curvilinear` (from external coordinate file, inline 2D `x`/`y`, 4 `corners`, or stretched box; validated for positive CCW cell Jacobian). Unstructured meshes: `domain.type: unstructured` (short form `flexible`) builds a Triangle mesh from the request (coastline, size function, SWAN rules; [`meshing.md`](meshing.md)), or reuses one (`domain.mesh.file`). The builder maps box-side boundary conditions to the mesh markers (`BOUN SIDE k CCW`, `VARIABLE` lengths shifted to each stretch), reads depths per node (`INPGRID BOTTOM UNSTRUCTURED`), writes map output on `COMPGRID`, refuses `setup`, `diffraction` and nests, and runs the stationary start of a time-varying run as a separate hotstart run (`spinup/`), because SWAN 41.51 aborts on a second `COMPUTE` on a mesh. `swangen`, `swancheck` and `plots` also take hand-made meshes.
+- **Computational grid (`request._grid`):** Supports `regular` (optionally rotated in Cartesian; unrotated in spherical) and `curvilinear` (from external coordinate file, inline 2D `x`/`y`, 4 `corners`, or stretched box; validated for positive CCW cell Jacobian). Unstructured meshes: `domain.type: unstructured` builds a Triangle mesh from the request (coastline, size function, SWAN rules; [`meshing.md`](meshing.md)), or reuses one (`domain.mesh.file`). The builder maps box-side boundary conditions to the mesh markers (`BOUN SIDE k CCW`, `VARIABLE` lengths shifted to each stretch), reads depths per node (`INPGRID BOTTOM UNSTRUCTURED`), writes map output on `COMPGRID`, refuses `setup`, `diffraction` and nests, and runs the stationary start of a time-varying run as a separate hotstart run (`spinup/`), because SWAN 41.51 aborts on a second `COMPUTE` on a mesh. `swangen`, `swancheck` and `plots` also take hand-made meshes.
 - **Spectral grid (`request._spectrum`):** Full circle, `mdc = 36` (10°), $f_{\text{low}} = \min(0.03,\ 0.5/T_{p,\max})\ \text{Hz}$ (with $T_{p,\max} = 15\ \text{s}$ fallback for ERA5/file forcing, $8\ \text{s}$ if no waves), $f_{\text{high}} = 1.0\ \text{Hz}$, or $2.0\ \text{Hz}$ on grids whose larger cell side is at most 20 m (`FHIGH_FINE`; basin wind sea near 1-1.5 Hz; run note), $msc = \mathrm{round}(\ln(f_{\text{high}}/f_{\text{low}})/\ln 1.1)$ (~10% frequency step required by DIA [@swanteam2024manual]). A `spectrum:` override of `flow` or `fhigh` without `msc` gets `msc` recomputed. Nests may use a different spectral grid from their parent (SWAN interpolates, `BOUNDNEST1`).
 - **Open boundary sides (`request.pick_sides`):** Selects every grid side whose outward normal is within `75°` of the incoming mean wave direction and is at least `50%` wet (`depth > 0.5 m`). On curvilinear grids, `BOUNDSPEC SIDE` is converted to `SEGMENT XY`.
 - **Nesting (`request.build_runs`):** Multi-level nests are checked to lie inside their parent (`_inside`) with cells no coarser than the parent (`_too_coarse`, tolerance 1%). Regular rectangular nests inside regular parents use `NGRID` + `NESTOUT`; curvilinear parents or non-rectangular nests use perimeter `POINTS` + `SPECOUT`. Children read `BOUNDNEST1 NEST '<file>' CLOSED` and inherit parent wind, water levels, currents, time, and default physics.
@@ -101,6 +101,7 @@ The SWAN 41.51 defaults active under those bare keywords are:
 - **Initial conditions (`swangen.generator._initial`):** `swangen` specs support `INITIAL DEFAULT`, `ZERO`, `PAR`, and `HOTSTART [SINGLE|MULTIPLE] '<file>' [FREE|UNFORMATTED]`, plus `HOTFILE '<file>'` in `compute`.
 - **Sensitivity sweeps (`sweep.run_sweep`):** `--set PATH=V1,...` values (YAML) go into copies of the request (absolute paths); a path step is a key, index or item `name`, and a path missing at the top level goes to the one nest that has it. All combinations (or `--zip`) run via `batch.run_batch`; `sweep.collect` reads each `outcome.json` (nests, peak Hs, worst status) into `sweep.md/csv/json` with the change from the first variant.
 - **Execution (`swan_runner.run_swan`):** Copies `<name>.swn` to `INPUT`, sets `OMP_NUM_THREADS`, runs `swan.exe`, moves `PRINT` to `<name>.prt` and `Errfile` to `<name>.erf`, removes `INPUT`, and checks `norm_end`.
+- **MPI:** [guide](guides/parallel-runs.md).
 
 ## Parameters and defaults
 

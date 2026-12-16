@@ -15,6 +15,7 @@
   swanagent setup [--yes] [--check]                  first-time setup: install SWAN (+ Windows DLLs),
                                                      run a benchmark, check the CDS key
   swanagent setup --cds-key                          type your CDS token (hidden), saved to ~/.cdsapirc
+  swanagent setup --mpi                              also build SWAN with MPI (Linux, macOS, Windows+MSYS2)
   swanagent mesh build REQUEST.yaml -o DIR           only build the unstructured mesh of a request
   swanagent mesh check MESH [--json]                 SWAN rules + quality of any .node/.ele, .n/.e or fort.14
   swanagent mesh plot MESH [-o FILE.png]             draw a mesh coloured by element size
@@ -29,6 +30,10 @@ model-vs-analytic or model-vs-buoy plots. --no-plot skips them, --no-animation a
 --no-3d skip the slower ones.
 
 Add --case NAME --ref DIR to `run`/`swn` to switch on benchmark checks.
+Parallel runs: --threads N (OpenMP, one machine) or --mpi N (N MPI processes, needs the MPI
+build from `setup --mpi`; --machinefile HOSTS spreads them over several machines) on
+request/run/swn/bench/batch/sweep/doctor. `batch --shard K/N` runs every N-th request so
+N servers can share one request list.
 Exit code 1 when the run fails (generator error, SWAN error, or a failed check).
 """
 from __future__ import annotations
@@ -47,9 +52,18 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    def mpiopts(p):
+        p.add_argument("--mpi", type=int, default=None, metavar="N",
+                       help="run SWAN as N MPI processes (needs SWAN built with MPI: setup --mpi; "
+                            "default $SWAN_MPI)")
+        p.add_argument("--mpiexec", default=None, help="MPI launcher (default mpiexec/mpirun on PATH, MS-MPI)")
+        p.add_argument("--machinefile", default=None, metavar="HOSTS",
+                       help="MPI host file to spread the processes over several machines")
+
     def runopts(p):
         p.add_argument("-o", "--out", required=True, help="run folder (emptied first)")
         p.add_argument("--threads", type=int, default=None, help="OMP threads (serial build ignores it)")
+        mpiopts(p)
         p.add_argument("--timeout", type=float, default=21600, help="seconds (default 6 h, as batch)")
         p.add_argument("--json", action="store_true", help="print outcome.json instead of the text report")
         p.add_argument("-v", "--verbose", action="store_true")
@@ -77,6 +91,7 @@ def main(argv=None) -> int:
     p.add_argument("-o", "--out", default="swan-bench")
     p.add_argument("--case", action="append")
     p.add_argument("--threads", type=int)
+    mpiopts(p)
     plotopts(p)
     p = sub.add_parser("plot")
     p.add_argument("rundir")
@@ -104,6 +119,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("doctor", help="check that SWAN runs here; --fix-dlls adds missing Windows DLLs")
     p.add_argument("--fix-dlls", action="store_true", help="Windows: copy the MSYS2 runtime DLLs next to swan.exe")
     p.add_argument("--threads", type=int)
+    mpiopts(p)
     p = sub.add_parser("setup", help="first-time setup: SWAN, Windows DLLs, extras, benchmark, CDS key")
     p.add_argument("--yes", "-y", action="store_true", help="install what is missing without asking")
     p.add_argument("--check", action="store_true", help="only check and report; install and run nothing")
@@ -117,11 +133,17 @@ def main(argv=None) -> int:
                    help="type your CDS Personal Access Token (hidden), write ~/.cdsapirc, test it")
     p.add_argument("--no-cds-check", action="store_true", help="do not contact the CDS to test the key")
     p.add_argument("--threads", type=int)
+    p.add_argument("--mpi", action="store_true",
+                   help="also build SWAN with MPI from the source tarball into $SWANAGENT_HOME/mpi "
+                        "and test a 2-process run (needs gfortran + Open MPI/MPICH; Windows: MSYS2 + MS-MPI)")
     p = sub.add_parser("batch", help="run many requests locally, skipping finished ones (resume)")
     p.add_argument("requests", nargs="+", help="request YAML files and/or lists of them (e.g. runs/requests.txt)")
     p.add_argument("-o", "--out", default="runs/out", help="one sub-folder per request (default runs/out)")
     p.add_argument("--jobs", type=int, default=1, help="runs at the same time (threads are split between them)")
     p.add_argument("--threads", type=int, help="OMP threads per run (default: all, or cores/jobs)")
+    mpiopts(p)
+    p.add_argument("--shard", default=None, metavar="K/N",
+                   help="run only request K of every N (1-based), so N servers can split one list")
     p.add_argument("--timeout", type=float, default=21600, help="seconds per run (default 6 h)")
     p.add_argument("--redo", action="store_true", help="rerun finished requests too")
     p.add_argument("--no-plot", action="store_true")
@@ -134,6 +156,7 @@ def main(argv=None) -> int:
     p.add_argument("-o", "--out", required=True, help="sweep folder (variants/, one run folder per variant)")
     p.add_argument("--jobs", type=int, default=1, help="variants run at the same time")
     p.add_argument("--threads", type=int, help="OMP threads per run")
+    mpiopts(p)
     p.add_argument("--timeout", type=float, default=21600, help="seconds per run (default 6 h)")
     p.add_argument("--redo", action="store_true", help="rerun variants that already finished")
     p.add_argument("--dry-run", action="store_true", help="only write the variant requests")
@@ -179,6 +202,14 @@ def main(argv=None) -> int:
     p.add_argument("--json", action="store_true", help="print JSON output")
 
     a = ap.parse_args(argv)
+    # MPI settings go through the environment so that every SWAN run of the command (nested
+    # grids, batch workers, workflow runs) uses them; see swan_runner.run_swan
+    if a.cmd != "setup" and getattr(a, "mpi", None):
+        os.environ["SWAN_MPI"] = str(a.mpi)
+    if getattr(a, "mpiexec", None):
+        os.environ["SWAN_MPIEXEC"] = a.mpiexec
+    if getattr(a, "machinefile", None):
+        os.environ["SWAN_MACHINEFILE"] = str(Path(a.machinefile).resolve())
     if getattr(a, "allow_unsafe_palette", False):
         os.environ["SWANAGENT_ALLOW_UNSAFE_PALETTE"] = "1"
     from . import pipeline as PL
@@ -275,17 +306,21 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "doctor":
         from .doctor import doctor
-        return doctor(fix=a.fix_dlls, threads=a.threads)
+        return doctor(fix=a.fix_dlls, threads=a.threads, mpi=a.mpi)
     if a.cmd == "setup":
         from .setup import setup, write_cds_key
         if a.cds_key:
             return write_cds_key()
         return setup(yes=a.yes, check_only=a.check, swan_from=a.swan_from, bench=a.bench,
-                     threads=a.threads, cds_online=not a.no_cds_check, workdir=a.keep)
+                     threads=a.threads, cds_online=not a.no_cds_check, workdir=a.keep, mpi=a.mpi)
     if a.cmd == "batch":
         from .batch import run_batch
-        st = run_batch(a.requests, a.out, jobs=a.jobs, threads=a.threads, timeout=a.timeout,
-                       redo=a.redo, plot=not a.no_plot, theme=a.style)
+        try:
+            st = run_batch(a.requests, a.out, jobs=a.jobs, threads=a.threads, timeout=a.timeout,
+                           redo=a.redo, plot=not a.no_plot, theme=a.style, shard=a.shard)
+        except ValueError as e:
+            print(f"batch error: {e}", file=sys.stderr)
+            return 2
         return 1 if any(s.startswith("FAIL") for s in st.values()) else 0
     if a.cmd == "sweep":
         from .sweep import SweepError, run_sweep

@@ -11,6 +11,15 @@ official ``swanrun`` script does (copy <name>.swn to INPUT, run, rename PRINT to
 
 Only the standard library is needed. Pass the executable with ``exe=`` or the
 ``SWAN_EXE`` environment variable, or put ``swan.exe`` on PATH.
+
+Parallel runs: ``omp_threads=`` sets OMP_NUM_THREADS (OpenMP build, one machine).
+``mpi=N`` (or the ``SWAN_MPI`` environment variable) launches N MPI processes with
+``mpiexec -n N swan.exe``, like ``swanrun -mpi N`` / ``swanrun.bat name N``. That needs a
+swan.exe built with MPI (``make mpi``; see ``mpi_build_kind``) and an MPI launcher
+(Open MPI, MPICH, Intel MPI or MS-MPI; see ``find_mpiexec``). SWAN then writes one print
+file per process (PRINT-001, PRINT-002, ...): the first becomes <name>.prt, the others
+<name>.prt-002, ... (errors and warnings are read from all of them). Table, spectrum and
+block output are gathered by SWAN itself into the usual files.
 """
 from __future__ import annotations
 
@@ -28,6 +37,8 @@ from pathlib import Path
 __all__ = [
     "SwanResult", "find_swan_exe", "write_swn", "run_swan",
     "parse_prt", "parse_table", "parse_spec", "declared_outputs",
+    "find_mpiexec", "mpi_build_kind", "find_mpi_swan_exe", "mpi_launch_command",
+    "mpi_unsupported",
 ]
 
 EXCEPTION_ABS = 1e-6  # tolerance when matching exception values
@@ -134,6 +145,150 @@ def find_swan_exe(exe: str | os.PathLike | None = None) -> Path:
         "SWAN executable not found: pass exe=, set SWAN_EXE, or put swan.exe on PATH")
 
 
+# --------------------------------------------------------------------------
+# MPI
+# --------------------------------------------------------------------------
+# byte strings an MPI build of swan.exe carries: the MPI library it loads (Linux, macOS,
+# Windows), or the MPI entry points of a static build
+_MPI_MARKS = (b"libmpi", b"msmpi.dll", b"impi.dll", b"libmpich", b"mpich", b"MPI_Init",
+              b"mpi_init_", b"MPI_INIT")
+_METIS_MARKS = (b"METIS_PartGraph", b"libmetis", b"metis.dll")
+_KIND_CACHE: dict = {}
+
+
+def mpi_build_kind(exe) -> dict:
+    """What a SWAN executable was built with: {"mpi": bool, "metis": bool}.
+
+    Read from the file itself (the MPI library name in its import table, or MPI symbols).
+    A serial or OpenMP build started under mpiexec runs N independent copies that all write
+    the same files, so MPI runs check this first.
+    """
+    exe = Path(exe).resolve()
+    key = (str(exe), exe.stat().st_mtime, exe.stat().st_size)
+    if key not in _KIND_CACHE:
+        data = exe.read_bytes()
+        _KIND_CACHE[key] = {"mpi": any(m in data for m in _MPI_MARKS),
+                            "metis": any(m in data for m in _METIS_MARKS)}
+    return dict(_KIND_CACHE[key])
+
+
+def find_mpiexec(mpiexec: str | os.PathLike | None = None) -> Path:
+    """The MPI launcher: ``mpiexec=``, $SWAN_MPIEXEC, mpiexec/mpirun on PATH, then the
+    default MS-MPI (``%MSMPI_BIN%``, ``C:\\Program Files\\Microsoft MPI\\Bin``) and Intel
+    MPI (``%I_MPI_ROOT%\\bin``) folders on Windows."""
+    for cand in (mpiexec, os.environ.get("SWAN_MPIEXEC")):
+        if cand:
+            if Path(cand).is_file():
+                return Path(cand).resolve()
+            hit = shutil.which(str(cand))
+            if hit:
+                return Path(hit).resolve()
+            raise FileNotFoundError(f"MPI launcher {cand} not found")
+    for name in ("mpiexec", "mpirun"):
+        hit = shutil.which(name)
+        if hit:
+            return Path(hit)
+    dirs = [os.environ.get("MSMPI_BIN"),
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft MPI" / "Bin",
+            Path(os.environ["I_MPI_ROOT"]) / "bin" if os.environ.get("I_MPI_ROOT") else None]
+    for d in dirs:
+        if d and (Path(d) / "mpiexec.exe").is_file():
+            return Path(d) / "mpiexec.exe"
+    raise FileNotFoundError(
+        "no MPI launcher (mpiexec/mpirun): install Open MPI or MPICH (Linux: apt install "
+        "openmpi-bin; macOS: brew install open-mpi) or MS-MPI on Windows, or set SWAN_MPIEXEC")
+
+
+def find_mpi_swan_exe(exe=None) -> Path | None:
+    """An MPI build of SWAN: ``exe=`` or $SWAN_EXE when it is one, else $SWAN_MPI_EXE, else
+    $SWANAGENT_HOME/mpi/bin/swan.exe (where ``swanagent setup --mpi`` builds it), else
+    swan.exe on PATH when it is an MPI build. None when there is none."""
+    home = Path(os.environ.get("SWANAGENT_HOME", Path.home() / ".local" / "share" / "swanagent"))
+    cands = [exe, os.environ.get("SWAN_MPI_EXE"), home / "mpi" / "bin" / "swan.exe",
+             os.environ.get("SWAN_EXE"), shutil.which("swan.exe"), shutil.which("swan")]
+    for c in cands:
+        if c and Path(c).is_file():
+            try:
+                if mpi_build_kind(c)["mpi"]:
+                    return Path(c).resolve()
+            except OSError:
+                pass
+    return None
+
+
+def _mpi_flavour(mpiexec: Path) -> str:
+    """openmpi, mpich, intel, msmpi or unknown (from ``mpiexec --version``)."""
+    if mpiexec.name.lower() == "mpiexec.exe" and "microsoft mpi" in str(mpiexec).lower():
+        return "msmpi"
+    try:
+        out = subprocess.run([str(mpiexec), "--version"], capture_output=True, text=True,
+                             timeout=30, stdin=subprocess.DEVNULL)
+        text = (out.stdout + out.stderr).lower()
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+    if "open mpi" in text or "open-mpi" in text or "openrte" in text:
+        return "openmpi"
+    if "intel" in text:
+        return "intel"
+    if "hydra" in text or "mpich" in text:
+        return "mpich"
+    if "microsoft" in text:
+        return "msmpi"
+    return "unknown"
+
+
+def mpi_launch_command(exe, nprocs: int, mpiexec=None, machinefile=None,
+                       env: dict | None = None) -> list[str]:
+    """``[mpiexec, -n, N, (machinefile), swan.exe]``; with Open MPI also lets more processes
+    than cores start (``--oversubscribe``) and, as root (containers), sets the two
+    OMPI_ALLOW_RUN_AS_ROOT variables in ``env``."""
+    launcher = find_mpiexec(mpiexec)
+    flav = _mpi_flavour(launcher)
+    cmd = [str(launcher), "-n", str(int(nprocs))]
+    if flav == "openmpi":
+        if nprocs > (os.cpu_count() or 1):
+            cmd.append("--oversubscribe")
+        if env is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
+            env.setdefault("OMPI_ALLOW_RUN_AS_ROOT", "1")
+            env.setdefault("OMPI_ALLOW_RUN_AS_ROOT_CONFIRM", "1")
+    if machinefile:
+        opt = {"openmpi": "--hostfile", "msmpi": "/machinefile"}.get(flav, "-machinefile")
+        cmd += [opt, str(Path(machinefile).resolve())]
+    cmd.append(str(exe))
+    return cmd
+
+
+def _mpi_from_env() -> int | None:
+    v = os.environ.get("SWAN_MPI", "").strip()
+    if not v:
+        return None
+    try:
+        return int(v)
+    except ValueError:
+        raise ValueError(f"SWAN_MPI={v!r} is not a number of processes") from None
+
+
+_UNSTRUC = re.compile(r"^\s*CGRID\s+UNSTRUC", re.I | re.M)
+_SETUP = re.compile(r"^\s*SETUP\b", re.I | re.M)
+_BOUND_SEG = re.compile(r"^\s*BOU\w*\s+(SEGM\w*|.*\bVAR\w*)", re.I | re.M)
+
+
+def mpi_unsupported(text: str) -> str | None:
+    """Why a command file cannot run under MPI (SWAN 41.51 user manual), or None.
+
+    * SETUP: "set-up is not supported in case of parallel runs using either MPI or OpenMP"
+    * unstructured mesh with BOUNDSPEC SEGMENT or VARIABLE: "not supported in case of
+      unstructured mesh version of SWAN in parallel mode"
+    """
+    body = "\n".join(l.split("$", 1)[0] for l in text.splitlines())
+    if _SETUP.search(body):
+        return "wave set-up (SETUP) is not supported in MPI runs (SWAN user manual, SETUP)"
+    if _UNSTRUC.search(body) and _BOUND_SEG.search(body):
+        return ("BOUNDSPEC SEGMENT/VARIABLE is not supported on an unstructured mesh in "
+                "parallel mode (SWAN user manual, BOUNDSPEC)")
+    return None
+
+
 @dataclass
 class SwanResult:
     name: str
@@ -150,6 +305,9 @@ class SwanResult:
     outputs: dict[str, Path] = field(default_factory=dict)
     stdout: str = ""
     stderr: str = ""
+    mpi: int = 1                          # MPI processes (1 = not an MPI run)
+    exe: str = ""
+    prt_ranks: list[Path] = field(default_factory=list)  # print files of processes 2..N
 
     @property
     def ok(self) -> bool:
@@ -170,13 +328,14 @@ class SwanResult:
             "elapsed_s": round(self.elapsed_s, 2), "version": self.version,
             "errors": self.errors, "warnings": self.warnings,
             "final_accuracy_pct": self.accuracy[-1] if self.accuracy else None,
-            "iterations": self.iterations,
+            "iterations": self.iterations, "mpi": self.mpi, "exe": self.exe,
             "outputs": {k: str(v) for k, v in self.outputs.items()},
         }
 
 
 def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = None,
-             omp_threads: int | None = None, clean: bool = True) -> SwanResult:
+             omp_threads: int | None = None, clean: bool = True, mpi: int | None = None,
+             mpiexec=None, machinefile=None) -> SwanResult:
     """Run SWAN on a command file.
 
     swn      : path to <name>.swn
@@ -184,13 +343,42 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
                .swn and the files in ``inputs`` are copied there if needed.
     inputs   : extra input files (bottom, locations, boundary spectra...).
                Files the .swn reads from its own directory are copied too.
+    mpi      : number of MPI processes (default $SWAN_MPI, else 1 = no MPI). Needs an MPI
+               build of SWAN: when ``exe`` is not one, $SWAN_MPI_EXE or
+               $SWANAGENT_HOME/mpi/bin/swan.exe is used (see ``find_mpi_swan_exe``).
+               Unstructured meshes also need SWAN built with Metis.
+    mpiexec  : MPI launcher (default $SWAN_MPIEXEC, else mpiexec/mpirun on PATH, MS-MPI).
+    machinefile : host list for runs over several machines (passed to the launcher).
     """
     swn = Path(swn).resolve()
     name = swn.stem
     workdir = Path(workdir).resolve() if workdir else swn.parent
     workdir.mkdir(parents=True, exist_ok=True)
-    exe = find_swan_exe(exe)
     text = swn.read_text(errors="replace")
+    nproc = mpi if mpi is not None else _mpi_from_env()
+    nproc = 1 if nproc is None else int(nproc)
+    if nproc < 1:
+        raise ValueError(f"mpi={nproc}: give 1 or more processes")
+    serial_why = mpi_unsupported(text) if nproc > 1 else None
+    if serial_why:
+        nproc = 1
+    if nproc > 1:
+        given = find_swan_exe(exe) if (exe or os.environ.get("SWAN_EXE")) else None
+        mexe = find_mpi_swan_exe(given)
+        if mexe is None:
+            raise FileNotFoundError(
+                f"mpi={nproc} needs SWAN built with MPI, but "
+                + (f"{given} is a serial/OpenMP build" if given else "no MPI build was found")
+                + ": build one with `python -m swanagent setup --mpi` (or scripts/build_swan.sh "
+                "SRC.tar.gz mpi), or set SWAN_MPI_EXE")
+        if _UNSTRUC.search(text) and not mpi_build_kind(mexe)["metis"]:
+            raise RuntimeError(
+                f"MPI runs on an unstructured mesh need SWAN built with MPI and Metis; {mexe} has "
+                "no Metis (see the SWAN implementation manual, 'Building with Metis support'). "
+                "Run this mesh with OpenMP threads instead (mpi=1).")
+        exe = mexe
+    else:
+        exe = find_swan_exe(exe)
 
     # stage inputs
     if swn.parent != workdir:
@@ -207,8 +395,12 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
 
     # same housekeeping as swanrun
     if clean:
-        for f in ("INPUT", "PRINT", "norm_end", "Errfile", "ERRFILE", "swaninit"):
+        for f in ("INPUT", "PRINT", "norm_end", "Errfile", "ERRFILE", "ERRPTS", "swaninit"):
             (workdir / f).unlink(missing_ok=True)
+        for pat in ("PRINT-*", "Errfile-*", "ERRPTS-*", f"{name}.prt-*", f"{name}.erf-*",
+                    f"{name}.erp-*"):
+            for p in workdir.glob(pat):
+                p.unlink(missing_ok=True)
         (workdir / f"{name}.prt").unlink(missing_ok=True)
         (workdir / f"{name}.erf").unlink(missing_ok=True)
     shutil.copy2(workdir / swn.name, workdir / "INPUT")
@@ -216,10 +408,14 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
     env = os.environ.copy()
     if omp_threads:
         env["OMP_NUM_THREADS"] = str(omp_threads)
+    elif nproc > 1:
+        env["OMP_NUM_THREADS"] = "1"   # one thread per MPI process unless asked otherwise
+    machinefile = machinefile or os.environ.get("SWAN_MACHINEFILE") or None
+    cmd = mpi_launch_command(exe, nproc, mpiexec, machinefile, env) if nproc > 1 else [str(exe)]
     before = {p: p.stat().st_mtime for p in workdir.iterdir() if p.is_file()}
     t0 = time.time()
     try:
-        proc = subprocess.run([str(exe)], cwd=workdir, env=env, capture_output=True,
+        proc = subprocess.run(cmd, cwd=workdir, env=env, capture_output=True,
                               text=True, timeout=timeout, stdin=subprocess.DEVNULL)
         rc, out, err = proc.returncode, proc.stdout, proc.stderr
     except subprocess.TimeoutExpired as e:
@@ -228,25 +424,64 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         err = f"timeout after {timeout}s"
     elapsed = time.time() - t0
 
-    prt = None
+    prt, ranks = None, []
     if (workdir / "PRINT").exists():
         prt = workdir / f"{name}.prt"
         shutil.move(workdir / "PRINT", prt)
+    elif (workdir / "PRINT-001").exists():
+        # MPI run: PRINT-001 (the master) -> <name>.prt, PRINT-00k -> <name>.prt-00k
+        prt = workdir / f"{name}.prt"
+        shutil.move(workdir / "PRINT-001", prt)
+        for p in sorted(workdir.glob("PRINT-*")):
+            dest = workdir / f"{name}.prt-{p.name.split('-', 1)[1]}"
+            shutil.move(p, dest)
+            ranks.append(dest)
     for ef in ("Errfile", "ERRFILE"):
         if (workdir / ef).exists():
             shutil.move(workdir / ef, workdir / f"{name}.erf")
+    for p in sorted(workdir.glob("Errfile-*")):
+        shutil.move(p, workdir / f"{name}.erf-{p.name.split('-', 1)[1]}")
+    if (workdir / "ERRPTS").exists():
+        shutil.move(workdir / "ERRPTS", workdir / f"{name}.erp")
+    for p in sorted(workdir.glob("ERRPTS-*")):
+        shutil.move(p, workdir / f"{name}.erp-{p.name.split('-', 1)[1]}")
     (workdir / "INPUT").unlink(missing_ok=True)
 
     res = SwanResult(name=name, workdir=workdir, returncode=rc, elapsed_s=elapsed,
                      completed=(workdir / "norm_end").exists(), prt=prt,
-                     stdout=out, stderr=err)
+                     stdout=out, stderr=err, mpi=nproc, exe=str(exe), prt_ranks=ranks)
     if prt:
         info = parse_prt(prt)
         res.errors, res.warnings = info["errors"], info["warnings"]
         res.accuracy, res.version = info["accuracy"], info["version"]
         res.iterations = info["iterations"]
-    if (workdir / f"{name}.erf").exists():
-        res.errors.append((workdir / f"{name}.erf").read_text(errors="replace").strip())
+        for rp in ranks:   # errors raised on another process only show in its print file
+            ri = parse_prt(rp)
+            res.errors += [f"[{rp.name}] {e}" for e in ri["errors"] if e not in res.errors]
+            res.warnings += [w for w in ri["warnings"] if w not in res.warnings]
+    if serial_why:
+        res.warnings.insert(0, f"swan-agent: ran as 1 process instead of MPI: {serial_why}")
+    if nproc > 1 and prt is not None and not ranks and (workdir / f"{name}.prt").exists() \
+            and not (workdir / f"{name}.prt-002").exists():
+        res.errors.append(f"mpi={nproc} but SWAN wrote one PRINT file, not PRINT-001..: {exe} "
+                          f"ran as {nproc} separate serial copies (not an MPI build, or a "
+                          "launcher from another MPI library)")
+    for ef in [workdir / f"{name}.erf", *sorted(workdir.glob(f"{name}.erf-*"))]:
+        if ef.exists():
+            txt = ef.read_text(errors="replace").strip()
+            if txt:
+                res.errors.append(txt if ef.name.endswith(".erf") else f"[{ef.name}] {txt}")
+    if nproc > 1 and any("SwanBpntlist" in e for e in res.errors):
+        res.errors.append(
+            "SWAN could not trace the boundary of one of the Metis subdomains (a known SWAN limit "
+            "on small or coarse meshes, where a part can touch itself at one vertex); try another "
+            "number of MPI processes, a finer mesh, or OpenMP threads (mpi=1)")
+    if nproc > 1 and res.returncode not in (0, None) and not res.errors and \
+            all(p.stat().st_size == 0 for p in [workdir / f"{name}.prt", *ranks] if p.exists()):
+        res.errors.append(
+            f"SWAN stopped all {nproc} MPI processes (exit code {res.returncode}) before its "
+            "message reached the PRINT files; rerun with the environment variable "
+            "GFORTRAN_UNBUFFERED_ALL=1 to see it")
 
     # outputs: what the .swn asked for, plus anything new or changed
     for f in declared_outputs(text):
@@ -254,8 +489,10 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         if p.exists() and p.stat().st_mtime >= t0 - 1:
             res.outputs[f] = p
     skip = {swn.name, "norm_end", "swaninit"}
+    rank_file = re.compile(rf"^{re.escape(name)}\.(prt|erf|erp)-\d+$|^{re.escape(name)}\.erp$")
     for p in workdir.iterdir():
         if p.is_file() and p.name not in skip and p.name not in res.outputs \
+                and not rank_file.match(p.name) \
                 and p != prt and (p not in before or p.stat().st_mtime > before[p]):
             res.outputs[p.name] = p
     return res
@@ -426,10 +663,14 @@ def _main(argv=None):
     ap.add_argument("--workdir", help="run directory (default: the .swn's directory)")
     ap.add_argument("--input", action="append", default=[], help="extra input file to copy")
     ap.add_argument("--threads", type=int, help="OMP_NUM_THREADS")
+    ap.add_argument("--mpi", type=int, help="MPI processes (needs an MPI build; default $SWAN_MPI)")
+    ap.add_argument("--mpiexec", help="MPI launcher (default $SWAN_MPIEXEC, mpiexec, mpirun)")
+    ap.add_argument("--machinefile", help="host file for MPI runs over several machines")
     ap.add_argument("--timeout", type=float)
     a = ap.parse_args(argv)
     res = run_swan(a.swn, workdir=a.workdir, exe=a.exe, inputs=a.input,
-                   timeout=a.timeout, omp_threads=a.threads)
+                   timeout=a.timeout, omp_threads=a.threads, mpi=a.mpi,
+                   mpiexec=a.mpiexec, machinefile=a.machinefile)
     print(json.dumps(res.summary(), indent=2))
     return 0 if res.ok else 1
 

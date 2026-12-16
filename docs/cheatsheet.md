@@ -298,6 +298,23 @@ Full metocean core suite (IFORM/ISORM contours, wind stats & extremes, direction
   `taskkill /T /F /PID <runs/out/batch.pid>` (Windows) or `pkill -P <pid>; kill <pid>`.
 - **Runs:** your computer.
 
+### Parallel runs (MPI, clusters, several servers)
+
+- **Ask:** "Run this on 32 cores with MPI", "use both servers for this run" or "split the
+  storms over three servers".
+- **Command:** once, `python -m swanagent setup --mpi --yes` (builds SWAN with MPI + Metis);
+  then `--mpi 32` on `request`, `run`, `swn`, `bench`, `batch` or `sweep`
+  (`--machinefile hosts.txt` to use several machines in one run). Several servers, separate
+  runs: `python -m swanagent batch runs/requests.txt -o runs/out --shard K/3` on server K.
+- **Needs:** gfortran + Open MPI/MPICH (Linux, macOS) or MSYS2 + Microsoft MPI (Windows);
+  Metis for unstructured meshes. Several machines in one run: a fast network, a shared disk
+  and the same build on each.
+- **Gives:** the same run folder as without MPI (results identical to serial in the checks so
+  far), plus `<name>.prt-002`, ... per process; `outcome.json` `run.mpi`. Runs with wave
+  set-up run on 1 process (SWAN does not support it in parallel). `doctor --mpi 2` re-checks.
+  See `docs/kb/guides/parallel-runs.md`.
+- **Runs:** your computer or your servers.
+
 ### Sensitivity sweep
 
 - **Ask:** "Rerun the port with the breakwater crest at 2, 3 and 4 m and compare" or "how

@@ -1,12 +1,18 @@
 """Run many requests on this machine, one after the other (or a few at a time), with resume.
 
-  swanagent batch runs/requests.txt -o runs/out [--jobs 2] [--threads 6]
+  swanagent batch runs/requests.txt -o runs/out [--jobs 2] [--threads 6] [--mpi 16]
+  swanagent batch runs/requests.txt -o runs/out --shard 2/4    # this server: requests 2, 6, 10, ...
 
 Each request goes to OUT/<file stem>. A request whose folder already holds batch_done.json
 (written once the run and all its nested runs have finished) is skipped, so after a crash, a reboot or a stop the same
 command carries on where it was. One line per run is printed and appended to OUT/batch.log;
 OUT/batch.pid holds the process id. Stop the whole tree, SWAN included, with
 `taskkill /T /F /PID <pid>` (Windows) or `pkill -P <pid>; kill <pid>` (Linux, macOS).
+
+Several servers, one list: give each server the same list and `--shard K/N` (K = 1..N). Each
+runs requests K, K+N, K+2N, ... of the list, so the N servers share the work without talking
+to each other; the log and pid files are then batch-K-of-N.log / .pid. With `--mpi P` each
+run uses P MPI processes (and `--jobs` runs that many at once: jobs x P processes in all).
 """
 from __future__ import annotations
 
@@ -49,23 +55,47 @@ def _one(req: str, rundir: str, threads, timeout, plot, theme=None) -> tuple[str
     return out.status, dt
 
 
+def parse_shard(shard) -> tuple[int, int] | None:
+    """'K/N' -> (K, N) with 1 <= K <= N; None for no sharding."""
+    if not shard:
+        return None
+    try:
+        k, n = (int(x) for x in str(shard).split("/"))
+    except ValueError:
+        raise ValueError(f"--shard {shard!r}: give K/N, e.g. 1/4") from None
+    if not 1 <= k <= n:
+        raise ValueError(f"--shard {shard!r}: K must be between 1 and N")
+    return k, n
+
+
 def run_batch(paths, out_root, jobs: int = 1, threads: int | None = None, timeout: float = 21600,
-              redo: bool = False, plot: bool = True, theme=None, log=print) -> dict:
+              redo: bool = False, plot: bool = True, theme=None, log=print,
+              shard: str | None = None) -> dict:
     out_root = Path(out_root)
     out_root.mkdir(parents=True, exist_ok=True)
     reqs = read_list(paths)
+    sh = parse_shard(shard)
+    if sh:
+        k, n = sh
+        reqs = reqs[k - 1::n]
     todo = [r for r in reqs if redo or not is_done(out_root / r.stem)]
-    if jobs > 1 and not threads:
+    mpi = int(os.environ.get("SWAN_MPI") or 1)
+    if mpi > 1 and not threads:
+        threads = 1                 # MPI processes, not OpenMP threads
+    elif jobs > 1 and not threads:
         threads = max(1, (os.cpu_count() or jobs) // jobs)
+    tag = f"batch-{sh[0]}-of-{sh[1]}" if sh else "batch"
 
     def note(msg):
         log(msg, flush=True)
-        with open(out_root / "batch.log", "a") as fh:
+        with open(out_root / f"{tag}.log", "a") as fh:
             fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
 
-    (out_root / "batch.pid").write_text(str(os.getpid()))     # to stop it: kill this process tree
-    note(f"batch: {len(reqs)} requests, {len(reqs) - len(todo)} already done, {len(todo)} to run "
-         f"({jobs} at a time, {threads or 'all'} threads each)")
+    (out_root / f"{tag}.pid").write_text(str(os.getpid()))     # to stop it: kill this process tree
+    note(f"batch: {len(reqs)} requests" + (f" (shard {sh[0]}/{sh[1]})" if sh else "")
+         + f", {len(reqs) - len(todo)} already done, {len(todo)} to run "
+         f"({jobs} at a time, " + (f"{mpi} MPI processes each)" if mpi > 1
+                                   else f"{threads or 'all'} threads each)"))
     status = {}
     with ProcessPoolExecutor(max_workers=max(1, jobs)) as ex:
         fut = {ex.submit(_one, str(r), str(out_root / r.stem), threads, timeout, plot, theme): r for r in todo}

@@ -6,7 +6,7 @@ modules: [src/swanagent/mesh.py, src/swanagent/coast.py, src/swanagent/mesh_figu
 scripts: [scripts/make_flexible_bay.py]
 tests: [tests/test_mesh.py, tests/test_flexible_mesh.py, tests/test_mesh_figure.py, tests/test_mesh_cost.py]
 related: [swan-runs, forcing, coastal-structures]
-verified: 2026-12-16 ff43b74
+verified: 2026-12-16 PR 86 + PR 87
 ---
 
 # Unstructured mesh generation (coastline, size function, Triangle, SWAN rules)
@@ -16,8 +16,8 @@ user file or the 0 m contour), cleaned so a mesher can use it, element sizes fro
 the coast, the wavelength change and local zones, a Triangle mesh that passes SWAN's rules,
 depths at the nodes and boundary markers that `BOUNDSPEC SIDE k` can use. One mesh replaces a
 coarse grid plus nested grids: fine along the coast, coarse offshore. Use regular or nested
-grids instead when the run needs wave setup, diffraction, `SURFBEAT` or the MPI build, which
-SWAN does not support on meshes. Spec: `docs/specs/meshing.md`.
+grids instead when the run needs wave setup, diffraction or `SURFBEAT`, which SWAN does not
+support on meshes (MPI works on meshes with a Metis build, see below). Spec: `docs/specs/meshing.md`.
 
 ## Scope
 
@@ -104,6 +104,20 @@ Triangle, Easymesh or `fort.14` mesh.
    corner to the stretch start (m, or degrees on spherical runs). Wind and other gridded inputs
    use the bounding box. Map output uses `COMPGRID` (values at the nodes). SWAN's
    unstructured scheme is first-order upwind, implicit, so no CFL limit [@zijlema2010computation].
+
+### Parallel (MPI) runs on meshes
+
+SWAN 41.45A and later partition an unstructured mesh over the MPI processes with Metis
+(multilevel k-way) inside SWAN; ADCIRC's `adcprep` is no longer needed (SWAN implementation
+manual 41.51, section 3.2.5). `swanagent setup --mpi` links Metis when `metis.h` is found
+(`libmetis-dev`, `brew install metis`, MSYS2 `mingw-w64-ucrt-x86_64-metis`), and
+`swanagent request MESH.yaml -o RUN --mpi N` then runs the mesh on N processes. Checked
+2026-12-16: SWAN test A21 on its triangle mesh (`a21sho04`) on 3 processes is identical to
+serial; a generated 200 m mesh, time-varying with the separate stationary spin-up, on 2
+processes reads the spin-up's per-process hot files with `INITIAL HOTSTART MULTIPLE` and gives
+Hs within 0.05% of serial. In parallel mode `BOUNDSPEC SEGMENT` and `VARIABLE` are not
+supported on meshes, so such runs fall back to 1 process with a warning; see
+[Parallel runs](guides/parallel-runs.md).
 
 ## Parameters and defaults
 
@@ -229,8 +243,8 @@ domain:
   WAM or WAVEWATCH III); swan-agent does not build mesh nests yet.
 - `BOUNDSPEC SIDE k` takes one marker per side, and `[len]` is in degrees on spherical runs
   (checked: Hs 1.14/1.58/1.90 at 0/0.5/1 of a linear `VARIABLE` side).
-- `SEGMENT`/`VARIABLE` boundaries and unstructured meshes in general are not in the MPI build;
-  run serial or OpenMP.
+- `SEGMENT`/`VARIABLE` boundaries on meshes are not in the MPI build: such runs go on one
+  process (see "Parallel (MPI) runs on meshes").
 
 ## Checks and validation
 

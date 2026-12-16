@@ -1,6 +1,7 @@
 """Check that SWAN runs on this machine, and on Windows add the runtime DLLs it lacks.
 
   swanagent doctor            find swan.exe, run a 2-second test case, report threads and time
+  swanagent doctor --mpi 2    the same test case with 2 MPI processes (needs `setup --mpi`)
   swanagent doctor --fix-dlls Windows: download the gfortran/OpenMP runtime DLLs from MSYS2
                               (repo.msys2.org, ucrt64) and put them next to swan.exe
 
@@ -107,7 +108,21 @@ def starts(exe: Path) -> int:
             return 0
 
 
-def doctor(fix: bool = False, threads: int | None = None, log=print) -> int:
+def mpi_status() -> str:
+    """One line on MPI: the MPI build of SWAN and the launcher, or what is missing."""
+    from swan_runner import find_mpi_swan_exe, find_mpiexec
+    exe = find_mpi_swan_exe()
+    try:
+        launcher = str(find_mpiexec())
+    except FileNotFoundError:
+        launcher = None
+    if exe and launcher:
+        return f"MPI build {exe}, launcher {launcher} (use --mpi N)"
+    return ("no MPI build of SWAN (`swanagent setup --mpi` builds one)" if not exe else
+            f"MPI build {exe} but no mpiexec/mpirun found") + "; OpenMP threads still work"
+
+
+def doctor(fix: bool = False, threads: int | None = None, log=print, mpi: int | None = None) -> int:
     from .paths import swan_exe
     try:
         exe = swan_exe()
@@ -134,11 +149,14 @@ def doctor(fix: bool = False, threads: int | None = None, log=print) -> int:
     n = threads or os.cpu_count()
     with tempfile.TemporaryDirectory() as tmp:
         t0 = time.time()
-        out = run_request(dict(TEST_REQUEST), tmp, omp_threads=threads, timeout=300)
+        out = run_request(dict(TEST_REQUEST), tmp, omp_threads=threads, timeout=300, mpi=mpi)
         dt = time.time() - t0
     if out.status == "FAIL":
         log(f"FAIL  test run: {out.error or out.report_text()}")
         return 1
-    log(f"PASS  test run in {dt:.1f} s (SWAN {(out.run or {}).get('version', '?')}, {n} CPU threads "
-        "available; OpenMP uses all of them unless --threads is given)")
+    log(f"mpi   {mpi_status()}")
+    nmpi = (out.run or {}).get("mpi") or 1
+    how = (f"{nmpi} MPI processes" if nmpi > 1 else
+           f"{n} CPU threads available; OpenMP uses all of them unless --threads is given")
+    log(f"PASS  test run in {dt:.1f} s (SWAN {(out.run or {}).get('version', '?')}, {how})")
     return 0
