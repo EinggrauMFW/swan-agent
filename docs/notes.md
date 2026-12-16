@@ -64,6 +64,18 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, review fixes on Batch 4, PR 81)**: merged PR 80; `armour_design` feeds Van der
+  Meer 1988 the mean period Tm (`tm=` or estimated from Tm-1,0 via DNV-RP-C205 JONSWAP Tz/Tp),
+  Hudson H=Hm0 caveat; `agitation_study` reports offshore sea states outside the modelled cases;
+  BS 6349-1-1 Cl 20/22 checked. Next batch: branch from current main, not from an older PR branch.
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 4: Port core)**:
+  - Added `src/swanagent/port.py` and `scripts/port_design.py` implementing all 4 P1 port-engineering workflows:
+    1. **Harbour agitation study** (`agitation_study`, `port_design.py agitation`): directional/period $K_d = H_{s,\text{berth}} / H_{s,\text{off}}$ tables and optional berth-limit % exceedance / downtime days/yr.
+    2. **Breakwater armour & toe stability** (`armour_design`, `port_design.py armour`): Hudson, Van der Meer (1988, plunging & surging), Van Gent (2003, shallow-water $H_{2\%}$), layer thickness/underlayer/core sizing, and Gerding (1993) / Van der Meer (1998) toe rock stability.
+    3. **Crest level design matrix** (`crest_design_matrix`, `port_design.py crest`): EurOtop (2018) required crest elevation vs return period & $q$ limits, wired to `overtopping.plot_crest_design` (D6).
+    4. **Berth downtime by berth** (`berth_downtime`): per-berth annual & monthly workable %, downtime days/yr for vessel-specific limits (with required source), feeding `operations.plot_berth_operability` (D4).
+  - Added `tests/test_port.py` (5 tests) and updated `docs/kb/coastal-structures.md` and `docs/kb/README.md`.
+
 - **2026-12-15 (Claude, review fixes on Batch 3, PR 80)**: merged PR 79; `onshore` toe caps use
   `overtopping.goda_hm0_toe` (the `toe_wave_height` it called does not exist, so every run fell back
   to 0.55 h); `joint_hs_swl` infers `dt_hours` from the time stamps. Two tests added.
