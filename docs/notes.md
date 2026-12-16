@@ -64,6 +64,16 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-16 (Claude, PR 83 conflicts)**: retargeted to main with PR 82 merged in; dropped the
+  unchecked ISO 19901-1 clause citation in `validate_insitu`. HH and Willmott d checked against
+  their definitions.
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 6: In-situ validation & extended skill metrics)**:
+  - Upgraded `src/swanagent/validate.py` and `swanagent validate`:
+    1. Extended `stats()` with **Hanna–Heinold `hh`** (Mentaschi et al. 2013), **Willmott `willmott_d`** (1981), `mae`, and **Q-Q tail diagnostics** (P90/P95/P99 bias and ratio).
+    2. Added `dir_stats()` (circular directional bias/MAE/RMSE wrapped on $[-180, 180)$) and `peak_timing_stats()` (storm peak magnitude bias/RMSE and timing lag in hours).
+    3. Added `read_insitu()` (CSV, NDBC `.txt` stdmet with `99.00`/`999`/`MM` sentinel filtering, CMEMS In-Situ NetCDF) and `validate_insitu()` (colocation, spin-up exclusion, `insitu_stats.json`, `insitu.md`, `insitu_colocated.csv`, `insitu_qq.png`, `insitu_timeseries.png`), wired to `swanagent validate RUNDIR --insitu FILE [--point NAME]`.
+  - Added tests in `tests/test_validate.py` and updated `docs/kb/validation.md` and `docs/kb/README.md`.
+
 - **2026-12-16 (Claude, PR 82 conflicts)**: PRs 79-81 had been merged into their stacked base
   branches, not main; PR 85 lands them. PR 82 retargeted to main with that work merged in; IEC TS
   62600-101 clause numbers 9.2.x removed from citations (paywalled, not checked, and the unchecked list
