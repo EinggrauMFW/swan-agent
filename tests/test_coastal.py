@@ -125,10 +125,19 @@ def test_request_obstacle_options(tmp_path):
     assert any("position and shape are ESTIMATED" in n for n in notes)
     assert any("user note: from a sketch" in n and "OUT OF DATE" not in n for n in notes)
     for bad, msg in (({"transmission": 1.2}, "0..1"), ({"transmission": "dangremond", "crest": 2}, "slope"),
-                     ({"transmission": 0.9, "reflection": 0.9}, "must not exceed"), ({"colour": 1}, "unknown keys")):
+                     ({"transmission": 0.9, "reflection": 0.9}, "must not exceed"), ({"colour": 1}, "unknown keys"),
+                     ({"transmission": "goda", "crest": 0.0, "reflection": 0.3}, "at or below water level")):
         r = dict(GAP, obstacles=[{"line": [[20, 300], [450, 300]], **bad}])
         with pytest.raises(RQ.RequestError, match=msg):
             RQ.build(r, tmp_path)
+    # Submerged Goda crest with water_level > crest fails if reflection > 0, but passes with reflection: 0
+    r_sub_bad = dict(GAP, water_level=1.0,
+                     obstacles=[{"line": [[20, 300], [450, 300]], "transmission": "goda", "crest": 0.5, "reflection": 0.2}])
+    with pytest.raises(RQ.RequestError, match="Kt\\^2 \\+ Kr\\^2 > 1"):
+        RQ.build(r_sub_bad, tmp_path)
+    r_sub_ok = dict(GAP, water_level=1.0,
+                    obstacles=[{"line": [[20, 300], [450, 300]], "transmission": "goda", "crest": 0.5, "reflection": 0.0}])
+    RQ.build(r_sub_ok, tmp_path)
 
 
 def test_obstacles_go_to_the_grids_they_cross(tmp_path):

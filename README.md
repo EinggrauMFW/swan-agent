@@ -103,6 +103,66 @@ site request (YAML) --swanagent.request--> swangen spec --swangen--> .swn --swan
 
 Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmarks)).
 
+## Citing 📖
+
+When publishing results generated with swan-agent, please cite both the upstream SWAN model
+([Booij et al., 1999](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/98JC02622);
+[Ris et al., 1999](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/1998JC900123);
+[SWAN Team, 2024](https://swanmodel.sourceforge.io/)) and this repository:
+
+- Booij, N., Ris, R. C., & Holthuijsen, L. H. (1999). A third-generation wave model for coastal
+  regions: 1. Model description and validation. *Journal of Geophysical Research: Oceans*,
+  104(C4), 7649–7666. <https://agupubs.onlinelibrary.wiley.com/doi/10.1029/98JC02622>
+- Ris, R. C., Holthuijsen, L. H., & Booij, N. (1999). A third-generation wave model for coastal
+  regions: 2. Verification. *Journal of Geophysical Research: Oceans*, 104(C4), 7667–7681.
+  <https://agupubs.onlinelibrary.wiley.com/doi/10.1029/1998JC900123>
+- SWAN Team. (2024). *SWAN User Manual and SWAN Scientific and Technical Documentation, version
+  41.51*. Delft University of Technology. <https://swanmodel.sourceforge.io/>
+- Winawan, M. F. *swan-agent: Run the SWAN spectral wave model from plain requests*.
+  <https://github.com/EinggrauMFW/swan-agent>
+
+```bibtex
+@article{booij1999swan,
+  title   = {A third-generation wave model for coastal regions: 1. Model description and validation},
+  author  = {Booij, N. and Ris, R. C. and Holthuijsen, L. H.},
+  journal = {Journal of Geophysical Research: Oceans},
+  volume  = {104},
+  number  = {C4},
+  pages   = {7649--7666},
+  year    = {1999},
+  doi     = {10.1029/98JC02622},
+  url     = {https://agupubs.onlinelibrary.wiley.com/doi/10.1029/98JC02622}
+}
+
+@article{ris1999swan,
+  title   = {A third-generation wave model for coastal regions: 2. Verification},
+  author  = {Ris, R. C. and Holthuijsen, L. H. and Booij, N.},
+  journal = {Journal of Geophysical Research: Oceans},
+  volume  = {104},
+  number  = {C4},
+  pages   = {7667--7681},
+  year    = {1999},
+  doi     = {10.1029/1998JC900123},
+  url     = {https://agupubs.onlinelibrary.wiley.com/doi/10.1029/1998JC900123}
+}
+
+@manual{swanteam2024manual,
+  title        = {SWAN User Manual and SWAN Scientific and Technical Documentation, version 41.51},
+  author       = {{SWAN Team}},
+  organization = {Delft University of Technology},
+  year         = {2024},
+  url          = {https://swanmodel.sourceforge.io/}
+}
+
+@software{swanagent,
+  title  = {swan-agent: Run the SWAN spectral wave model from plain requests},
+  author = {Winawan, Muhammad Faris},
+  url    = {https://github.com/EinggrauMFW/swan-agent}
+}
+```
+
+Full bibliography for all workflows and datasets: [docs/kb/references.bib](docs/kb/references.bib).
+
 ## Licence 📄
 
 This repository is licensed under the GNU GPL v3 or later (see `LICENSE`). SWAN is developed

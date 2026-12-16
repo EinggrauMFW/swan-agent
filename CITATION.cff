@@ -1,0 +1,69 @@
+cff-version: 1.2.0
+type: software
+title: "swan-agent"
+message: >-
+  If you use this software, please cite both the upstream SWAN model
+  (Booij et al., 1999; Ris et al., 1999; SWAN Team, 2024) and this repository.
+authors:
+  - family-names: "Winawan"
+    given-names: "Muhammad Faris"
+    alias: "EinggrauMFW"
+repository-code: "https://github.com/EinggrauMFW/swan-agent"
+url: "https://github.com/EinggrauMFW/swan-agent"
+abstract: >-
+  Run the SWAN spectral wave model from a plain YAML request or an AI assistant:
+  generate the command file, run SWAN, check the output, and summarise coastal
+  and metocean wave studies.
+keywords:
+  - SWAN
+  - spectral wave model
+  - coastal engineering
+  - metocean
+  - wave modelling
+  - oceanography
+license: GPL-3.0-or-later
+version: "0.2.0"
+references:
+  - type: article
+    title: "A third-generation wave model for coastal regions: 1. Model description and validation"
+    authors:
+      - family-names: "Booij"
+        given-names: "N."
+      - family-names: "Ris"
+        given-names: "R. C."
+      - family-names: "Holthuijsen"
+        given-names: "L. H."
+    journal: "Journal of Geophysical Research: Oceans"
+    volume: 104
+    issue: "C4"
+    start: 7649
+    end: 7666
+    year: 1999
+    doi: "10.1029/98JC02622"
+    url: "https://agupubs.onlinelibrary.wiley.com/doi/10.1029/98JC02622"
+  - type: article
+    title: "A third-generation wave model for coastal regions: 2. Verification"
+    authors:
+      - family-names: "Ris"
+        given-names: "R. C."
+      - family-names: "Holthuijsen"
+        given-names: "L. H."
+      - family-names: "Booij"
+        given-names: "N."
+    journal: "Journal of Geophysical Research: Oceans"
+    volume: 104
+    issue: "C4"
+    start: 7667
+    end: 7681
+    year: 1999
+    doi: "10.1029/1998JC900123"
+    url: "https://agupubs.onlinelibrary.wiley.com/doi/10.1029/1998JC900123"
+  - type: manual
+    title: "SWAN User Manual and SWAN Scientific and Technical Documentation, version 41.51"
+    authors:
+      - name: "SWAN Team"
+    institution:
+      name: "Delft University of Technology"
+    version: "41.51"
+    year: 2024
+    url: "https://swanmodel.sourceforge.io/"

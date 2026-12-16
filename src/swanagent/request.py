@@ -1598,6 +1598,16 @@ def _obstacle(ob: dict, i: int, coords: str, grid_spec: dict | None = None, set_
         raise RequestError(f"obstacle {name}: reflection must be within 0..1")
     if max_tr is not None and r ** 2 + max_tr ** 2 > 1 + 1e-9:
         raise RequestError(f"obstacle {name}: reflection^2 + max(transmission)^2 must not exceed 1")
+    if isinstance(tr, str) and r > 0 and "crest" in ob:
+        crest = float(ob["crest"])
+        level = float(set_cfg["level"]) if isinstance(set_cfg, dict) and "level" in set_cfg else 0.0
+        if crest <= level:
+            raise RequestError(
+                f"obstacle {name}: crest ({crest:g} m) is at or below water level ({level:g} m) "
+                f"with reflection {r:g}; SWAN's {tr.lower()} transmission can approach 1.0 for "
+                f"submerged crests and abort with Kt^2 + Kr^2 > 1. Set reflection: 0 for a "
+                f"submerged structure or raise crest above water level."
+            )
     if r:
         out["reflection"] = {"coef": r} | ({"diffuse": ob["diffuse"]} if ob.get("diffuse") else {})
         how += f", reflects {r:g} of the wave height" + (" (diffuse)" if ob.get("diffuse") else " (specular)")

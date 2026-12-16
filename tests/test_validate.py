@@ -211,3 +211,39 @@ def test_peak_timing_and_insitu_readers_and_validation(tmp_path: Path):
     assert (out / "insitu_stats.json").exists()
     assert (out / "insitu.md").exists()
     assert (out / "insitu_colocated.csv").exists()
+
+
+def test_unstructured_grid_sampling_and_node_coords(tmp_path):
+    """UnstructuredGrid interpolates linearly in space/time, honours spinup, and reads full-precision .node."""
+    x = np.array([116.0, 117.0, 116.0, 117.0])
+    y = np.array([-9.5, -9.5, -8.5, -8.5])
+    tris = np.array([[0, 1, 2], [1, 3, 2]])
+    t0, t1 = datetime(2024, 8, 1, 0, 0), datetime(2024, 8, 2, 0, 0)
+    # Hs = 1 + (x - 116) at t0, and +1 m higher at t1
+    hs0 = np.array([1.0, 2.0, 1.0, 2.0])
+    hs1 = hs0 + 1.0
+    g = V.UnstructuredGrid("mesh", x, y, tris, [t0, t1], np.vstack([hs0, hs1]))
+    # Midpoint at t0 + 12h -> 1.5 + 0.5 = 2.0
+    tmid = datetime(2024, 8, 1, 12, 0)
+    assert g.sample(116.5, -9.0, tmid, spinup_h=0.0) == pytest.approx(2.0, abs=1e-6)
+    # Inside spinup -> NaN
+    assert np.isnan(g.sample(116.5, -9.0, tmid, spinup_h=13.0))
+    # Outside mesh -> NaN
+    assert np.isnan(g.sample(115.0, -9.0, tmid, spinup_h=0.0))
+
+    # Full-precision .node lookup overrides rounded COMPGRID coordinates
+    node_file = tmp_path / "mesh.node"
+    node_file.write_text(
+        "4 2 0 1\n"
+        "1 116.123456 -9.500000 1\n"
+        "2 117.000000 -9.500000 1\n"
+        "3 116.123456 -8.500000 1\n"
+        "4 117.000000 -8.500000 1\n",
+        encoding="utf-8",
+    )
+    class _StubMap:
+        x = np.array([116.1235, 117.0, 116.1235, 117.0])
+        y = np.array([-9.5, -9.5, -8.5, -8.5])
+    nx, ny = V._mesh_node_coords(tmp_path, "mesh", _StubMap())
+    assert nx[0] == pytest.approx(116.123456)
+    assert ny[0] == pytest.approx(-9.5)

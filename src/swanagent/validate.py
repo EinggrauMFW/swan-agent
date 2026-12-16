@@ -238,13 +238,94 @@ class Grid:
         return float(val)
 
 
-def model_grids(rundir, nested=True) -> list[Grid]:
+def _mesh_node_coords(rundir: Path, run_name: str, m) -> tuple[np.ndarray, np.ndarray]:
+    """Full-precision (x, y) from Triangle .node when present (COMPGRID tables round XP/YP
+    to 4 decimals, which can collapse small coastal triangles in TriFinder)."""
+    mx, my = np.asarray(m.x, float), np.asarray(m.y, float)
+    d = Path(rundir)
+    candidates = [d / f"{run_name}.node", *sorted(d.glob("*.node"))]
+    for node_path in candidates:
+        if not node_path.is_file():
+            continue
+        lines = [ln.strip() for ln in node_path.read_text().splitlines()
+                 if ln.strip() and not ln.strip().startswith("#")]
+        if lines:
+            n_nodes = int(lines[0].split()[0])
+            if n_nodes == mx.size and len(lines) >= 1 + n_nodes:
+                coords = np.array([[float(p[1]), float(p[2])]
+                                   for p in (ln.split() for ln in lines[1:1 + n_nodes])])
+                return coords[:, 0], coords[:, 1]
+    return mx, my
+
+
+class UnstructuredGrid:
+    """Linear barycentric interpolation in space + linear in time on a SWAN triangle mesh."""
+
+    def __init__(self, name: str, x: np.ndarray, y: np.ndarray, triangles: np.ndarray,
+                 times: list, hs: np.ndarray):
+        import matplotlib.tri as mtri
+        self.name = name
+        self.x = np.asarray(x, float)
+        self.y = np.asarray(y, float)
+        self.triangles = np.asarray(triangles, int)
+        self.times = list(times)
+        self.hs = np.asarray(hs, float)               # (nt, n_nodes), NaN where dry
+        self.ts = (np.array([(t - self.times[0]).total_seconds() for t in self.times])
+                   if len(self.times) > 1 else np.array([0.0]))
+        ok_nodes = np.isfinite(self.x) & np.isfinite(self.y)
+        old_to_new = np.full(self.x.size, -1, dtype=int)
+        old_to_new[ok_nodes] = np.arange(int(ok_nodes.sum()))
+        tri_ok = ok_nodes[self.triangles].all(axis=1)
+        self._ok_nodes = ok_nodes
+        self._tri = mtri.Triangulation(self.x[ok_nodes], self.y[ok_nodes],
+                                       old_to_new[self.triangles[tri_ok]])
+        self._finder = self._tri.get_trifinder()
+        self._interps: dict[int, object] = {}
+        e = self._tri.edges
+        if e.size:
+            dx = self._tri.x[e[:, 0]] - self._tri.x[e[:, 1]]
+            dy = self._tri.y[e[:, 0]] - self._tri.y[e[:, 1]]
+            self.res = float(np.median(np.hypot(dx, dy)))
+        else:
+            self.res = 1e9
+
+    def _interp(self, k: int):
+        if k not in self._interps:
+            import matplotlib.tri as mtri
+            self._interps[k] = mtri.LinearTriInterpolator(self._tri, self.hs[k][self._ok_nodes])
+        return self._interps[k]
+
+    def sample(self, x, y, t: datetime, spinup_h: float = 0.0):
+        if self.times and (t - self.times[0]).total_seconds() < spinup_h * 3600:
+            return float("nan")
+        if int(self._finder(x, y)) < 0:
+            return float("nan")
+        if len(self.times) <= 1:
+            ks, ws = [0], [1.0]
+        else:
+            s = (t - self.times[0]).total_seconds()
+            if s < self.ts[0] or s > self.ts[-1]:
+                return float("nan")
+            k = min(int(np.searchsorted(self.ts, s, "right")) - 1, self.ts.size - 2)
+            w = (s - self.ts[k]) / (self.ts[k + 1] - self.ts[k])
+            ks, ws = [k, k + 1], [1 - w, w]
+        val = 0.0
+        for k, wk in zip(ks, ws):
+            v = float(self._interp(k)(x, y))
+            if not np.isfinite(v):
+                return float("nan")
+            val += wk * v
+        return float(val)
+
+
+def model_grids(rundir, nested=True) -> list:
     """Hs map grids of the run and (if ``nested``) its nested runs, finest first."""
     from .plots import load_run
     rundir = Path(rundir)
     folders = [rundir]
     if nested:
-        folders += sorted(p for p in rundir.iterdir() if p.is_dir() and any(p.glob("*.swn")))
+        folders += sorted(p for p in rundir.iterdir()
+                          if p.is_dir() and p.name != "spinup" and any(p.glob("*.swn")))
     grids = []
     for f in folders:
         try:
@@ -257,7 +338,11 @@ def model_grids(rundir, nested=True) -> list[Grid]:
             if m.has("DEP"):
                 bad |= ~(m["DEP"] > 0)
             hs[bad] = np.nan
-            grids.append(Grid(f"{run.name}", np.asarray(m.x, float), np.asarray(m.y, float), list(m.times), hs))
+            if getattr(m, "triangles", None) is not None and hs.ndim == 2:
+                nx, ny = _mesh_node_coords(f, run.name, m)
+                grids.append(UnstructuredGrid(f"{run.name}", nx, ny, m.triangles, list(m.times), hs))
+            else:
+                grids.append(Grid(f"{run.name}", np.asarray(m.x, float), np.asarray(m.y, float), list(m.times), hs))
     grids.sort(key=lambda g: g.res)
     return grids
 
@@ -269,7 +354,11 @@ def run_info(rundir):
     if not run.maps:
         raise ValueError(f"{rundir}: the run wrote no Hs map table (FRAME/grid TABLE with XP YP HS)")
     m = run.maps[0]
-    bbox = (float(m.x.min()), float(m.y.min()), float(m.x.max()), float(m.y.max()))
+    if getattr(m, "triangles", None) is not None:
+        mx, my = _mesh_node_coords(Path(rundir), run.name, m)
+    else:
+        mx, my = np.asarray(m.x, float), np.asarray(m.y, float)
+    bbox = (float(np.nanmin(mx)), float(np.nanmin(my)), float(np.nanmax(mx)), float(np.nanmax(my)))
     t0, t1 = (m.times[0], m.times[-1]) if m.times else (None, None)
     return bbox, t0, t1, run.spherical
 
