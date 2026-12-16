@@ -511,7 +511,7 @@ def setup(yes: bool = False, check_only: bool = False, swan_from: str | None = N
         if exe is None:
             if not any(r[0] == "SWAN" for r in rows):
                 report("SWAN", MISSING, "no SWAN executable; run `swanagent setup --yes` to install "
-                                        "it, or see the README section 'SWAN itself'")
+                                        "it, or see docs/install.md, section 'SWAN itself'")
             return _finish(rows, log)
     report("SWAN", OK, str(exe))
 

@@ -3,7 +3,9 @@
 Guide for coding agents (Antigravity, Codex, Claude Code, Cursor and others) working in this
 repository. Read these first:
 
-1. [README.md](README.md): what the package does, install, the request format, every command.
+1. [README.md](README.md): what the package does and where the docs are;
+   [docs/install.md](docs/install.md) (setup, SWAN itself), [docs/usage.md](docs/usage.md)
+   (every command, the request format) and [docs/ai-assistants.md](docs/ai-assistants.md).
 2. [docs/kb/README.md](docs/kb/README.md): per-workflow knowledge base (one page per workflow,
    single verified bibliography in `docs/kb/references.bib`, site pages under `docs/kb/sites/`).
 3. [docs/cheatsheet.md](docs/cheatsheet.md): every workflow with an example ask, the command,
@@ -13,8 +15,8 @@ repository. Read these first:
 5. [.agents/skills/](.agents/skills/): the assistant skills (`swan-wave-model`,
    `swan-design-waves`, `swan-validate`, `swan-wave-energy`, `swan-coastal-impact`, `swan-operations`,
    `swan-site-report`): how to turn a plain-language ask into a run and report it. Antigravity
-   loads them from here; other assistants get copies with `scripts/install_skills.py` (see the
-   README).
+   loads them from here; other assistants get copies with `scripts/install_skills.py` (see
+   `docs/ai-assistants.md`).
 
 Supporting docs: `docs/report_template.md`, `docs/high-resolution-checklist.md`,
 `docs/site-runs.md`, and `docs/methods.md` (stub index redirecting to `docs/kb/`).
@@ -50,7 +52,7 @@ fallbacks).
   `scripts/check_kb_touch.py`; add `KB-skip: <reason>` to the PR body for refactors, typos,
   or test-only changes). New workflow: copy `docs/kb/_template.md`, add it to
   `docs/kb/README.md`, own its modules in front matter, and update `docs/cheatsheet.md`,
-  `README.md`, and the skill in `.agents/skills/` that covers it. New citation: add it to
+  `docs/usage.md` (and the workflow table in `README.md`), and the skill in `.agents/skills/` that covers it. New citation: add it to
   `docs/kb/references.bib` with its `x-status` (`verified` or `unverified`).
 - **Guesses, defaults and extrapolation:** every result says where it does not rest on
   measured or user-given data. Workflow JSONs build `standards_meta` with
