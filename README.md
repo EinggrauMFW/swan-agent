@@ -3,6 +3,7 @@
 [![tests](https://github.com/EinggrauMFW/swan-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/EinggrauMFW/swan-agent/actions/workflows/tests.yml)
 [![release](https://img.shields.io/github/v/release/EinggrauMFW/swan-agent)](https://github.com/EinggrauMFW/swan-agent/releases)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25283361.svg)](https://doi.org/10.5281/zenodo.25283361)
+[![project page](https://img.shields.io/badge/project_page-einggraumfw.github.io-0f766e)](https://einggraumfw.github.io/projects/swan-agent/)
 [![licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
 ![python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 
@@ -87,6 +88,8 @@ question rather than yours. See a [filled example](docs/examples/project-context
 | [Methods](docs/methods.md) | Equations and primary references behind each workflow |
 | [Example site report](docs/examples/pelabuhanratu/report.md) | Pelabuhan Ratu, West Java ([PDF](docs/examples/pelabuhanratu/report.pdf)) |
 | [Troubleshooting](docs/kb/guides/troubleshooting.md) | Common failures by symptom |
+| [Project overview](https://einggraumfw.github.io/projects/swan-agent/) | Verification summary, open items, and portfolio context |
+| [llms.txt](llms.txt) | Machine-readable index for AI assistants and search engines |
 
 ## How it works ⚙️
 
@@ -103,6 +106,20 @@ site request (YAML) --swanagent.request--> swangen spec --swangen--> .swn --swan
 | `swancheck` | Checks a run: normal end, errors, convergence, outputs present, and Hs/Tm01 vs reference, analytical or buoy data |
 
 Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmarks)).
+
+## Frequently asked questions ❓
+
+**What is swan-agent?**
+`swan-agent` is an open-source Python CLI and AI-assistant skill suite that automates setting up, running, checking, and summarising [SWAN 41.51](https://swanmodel.sourceforge.io/) spectral wave simulations on your local machine (Windows, Linux, or macOS).
+
+**Which wave, bathymetry, and water-level datasets are supported?**
+Built-in providers fetch GMRT and GEBCO bathymetry, ERA5 parametric and 2D wave spectra, WAVEWATCH III (WW3) spectra, STOFS-2D-Global and GTSM water levels, and OSM/Overture coastlines — or use your own local survey, buoy, and forcing files.
+
+**Which coastal and metocean workflows does it cover?**
+Single and nested/unstructured SWAN runs, harbour agitation and breakwater transmission/reflection/diffraction, extreme design waves (1- to 100-year GEV/GPD), IEC 62600-101 wave energy resource assessment, longshore sediment transport (CERC/Kamphuis), EurOtop 2018 overtopping and Stockdon run-up, marine weather windows, satellite/buoy validation, and traceable 13-section site reports.
+
+**Can I use swan-agent with Claude Code, Antigravity, or other AI coding agents?**
+Yes. Seven tool-neutral skills live in `.agents/skills/` and can be installed for Claude Code, Antigravity, Claude Science, or exported as a zip with `python scripts/install_skills.py`.
 
 ## Citing 📖
 

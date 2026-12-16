@@ -1,0 +1,53 @@
+# swan-agent
+
+> Open-source Python pipeline and AI-assistant skill suite that runs the Delft University of Technology SWAN 41.51 spectral wave model from short YAML requests or plain-language prompts, checks the simulation, and produces coastal and metocean study outputs locally on Windows, Linux, or macOS.
+
+- Author: Muhammad Faris Winawan ([EinggrauMFW](https://github.com/EinggrauMFW))
+- Project page: https://einggraumfw.github.io/projects/swan-agent/
+- Repository: https://github.com/EinggrauMFW/swan-agent
+- Zenodo DOI: https://doi.org/10.5281/zenodo.25283361
+- Licence: GNU GPL v3 or later (GPL-3.0-or-later)
+- Status: Research and demonstration tool, not a replacement for coastal engineering judgement or site-specific buoy/tide-gauge calibration.
+
+## Core capabilities
+
+- **Wave modelling (`swan-runs`)**: Stationary and nonstationary SWAN 41.51 runs on regular, nested, rotated, lon/lat spherical, or unstructured meshes from ERA5, WAVEWATCH III (WW3), or user-supplied boundary waves, wind, and currents, with automated `PASS` / `WARN` / `FAIL` QA checks (`swancheck`).
+- **Coastal structures & harbours**: Breakwater transmission and reflection (constant, Goda, d'Angremond, TRANS1D/2D), diffraction, wave setup, harbour bathymetry edits, agitation, rock armour/toe sizing, and berth downtime.
+- **Water levels**: Tide and storm surge integration (STOFS-2D-Global, GTSM reanalysis, harmonic fits).
+- **Design waves & extremes**: 1- to 100-year offshore and nearshore return-period wave heights (GEV/GPD, bootstrap, IFORM/ISORM environmental contours, offshore-to-nearshore transfer fits) from 40+ year ERA5 records.
+- **Wave energy resource assessment**: Wave power (kW/m), IEC 62600-101 parameters, scatter/occurrence tables, seasonal means, and spatial power maps.
+- **Coastal impact**: Longshore sediment transport (CERC, Kamphuis), shoreline change hotspots, beach run-up (Stockdon), and structure overtopping (EurOtop 2018).
+- **Marine operations**: Weather windows, persistence, operability, and waiting-on-weather statistics offshore and nearshore.
+- **Validation & site reporting**: Satellite altimetry and in-situ buoy/ADCP skill metrics, official SWAN test-bench verification, and traceable 13-section engineering site reports where every number is linked to its source file and every guessed/defaulted input is disclosed.
+- **AI assistant skills**: Seven tool-neutral skills in `.agents/skills/` (`swan-wave-model`, `swan-design-waves`, `swan-validate`, `swan-wave-energy`, `swan-coastal-impact`, `swan-operations`, `swan-site-report`) installable for Claude Code, Antigravity, Claude Science, and other coding agents.
+
+## Documentation
+
+- [README](https://github.com/EinggrauMFW/swan-agent/blob/main/README.md): Overview, quick installation, workflow table, architecture, and citation.
+- [Cheatsheet](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/cheatsheet.md): Every workflow with an example prompt, CLI command, inputs, and outputs.
+- [Installation](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/install.md): Python setup, SWAN 41.51 installation/build, Copernicus CDS key, offline and conda options.
+- [Usage](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/usage.md): Full CLI reference, YAML request schema, figures, batch runs, and sweeps.
+- [AI Assistants](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/ai-assistants.md): Installing and using the seven skills in Claude Code, Antigravity, and Claude Science.
+- [Knowledge Base Index](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/README.md): Index of per-workflow technical references, site pages, and guides.
+- [Citation Metadata (CITATION.cff)](https://github.com/EinggrauMFW/swan-agent/blob/main/CITATION.cff): Structured software citation and upstream SWAN references.
+
+## Workflow Knowledge Base
+
+- [SWAN Runs](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/swan-runs.md): Request-to-`.swn` pipeline, physics presets, grids, nesting, numerics, and QA checks.
+- [Forcing & Bathymetry](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/forcing.md): GMRT, GEBCO, ERA5 TPAR and 2D spectra, WW3 spectra, wind, currents, and land cover.
+- [Water Levels](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/water-levels.md): STOFS-2D-Global, GTSM reanalysis, tides, and storm surge.
+- [Coastal Structures](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/coastal-structures.md): Breakwaters, transmission/reflection, diffraction, wave setup, and harbour edits.
+- [Validation](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/validation.md): Satellite altimetry, buoy/ADCP comparisons, SWAN test bench, and A/B runs.
+- [Design Waves](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/design-waves.md): ERA5 extreme value analysis (GEV/GPD), storm selection, and nearshore transfer.
+- [Wave Energy](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/wave-energy.md): IEC 62600-101 wave power, occurrence tables, and WEC yield.
+- [Coastal Impact](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/coastal-impact.md): Longshore drift (CERC/Kamphuis), Stockdon run-up, and EurOtop 2018 overtopping.
+- [Operations](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/operations.md): Weather windows, operability, downtime, and waiting-on-weather.
+- [Meshing](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/meshing.md): Coastline extraction and Triangle unstructured mesh generation for SWAN.
+- [Site Report](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/site-report.md): 13-section traceable report generation, `numcheck`, `refcheck`, and reproducibility bundles.
+
+## Optional
+
+- [Example Site Report (Pelabuhan Ratu, West Java)](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/examples/pelabuhanratu/report.md): End-to-end sample coastal and metocean study report.
+- [Troubleshooting Guide](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/guides/troubleshooting.md): Common SWAN and data-access failure modes by symptom.
+- [Verified Bibliography](https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/references.bib): Primary literature and dataset references for all workflows.
+- [Portfolio & Related Marine Energy Projects](https://einggraumfw.github.io/): Muhammad Faris Winawan's marine renewable energy and wave modelling portfolio.

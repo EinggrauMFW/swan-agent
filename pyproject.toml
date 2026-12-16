@@ -5,12 +5,50 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "swan-agent"
 version = "0.2.0"
-description = "Run the SWAN spectral wave model from a plain YAML request: generate the command file, run SWAN, check the output, summarise the waves."
+description = "Run the SWAN 41.51 spectral wave model from a plain YAML request or AI assistant: generate the command file, fetch forcing and bathymetry, run SWAN, check the output, and summarise coastal and metocean wave studies."
 readme = "README.md"
+authors = [
+  { name = "Muhammad Faris Winawan" },
+]
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
+keywords = [
+  "SWAN",
+  "spectral wave model",
+  "wave modeling",
+  "coastal engineering",
+  "metocean",
+  "oceanography",
+  "wave energy",
+  "ERA5",
+  "GEBCO",
+  "storm surge",
+  "overtopping",
+  "sediment transport",
+  "AI agent",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Oceanography",
+  "Topic :: Scientific/Engineering :: Physics",
+]
 dependencies = ["numpy", "PyYAML"]
+
+[project.urls]
+Homepage = "https://einggraumfw.github.io/projects/swan-agent/"
+Repository = "https://github.com/EinggrauMFW/swan-agent"
+Documentation = "https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/README.md"
+Issues = "https://github.com/EinggrauMFW/swan-agent/issues"
+DOI = "https://doi.org/10.5281/zenodo.25283361"
 
 [project.optional-dependencies]
 era5 = ["xarray", "pandas", "netCDF4", "zarr", "gcsfs", "numcodecs"]

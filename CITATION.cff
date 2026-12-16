@@ -9,11 +9,11 @@ authors:
     given-names: "Muhammad Faris"
     alias: "EinggrauMFW"
 repository-code: "https://github.com/EinggrauMFW/swan-agent"
-url: "https://github.com/EinggrauMFW/swan-agent"
+url: "https://einggraumfw.github.io/projects/swan-agent/"
 abstract: >-
-  Run the SWAN spectral wave model from a plain YAML request or an AI assistant:
-  generate the command file, run SWAN, check the output, and summarise coastal
-  and metocean wave studies.
+  Run the SWAN 41.51 spectral wave model from a plain YAML request or an AI assistant:
+  generate the command file, fetch bathymetry and ERA5/WW3/tide forcing, run SWAN,
+  check the output, and summarise coastal and metocean wave studies.
 keywords:
   - SWAN
   - spectral wave model
@@ -21,6 +21,12 @@ keywords:
   - metocean
   - wave modelling
   - oceanography
+  - wave energy
+  - ERA5
+  - extreme wave analysis
+  - overtopping
+  - sediment transport
+  - AI assistant
 license: GPL-3.0-or-later
 version: "0.2.0"
 doi: "10.5281/zenodo.25283361"
