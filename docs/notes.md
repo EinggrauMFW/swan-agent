@@ -64,6 +64,59 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-15 (Claude, review fixes on Batch 4, PR 81)**: merged PR 80; `armour_design` feeds Van der
+  Meer 1988 the mean period Tm (`tm=` or estimated from Tm-1,0 via DNV-RP-C205 JONSWAP Tz/Tp),
+  Hudson H=Hm0 caveat; `agitation_study` reports offshore sea states outside the modelled cases;
+  BS 6349-1-1 Cl 20/22 checked. Next batch: branch from current main, not from an older PR branch.
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 4: Port core)**:
+  - Added `src/swanagent/port.py` and `scripts/port_design.py` implementing all 4 P1 port-engineering workflows:
+    1. **Harbour agitation study** (`agitation_study`, `port_design.py agitation`): directional/period $K_d = H_{s,\text{berth}} / H_{s,\text{off}}$ tables and optional berth-limit % exceedance / downtime days/yr.
+    2. **Breakwater armour & toe stability** (`armour_design`, `port_design.py armour`): Hudson, Van der Meer (1988, plunging & surging), Van Gent (2003, shallow-water $H_{2\%}$), layer thickness/underlayer/core sizing, and Gerding (1993) / Van der Meer (1998) toe rock stability.
+    3. **Crest level design matrix** (`crest_design_matrix`, `port_design.py crest`): EurOtop (2018) required crest elevation vs return period & $q$ limits, wired to `overtopping.plot_crest_design` (D6).
+    4. **Berth downtime by berth** (`berth_downtime`): per-berth annual & monthly workable %, downtime days/yr for vessel-specific limits (with required source), feeding `operations.plot_berth_operability` (D4).
+  - Added `tests/test_port.py` (5 tests) and updated `docs/kb/coastal-structures.md` and `docs/kb/README.md`.
+
+- **2026-12-15 (Claude, review fixes on Batch 3, PR 80)**: merged PR 79; `onshore` toe caps use
+  `overtopping.goda_hm0_toe` (the `toe_wave_height` it called does not exist, so every run fell back
+  to 0.55 h); `joint_hs_swl` infers `dt_hours` from the time stamps. Two tests added.
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 3: Onshore interface)**:
+  - Added `src/swanagent/onshore.py` implementing all 4 P1 onshore-interface workflows:
+    1. **Structure-toe design table** (`toe_design_table`): combines `design.json` and
+       `water_levels.json` into return-period $H_{m0}$, $T_{m-1,0}$, direction, SWL, toe depth,
+       and depth-limited breaking check.
+    2. **Joint probability of waves & water level** (`joint_hs_swl`): Gaussian copula with
+       semi-parametric (empirical + GPD tail) marginals producing joint return-period $(H_s, \text{SWL})$
+       pairs under observed dependence vs independence.
+    3. **TWL & coastal flooding screening** (`twl_flooding_screening`): Stockdon (2006) setup &
+       $R_{2\%}$ time series against dune toe / crest levels, exceedance hours/yr, declustered
+       events/yr, Sallenger regimes, extreme TWL, and SLR sensitivity (wired to `plot_twl_timeseries`).
+    4. **Sea-level rise scenarios** (`slr_scenarios`): user-selected SLR offsets evaluated on toe
+       $H_s$ (water-level response $k$ + depth limit), EurOtop (2018) overtopping $q$, required
+       crest raise, and Stockdon beach TWL.
+  - Wired `toe`, `twl`, and `slr` subcommands in `scripts/coastal_impact.py`, added
+    `tests/test_onshore.py` (5 tests), and updated `docs/kb/coastal-impact.md`,
+    `docs/kb/README.md`, and `.agents/skills/swan-coastal-impact/SKILL.md`.
+
+- **2026-12-15 (Claude, review fixes on Batch 2, PR 79)**: merged PR 78; DNV-RP-C205 Cl 2 and 3.6
+  added to x-clauses from the full text, ISO 19901-1 Cl 7 citation dropped; two new caveats in
+  `metocean` (fitted conditional Tp form, ERA5 winds as 1-h means).
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 2: Metocean core)**:
+  - Added `src/swanagent/metocean.py` implementing all 5 P1 metocean core deliverables:
+    1. Joint $H_s\text{–}T_p$ Weibull-lognormal model & **IFORM / ISORM environmental contours**
+       with design sea states per return period (DNV-RP-C205 Sec. 3.6.3, 3.7.2); upgraded
+       `extremes.plot_env_contours` to support both `iform` and `isorm`.
+    2. **Wind statistics & extremes** (`wind_statistics`): U10 rose, Weibull fit, monthly table,
+       and GEV/GPD return levels for 1-h, 10-min, and 3-s gust (default gust factors `1.06`/`1.35`
+       disclosed in `standards_meta.defaulted_inputs`).
+    3. **Directional & seasonal extremes** (`directional_extremes`, `seasonal_extremes`) with
+       omni-directional consistency checks (max-subset ratio + independent annual non-exceedance product).
+    4. **Wave climate summary tables** (`hs_dir_table`, `hs_tp_table`, `monthly_statistics` + CSV writers).
+    5. **EVA diagnostics** (`goodness_of_fit` KS + Anderson–Darling with parametric bootstrap p-values,
+       `declustering_sensitivity`, `eva_diagnostics`).
+  - Wired `scripts/design_waves.py metocean` CLI, added `tests/test_metocean.py` (6 tests), and
+    updated `docs/kb/design-waves.md`, `docs/kb/README.md`, `docs/cheatsheet.md`, and
+    `.agents/skills/swan-design-waves/SKILL.md`.
+
 - **2026-12-15 (Claude, review fixes on Batch 1, PR 78)**: merged main; `bundle.py` skips
   credential files, writes `~` for the home folder, takes git info from the swan-agent checkout and
   builds `standards_meta` with `standards_meta()`. Branch from current main before the next batch.
