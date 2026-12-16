@@ -1,8 +1,7 @@
 # Optional: long site runs on GitHub Actions
 
 Runs normally happen on your own machine: `swanagent batch runs/requests.txt -o runs/out`
-runs a list of requests in the background and resumes after a stop (README, "Long and many
-runs"). This workflow is an alternative for when your machine cannot stay on:
+runs a list of requests in the background and resumes after a stop ([usage](usage.md#long-and-many-runs)). This workflow is an alternative for when your machine cannot stay on:
 `.github/workflows/site-run.yml` runs the same `runs/` folder on GitHub's runners.
 
 ## How to start one
