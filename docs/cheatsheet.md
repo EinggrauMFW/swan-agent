@@ -34,8 +34,10 @@ harbour grid 15 to 60 min.
 
 A run folder with `report.txt` (status PASS / WARN / FAIL, Hs, periods, direction at each
 point, every assumption the builder made), `outcome.json` (the same, machine readable), the
-SWAN command file and tables, and a `figures/` folder. Nested grids get their own
-sub-folders.
+SWAN command file and tables, one tidy results file (`results.parquet` or `results.csv`, with
+`results_meta.json`; load with `swanagent.results.load(RUNDIR)`), and a `figures/` folder. Nested
+grids get their own sub-folders. Add `zones: [{name, polygon}]` to a grid to get the mean, 90th
+percentile and max Hs inside each basin or area in the report too.
 
 ---
 
@@ -294,6 +296,20 @@ Full metocean core suite (IFORM/ISORM contours, wind stats & extremes, direction
   `runs/out/batch.log`. Finished requests are skipped, so the same command resumes after a
   stop, crash or reboot. `--jobs 2` runs two at a time; stop it with
   `taskkill /T /F /PID <runs/out/batch.pid>` (Windows) or `pkill -P <pid>; kill <pid>`.
+- **Runs:** your computer.
+
+### Sensitivity sweep
+
+- **Ask:** "Rerun the port with the breakwater crest at 2, 3 and 4 m and compare" or "how
+  much does the basin Hs change with wind 10 vs 15 m/s?"
+- **Command:** `python -m swanagent sweep runs/port.yaml --set obstacles.west_breakwater.crest=2,3,4 -o runs/sweep_crest`
+  (several `--set` give every combination, `--zip` pairs them; long sweeps in the background
+  like `batch`).
+- **Needs:** one working request; the value's path (`waves.hs`, `wind.speed`,
+  `obstacles.<name>.crest`, `nests.<name>...`).
+- **Gives:** `runs/sweep_crest/variants/*.yaml`, one run folder per variant, and
+  `sweep.md` / `sweep.csv` / `sweep.json`: Hs, period, direction at every point of every
+  grid, with the change from the first variant.
 - **Runs:** your computer.
 
 ### Optional: on GitHub Actions

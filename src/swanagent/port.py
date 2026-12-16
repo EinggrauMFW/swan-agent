@@ -150,6 +150,14 @@ def agitation_study(
         d_ang = np.stack([_ang_diff(dr_rec, cd) / 30.0 for cd in case_dirs], axis=1)
         d_tp = np.stack([np.abs(tp_rec - ct) / tp_scale for ct in case_tps], axis=1)
         nearest = np.argmin(d_ang ** 2 + d_tp ** 2, axis=1)
+        # sea states the modelled cases do not cover: nearest case > half a 45-deg step away in
+        # direction, or Tp outside the modelled range by more than 1 s
+        ang_off = np.array([_ang_diff(np.array([dr]), case_dirs[k])[0] for dr, k in zip(dr_rec, nearest)])
+        outside = (ang_off > 22.5) | (tp_rec < case_tps.min() - 1.0) | (tp_rec > case_tps.max() + 1.0)
+        coverage = {
+            "outside_pct": round(100.0 * float(np.mean(outside)), 2) if outside.size else 0.0,
+            "max_dir_gap_deg": round(float(np.max(ang_off)), 1) if ang_off.size else 0.0,
+        }
 
         for b, lim in berths.items():
             if "hs_max" not in lim:
@@ -179,6 +187,7 @@ def agitation_study(
                 "hs_berth_p90": round(float(np.percentile(hs_b, 90)), 3) if hs_b.size else None,
                 "hs_berth_p99": round(float(np.percentile(hs_b, 99)), 3) if hs_b.size else None,
                 "hs_berth_max": round(float(np.max(hs_b)), 3) if hs_b.size else None,
+                "coverage": coverage,
             }
 
     return {
@@ -190,7 +199,14 @@ def agitation_study(
         "standards_meta": standards_meta(
             workflow="harbour_agitation",
             standards=["BS 6349-1-1:2013 Cl. 10, 20-22 & Annex E", "USACE EM 1110-2-1100 Part II Ch. II-7"],
+            extrapolated=[
+                f"{b}: {v['coverage']['outside_pct']:g}% of offshore sea states outside the modelled "
+                f"directions/periods (nearest case up to {v['coverage']['max_dir_gap_deg']:g} deg away)"
+                for b, v in exceedance.items() if v["coverage"]["outside_pct"] > 0
+            ],
             caveats=[
+                "Berth Hs is offshore Hs times the agitation coefficient of the nearest modelled "
+                "(direction, Tp) case, which assumes linear transfer (no wind growth or breaking change).",
                 "Phase-averaged SWAN agitation does not resolve harbour resonance, seiching, "
                 "or moored ship motions; use SWASH/Boussinesq + vessel-motion model for final design."
             ],
@@ -218,6 +234,8 @@ def armour_design(
     porosity: float = 0.37,
     toe_ht: float | None = None,
     toe_nod: float = 0.5,
+    tm: float | None = None,
+    gamma: float = 3.3,
     guessed: list[str] | tuple[str, ...] = (),
 ) -> dict:
     """Breakwater rock armour sizing (Hudson, Van der Meer 1988, Van Gent 2003) and toe stability.
@@ -248,6 +266,11 @@ def armour_design(
         Water depth above toe berm (m) for Gerding (1993) / Van der Meer (1998) toe sizing.
     toe_nod : float
         Toe damage number N_od (default 0.5 = start of damage).
+    tm : float, optional
+        Mean (zero-crossing) period Tm at the toe (s) for Van der Meer (1988), which was fitted
+        with Tm, not Tm-1,0. If omitted it is estimated from ``tm10`` for a JONSWAP spectrum of
+        peak enhancement ``gamma``: Tp = 1.1 Tm-1,0 (EurOtop) and Tz/Tp from DNV-RP-C205 Sec. 3.5.5
+        (0.778 for gamma 3.3, so Tm ~ 0.86 Tm-1,0); the estimate is disclosed.
     """
     hs = float(hm0)
     t_m10 = float(tm10)
@@ -267,15 +290,22 @@ def armour_design(
     m50_hud = (float(rho_s) * hs ** 3) / (float(kd) * (delta ** 3) * cot_a)
     dn50_hud = (m50_hud / float(rho_s)) ** (1.0 / 3.0)
 
-    # 2. Van der Meer (1988) deep-water rock (using Tm ~ 0.9 * Tm-1,0 or Tm-1,0 directly; here s_m = s_m10)
+    # 2. Van der Meer (1988) deep-water rock, with the mean period Tm it was fitted with
+    if tm is None:
+        g_ = float(gamma)
+        tz_over_tp = 0.6673 + 0.05037 * g_ - 0.006230 * g_ ** 2 + 0.0003341 * g_ ** 3
+        t_m = 1.1 * t_m10 * tz_over_tp
+    else:
+        t_m = float(tm)
+    xi_m = tan_a / math.sqrt(max(hs / (G * t_m ** 2 / (2.0 * math.pi)), 1e-9))
     P = float(permeability)
     S = float(damage_s)
     N_eff = min(float(n_waves), 7500.0)
     sn = (S / math.sqrt(N_eff)) ** 0.2
     xi_cr = (6.2 * (P ** 0.31) * math.sqrt(tan_a)) ** (1.0 / (P + 0.5))
-    ns_pl = 6.2 * (P ** 0.18) * sn / math.sqrt(max(xi_m10, 1e-6))
-    ns_su = 1.0 * (P ** -0.13) * sn * math.sqrt(cot_a) * (xi_m10 ** P)
-    if xi_m10 < xi_cr:
+    ns_pl = 6.2 * (P ** 0.18) * sn / math.sqrt(max(xi_m, 1e-6))
+    ns_su = 1.0 * (P ** -0.13) * sn * math.sqrt(cot_a) * (xi_m ** P)
+    if xi_m < xi_cr:
         vdm_regime = "plunging"
         ns_vdm = ns_pl
     else:
@@ -342,6 +372,8 @@ def armour_design(
         },
         "van_der_meer": {
             "regime": vdm_regime,
+            "tm_s": round(t_m, 2),
+            "xi_m": round(xi_m, 3),
             "xi_cr": round(xi_cr, 3),
             "ns": round(ns_vdm, 3),
             "dn50_m": round(dn50_vdm, 3),
@@ -372,11 +404,13 @@ def armour_design(
             defaulted_inputs=[
                 f"rho_s={rho_s:g}kg/m3", f"kd={kd:g}", f"P={P:g}",
                 f"S={S:g}", f"N={n_waves}", f"H2%/Hs={h2_over_hs:g}",
-            ],
+            ] + ([] if tm is not None else [f"Tm={t_m:.2f}s from Tm-1,0 (JONSWAP gamma={gamma:g})"]),
             extrapolated=extrapolated,
             caveats=[
                 "Preliminary trunk rock sizing only; breakwater heads require higher stability "
-                "(lower K_D / larger mass) and physical model testing for major structures."
+                "(lower K_D / larger mass) and physical model testing for major structures.",
+                "Hudson K_D is applied with H = Hm0 (SPM 1977 pairing); SPM (1984) applies K_D with "
+                "H1/10 (about 1.27 Hs), which roughly doubles the mass.",
             ],
         ),
     }

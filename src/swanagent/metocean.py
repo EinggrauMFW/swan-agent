@@ -261,7 +261,9 @@ def environmental_contours(
             defaulted_inputs=defaulted,
             caveats=[
                 "Joint Weibull-lognormal fit assumes a single unimodal sea-state population; "
-                "bimodal swell/wind-sea climates should also be checked per partition or sector."
+                "bimodal swell/wind-sea climates should also be checked per partition or sector.",
+                "Conditional ln(Tp) moments use fitted forms mu = a ln(1+Hs) + b and sigma = c Hs + d "
+                "(clipped 0.04-0.35), not DNV-RP-C205's a0 + a1 Hs^a2 and b0 + b1 exp(-b2 Hs).",
             ],
         ),
     }
@@ -353,7 +355,7 @@ def wind_statistics(
         "extremes": extremes_out,
         "standards_meta": standards_meta(
             workflow="wind_statistics",
-            standards=["ISO 19901-1:2015 Cl. 7", "DNVGL-RP-C205 (2017) Sec. 2"],
+            standards=["DNVGL-RP-C205 (2017) Sec. 2"],
             defaulted_inputs=[
                 f"gust_factor_10min={gust_factor_10min:g}",
                 f"gust_factor_3s={gust_factor_3s:g}",
@@ -363,7 +365,8 @@ def wind_statistics(
             extrapolated=ev_flags({k: ev[k] for k in ("gev", "gpd")}, "wind U10 "),
             caveats=[
                 "ERA5 10 m winds represent ~0.25 deg grid-cell averages; local coastal orography "
-                "and sheltering are not resolved."
+                "and sheltering are not resolved.",
+                "ERA5 u10/v10 are hourly instantaneous model values, taken here as 1-h means for the gust factors.",
             ],
         ),
     }

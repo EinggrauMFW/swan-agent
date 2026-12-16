@@ -102,3 +102,21 @@ def test_port_design_cli(tmp_path: Path):
     }), encoding="utf-8")
     rc3 = PD.main(["agitation", str(cfg), "-o", str(tmp_path / "ag")])
     assert rc3 == 0 and (tmp_path / "ag" / "agitation.json").exists()
+
+
+def test_van_der_meer_uses_mean_period_and_flags_coverage():
+    res = PT.armour_design(hm0=3.0, tm10=10.5, slope=0.5)
+    vdm = res["van_der_meer"]
+    assert abs(vdm["tm_s"] - 10.5 * 1.1 * 0.7777) < 0.02      # JONSWAP gamma 3.3 estimate
+    assert vdm["xi_m"] < res["inputs"]["xi_m10"]
+    assert any(d.startswith("Tm=") for d in res["standards_meta"]["defaulted_inputs"])
+    given = PT.armour_design(hm0=3.0, tm10=10.5, slope=0.5, tm=9.0)
+    assert given["van_der_meer"]["tm_s"] == 9.0
+    assert not any(d.startswith("Tm=") for d in given["standards_meta"]["defaulted_inputs"])
+
+    cases = [{"name": "S", "dir": 180.0, "tp": 10.0, "hs_off": 2.0, "points": {"B": 0.4}}]
+    rec = {"hs": np.full(4, 1.0), "tp": np.array([10.0, 10.0, 10.0, 16.0]),
+           "dir": np.array([180.0, 190.0, 270.0, 180.0])}
+    out = PT.agitation_study(cases, berths={"B": {"hs_max": 0.5, "source": "test"}}, offshore_record=rec)
+    assert out["exceedance"]["B"]["coverage"]["outside_pct"] == 50.0
+    assert out["standards_meta"]["extrapolated"]

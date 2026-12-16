@@ -598,7 +598,7 @@ def metocean(a):
         workflow="metocean_core",
         standards=[
             "DNVGL-RP-C205 (2017) Sec. 2, 3.6 & 3.7",
-            "ISO 19901-1:2015 Cl. 5.5-5.7, 7 & 8",
+            "ISO 19901-1:2015 Cl. 5.5-5.7 & 8",
             "BS 6349-1-1:2013 Cl. 10",
         ],
         defaulted_inputs=[
