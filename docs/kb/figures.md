@@ -6,7 +6,7 @@ modules: [src/swanagent/style.py]
 scripts: []
 tests: [tests/test_style.py, tests/test_phase2_figures.py]
 related: [swan-runs, validation, design-waves, wave-energy, coastal-impact, operations, meshing, site-report]
-verified: 2026-12-15 c3a1ae0
+verified: 2026-12-16 ff43b74
 ---
 
 # Figure style system and catalogue
@@ -73,6 +73,7 @@ Questions it does **not** answer:
 | Banned colormaps | jet, rainbow, hsv, RdYlGn, etc. | `swanagent.style.BANNED_CMAPS` | this project | heuristic |
 | CVD failure / warning $\Delta E_{00}$ | 10.0 / 15.0 | `swanagent.style.check_theme` | this project | heuristic |
 | Figure registry | `FIGURES` dict | `swanagent.style.FIGURES` | this project | heuristic |
+| Mesh figures | I2 `<mesh>_mesh` (sizes, angles, valence), I4 `<mesh>_mesh_diag` (mesh over depth, zone/point zooms, QA box; drawn on every mesh build) | `mesh.plot_mesh`, `mesh_figure.plot_mesh_diagnostic` | this project | heuristic |
 
 ## Data sources and access
 
