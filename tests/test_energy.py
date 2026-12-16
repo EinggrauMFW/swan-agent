@@ -246,3 +246,72 @@ def test_wave_energy_script_end_to_end(tmp_path):
     assert s["states_run"] == 4 and set(s["points"]) == {"OFF", "NEAR"}
     assert s["points"]["NEAR"]["mean_power_kw"] < s["points"]["OFF"]["mean_power_kw"]
     assert (work / "results" / "power_map_year_main_map.png").exists()
+
+
+def test_iec_parameters_1d_and_2d_spectra():
+    f = np.linspace(0.04, 0.5, 200)
+    fp = 0.1  # Tp = 10 s
+    sigma = np.where(f <= fp, 0.07, 0.09)
+    S1d = (f ** -5) * np.exp(-1.25 * (fp / f) ** 4) * (3.3 ** np.exp(-0.5 * ((f - fp) / (sigma * fp)) ** 2))
+    m0 = np.trapezoid(S1d, f) if hasattr(np, "trapezoid") else np.trapz(S1d, f)
+    S1d = S1d * ((2.0 / 4.0) ** 2 / m0)  # Hs = 2.0 m
+    p1 = EN.iec_parameters(f, S1d)
+    assert p1["hm0_m"] == pytest.approx(2.0, abs=0.02)
+    assert 8.0 < p1["te_s"] < 10.0
+    assert 0.15 < p1["eps0"] < 0.6
+    assert p1["J_kw_m"] > 10.0
+
+    # 2D unidirectional spectrum from 210 deg -> directionality_coeff near 1.0
+    dirs = np.arange(0.0, 360.0, 10.0)
+    w = np.exp(-0.5 * (((dirs - 210.0 + 180.0) % 360.0 - 180.0) / 15.0) ** 2)
+    w = w / (w.sum() * 10.0)
+    S2d = S1d[:, None] * w[None, :]
+    p2 = EN.iec_parameters(f, S2d, dirs_deg=dirs)
+    assert p2["directionality_coeff"] > 0.90
+    assert abs(((p2["theta_j_max_deg"] - 210.0 + 180.0) % 360.0) - 180.0) <= 10.0
+
+
+def test_variability_persistence_and_wec_yield_cli(tmp_path):
+    t, hs, te, dr = record(3)
+    res = EN.analyse(t, hs, te=te, direction=dr)
+    assert "seasonal_variability_index" in res and res["seasonal_variability_index"] >= 0
+    assert "iec_directionality" in res
+    assert 0.0 < res["iec_directionality"]["directionality_coeff"] <= 1.0
+
+    p = EN.power(hs, te)
+    pers = EN.power_persistence(t, p, cut_in_kw_m=5.0)
+    assert 0.0 <= pers["pct_above_cut_in"] <= 100.0
+    assert pers["hours_per_yr_above"] >= 0.0
+
+    ej = tmp_path / "energy.json"
+    ej.write_text(json.dumps(res, default=float), encoding="utf-8")
+    pm = tmp_path / "wec.yaml"
+    pm.write_text(yaml.safe_dump({
+        "name": "DemoWEC-500",
+        "source": "Synthetic test matrix",
+        "rated_power_kw": 500.0,
+        "capture_width_m": 20.0,
+        "hs_centres": [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+        "te_centres": [5.0, 7.0, 9.0, 11.0, 13.0],
+        "power_kw": [
+            [0, 10, 20, 20, 10],
+            [20, 60, 100, 90, 60],
+            [50, 150, 240, 220, 150],
+            [100, 280, 400, 380, 280],
+            [150, 380, 480, 460, 350],
+            [200, 450, 500, 500, 420],
+            [200, 450, 500, 500, 420],
+        ],
+    }), encoding="utf-8")
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import wave_energy as WE
+    out_dir = tmp_path / "yield_out"
+    rc = WE.main(["yield", str(ej), "--matrix", str(pm), "--availability", "0.95", "-o", str(out_dir)])
+    assert rc == 0
+    ydata = json.loads((out_dir / "wec_yield.json").read_text(encoding="utf-8"))
+    assert ydata["device"] == "DemoWEC-500"
+    assert ydata["net_aep_mwh"] > 0
+    assert 0 < ydata["capacity_factor_pct"] <= 100.0
+    assert ydata["capture_width_ratio"] is not None
+    assert (out_dir / "wec_yield.md").exists()

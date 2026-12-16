@@ -64,6 +64,17 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-16 (Claude, PR 82 conflicts)**: PRs 79-81 had been merged into their stacked base
+  branches, not main; PR 85 lands them. PR 82 retargeted to main with that work merged in; IEC TS
+  62600-101 clause numbers 9.2.x removed from citations (paywalled, not checked, and the unchecked list
+  may only shrink).
+- **2026-12-15 (Antigravity, Workflow Gaps Batch 5: Renewables — WEC yield CLI & IEC 62600-101)**:
+  - Extended `src/swanagent/energy.py` and `scripts/wave_energy.py` with:
+    1. **WEC device yield CLI** (`wave_energy.py yield`, `load_power_matrix` YAML/CSV, `wec_yield_assessment`): gross/net AEP, mean electrical power, capacity factor, capture width ratio, interannual uncertainty, and `standards_meta` (disclosing default availability/rated power).
+    2. **Full IEC TS 62600-101 parameter set** (`iec_parameters` for 1D/2D spectra: $J$, $T_e$, $H_{m0}$, spectral width $\epsilon_0$, directionally resolved $J_{\theta,\max}$, $\theta_{J_{\max}}$, directionality coefficient $d$; plus `directionality_from_series` automatically attached to `analyse()` when `direction` is present).
+    3. **Variability & persistence** (`seasonal_variability_index` SVI added alongside MVI & COV; `power_persistence` above device cut-in threshold).
+  - Added tests in `tests/test_energy.py` and updated `docs/kb/wave-energy.md` and `docs/kb/README.md`.
+
 - **2026-12-15 (Claude, review fixes on Batch 4, PR 81)**: merged PR 80; `armour_design` feeds Van der
   Meer 1988 the mean period Tm (`tm=` or estimated from Tm-1,0 via DNV-RP-C205 JONSWAP Tz/Tp),
   Hudson H=Hm0 caveat; `agitation_study` reports offshore sea states outside the modelled cases;
