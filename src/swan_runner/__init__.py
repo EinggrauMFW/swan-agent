@@ -471,6 +471,17 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
             txt = ef.read_text(errors="replace").strip()
             if txt:
                 res.errors.append(txt if ef.name.endswith(".erf") else f"[{ef.name}] {txt}")
+    if nproc > 1 and any("SwanBpntlist" in e for e in res.errors):
+        res.errors.append(
+            "SWAN could not trace the boundary of one of the Metis subdomains (a known SWAN limit "
+            "on small or coarse meshes, where a part can touch itself at one vertex); try another "
+            "number of MPI processes, a finer mesh, or OpenMP threads (mpi=1)")
+    if nproc > 1 and res.returncode not in (0, None) and not res.errors and \
+            all(p.stat().st_size == 0 for p in [workdir / f"{name}.prt", *ranks] if p.exists()):
+        res.errors.append(
+            f"SWAN stopped all {nproc} MPI processes (exit code {res.returncode}) before its "
+            "message reached the PRINT files; rerun with the environment variable "
+            "GFORTRAN_UNBUFFERED_ALL=1 to see it")
 
     # outputs: what the .swn asked for, plus anything new or changed
     for f in declared_outputs(text):

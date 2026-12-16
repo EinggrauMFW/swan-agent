@@ -293,7 +293,7 @@ def test_live_mesh_hotstart_mpi(tmp_path):
     req = {"name": "fl", "domain": {"type": "unstructured", "origin": [0, 0], "length": [4000, 4000],
                                     "mesh": {"coastline": {"source": "file", "path": str(land)},
                                              "open_sides": ["W"],
-                                             "size": {"coast": 200, "max": 200, "wave": None, "shallow": None}}},
+                                             "size": {"coast": 100, "max": 100, "wave": None, "shallow": None}}},
            "bathymetry": {"slope": {"start": 20, "end": 2, "axis": "x"}},
            "waves": {"hs": 1.0, "tp": 10, "dir": 270, "spread": 10, "sides": ["W"]},
            "physics": "propagation",
