@@ -92,6 +92,10 @@ From the SWAN 41.51 user and implementation manuals:
   `metis.h` (32-bit Metis, as packaged). Without Metis an MPI run on a mesh stops with a clear
   message; use `--threads` instead. On a mesh, `BOUNDSPEC SEGMENT` and `VARIABLE` are not
   supported in parallel: such runs fall back to 1 process with a warning.
+  On coarse meshes (a few hundred vertices) Metis can cut a part that touches itself at one
+  vertex; SWAN then stops with `SwanBpntlist: list of boundary vertices could not be
+  completed`. Found in CI on Windows with a 261-vertex mesh (Linux split it cleanly); the run
+  report says so. Use another process count, a finer mesh or `--threads`.
 - **Hot files**: an MPI run writes one per process (`NAME-001`, `NAME-002`, ...). The mesh
   spin-up of a time-varying run (`spinup/`) does this, and the main run then reads them with
   `INITIAL HOTSTART MULTIPLE` on the same number of processes. To restart on another number of
