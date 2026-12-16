@@ -307,9 +307,26 @@ domain:
 
 `swanagent mesh build REQUEST -o DIR` builds only the mesh, `swanagent mesh check FILE` checks
 any Triangle, Easymesh or `fort.14` mesh, and `swanagent mesh plot FILE -o mesh.png` draws it.
-SWAN does not allow wave setup, diffraction or nests on meshes. Example:
-`examples/pelabuhanratu_mesh.yaml`; method, limits and results:
-[docs/kb/meshing.md](kb/meshing.md).
+SWAN does not allow wave setup or diffraction smoothing on meshes, and swan-agent does not
+build nests around meshes yet. Example: `examples/pelabuhanratu_mesh.yaml`; method, limits and
+results: [docs/kb/meshing.md](kb/meshing.md).
+
+`domain.type: flexible` is the short form (Delft3D FM style): give target sizes and zones and the
+builder fills in the mesh sizes, refines along breakwaters, checks that every output point is in
+the water, estimates the run time and draws `figures/<name>_mesh_diag.png`:
+
+```yaml
+domain:
+  type: flexible
+  origin: [0, 0]
+  length: [6000, 4000]
+  resolution: {offshore_m: 350, nearshore_m: 100, poi_m: 40, growth_rate: 1.2}   # all optional
+  refinement_zones: [{name: harbour, bbox: [4700, 400, 5450, 950], resolution_m: 30}]
+  mesh: {coastline: {source: contour}, open_sides: [W]}
+```
+
+Missing sizes get heuristic defaults from the domain size, listed as "default (not from data)" in
+the run notes. Example with no downloads (about 20 s): `examples/flexible_bay.yaml`.
 
 ## Figures
 

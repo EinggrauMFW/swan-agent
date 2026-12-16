@@ -172,6 +172,7 @@ FIGURES: dict[str, dict[str, Any]] = {
     "H5": {"id": "H5", "file": "runup_<tag>", "family": "profile", "discipline": "water_levels", "status": "E", "priority": "P1", "skill": "swan-coastal-impact", "inputs": ["overtopping"]},
     "I2": {"id": "I2", "file": "<mesh>_mesh", "family": "map", "discipline": "qa", "status": "E", "priority": "P2", "skill": "swan-wave-model", "inputs": ["mesh"]},
     "I3": {"id": "I3", "file": "boundary_spectrum", "family": "spectra", "discipline": "qa", "status": "E", "priority": "P2", "skill": "swan-validate", "inputs": ["compare_spectra"]},
+    "I4": {"id": "I4", "file": "<mesh>_mesh_diag", "family": "map", "discipline": "qa", "status": "E", "priority": "P2", "skill": "swan-wave-model", "inputs": ["mesh"]},
 }
 
 

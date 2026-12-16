@@ -28,6 +28,8 @@ HARD_MIN_ANGLE = 20.0
 WARN_MAX_ANGLE = 120.0
 MIN_DEPTH = 0.5              # m, depth given to coastal nodes the bathymetry marks dry
 RAMP_SLOPE = 0.02            # depth gain per m from the coast for those nodes (as bathyedit)
+HARD_SIZE_RATIO = 3.0        # neighbour element size ratio that fails a mesh (heuristic)
+WARN_NODES = 50_000          # mesh node count that gets a size/run-time warning (heuristic)
 AREA_FACTOR = 1.7           # Triangle's refinement leaves triangles ~0.6 of the area limit: ask for more
 
 
@@ -51,6 +53,8 @@ class SizeSpec:
     zones: list = field(default_factory=list)   # dicts: name, size and/or coast, center+radius or polygon (m)
     points: float | None = None               # size at output points
     point_xy: list = field(default_factory=list)  # (x, y) in m
+    obstacles: float | None = None            # size along obstacle lines (breakwaters)
+    lines: list = field(default_factory=list)  # [[(x, y), ...], ...] obstacle lines in m
 
     @classmethod
     def from_request(cls, s: dict | None, period_auto: float | None = None) -> "SizeSpec":
@@ -78,6 +82,10 @@ class SizeSpec:
             out.points = float(s.pop("points"))
         else:
             s.pop("points", None)
+        if s.get("obstacles") is not None:
+            out.obstacles = float(s.pop("obstacles"))
+        else:
+            s.pop("obstacles", None)
         if s:
             raise MeshError(f"domain.mesh.size: unknown keys {sorted(s)}")
         if not (0 < out.min <= out.coast <= out.max):
@@ -207,6 +215,17 @@ def size_function(water, open_lines: dict, spec: SizeSpec, depth_fn=None,
     if spec.points:
         for (px, py) in spec.point_xy:
             h = np.where(np.hypot(X - px, Y - py) <= 3 * spec.points, np.minimum(h, spec.points), h)
+    if spec.obstacles:
+        r = 3 * spec.obstacles
+        for ln in spec.lines:
+            line = shapely.geometry.LineString(ln)
+            lx0, ly0, lx1, ly1 = line.bounds
+            box = (X >= lx0 - r) & (X <= lx1 + r) & (Y >= ly0 - r) & (Y <= ly1 + r)
+            if not box.any():
+                continue
+            d = shapely.distance(shapely.points(X[box], Y[box]), line)
+            hb = h[box]
+            h[box] = np.where(d <= r, np.minimum(hb, spec.obstacles), hb)
 
     h = np.clip(h, spec.min, spec.max)
     h = limit_gradient(h, ds, spec.grade)
@@ -436,11 +455,13 @@ def angles(P, T):
     return np.column_stack(out)
 
 
-def quality(P, T, markers=None) -> dict:
+def quality(P, T, markers=None, growth_rate: float | None = None) -> dict:
     """SWAN hard rules and heuristic checks. ``ok`` is False if any hard rule fails.
 
     ``markers`` (optional) only adds marker checks; interior/boundary vertices come from the
-    connectivity itself."""
+    connectivity itself. ``growth_rate`` (optional, e.g. 1.2) warns when the 99th percentile of
+    the node-based neighbour size ratio grows faster than it allows; a ratio above
+    ``HARD_SIZE_RATIO`` anywhere fails the mesh whether or not it is given."""
     P = np.asarray(P, float)
     T = np.asarray(T, int)
     res: dict = {"nodes": int(len(P)), "triangles": int(len(T)), "hard": [], "warn": []}
@@ -509,6 +530,29 @@ def quality(P, T, markers=None) -> dict:
     ratio = np.sqrt(np.maximum(a1, a2) / np.maximum(np.minimum(a1, a2), 1e-30)) if len(a1) else np.ones(1)
     res["size_ratio_p99"] = round(float(np.percentile(ratio, 99)), 3)
     res["size_ratio_max"] = round(float(ratio.max()), 3)
+    # node-based ratio: local size at a node = mean length of its edges; ratio across each edge.
+    # Smoother than the triangle-area ratio, which Triangle's shape scatter keeps near 1.4-1.5 even
+    # on a uniform mesh. Calibration (tests/test_mesh.py domain): grade 0.1/0.2/0.3/0.6 gave p90
+    # 1.25/1.34/1.46/1.59, so the warning threshold is 1 + 2 (growth_rate - 1) + 0.05 (heuristic).
+    eu = np.unique(es, axis=0)
+    elen = np.hypot(*(P[eu[:, 0]] - P[eu[:, 1]]).T)
+    hn = np.bincount(eu.ravel(), np.repeat(elen, 2), len(P)) / np.maximum(np.bincount(eu.ravel(), minlength=len(P)), 1)
+    a_, b_ = hn[eu[:, 0]], hn[eu[:, 1]]
+    nr = np.maximum(a_, b_) / np.maximum(np.minimum(a_, b_), 1e-30)
+    res["node_size_ratio"] = {"p50": round(float(np.median(nr)), 3), "p90": round(float(np.percentile(nr, 90)), 3),
+                              "max": round(float(nr.max()), 3)}
+    if growth_rate is not None:
+        lim = 1 + 2 * (growth_rate - 1) + 0.05
+        if res["node_size_ratio"]["p90"] > lim:
+            res["warn"].append({"check": f"size grows faster than growth rate {growth_rate:g}: neighbour size "
+                                         f"ratio p90 {res['node_size_ratio']['p90']:.2f} > {lim:.2f}",
+                                "count": int((nr > lim).sum())})
+    if res["node_size_ratio"]["max"] > HARD_SIZE_RATIO:
+        res["hard"].append({"check": f"neighbour size ratio > {HARD_SIZE_RATIO:g} (abrupt size jump)",
+                            "count": int((nr > HARD_SIZE_RATIO).sum())})
+    if len(P) > WARN_NODES:
+        res["warn"].append({"check": f"large mesh: {len(P)} nodes > {WARN_NODES} (long run time; consider "
+                                     "coarser offshore_m or OpenMP/MPI)", "count": int(len(P))})
     h_eq = np.sqrt(4 * area / math.sqrt(3))
     res["size_m"] = {"min": round(float(h_eq.min()), 1), "p50": round(float(np.median(h_eq)), 1),
                      "max": round(float(h_eq.max()), 1)}
@@ -683,7 +727,7 @@ def check_file(path, spherical: bool | None = None) -> dict:
 
 
 # ----------------------------------------------------------------------------- request path
-MESH_KEYS = {"coastline", "open_sides", "size", "clean", "file", "min_angle"}
+MESH_KEYS = {"coastline", "open_sides", "size", "clean", "file", "min_angle", "growth_rate", "flexible"}
 COAST_SOURCES = ("overture", "osm", "gshhg", "file", "contour")
 
 
@@ -780,11 +824,162 @@ def load_coastline(cfg: dict, bbox, folder: Path, bathy=None, proj=None, h=None,
     return CO.load_land(cache, kind=src), {"source": f"{src} ({cache.name})", "licence": lic}
 
 
+
+# ----------------------------------------------------------------------------- flexible preset
+FLEX_KEYS = {"type", "origin", "length", "polygon", "resolution", "refinement_zones", "mesh"}
+RES_KEYS = {"offshore_m", "nearshore_m", "poi_m", "growth_rate"}
+ZONE_KEYS = {"name", "bbox", "polygon", "center", "radius", "resolution_m", "coast_m"}
+M_PER_DEG = 111_320.0
+
+
+def _two_sig(x: float) -> float:
+    """Round to two significant digits (defaults read better: 160 not 163.7)."""
+    if x <= 0:
+        return x
+    k = math.floor(math.log10(x)) - 1
+    return float(round(x / 10 ** k) * 10 ** k)
+
+
+def expand_flexible(request: dict) -> tuple[dict, list[str]]:
+    """Translate ``domain: {type: flexible, ...}`` into the ``unstructured`` form.
+
+    ``resolution`` maps onto ``mesh.size``: ``offshore_m`` -> ``max``, ``nearshore_m`` -> ``coast``,
+    ``poi_m`` -> ``points`` and ``obstacles``, ``growth_rate`` -> ``grade`` = ``growth`` =
+    growth_rate - 1. ``refinement_zones`` (``bbox``, ``polygon`` or ``center`` + ``radius``, with
+    ``resolution_m`` for the whole zone and/or ``coast_m`` for its coast) become size zones. Keys
+    the user sets in ``domain.mesh`` win. Missing resolution keys get heuristic defaults from the
+    domain size; each is listed in the returned notes and in ``mesh.flexible.defaulted``.
+    Requests of any other type come back unchanged with no notes."""
+    dom = request.get("domain") or {}
+    if str(dom.get("type", "")).lower() != "flexible":
+        return request, []
+    bad = set(dom) - FLEX_KEYS
+    if bad:
+        raise MeshError(f"domain (flexible): unknown keys {sorted(bad)}; allowed {sorted(FLEX_KEYS)}")
+    res = dict(dom.get("resolution") or {})
+    bad = set(res) - RES_KEYS
+    if bad:
+        raise MeshError(f"domain.resolution: unknown keys {sorted(bad)}; allowed {sorted(RES_KEYS)}")
+    sph = request.get("coordinates", "cartesian") == "spherical"
+    if "polygon" in dom:
+        pts = np.asarray(dom["polygon"], float)
+        (x0, y0), (lx, ly) = pts.min(axis=0), np.ptp(pts, axis=0)
+    elif "origin" in dom and "length" in dom:
+        (x0, y0), (lx, ly) = dom["origin"], dom["length"]
+    else:
+        raise MeshError("flexible domain needs origin + length (box) or polygon")
+    if sph:
+        lx_m, ly_m = lx * M_PER_DEG * math.cos(math.radians(y0 + ly / 2)), ly * M_PER_DEG
+    else:
+        lx_m, ly_m = lx, ly
+    short = float(min(lx_m, ly_m))
+    defaulted: list[str] = []
+
+    def pick(key, val, why):
+        if res.get(key) is not None:
+            return float(res[key])
+        defaulted.append(f"domain.resolution.{key} = {val:g} ({why})")
+        return val
+
+    off = pick("offshore_m", _two_sig(float(np.clip(short / 25, 100, 5000))),
+               "heuristic: domain short side / 25, kept within 100-5000 m")
+    near = pick("nearshore_m", _two_sig(float(np.clip(off / 5, 25, 1500))),
+                "heuristic: offshore_m / 5, kept within 25-1500 m")
+    poi = pick("poi_m", _two_sig(max(10.0, near / 2)), "heuristic: nearshore_m / 2, at least 10 m")
+    gr = pick("growth_rate", 1.2, "heuristic: usual limit for smooth meshes")
+    if not (0 < near <= off):
+        raise MeshError("domain.resolution: need 0 < nearshore_m <= offshore_m")
+    if poi <= 0:
+        raise MeshError("domain.resolution.poi_m must be > 0")
+    if not (1.0 < gr <= 2.0):
+        raise MeshError("domain.resolution.growth_rate must be in (1, 2], e.g. 1.2")
+    zones, fine = [], [near, poi]
+    for i, z in enumerate(dom.get("refinement_zones") or []):
+        z = dict(z)
+        bad = set(z) - ZONE_KEYS
+        nm = str(z.get("name", f"zone{i + 1}"))
+        if bad:
+            raise MeshError(f"refinement zone {nm}: unknown keys {sorted(bad)}; allowed {sorted(ZONE_KEYS)}")
+        out: dict = {"name": nm}
+        if "bbox" in z:
+            a, b, c, d = (float(v) for v in z["bbox"])
+            if not (c > a and d > b):
+                raise MeshError(f"refinement zone {nm}: bbox must be [x0, y0, x1, y1] with x1 > x0, y1 > y0")
+            out["polygon"] = [[a, b], [c, b], [c, d], [a, d]]
+        elif "polygon" in z:
+            out["polygon"] = z["polygon"]
+        elif "center" in z and "radius" in z:
+            out["center"], out["radius"] = z["center"], z["radius"]
+        else:
+            raise MeshError(f"refinement zone {nm}: needs bbox, polygon or center + radius")
+        if z.get("resolution_m") is None and z.get("coast_m") is None:
+            raise MeshError(f"refinement zone {nm}: needs resolution_m (whole zone) or coast_m (its coast)")
+        if z.get("resolution_m") is not None:
+            out["size"] = float(z["resolution_m"])
+            fine.append(out["size"])
+        if z.get("coast_m") is not None:
+            out["coast"] = float(z["coast_m"])
+            fine.append(out["coast"])
+        zones.append(out)
+    user_mesh = dict(dom.get("mesh") or {})
+    user_size = dict(user_mesh.get("size") or {})
+    size = {"max": off, "coast": near, "min": min(fine), "grade": round(gr - 1, 6),
+            "growth": round(gr - 1, 6), "points": poi, "obstacles": poi}
+    size.update({k: v for k, v in user_size.items() if k != "zones"})
+    size["zones"] = list(user_size.get("zones") or []) + zones
+    if "min" not in user_size:
+        size["min"] = min(size["min"], float(size["coast"]))
+    mesh_cfg = dict(user_mesh, size=size, growth_rate=gr,
+                    flexible={"offshore_m": off, "nearshore_m": near, "poi_m": poi, "growth_rate": gr,
+                              "zones": [z["name"] for z in zones], "defaulted": defaulted})
+    new_dom = {k: dom[k] for k in ("origin", "length", "polygon") if k in dom}
+    new_dom.update(type="unstructured", mesh=mesh_cfg)
+    notes = [f"flexible mesh: offshore {off:g} m, nearshore {near:g} m, points/structures {poi:g} m, "
+             f"growth rate {gr:g}" + (f", {len(zones)} refinement zone(s)" if zones else "")]
+    notes += [f"default (not from data): {d}" for d in defaulted]
+    return dict(request, domain=new_dom), notes
+
+
+def check_points(P, T, xy, names, depth=None) -> tuple[list, list]:
+    """Each output point (metres) must fall inside a mesh triangle. Returns (hard, warn) lists:
+    hard for points outside the mesh (on land or beyond the open boundary), warn for points whose
+    element has a node shallower than ``MIN_DEPTH`` + 0.5 m (likely dry or on the coastal ramp)."""
+    P = np.asarray(P, float)
+    T = np.asarray(T, int)
+    hard, warn = [], []
+    if not len(xy):
+        return hard, warn
+    A, B, C = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+    v0, v1 = C - A, B - A
+    d00, d01, d11 = (v0 * v0).sum(1), (v0 * v1).sum(1), (v1 * v1).sum(1)
+    den = d00 * d11 - d01 * d01
+    tol = 1e-9
+    for (px, py), nm in zip(xy, names):
+        v2 = np.array([px, py]) - A
+        d02, d12 = (v0 * v2).sum(1), (v1 * v2).sum(1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            u = (d11 * d02 - d01 * d12) / den
+            v = (d00 * d12 - d01 * d02) / den
+        inside = np.nonzero((u >= -tol) & (v >= -tol) & (u + v <= 1 + tol))[0]
+        if not len(inside):
+            hard.append({"check": f"point {nm} lies outside the mesh (on land, removed by cleaning, or beyond "
+                                  "the domain)", "count": 1, "at": [[round(float(px), 3), round(float(py), 3)]]})
+            continue
+        if depth is not None:
+            dmin = float(np.min(np.asarray(depth)[T[inside[0]]]))
+            if dmin < MIN_DEPTH + 0.5:
+                warn.append({"check": f"point {nm} sits in an element with a node only {dmin:.2f} m deep "
+                                      "(dry on the bathymetry or on the coastal depth ramp)", "count": 1})
+    return hard, warn
+
 def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, period_auto=None,
-                      points=None, log=print):
+                      points=None, point_names=None, obstacle_lines=None, figure: bool = True, log=print):
     """Build (or reuse) the mesh of a request's ``domain: {type: unstructured, ...}`` and return
     an UnstructuredGrid. Writes ``<folder>/<stem>.node/.ele/.bot`` (read by SWAN) and
-    ``<folder>/mesh/``: ``sides.json``, ``mesh_report.json``, ``mesh_report.md``."""
+    ``<folder>/mesh/``: ``sides.json``, ``mesh_report.json``, ``mesh_report.md``, and (with
+    matplotlib) the I4 diagnostic figure ``<folder>/figures/<stem>_mesh_diag.png``.
+    ``points`` (problem coordinates) must lie in the mesh; ``obstacle_lines`` (problem coordinates)
+    get ``size.obstacles`` elements along them."""
     import shapely
     from . import coast as CO
     from .providers import Grid
@@ -804,6 +999,18 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
     mdir = folder / "mesh"
     mdir.mkdir(parents=True, exist_ok=True)
     rep: dict = {"workflow": "meshing", "coordinates": coords}
+    if mcfg.get("flexible"):
+        rep["flexible"] = mcfg["flexible"]
+    growth_rate = float(mcfg["growth_rate"]) if mcfg.get("growth_rate") is not None else None
+    fig_zones = []
+    for i, z in enumerate(((mcfg.get("size") or {}).get("zones") or [])):
+        if "polygon" in z:
+            pz = np.asarray(z["polygon"], float)
+            fig_zones.append({"name": z.get("name", f"zone{i + 1}"), "bbox": [*pz.min(axis=0), *pz.max(axis=0)]})
+        elif "center" in z:
+            r = float(z["radius"]) / (proj.kx if sph else 1.0)
+            cx, cy = (float(v) for v in z["center"])
+            fig_zones.append({"name": z.get("name", f"zone{i + 1}"), "bbox": [cx - r, cy - r, cx + r, cy + r]})
     if "file" in mcfg:                      # reuse a mesh made before
         src = Path(mcfg["file"])
         nodes, tris, markers = read_triangle(src)
@@ -834,6 +1041,9 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
                 raise MeshError(f"size zone {z.get('name', '?')}: needs size (whole zone) or coast (m)")
         if size.points and points:
             size.point_xy = [tuple(float(v) for v in proj.fwd(*p)) for p in points]
+        if size.obstacles and obstacle_lines:
+            size.lines = [np.column_stack(proj.fwd(*np.asarray(ln, float).T)).tolist() for ln in obstacle_lines
+                          if len(ln) >= 2]
         dpoly = CO.domain_polygon(dom, proj)
         sides = CO.domain_sides(dpoly, dom)
         land, cinfo = load_coastline(mcfg.get("coastline"), (x0, y0, x0 + lx, y0 + ly), mdir, bathy, proj,
@@ -854,17 +1064,17 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
         dfn, cell = _depth_fn(bathy, proj) if bathy is not None else (None, None)
         bg = size_function(water, cl.open_lines, size, dfn)
         mesh = triangulate(water, cl.open_lines, bg, min_angle=float(mcfg.get("min_angle", 30)), log=log)
-        q0 = quality(mesh.nodes, mesh.tris, mesh.markers)
+        q0 = quality(mesh.nodes, mesh.tris, mesh.markers, growth_rate)
         if not q0["ok"]:
             n = smooth(mesh)
             log(f"  smoothing: {n} node moves")
         h_nodes = bg.sample(mesh.nodes[:, 0], mesh.nodes[:, 1])
         dist_nodes = bg.sample(mesh.nodes[:, 0], mesh.nodes[:, 1], "dist")
-        rep.update(coastline=cinfo, size=asdict(size) | {"point_xy": len(size.point_xy)},
+        rep.update(coastline=cinfo, size=asdict(size) | {"point_xy": len(size.point_xy), "lines": len(size.lines)},
                    cleaning=cl.log, cleaning_summary=cl.summary(),
                    open_sides=list(cl.open_lines))
         rep["size"]["zones"] = [z.get("name", f"zone{i + 1}") for i, z in enumerate(size.zones)]
-    q = quality(mesh.nodes, mesh.tris, mesh.markers)
+    q = quality(mesh.nodes, mesh.tris, mesh.markers, growth_rate)
     rep["quality"] = q
     if not q["ok"]:
         (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str))
@@ -883,6 +1093,19 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
                 f"set to {MIN_DEPTH} m + {RAMP_SLOPE} x distance to coast")
     else:
         depth = None
+    if points:
+        names = list(point_names or [f"P{i + 1}" for i in range(len(points))])
+        pxy = [tuple(float(v) for v in proj.fwd(float(px), float(py))) for px, py in points]
+        ph, pw = check_points(mesh.nodes, mesh.tris, pxy, names, depth)
+        q["warn"] += pw
+        for w in pw:
+            log(f"  warning: {w['check']}")
+        if ph:
+            q["hard"] += ph
+            q["ok"] = False
+            (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str))
+            raise MeshError("; ".join(h["check"] for h in ph) + ": move the point(s) into the water, or refine "
+                            "the coast there (refinement_zones / clean.resolve)")
     lon, lat = proj.inv(mesh.nodes[:, 0], mesh.nodes[:, 1])
     out_xy = np.column_stack([lon, lat])
     # SWAN reads the mesh from the run folder itself (no sub-folders in SWAN file names)
@@ -901,6 +1124,23 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
                     for s in sides_out]
     (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str))
     (mdir / "mesh_report.md").write_text(report_md(rep))
+    if figure:
+        try:
+            from .mesh_figure import plot_mesh_diagnostic
+            (folder / "figures").mkdir(exist_ok=True)
+            fp = plot_mesh_diagnostic(folder / stem, folder / "figures" / f"{stem}_mesh_diag.png", zones=fig_zones,
+                                      points=[{"name": n, "x": float(x), "y": float(y)} for n, (x, y) in
+                                              zip(point_names or [f"P{i + 1}" for i in range(len(points or []))],
+                                                  points or [])])
+            rep["figure"] = str(Path(fp).name)
+        except ImportError:
+            log("  mesh figure skipped (matplotlib not installed)")
+        except Exception as e:                      # a figure must never stop a run
+            log(f"  mesh figure failed: {type(e).__name__}: {e}")
+        (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str))
+    for w in q["warn"]:
+        if w["check"].startswith(("large mesh", "size grows")):
+            log(f"  warning: {w['check']}")
     log(f"  mesh: {q['nodes']} nodes, {q['triangles']} triangles, angles {q['min_angle']:.0f}-"
         f"{q['max_angle']:.0f} deg, size {q['size_m']['min']:.0f}-{q['size_m']['max']:.0f} m "
         f"(median {q['size_m']['p50']:.0f}), open sides "
@@ -912,6 +1152,7 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
     g = UG(float(x0), float(y0), float(lx), float(ly), mx, my, 0.0, mesh_file=stem,
            sides=sides_out, nodes_xy=out_xy, tris=mesh.tris, h_nodes=h_nodes, depth=depth, polygon=poly,
            report={"nodes": q["nodes"], "triangles": q["triangles"],
+                   "obstacle_size_m": (rep.get("size") or {}).get("obstacles") if (rep.get("size") or {}).get("lines") else None,
                    "size_min_problem": q["size_m"]["min"] / (proj.kx if sph else 1.0)})
     return g
 
@@ -926,9 +1167,16 @@ def report_md(rep: dict) -> str:
           f"median {q['size_m']['p50']:.0f} m",
           f"- Angles {q['min_angle']:.1f} to {q['max_angle']:.1f} deg (SWAN limit 143), triangles per interior "
           f"vertex {q['valence_interior']} (SWAN limit 4-10)",
-          f"- Neighbour size ratio: 99th percentile {q['size_ratio_p99']}, max {q['size_ratio_max']}",
+          f"- Neighbour size ratio: 99th percentile {q['size_ratio_p99']}, max {q['size_ratio_max']} (triangle area); "
+          + (f"node-based p50 {q['node_size_ratio']['p50']}, p90 {q['node_size_ratio']['p90']}, "
+             f"max {q['node_size_ratio']['max']}" if q.get("node_size_ratio") else "n/a"),
           "- Hard checks: " + ("all pass" if q["ok"] else "; ".join(h["check"] for h in q["hard"])),
           "- Warnings: " + ("none" if not q["warn"] else "; ".join(f"{w['check']} ({w['count']})" for w in q["warn"]))]
+    if rep.get("flexible"):
+        f = rep["flexible"]
+        L += ["", f"Flexible mesh: offshore {f['offshore_m']:g} m, nearshore {f['nearshore_m']:g} m, points and "
+              f"structures {f['poi_m']:g} m, growth rate {f['growth_rate']:g}, zones {f['zones'] or 'none'}."]
+        L += [f"- default (not from data): {d}" for d in f.get("defaulted") or []]
     if rep.get("size"):
         s = rep["size"]
         L += ["", "Sizes used (m; heuristic defaults unless set in the request): "

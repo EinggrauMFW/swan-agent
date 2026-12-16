@@ -158,6 +158,14 @@ keys (and `examples/sloping_beach.yaml` as a starter):
   with half the step and report the difference. Ports with moles narrower than one element
   need a `clean.resolve` zone and a finer `coast`, or the user's own coastline file
   (`docs/kb/meshing.md`).
+- **Flexible mesh (short form)**: when the user talks in target resolutions ("1 km offshore,
+  100 m at the coast, 30 m in the harbour"), write `domain: {type: flexible, origin, length,
+  resolution: {offshore_m, nearshore_m, poi_m, growth_rate}, refinement_zones: [{name, bbox,
+  resolution_m}], mesh: {coastline: ..., open_sides: ...}}` (template
+  `examples/flexible_bay.yaml`). Breakwaters in `obstacles` get `poi_m` elements automatically.
+  Report every "default (not from data)" note next to the results it affects, show
+  `figures/<name>_mesh_diag.png`, and fix any point the build says is outside the mesh (on
+  land) rather than dropping it.
 - **Tides / water level**: for lon/lat time-varying runs from 2023 onward, use
   `water_level: {stofs: htp, file: data/stofs_htp.nc}` (`htp` = tide, `cwl` =
   tide + surge); otherwise use a constant, `series`, or `grid`.

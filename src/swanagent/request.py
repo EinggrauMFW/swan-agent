@@ -206,7 +206,8 @@ def _grid(dom: dict, spherical: bool = False):
     if typ == "unstructured":
         return _bbox_grid(dom, spherical)
     if typ != "regular":
-        raise RequestError(f"domain.type {dom.get('type')!r} unknown; use regular, curvilinear or unstructured")
+        raise RequestError(f"domain.type {dom.get('type')!r} unknown; use regular, curvilinear, unstructured "
+                           "or flexible")
     if "length" not in dom:
         raise RequestError("domain needs length [x, y] (metres; degrees lon/lat when spherical)")
     x0, y0 = dom.get("origin", [0, 0])
@@ -245,11 +246,15 @@ def _is_unstructured(g) -> bool:
 def _mesh_grid(request: dict, dom: dict, coords: str, bathy, folder: Path, stem: str, notes: list[str]):
     """Build the request's unstructured mesh (swanagent.mesh) and return its grid."""
     from . import mesh as MS
-    pts = [(p.get("x", p.get("lon")), p.get("y", p.get("lat"))) for p in (request.get("points") or [])]
+    plist = request.get("points") or []
+    pts = [(p.get("x", p.get("lon")), p.get("y", p.get("lat"))) for p in plist]
+    pnames = [str(p.get("name", f"P{i + 1}")) for i, p in enumerate(plist)]
+    lines = [ob["line"] for ob in (request.get("obstacles") or []) if isinstance(ob, dict) and ob.get("line")]
     msgs: list[str] = []
     try:
         g = MS.build_for_request(dom, coords, bathy, folder, stem, period_auto=_tp_max(request.get("waves")),
-                                 points=pts, log=msgs.append)
+                                 points=pts if all(None not in p for p in pts) else None, point_names=pnames,
+                                 obstacle_lines=lines, log=msgs.append)
     except (MS.MeshError, ValueError, RuntimeError, FileNotFoundError) as e:
         raise RequestError(f"domain (unstructured): {e}") from None
     except ImportError as e:
@@ -257,6 +262,19 @@ def _mesh_grid(request: dict, dom: dict, coords: str, bathy, folder: Path, stem:
     notes += [m.strip() for m in msgs if m.strip() and not m.strip().startswith("pass ")]
     return g
 
+
+
+def _flexible(request: dict, notes: list[str]) -> dict:
+    """``domain.type: flexible`` -> the ``unstructured`` form (swanagent.mesh.expand_flexible)."""
+    if str((request.get("domain") or {}).get("type", "")).lower() != "flexible":
+        return request
+    from . import mesh as MS
+    try:
+        request, fnotes = MS.expand_flexible(request)
+    except MS.MeshError as e:
+        raise RequestError(str(e)) from None
+    notes += fnotes
+    return request
 
 def _unstructured_boundary(b_spec: dict, g, folder: Path) -> dict:
     """Box-side boundary conditions (S/E/N/W from the providers) -> numeric mesh sides.
@@ -1638,10 +1656,16 @@ def _coastal(req: dict, base: dict, g: PV.Grid, bathy, wv, tm, coords: str, dxm:
             notes.append(f"obstacle {name} runs past the grid edge: SWAN ignores reflection at the edge, "
                          "keep obstacles inside the grid")
         length = _line_length_m(o["line"], sph)
-        if length < max(dxm, dym):
+        if _is_unstructured(g):          # no cell size or grid lines on a mesh (the bbox grid is not used)
+            hs = getattr(g, "report", {}).get("obstacle_size_m")
+            if hs:
+                notes.append(f"obstacle {name} ({length:.0f} m): mesh refined to {hs:g} m along it")
+            moved = 0
+        elif length < max(dxm, dym):
             notes.append(f"obstacle {name} ({length:.0f} m) is shorter than one cell ({max(dxm, dym):.0f} m): "
                          "SWAN may not see it; use a finer grid or nest")
-        o["line"], moved = _off_grid_lines(o["line"], g)
+        if not _is_unstructured(g):
+            o["line"], moved = _off_grid_lines(o["line"], g)
         if moved:
             notes.append(f"obstacle {name}: {moved} corner(s) moved a quarter cell off the grid lines "
                          "(on a grid line SWAN applies the transmission twice)")
@@ -1850,6 +1874,13 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     if gkind is None:
         notes.append(f"unstructured mesh {g.mesh_file}.node/.ele: {g.report['nodes']} nodes, "
                      f"{g.report['triangles']} triangles (see mesh/mesh_report.md); spectrum {sp}")
+        from .mesh_cost import estimate_runtime
+        n_steps = 1 if not tm else max(1, int(round((tm["end"] - tm["start"]).total_seconds()
+                                                     / max(float(tm["step"]), 1.0))))
+        est = estimate_runtime(int(g.report["nodes"]), int(sp["msc"]) + 1, int(sp["mdc"]), n_steps=n_steps,
+                               stationary=not tm)
+        notes.append(f"{'warning: ' if est['warn'] else ''}estimated serial run time {est['label']} "
+                     "(heuristic, from two measured mesh runs; docs/kb/meshing.md)")
     else:
         notes.append(f"{gkind} {g.mx}x{g.my} cells of {g.dx:g} x {g.dy:g} {unit}"
                  + (f" (about {dxm:.0f} x {dym:.0f} m)" if coords == "spherical" else "")
@@ -2119,6 +2150,7 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
     stem = name.lower()[:12]
     nests = request.get("nests") or []
     notes: list[str] = []
+    request = _flexible(request, notes)
     tm = _timing(request.get("time"), notes)
     if "domain" not in request:
         raise RequestError("domain is required")
@@ -2224,16 +2256,18 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
 
 def build_mesh_only(request: dict, folder: str | Path):
     """Build only the unstructured mesh of a request (``swanagent mesh build``)."""
+    fnotes: list[str] = []
+    request = _flexible(request, fnotes)
     dom = request.get("domain") or {}
     if str(dom.get("type", "regular")).lower() != "unstructured":
-        raise RequestError("domain.type must be unstructured to build a mesh")
+        raise RequestError("domain.type must be unstructured or flexible to build a mesh")
     coords = request.get("coordinates", "cartesian")
     sph = coords == "spherical"
     g = _grid(dom, sph)
     bathy = _bathy(request.get("bathymetry"), g)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    notes: list[str] = []
+    notes: list[str] = list(fnotes)
     stem = str(request.get("name", "site"))[:16].lower()[:12]
     mg = _mesh_grid(request, dom, coords, bathy, folder, stem, notes)
     for n in notes:

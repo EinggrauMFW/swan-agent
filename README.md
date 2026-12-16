@@ -51,7 +51,7 @@ Full options (offline install, conda, building SWAN, the Copernicus CDS key):
 
 | Workflow | What you get | Read more |
 |---|---|---|
-| Wave runs | Stationary or time-varying SWAN runs on regular, nested, lon/lat or unstructured grids, from ERA5, WW3 or your own waves and wind, with figures and a PASS / WARN / FAIL check | [usage](docs/usage.md), [swan-runs](docs/kb/swan-runs.md), [forcing](docs/kb/forcing.md), [meshing](docs/kb/meshing.md) |
+| Wave runs | Stationary or time-varying SWAN runs on regular, nested, lon/lat or unstructured grids (including flexible meshes), from ERA5, WW3 or your own waves and wind, with figures and a PASS / WARN / FAIL check | [usage](docs/usage.md), [swan-runs](docs/kb/swan-runs.md), [forcing](docs/kb/forcing.md), [meshing](docs/kb/meshing.md) |
 | Harbours and structures | Breakwaters, transmission and reflection, diffraction, wave setup, harbour bathymetry edits | [coastal-structures](docs/kb/coastal-structures.md) |
 | Water levels | Tide and storm surge (STOFS, GTSM) in runs and design storms | [water-levels](docs/kb/water-levels.md) |
 | Validation | Hs against satellite altimetry and buoys, the SWAN test bench, A/B comparisons | [validation](docs/kb/validation.md) |

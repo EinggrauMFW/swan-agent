@@ -518,6 +518,23 @@ Full metocean core suite (IFORM/ISORM contours, wind stats & extremes, direction
 - **Runs:** your computer; the 6-day Pelabuhan Ratu event takes 16 min serial with 3 km offshore
   elements and 40 min steps, against 61 min for its bay + harbour nests (coastal Hs within 2.4%).
 
+### 19b. Flexible mesh: the short form
+
+- **Ask:** "Run this bay on a flexible mesh: 350 m offshore, 100 m along the coast, 40 m at the
+  output points and breakwaters, and 30 m inside the harbour."
+- **Commands:** `swanagent mesh build examples/flexible_bay.yaml -o runs/bay_mesh`, then
+  `swanagent request examples/flexible_bay.yaml -o runs/bay` (about 20 s, no downloads).
+- **Needs:** the mesh extra; `domain.type: flexible` with optional `resolution` (`offshore_m`,
+  `nearshore_m`, `poi_m`, `growth_rate`) and `refinement_zones` (`bbox`, `polygon` or `center` +
+  `radius`, with `resolution_m` or `coast_m`); any `domain.mesh` key still works and wins.
+- **Gives:** the same files as section 19, plus figure `figures/<name>_mesh_diag.png` (mesh over
+  depth, zone and point zooms, QA box), a check that every point is in the water, a growth-rate
+  check and an estimated run time.
+- **Assumptions:** missing sizes get heuristic defaults from the domain size, each listed as
+  "default (not from data)"; the run-time estimate is a rough heuristic. Same SWAN limits as
+  section 19. Details: `docs/kb/meshing.md#flexible-mesh-domaintype-flexible`.
+- **Runs:** your computer.
+
 ## 20. Figure styles, palettes and vector output
 
 - **Ask:** "Redraw the figures for an Elsevier Coastal Engineering paper (PDF, 300 dpi)" or

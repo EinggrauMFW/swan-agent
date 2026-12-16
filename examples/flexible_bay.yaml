@@ -1,0 +1,46 @@
+# Synthetic coastal bay (6 km x 4 km, Cartesian metres) for the flexible mesh workflow:
+# open sea to the west (~30 m deep) shoaling to a beach in the east, a rocky headland in
+# the north-east, and a dredged 400 m x 300 m harbour basin (5 m deep) in the south-east
+# sheltered behind a breakwater with a northern entrance gap. No downloads required.
+#
+# Regenerate the deterministic bathymetry grid (25 m cells, < 300 KB):
+#   python scripts/make_flexible_bay.py
+#
+# Build the mesh only or run the stationary wave case (under 30 s with SWAN installed;
+# requires the flexible mesh schema on domain.type: flexible and the mesh extra):
+#   swanagent mesh build examples/flexible_bay.yaml -o runs/flexible_bay_mesh
+#   swanagent request examples/flexible_bay.yaml -o runs/flexible_bay
+name: flexible_bay
+title: "Synthetic bay: flexible mesh with headland and sheltered harbour"
+coordinates: cartesian
+domain:
+  type: flexible
+  origin: [0, 0]
+  length: [6000, 4000]
+  resolution:
+    offshore_m: 350
+    nearshore_m: 100
+    poi_m: 40
+    growth_rate: 1.2
+  refinement_zones:
+    - {name: harbour, bbox: [4700, 400, 5450, 950], resolution_m: 30}
+  mesh:
+    coastline: {source: contour}
+    open_sides: [W]
+bathymetry: {esri: {path: flexible_bay/bay_bathy.asc}}
+waves: {hs: 2.0, tp: 9.0, dir: 270, spread: 25, sides: [W]}
+wind: {speed: 10.0, dir: 270}
+obstacles:
+  - name: harbour_breakwater
+    line: [[4850, 440], [4900, 680]]
+    transmission: goda
+    crest: 3.0
+    reflection: 0.45
+    estimated: true
+    note: "Synthetic rubble-mound breakwater sheltering the SE harbour basin (crest +3.0 m and reflection 0.45 assumed)"
+points:
+  - {name: OFFSHORE, x: 800, y: 2000}
+  - {name: BAY_CENTRE, x: 2800, y: 2000}
+  - {name: HEADLAND, x: 3550, y: 3300}
+  - {name: HARBOUR, x: 5150, y: 620}
+map: true
