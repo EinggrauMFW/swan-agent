@@ -65,7 +65,7 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
 - **2026-12-16 (Claude, PR 83 conflicts)**: retargeted to main with PR 82 merged in; dropped the
-  unchecked ISO 19901-1 Cl. 11.5 citation in `validate_insitu`. HH and Willmott d checked against
+  unchecked ISO 19901-1 clause citation in `validate_insitu`. HH and Willmott d checked against
   their definitions.
 - **2026-12-15 (Antigravity, Workflow Gaps Batch 6: In-situ validation & extended skill metrics)**:
   - Upgraded `src/swanagent/validate.py` and `swanagent validate`:
