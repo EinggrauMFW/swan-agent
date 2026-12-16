@@ -6,7 +6,7 @@ modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swancheck/cases
 scripts: [scripts/verify_refrac.py]
 tests: [tests/test_validate.py, tests/test_swancheck.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-15 PR 83
+verified: 2026-12-16 (unstructured mesh validation)
 ---
 
 # Validation and benchmarks
@@ -51,9 +51,9 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 
 ### Satellite altimetry colocation and scoring (`src/swanagent/validate.py`)
 
-1. **Grid discovery:** Load `HS` map grids from each run directory and (unless `nested=False`) its nested subdirectories, masking non-finite values, $H_s < 0$, and dry cells ($\text{DEP} \le 0$). Sort grids finest-first by minimum grid spacing.
+1. **Grid discovery:** Load `HS` map grids from each run directory and (unless `nested=False`) its nested subdirectories (skipping unstructured mesh `spinup/` folders), masking non-finite values, $H_s < 0$, and dry cells ($\text{DEP} \le 0$). Sort grids finest-first by minimum grid spacing (or median triangle edge length on unstructured meshes).
 2. **Observation fetch:** Select missions active during `[start, end]` from `MISSION_YEARS`, download 1° × 1° IMOS tiles covering the combined domain bounding box [@ribal2019altimetry], and read calibrated Ku-band $H_s$ (`SWH_KU_CAL`), quality flag (`SWH_KU_quality_control`), distance to coast (`DIST2COAST`), and depth (`BOT_DEPTH`).
-3. **Colocation (`colocate`):** For each altimeter point, sample the finest grid covering `(lon, lat, time)` after `spinup_h` using bilinear interpolation in space and linear interpolation in time between map outputs; any point adjacent to a dry/NaN cell yields `NaN`. If `--era5` is supplied, `ERA5Hs.sample` interpolates ERA5 $H_s$ bilinearly where all four cells are valid, falling back to the nearest wet cell within $0.3^\circ$.
+3. **Colocation (`colocate`):** For each altimeter point, sample the finest grid covering `(lon, lat, time)` after `spinup_h` using bilinear interpolation in space on regular grids (`Grid`) or linear barycentric interpolation on unstructured triangle meshes (`UnstructuredGrid`, reading full-precision vertex coordinates from `.node` when present to avoid 4-decimal `COMPGRID` rounding collapses) and linear interpolation in time between map outputs; any point adjacent to a dry/NaN cell yields `NaN`. If `--era5` is supplied, `ERA5Hs.sample` interpolates ERA5 $H_s$ bilinearly where all four cells are valid, falling back to the nearest wet cell within $0.3^\circ$.
 4. **Filtering and pass grouping:** A point is scored (`use = True`) when $0 < H_s \le H_{s,\max}$ (`20.0` m), `qc` is in `qc_ok`, `model_hs` is finite (post spin-up and wet), and `dist_coast_km >= min_coast_km`. Points failing only the coast-distance filter are reported separately as `swan_near_coast` ("not trusted"). Consecutive points of the same mission separated by more than `PASS_GAP_S` (600 s) start a new pass (`assign_passes`).
 5. **Statistics (`stats`):** Over $n$ scored pairs of model $m_i$ and altimeter $o_i$:
    $$\text{bias} = \overline{m - o}, \qquad \text{RMSE} = \sqrt{\overline{(m - o)^2}}, \qquad \text{SI} = \frac{\text{RMSE}}{\bar{o}}, \qquad \text{slope}_{\text{sym}} = \sqrt{\frac{\sum m_i^2}{\sum o_i^2}}$$

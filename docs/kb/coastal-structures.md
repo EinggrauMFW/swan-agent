@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py, src/swanagent/po
 scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py, scripts/port_design.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py, tests/test_port.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-15 PR 81
+verified: 2026-12-16 (submerged obstacle reflection guard)
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits
@@ -63,7 +63,7 @@ Breakwaters are written as SWAN `OBSTACLE` polylines (`Generator.obstacle` in `s
    clamped to $[0.075, 0.9]$, with crest width $B$ (`width` / `bk`) and $\xi_p = \tan\alpha / \sqrt{H_i / L_{0p}}$; SWAN switches to the wide-crest form when $B > 10 H_i$.
 4. **Frequency- and direction-dependent (`TRANS1D` / `TRANS2D`)** [@swanteam2024manual]: `resolve_obstacle_transmission` in `src/swangen/generator.py` interpolates user frequency/period tables or CSV files onto SWAN's spectral grid (`spectral_grid_bins`), yielding `msc + 1` frequency coefficients for `TRANS1D`, or `mdc` (`CIRCLE`) / `mdc + 1` (`SECTOR`) direction rows × `msc + 1` frequencies for `TRANS2D`. Direction rows match SWAN's internal spectral bin order: `cdir[j] = alpc + (j + 0.5) * 360 / mdc`, mapped to nautical coming-from via $(180 + \text{nor} - \text{cdir}) \bmod 360$.
 
-Reflection writes `REFL coef [RDIFF fac]` (specular by default; diffuse when `diffuse` is set). Energy conservation is enforced per bin: $K_r^2 + \max(K_t)^2 \le 1$, and `REFL` requires a `CIRCLE` spectrum. For rubble mounds under swell, reflection is typically $0.38$–$0.53$ [@zanuttigh2008reflection].
+Reflection writes `REFL coef [RDIFF fac]` (specular by default; diffuse when `diffuse` is set). Energy conservation is enforced per bin: $K_r^2 + \max(K_t)^2 \le 1$, and `REFL` requires a `CIRCLE` spectrum. For `goda`/`dangremond` obstacles with `reflection > 0`, `_obstacle` in `src/swanagent/request.py` rejects crests at or below the constant/default water level (`crest <= level`) before SWAN runs, because submerged crests can yield $K_t \to 1$ and abort SWAN with `Kt^2 + Kr^2 > 1` (set `reflection: 0` for submerged reefs or raise `crest` above water level). For rubble mounds under swell, reflection is typically $0.38$–$0.53$ [@zanuttigh2008reflection].
 
 ### Diffraction
 
