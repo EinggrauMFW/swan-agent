@@ -82,10 +82,10 @@ FLAGS90_MSC = \$(FLAGS_MSC) -ffree-line-length-none
 FLAGS_DYN =
 FLAGS_SER =
 FLAGS_OMP = -fopenmp
-FLAGS_MPI = -I$MINGW_PREFIX/include
+FLAGS_MPI =
 INCS_SER =
 INCS_OMP =
-INCS_MPI = -I$MINGW_PREFIX/include
+INCS_MPI =
 LIBS_SER =
 LIBS_OMP =
 LIBS_MPI = -L$MINGW_PREFIX/lib -lmsmpi
@@ -99,7 +99,16 @@ swch = -unix -impi
 EOF
   if [ -n "$METIS" ]; then
     sed -i -e "s|^LIBS_MPI = |LIBS_MPI = -L$METIS/lib -lmetis |" -e 's|^PART_OBJS =.*|PART_OBJS = SwanParallel.o|' \
-        -e 's|^swch = .*|swch = -unix -impi -metis|' -e "s|^INCS_MPI = |INCS_MPI = -I$METIS/include |" macros.inc
+        -e 's|^swch = .*|swch = -unix -impi -metis|' macros.inc
+  fi
+  # SWAN's own MODULE MPI (switch -impi) includes mpif.h. Copy the header (and the mpifptr.h it
+  # includes) here instead of adding -I$MINGW_PREFIX/include: that folder also holds MS-MPI's
+  # prebuilt mpi.mod, which gfortran would pick over SWAN's and which does not link.
+  if [ "$MODE" = mpi ]; then
+    cp "$MINGW_PREFIX/include/mpif.h" .
+    for f in "$MINGW_PREFIX/include/mpifptr.h" "$MINGW_PREFIX/include/x64/mpifptr.h"; do
+      [ -f "$f" ] && cp "$f" . && break
+    done
   fi
   make "$MODE"
   cp swan.exe "$PREFIX/bin/"
