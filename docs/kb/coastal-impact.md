@@ -6,7 +6,7 @@ modules: [src/swanagent/sediment.py, src/swanagent/overtopping.py]
 scripts: [scripts/coastal_impact.py]
 tests: [tests/test_coastal_impact.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures]
-verified: 2026-12-15 PR 77
+verified: 2026-12-15 PR 78
 ---
 
 # Coastal impact (longshore transport, shoreline change, run-up and overtopping)
@@ -29,6 +29,7 @@ Does not answer:
 - Return-period extreme wave heights — use [`design-waves`](design-waves.md) (feeds `coastal_impact.py overtopping`).
 - Tidal planes and extreme still-water levels — use [`water-levels`](water-levels.md).
 - Wave transmission, reflection, and diffraction around breakwaters inside SWAN — use [`coastal-structures`](coastal-structures.md).
+- **Out of scope (not in SWAN):** process-based cross-shore storm / dune erosion and infragravity surf beat (**XBeach**, **SWASH**), mud-coast morphology and mangrove accretion (**Delft3D-FM**, **MIKE 21 MT**), harbour siltation and channel infill (**Delft3D-FM**, **TELEMAC/SISYPHE**, **MIKE 21 MT**), and detailed 3D overtopping or physical model scoping (**OpenFOAM** / **DualSPHysics** CFD or lab wave-flume/basin tests).
 
 ## Inputs and outputs
 

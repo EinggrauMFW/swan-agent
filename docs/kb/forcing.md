@@ -27,6 +27,7 @@ Questions it does not answer:
 - Water levels (STOFS-2D-Global, GTSM reanalysis, harmonic tide) -> [water-levels.md](water-levels.md).
 - Local harbour bathymetry edits (dredging, land masks, polygons) -> [coastal-structures.md](coastal-structures.md).
 - Vegetation, mud, and sea-ice zone configuration -> [vegetation-mud-ice.md](vegetation-mud-ice.md).
+- **Out of scope (not in SWAN):** computing tidal or wind-driven circulation currents (SWAN reads ambient currents as input only; generate currents with **Delft3D-FM**, **ADCIRC**, **TELEMAC-2D**, or **SCHISM**, or supply ADCP measurements).
 
 ## Inputs and outputs
 

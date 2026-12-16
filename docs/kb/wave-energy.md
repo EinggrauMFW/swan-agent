@@ -25,6 +25,7 @@ Questions it does **not** answer:
 - Return-period extreme wave heights (use [`design-waves.md`](design-waves.md)).
 - Longshore sediment transport or structure overtopping (use [`coastal-impact.md`](coastal-impact.md), which reuses the sea-state library built here).
 - Directionally resolved power $J_{\theta,\max}$, spectral width $\epsilon_0$, Measure-Correlate-Predict (MCP) against site buoys, or named WEC power matrices. Operational downtime windows: use [`operations.md`](operations.md), which reads the point series this workflow writes.
+- **Out of scope (not in SWAN):** tidal stream energy resource assessment (requires a 2D/3D hydrodynamic current model such as **Delft3D-FM**, **TELEMAC-2D/3D**, **FVCOM**, or **ADCIRC**).
 
 ## Inputs and outputs
 

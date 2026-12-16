@@ -6,7 +6,7 @@ modules: [src/swanagent/operations.py]
 scripts: [scripts/operations.py]
 tests: [tests/test_operations.py]
 related: [wave-energy, design-waves, water-levels, site-report]
-verified: 2026-12-15 PR 77
+verified: 2026-12-15 PR 78
 ---
 
 # Operational weather windows and downtime
@@ -26,7 +26,7 @@ Questions this workflow answers:
 
 Questions it does not answer:
 
-- Vessel motions, mooring line loads, or harbour resonance (SWAN is phase-averaged; see [`coastal-structures.md`](coastal-structures.md)).
+- **Out of scope (not in SWAN):** moored ship motions, 6-DOF vessel response, and mooring/fender loads (use **AQWA**, **OrcaFlex**, **WAMIT**, or **aNySIM**), and long-wave harbour resonance / seiching (use **SWASH**, **FUNWAVE-TVD**, or **MIKE 21 BW**; see [`coastal-structures.md`](coastal-structures.md)).
 - Tidal access or under-keel clearance (water levels: [`water-levels.md`](water-levels.md); not wired in as a limit yet).
 - Extreme design conditions (use [`design-waves.md`](design-waves.md)).
 - Future climate (sea-level rise and wave-climate change are not implemented).

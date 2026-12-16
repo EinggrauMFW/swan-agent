@@ -29,7 +29,7 @@ tests:
   - tests/test_zones.py
   - tests/test_results.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-15 PR 75
+verified: 2026-12-15 PR 78
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -48,6 +48,7 @@ Answers:
 Does not cover:
 - Machine setup and SWAN installation ([`setup.md`](setup.md)).
 - Downloading bathymetry, ERA5, WW3, or Overture data ([`forcing.md`](forcing.md)).
+- Not in SWAN (see [`start-here.md`](guides/start-here.md)): wave-driven circulation (SWAN gives `FORCE`; Delft3D-FM, XBeach, ADCIRC+SWAN), infragravity waves (XBeach, SWASH), harbour seiching (SWASH, FUNWAVE-TVD, MIKE 21 BW).
 - Breakwater transmission/reflection, diffraction benchmarks, and wave setup ([`coastal-structures.md`](coastal-structures.md)).
 - Satellite altimetry validation and the 12-case SWAN test bench ([`validation.md`](validation.md)).
 
@@ -136,7 +137,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 ## SWAN quirks and workarounds
 
 - **Quadruplets with zero wind stop SWAN 41.51:** SWAN exits with an error when `QUAD` is active and wind is zero. `request._one_grid()` appends `OFF QUAD` automatically when no `wind` is present. Guarded by `tests/test_swanagent.py`.
-- **Higher-order nonstationary propagation stops above Courant ~10:** SWAN 41.51 does not start a nonstationary S&L run when its rough Courant number exceeds 10 (error "It is inadvisable to use the higher order scheme for nonstationary computation with CFL greater than 10. Consider using PROP BSBT."; `swancom5.ftn` of the 41.51 source). SWAN computes that number from the group speed of the lowest computed frequency at each point, $\Delta t\, c_g(f_{\text{low}}) / \min(\Delta x, \Delta y)$, and its source notes there is no hard stability limit. `request._one_grid()` switches to `PROP BSBT` above `cfl > 10` and records an `assumption:` note. Guarded by `tests/test_nonstat_nesting.py`. Our estimate uses the deep-water group speed at $T_{p,\max}$, which is slower than SWAN's lowest-frequency speed in deep water, so the guard can miss a case SWAN rejects (see Limitations).
+- **Higher-order nonstationary propagation stops above Courant ~10:** SWAN 41.51 refuses a nonstationary S&L run when its rough Courant number exceeds 10 ("It is inadvisable to use the higher order scheme ... CFL greater than 10. Consider using PROP BSBT."; `swancom5.ftn`), computed as $\Delta t\, c_g(f_{\text{low}}) / \min(\Delta x, \Delta y)$ with the lowest computed frequency; no hard stability limit. `request._one_grid()` switches to `PROP BSBT` above `cfl > 10` with an `assumption:` note (`tests/test_nonstat_nesting.py`). Our estimate uses deep-water $c_g$ at $T_{p,\max}$, slower than SWAN's, so the guard can miss a case (see Limitations).
 - **One boundary file cannot be opened twice:** SWAN fails with `"File is already opened"` if two `BOUNDSPEC` entries reference the same file. Providers write one `.tpar`/`.sp2` file per point or side.
 - **`NUM STAT` / `NONSTAT` must follow `STOPC` or `ACCUR`:** in the 41.51 syntax `STAT`/`NONSTAT` are options of `STOPC` (or the legacy `ACCUR`); a bare `NUM STAT 50 0.01` gives "Illegal keyword: STAT" and SWAN does not start (checked with SWAN 41.51AB). `swangen.generator.Generator.numerics()` inserts `STOPC` automatically when neither `stopc` nor `accur` is specified. Guarded by `tests/test_swangen.py`.
 - **A `nan` in an input file zeroes the run without an error:** SWAN reads `nan` in a TPAR or other input file, reports `norm_end`, and writes $H_s = 0$ everywhere. `pipeline.run_spec()` adds `nan_output` (FAIL on any `nan` token in output tables) and `no_waves` (FAIL when every point and last-step map cell has $H_s = 0$). Guarded by `tests/test_swanagent.py`.

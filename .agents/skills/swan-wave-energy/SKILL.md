@@ -18,11 +18,12 @@ say so to the user.
 If a run fails or a result looks wrong, read `docs/kb/guides/troubleshooting.md` before
 changing inputs; for datums, directions and time zones see `docs/kb/guides/conventions.md`.
 `docs/kb/guides/start-here.md` maps other questions to the right page.
-For a real site, ask the user once for their project context (purpose, site and key points,
-stage and structures, standards, data they have) with `docs/kb/guides/project-context-template.md`,
-or read the `project-context.md` they point to; then carry on and disclose every missing item
-as guessed or defaulted. `docs/kb/guides/project-context.md` lists reliable inputs and fallbacks
-per workflow.
+For a real site, ask the user once for their project context — starting with the engineering
+question, the decision it supports, and any pass/fail limit — plus site, key points,
+stage and structures, standards, and data they have (`docs/kb/guides/project-context-template.md`),
+or read the `project-context.md` they point to; then carry on, answer that decision directly
+at the top of your summary, and disclose every missing item as guessed or defaulted.
+`docs/kb/guides/project-context.md` lists reliable inputs and fallbacks per workflow.
 
 Offshore wave power statistics from ERA5 and nearshore power maps from SWAN, with
 `swanagent.energy` and `scripts/wave_energy.py`. Everything runs on the user's own computer.

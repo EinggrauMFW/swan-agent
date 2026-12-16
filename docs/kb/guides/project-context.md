@@ -38,8 +38,11 @@ the real problem, it does not make them fit for design without an engineer's che
 
 The template has one section per item. In short:
 
-1. **Purpose and decision**: what the result will be used for (feasibility, concept, detailed
-   design check, research, teaching) and what decision depends on it.
+1. **Decision framing & purpose**: the single engineering question, the decision that depends on
+   the result (go/no-go, option comparison, sizing, scheduling), the pass/fail criterion (with its
+   source), and the study stage (feasibility, concept, detailed design check, research, teaching).
+   The agent echoes this question and states the direct answer — including whether guessed inputs
+   or unassessed processes prevent a final decision — at the top of the report or summary.
 2. **Site and extent**: the area of interest, key points (structure toes, berths, beaches,
    device sites) with coordinates and depths, and what lies around them.
 3. **Project stage and structure**: the existing or planned structures, their type and

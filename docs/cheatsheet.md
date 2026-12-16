@@ -393,6 +393,9 @@ Just the statistics on your own record (Python):
   multi-page `report.pdf`, every number tagged `[Sn]` to Appendix A; `numcheck` lists any number
   not found in its cited files and any guessed, defaulted or extrapolated input the text leaves out.
 - **Example:** `docs/examples/pelabuhanratu/report.md` (and `report.pdf`).
+- **Reproducibility bundle:** package requests, `.swn`/specs, commands, software/git/SWAN versions, figure sidecars, aggregated `standards_meta`, and SHA-256 hashes of all inputs and outputs into one folder or `.zip`:
+  `python -m swanagent export <run_or_results_dir> [reports/<site>] -o exports/<site>.zip --zip --context project-context.md`
+  and verify it with `python -m swanagent export --verify exports/<site>.zip`.
 - **Runs:** your computer, seconds.
 
 ## 16. Wave energy resource
