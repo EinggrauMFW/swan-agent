@@ -23,6 +23,7 @@ keywords:
   - oceanography
 license: GPL-3.0-or-later
 version: "0.2.0"
+doi: "10.5281/zenodo.25283361"
 references:
   - type: article
     title: "A third-generation wave model for coastal regions: 1. Model description and validation"
