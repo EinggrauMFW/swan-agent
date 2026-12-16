@@ -42,6 +42,7 @@ General guidance that is not tied to one workflow module or one site. Installed 
 - [Checking references, DOIs and clauses](guides/references.md): what makes a `references.bib` entry `verified`, the `refcheck` DOI, source and clause checks, and how to check clauses against PDFs Faris supplies.
 - [Project context and input quality](guides/project-context.md): what to tell the agent about your project, and per workflow which high-resolution or measured inputs give reliable results and what the code falls back to; fill in the [template](guides/project-context-template.md).
 - [Using the skills in Claude Science](guides/claude-science.md): adding the skills to Anthropic's Claude Science desktop app, its own Python environment, folders and network hosts to allow, and the CDS key in its sandbox.
+- [Parallel runs: OpenMP, MPI, clusters and many servers](guides/parallel-runs.md): when to use `--threads`, `--mpi N`, a host file or `batch --shard K/N`, building SWAN with MPI (`setup --mpi`, Linux, macOS, Windows + MSYS2), MPI on unstructured meshes (Metis), and SWAN's limits under MPI.
 - [Weather windows and downtime: what drives them in each ocean](guides/weather-windows-global.md): seasons, swell versus wind sea, limiting factors and tropical cyclone seasons per ocean basin and regime, for the `operations` workflow ([page](operations.md), [spec](../specs/operations.md)).
 
 ## How to read and cite

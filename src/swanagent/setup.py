@@ -6,6 +6,7 @@
   swanagent setup --swan-from FILE|conda   use a local SWAN file (offline) or conda-forge
   swanagent setup --cds-key    type your CDS token (hidden) once; writes ~/.cdsapirc and tests it
   swanagent setup --bench full also run the 12 SWAN test-bench runs (needs SWAN_REPO, ~8 min)
+  swanagent setup --mpi        also build SWAN with MPI and test a 2-process run (mpi_setup.py)
 
 Steps, each reported as OK / MISSING / FAIL / INFO:
 
@@ -430,7 +431,8 @@ def shoaling_analytic(depth, depth0: float = 20.0, period: float = 10.0):
     return np.sqrt(cg0 / cg)
 
 
-def run_shoaling(workdir: Path, threads: int | None = None, tol: float = 0.02) -> tuple[str, str]:
+def run_shoaling(workdir: Path, threads: int | None = None, tol: float = 0.02,
+                 mpi: int | None = None) -> tuple[str, str]:
     import numpy as np
     from .pipeline import run_spec
     from swancheck.parsers import parse_table
@@ -438,7 +440,7 @@ def run_shoaling(workdir: Path, threads: int | None = None, tol: float = 0.02) -
         # depth 20 m along y = 0 (the wave side) to 0 m at y = 4000 m; IDLA 1 starts at the top row
         Path(inp, "a21shoa.bot").write_text("0. 0.\n20. 20.\n")
         out = run_spec(shoaling_spec(), workdir, input_dir=inp, name="setupA21",
-                       timeout=600, omp_threads=threads)
+                       timeout=600, omp_threads=threads, mpi=mpi)
     tab_file = Path(workdir) / "shoal.tab"
     if out.stage != "check" and not tab_file.exists():
         return FAIL, f"SWAN run failed: {out.error or out.status}"
@@ -470,8 +472,9 @@ def _ask(question: str, yes: bool, check_only: bool, log) -> bool:
 
 def setup(yes: bool = False, check_only: bool = False, swan_from: str | None = None,
           bench: str = "small", threads: int | None = None, cds_online: bool = True,
-          workdir: str | Path | None = None, log=print) -> int:
-    """Run every step; returns 0 when SWAN runs and the benchmark passes."""
+          workdir: str | Path | None = None, log=print, mpi: bool = False) -> int:
+    """Run every step; returns 0 when SWAN runs and the benchmark passes.
+    mpi=True adds the MPI build and its 2-process benchmark (see mpi_setup.py)."""
     rows: list[tuple[str, str, str]] = []
 
     def report(step, status, msg):
@@ -564,6 +567,10 @@ def setup(yes: bool = False, check_only: bool = False, swan_from: str | None = N
                 shutil.rmtree(wd, ignore_errors=True)
     else:
         report("test run", INFO, "skipped (--check)")
+    if mpi:
+        from .mpi_setup import setup_mpi
+        setup_mpi(yes, check_only, swan_from, threads, report,
+                  lambda q: _ask(q, yes, check_only, log), log)
     return _finish(rows, log)
 
 

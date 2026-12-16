@@ -1,0 +1,64 @@
+# MPI build of SWAN on clean Linux, macOS and Windows runners: `swanagent setup --mpi` builds
+# SWAN 41.51 with MPI (+ Metis) from the source tarball and runs the shoaling benchmark on 2
+# processes, then the live MPI tests (regular grid and unstructured mesh with hot files).
+# Runs when the MPI code changes, and by hand (Actions tab, "Run workflow").
+name: mpi
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/swanagent/mpi_setup.py"
+      - "src/swanagent/setup.py"
+      - "src/swanagent/doctor.py"
+      - "src/swan_runner/__init__.py"
+      - "scripts/build_swan.sh"
+      - "tests/test_mpi.py"
+      - ".github/workflows/mpi.yml"
+jobs:
+  mpi:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SWANAGENT_REQUIRE_MPI: "1"
+      SWANAGENT_REQUIRE_METIS: "1"
+    steps:
+      # actions/checkout does not handle SHA-256 repositories yet, so fetch by hand
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compilers and MPI (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q gfortran make perl openmpi-bin libopenmpi-dev libmetis-dev
+      - name: Compilers and MPI (macOS)
+        if: runner.os == 'macOS'
+        run: brew install gcc open-mpi metis
+      - name: MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: make perl mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-msmpi mingw-w64-ucrt-x86_64-metis
+      - name: Point setup at MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        run: echo "MSYS2_ROOT=${{ steps.msys2.outputs.msys2-location }}" >> "$GITHUB_ENV"
+      - name: Install swan-agent and the official SWAN
+        run: python scripts/setup.py --yes --no-cds-check --mesh
+      - name: Build SWAN with MPI and run the 2-process benchmark
+        run: python -m swanagent setup --mpi --yes --no-cds-check
+      - name: Doctor on 2 MPI processes
+        run: python -m swanagent doctor --mpi 2
+      - name: MPI tests
+        run: python -m pytest -q -rs tests/test_mpi.py

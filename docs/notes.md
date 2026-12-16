@@ -55,6 +55,13 @@ Workflow-specific open work lives under `## Limitations and open issues` on each
   bathymetry, and forcing is not yet propagated across workflows.
 - **Climate scenarios**: sea-level rise allowances and CMIP6 wave-climate projections are not
   implemented.
+- **Wave set-up under OpenMP**: the SWAN 41.51 manual (SETUP) says set-up "is not supported in
+  case of parallel runs using either MPI or OpenMP". MPI runs with `SETUP` now fall back to 1
+  process, but OpenMP runs (the official build, all threads by default) still use threads.
+  Check a set-up case with `--threads 1` against the default before relying on set-up numbers.
+- **MPI load balance on land-heavy grids**: requests write no bottom exception value, which
+  the manual asks for in MPI runs so land is left out of the strip split
+  (`docs/kb/guides/parallel-runs.md`).
 
 When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced by
 `scripts/check_kb_touch.py`) and add a handoff-log entry below.
@@ -64,6 +71,13 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-16 (Claude, MPI support)**: `--mpi N` on every run command (`SWAN_MPI`), MPI
+  build via `swanagent setup --mpi` (`src/swanagent/mpi_setup.py`, `build_swan.sh mpi` now
+  links Metis and has an MSYS2/MS-MPI branch), `--machinefile`, `batch --shard K/N`.
+  `run_swan` handles `PRINT-00k`/`Errfile-00k`, refuses non-MPI builds, runs `SETUP` (and mesh
+  `BOUNDSPEC SEGMENT/VARIABLE`) on 1 process, and the mesh spin-up passes per-process hot files
+  (`INITIAL HOTSTART MULTIPLE`). Skill `swan-wave-model` step 2 mentions `--mpi`. Guide:
+  `docs/kb/guides/parallel-runs.md`. CI: `.github/workflows/mpi.yml`.
 - **2026-12-15 (Claude, review fixes on Batch 4, PR 81)**: merged PR 80; `armour_design` feeds Van der
   Meer 1988 the mean period Tm (`tm=` or estimated from Tm-1,0 via DNV-RP-C205 JONSWAP Tz/Tp),
   Hudson H=Hm0 caveat; `agitation_study` reports offshore sea states outside the modelled cases;

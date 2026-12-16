@@ -149,7 +149,7 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
              case: str | None = None, ref_dir=None, data_dirs: dict | None = None,
              check_opts: C.Options | None = None, timeout: float | None = 3600,
              omp_threads: int | None = None, exe=None, clean: bool = True,
-             name: str | None = None, exclude=()) -> RunOutcome:
+             name: str | None = None, exclude=(), mpi: int | None = None) -> RunOutcome:
     """Run the whole pipeline.
 
     spec      : swangen spec (dict or YAML path). Or pass ``swn`` to run an existing
@@ -160,6 +160,7 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
     name      : run name (file stem of the .swn and .prt). Default: the spec file's
                 stem, else project.name.
     exclude   : file names in input_dir not to copy (e.g. other runs' outputs).
+    mpi       : MPI processes for SWAN (default $SWAN_MPI, else 1); see swan_runner.run_swan.
     """
     workdir = Path(workdir).resolve()
     if clean and workdir.exists():
@@ -211,7 +212,7 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
     try:
         _stage_inputs(workdir, text, Path(input_dir) if input_dir else None, input_files, exclude)
         res = SR.run_swan(workdir / swn_name, workdir=workdir, exe=exe or swan_exe(),
-                          timeout=timeout, omp_threads=omp_threads)
+                          timeout=timeout, omp_threads=omp_threads, mpi=mpi)
     except Exception as e:  # noqa: BLE001
         out.error = f"{type(e).__name__}: {e}"
         _finish(out)
@@ -412,7 +413,15 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
         if main.spinup:
             spin = run_spec(main.spinup, workdir / "spinup", input_dir=main.folder, name=f"{main.name}_spin", **kw)
         hot = (workdir / "spinup" / main.hot_file) if main.hot_file else None
+        hot_parts: list[Path] = []
         if hot is not None and not hot.exists():
+            # an MPI spin-up writes one hot file per process (NAME-001, NAME-002, ...); the main
+            # run then reads them with INITIAL HOTSTART MULTIPLE on the same number of processes
+            hot_parts = sorted(hot.parent.glob(hot.name + "-[0-9]*"))
+            if hot_parts:
+                main.spec.setdefault("boundary", {})["initial"] = {
+                    "hotstart": {"file": main.hot_file, "multiple": True}}
+        if hot is not None and not hot.exists() and not hot_parts:
             out = RunOutcome(name=main.name, workdir=workdir, stage="run",
                              error=f"stationary spin-up did not write {main.hot_file} (see {workdir / 'spinup'})")
             _finish(out)
@@ -422,8 +431,9 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
             keep = Path(tempfile.mkdtemp(prefix="swanspin_")) / "spinup"
             shutil.copytree(workdir / "spinup", keep)
             hot = keep / main.hot_file
+        hot_inputs = ([keep / p.name for p in hot_parts] if hot_parts else [hot]) if hot is not None else ()
         out = run_spec(main.spec, workdir, input_dir=main.folder, name=main.name,
-                       input_files=[hot] if hot is not None else (), **kw)
+                       input_files=hot_inputs, **kw)
         if hot is not None:
             if not (workdir / "spinup").exists():
                 shutil.copytree(keep, workdir / "spinup")
