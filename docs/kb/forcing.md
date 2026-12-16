@@ -6,7 +6,7 @@ modules: [src/swanagent/providers.py, src/swanagent/fetch.py, src/swanagent/era5
 scripts: [scripts/compare_spectra.py]
 tests: [tests/test_era5spec.py, tests/test_gebco_ww3.py]
 related: [swan-runs, water-levels, vegetation-mud-ice, coastal-structures]
-verified: 2026-12-15 c3a1ae0
+verified: 2026-12-16 Overture archipelago fix
 ---
 
 # Boundary, wind, current, and bathymetry forcing
@@ -46,7 +46,7 @@ CLI fetchers (`python -m swanagent.fetch <what> --bbox LON0 LAT0 LON1 LAT1 ... -
 - `gmrt`: ESRI ASCII elevation grid from GMRT GridServer.
 - `osm-land`: OpenStreetMap coastline land polygons GeoJSON (delegates to `swanagent.bathyedit.osm_land`).
 - `landcover`: Overture Maps `base/land_cover` (ESA WorldCover) polygons GeoJSON (`--kind mangrove` default).
-- `coast`: Overture Maps `base/land` polygons (subtype `land`: OSM-derived land, islands and islets) for mesh coastlines ([`meshing.md`](meshing.md)); shares the row-group pruning of `landcover` (`fetch._overture_read`), about 30 s for a site box.
+- `coast`: Overture Maps `base/land` polygons (subtype `land`: OSM-derived land, islands and islets; class `archipelago` is skipped because those OSM outlines cover the sea between islands) for mesh coastlines ([`meshing.md`](meshing.md)); shares the row-group pruning of `landcover` (`fetch._overture_read`), about 30 s for a site box.
 - `tide`, `gtsm`, `altimetry`: delegated to [water-levels.md](water-levels.md) and [validation.md](validation.md).
 
 Comparison script (`scripts/compare_spectra.py --era5 ERA5.nc --spectra SPEC.grib --bbox LON0 LAT0 LON1 LAT1 -o OUTDIR [--param-run A --spectra-run B]`): writes `boundary_check.md`, `boundary_spectrum.png`, `spectra_summary.json`, and (when runs are supplied) `points_compare.md` and `spectra_compare_<grid>.png`.
