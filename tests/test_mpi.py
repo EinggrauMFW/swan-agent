@@ -302,7 +302,8 @@ def test_live_mesh_hotstart_mpi(tmp_path):
     o = run_request(req, tmp_path / "run", mpi=2)
     spin = tmp_path / "run" / "spinup"
     files = sorted(p.name for p in spin.iterdir()) if spin.exists() else []
-    prt = "".join(p.read_text(errors="replace")[-3000:] for p in spin.glob("*.prt*"))
+    prt = "".join(f"--- {p.name}\n" + p.read_text(errors="replace")[-3000:]
+                  for p in sorted(spin.glob("*.[pe]r[tfp]*")) + sorted(spin.glob("Errfile*")))
     assert o.status in ("PASS", "WARN"), f"{o.report_text()}\nspin-up files: {files}\n{prt}"
     assert (o.run or {}).get("mpi") == 2
     assert (tmp_path / "run" / "spinup" / "fl_spin.hot-002").exists()
