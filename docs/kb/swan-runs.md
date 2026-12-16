@@ -29,7 +29,7 @@ tests:
   - tests/test_zones.py
   - tests/test_results.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-16 (submerged obstacle reflection guard)
+verified: 2026-12-16 PR 90
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
