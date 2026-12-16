@@ -400,13 +400,13 @@ def _cg_freq(f: np.ndarray, depth: float | None = None) -> np.ndarray:
 
 
 def iec_parameters(f, spectrum, *, dirs_deg=None, depth: float | None = None, n_angles: int = 72) -> dict:
-    """Full IEC TS 62600-101 Cl. 9.2 parameter set from a 1D S(f) or 2D E(f, theta) spectrum.
+    """Full IEC TS 62600-101 parameter set from a 1D S(f) or 2D E(f, theta) spectrum.
 
-    Computes ``Hm0`` (m), ``Te`` (s), spectral width ``eps0`` (Cl. 9.2.5), omnidirectional
-    wave power ``J`` (kW/m, Cl. 9.2.2), and — when a 2D spectrum + ``dirs_deg`` (nautical
+    Computes ``Hm0`` (m), ``Te`` (s), spectral width ``eps0``, omnidirectional
+    wave power ``J`` (kW/m), and — when a 2D spectrum + ``dirs_deg`` (nautical
     coming-from degrees) are supplied — directionally resolved maximum power ``J_theta_max``
     (kW/m), its direction ``theta_j_max_deg``, and directionality coefficient ``d = J_theta_max / J``
-    (Cl. 9.2.6).
+   .
     """
     f_arr = np.asarray(f, dtype=float)
     S = np.asarray(spectrum, dtype=float)
@@ -466,7 +466,7 @@ def iec_parameters(f, spectrum, *, dirs_deg=None, depth: float | None = None, n_
 
 
 def directionality_from_series(p, direction, *, n_angles: int = 72) -> dict:
-    """IEC TS 62600-101 Cl. 9.2.6 directionally resolved mean wave power from (P, dir) series."""
+    """IEC TS 62600-101 directionally resolved mean wave power from (P, dir) series."""
     p_a = np.asarray(p, dtype=float)
     d_a = np.asarray(direction, dtype=float) % 360.0
     ok = np.isfinite(p_a) & np.isfinite(d_a) & (p_a >= 0)

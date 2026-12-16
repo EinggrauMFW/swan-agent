@@ -624,7 +624,7 @@ def validate_insitu(
         "figures": [],
         "standards_meta": standards_meta(
             workflow="insitu_validation",
-            standards=["IEC TS 62600-101 Cl. 7.6", "ISO 19901-1:2015 Cl. 11.5", "BS 6349-1-1:2013 Cl. 6.2 & 10"],
+            standards=["IEC TS 62600-101 Cl. 7.6", "BS 6349-1-1:2013 Cl. 6.2 & 10"],
             defaulted_inputs=[f"spinup_h={spinup_h:g}h", f"max_dt_min={max_dt_min:g}min"],
         ),
     }

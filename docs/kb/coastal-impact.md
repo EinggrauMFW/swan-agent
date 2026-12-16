@@ -6,7 +6,7 @@ modules: [src/swanagent/sediment.py, src/swanagent/overtopping.py, src/swanagent
 scripts: [scripts/coastal_impact.py]
 tests: [tests/test_coastal_impact.py, tests/test_onshore.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures]
-verified: 2026-12-15 16c0490
+verified: 2026-12-15 PR 84
 ---
 
 # Coastal impact (longshore transport, shoreline change, run-up and overtopping)
@@ -43,7 +43,7 @@ CLI entry point: `scripts/coastal_impact.py` (see [cheatsheet.md](../cheatsheet.
 5. `toe DESIGN.json --point NAME [--water-levels WL.json] [--toe-depth D] -o OUT`: return-period $H_{m0}$, $T_{m-1,0}$, direction, SWL, and toe breaking check (`toe_design.json`/`.md`).
 6. `twl SERIES.csv --beach-slope B [--dune-toe DT] [--crest C] [--slr ...] [--joint] -o OUT`: Stockdon TWL flooding hours/yr, events/yr, Sallenger regimes, optional Gaussian-copula $H_s\text{–SWL}$ (`--joint`), and SLR screening (`twl_screening.json`, `twl_timeseries.png`).
 7. `slr --slr ... --hs H --tp T --swl Z [--structure-type ... --crest C] [--beach-slope B] [--toe-depth D] [--wl-k K] -o OUT`: user-selected SLR offsets on toe $H_s$, EurOtop $q$, crest raise, and TWL (`slr_scenarios.json`/`.md`).
-8. `morphology --d50 D --he HE --te TE [--storm-hs H --surge S --duration-h TD] -o OUT`: Hallermeier & Birkemeier closure depth, Dean equilibrium profile ($h = Ax^{2/3}$), and Kriebel–Dean (1993) empirical storm erosion screening (`morphology.json`/`.md`); `sediment.equilibrium_orientation` sweeps shore-normal angle for zero net drift.
+8. `morphology --d50 D --he HE --te TE [--storm-hs H --surge S --duration-h TD] -o OUT`: Hallermeier and Birkemeier closure depth, Dean profile $h = Ax^{2/3}$, Kriebel–Dean storm erosion (`morphology.json`/`.md`); `equilibrium_orientation`: zero net drift.
 
 ## Method
 
@@ -133,7 +133,7 @@ None known. All inputs come from upstream workflows ([`wave-energy`](wave-energy
 
 ## Checks and validation
 
-Verified offline by `tests/test_coastal_impact.py` (21 tests) and `tests/test_onshore.py` (5 tests, covering `toe_design_table`, `joint_hs_swl` dependence vs independence, `twl_flooding_screening` with SLR, `slr_scenarios` for structures and beaches, and `coastal_impact.py toe|twl|slr` CLIs):
+Verified offline by `tests/test_coastal_impact.py` (21 tests) and `tests/test_onshore.py` (7 tests: `toe_design_table` (Goda cap), `joint_hs_swl` dependence vs independence, `twl_flooding_screening` with SLR, `slr_scenarios` for structures and beaches, and `coastal_impact.py toe|twl|slr` CLIs):
 
 - Breaking transformation checked against Komar and Gaughan (1972) within 15%, Snell invariant $\sin\alpha/c$ conservation, and zero transport for offshore-going waves.
 - Hand-checked CERC and Kamphuis ($C = 2.27$) formulas, sign convention (`station_sign`), annual/monthly aggregation, Hallermeier closure depth, and one-line shoreline change / hotspot ranking.
@@ -159,6 +159,7 @@ No field calibration against measured dredging volumes, shoreline surveys, or ph
 
 ## Decisions
 
+- `2026-12-15 (Claude, PR 80)`: `onshore` toe caps use `goda_hm0_toe` (Hs at the toe, slope default disclosed), not a silent 0.55 h; `joint_hs_swl` reads its time step from the time stamps.
 - `2026-12-10 (Claude)`: reuse the `wave-energy` representative sea states (with shore stations appended) to drive longshore transport instead of running a separate multi-decade SWAN batch.
 - `2026-12-10 (Claude)`: report both CERC and Kamphuis rates, and explicitly tag every guessed sediment/beach/structure input in all JSON and Markdown outputs.
 - `2026-12-11 (Claude)`: fixed `K_KAMPHUIS` from `2.33` to `2.27` (Kamphuis 1991 simplified immersed-mass coefficient, as in Bosboom & Stive sec. 8.2.3 and Mil-Homens 2016 eq. 2.8) and corrected the docstring that previously misattributed it to Mil-Homens et al. (2013). Pre-fix Kamphuis rates were 2.6% high.
@@ -167,6 +168,7 @@ No field calibration against measured dredging volumes, shoreline surveys, or ph
 - `2026-12-12 (Antigravity, PR 48)`: replaced the $0.55\,h_{\text{toe}}$ toe cap with Goda (2000) eqs. 3.30–3.34 (`goda_hm0_toe` default unless `toe_method="swan"` / `at_toe=True`), replaced the $1.8 H_{m0}$ vertical run-up proxy (`ru2 = None`) and eq. 7.1-only vertical overtopping with EurOtop (2018) Ch. 7 (`q_vertical_eurotop`, eqs. 7.1–7.20 + eqs. 5.18–5.19), and added `required_crest` bisection; legacy heuristics kept behind `legacy=True` / `--legacy`.
 - `2026-12-12 (Claude, review of PR 48)`: Goda's surf-zone limit now also applies when the design point has no depth or is shallower than the toe (it used to pass the wave through unlimited); the eq. 7.11 batter factor is held at 1.9 beyond 5:1 instead of extrapolated.
 - 2026-12-12 (Claude): `standards_meta` now also lists `defaulted_inputs` (overtopping: `foreshore_slope = 0.02 (code default)`, `waves.depth` missing so Hs is taken at the toe, code-default `gamma_f`; longshore: sediment and profile inputs left to `SD.GUESS`) and `extrapolated` (EurOtop equations flagged as extrapolated or held at a range limit); `overtopping.md` prints both. EurOtop (2018) has no table numbered 3.4: tolerable limits cite Tables 3.1–3.3 (checked against the full text).
+- `2026-12-15 (Antigravity, PR 77)`: figure functions `plot_crest_design` (required crest level vs return period per tolerable limit) and `plot_twl_timeseries` (Stockdon 2006 total water level vs dune toe and crest, hours of exceedance, guessed inputs flagged). Gallery in `docs/kb/figures.md`.
 
 ## References
 
