@@ -421,3 +421,24 @@ def _empty_land(tmp_path):
     p = tmp_path / "noland.geojson"
     p.write_text(json.dumps({"type": "FeatureCollection", "features": []}))
     return p
+
+
+def test_load_land_drops_overture_archipelago_outline(tmp_path):
+    # Overture base/land holds OSM place=archipelago outlines (subtype land) that cover the
+    # sea between islands; meshing on them leaves no water (seen at Sumba, 2026-12-16).
+    from swanagent.coast import load_land
+
+    def feat(cls, box, subtype="land"):
+        x0, y0, x1, y1 = box
+        ring = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+        return {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]},
+                "properties": {"subtype": subtype, "class": cls}}
+    fc = {"type": "FeatureCollection", "features": [
+        feat("archipelago", (114.0, -11.0, 128.0, -8.0)),
+        feat("island", (119.0, -10.0, 120.0, -9.5)),
+        feat("forest", (119.2, -9.9, 119.3, -9.8), subtype="forest"),
+    ]}
+    p = tmp_path / "land.geojson"
+    p.write_text(json.dumps(fc))
+    land = load_land(p)
+    assert len(land) == 1 and land[0].bounds == (119.0, -10.0, 120.0, -9.5)

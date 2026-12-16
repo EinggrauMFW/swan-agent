@@ -64,11 +64,17 @@ class LocalProj:
 
 
 # ----------------------------------------------------------------------------- loading
+# Overture base/land classes with subtype "land" that are not land: OpenStreetMap
+# place=archipelago polygons outline whole island groups, sea included.
+NOT_LAND_CLASSES = frozenset({"archipelago"})
+
 def load_land(path, kind: str = "auto"):
     """Land polygons from a GeoJSON file -> list of shapely (Multi)Polygons in lon/lat.
 
     Overture ``base/land`` files (``fetch coast``) carry natural features (forest, wetland,
-    peaks) as well as the coastline-derived land; only ``subtype == "land"`` is kept there.
+    peaks) as well as the coastline-derived land; only ``subtype == "land"`` is kept there,
+    and ``class == "archipelago"`` is dropped: those are OpenStreetMap place=archipelago
+    outlines that cover the sea between islands (e.g. 114-128 E over Nusa Tenggara), not land.
     Other files are taken whole (every Polygon/MultiPolygon feature).
     """
     import shapely.geometry
@@ -78,6 +84,8 @@ def load_land(path, kind: str = "auto"):
     for f in feats:
         p = f.get("properties") or {}
         if has_sub and kind in ("auto", "overture") and p.get("subtype") not in (None, "land"):
+            continue
+        if has_sub and kind in ("auto", "overture") and p.get("class") in NOT_LAND_CLASSES:
             continue
         g = shapely.geometry.shape(f["geometry"])
         if g.geom_type in ("Polygon", "MultiPolygon") and not g.is_empty:

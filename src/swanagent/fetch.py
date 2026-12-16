@@ -263,6 +263,7 @@ def landcover(bbox, out, kinds=("mangrove",), release: str | None = None, log=pr
 def coast(bbox, out, release: str | None = None, log=print):
     """Land polygons (GeoJSON) from Overture Maps ``base/land``, subtype ``land`` (derived from
     the OpenStreetMap coastline: classes land, island, islet), for unstructured meshes.
+    Class ``archipelago`` is skipped: it outlines island groups with the sea between them.
 
     Same row-group pruning as ``landcover``; a 1 x 1 degree coastal box takes about 30 s
     (2026-12-12). Polygons are written whole (not clipped). Data: Overture Maps Foundation,
@@ -271,12 +272,15 @@ def coast(bbox, out, release: str | None = None, log=print):
     import pyarrow.compute as pc
     import shapely
     import shapely.geometry
+    from .coast import NOT_LAND_CLASSES
     tb, release = _overture_read("land", bbox, ["id", "subtype", "class", "geometry"], release,
                                  lambda t: pc.equal(t.column("subtype"), "land"), log=log)
     feats = []
     for r in tb.to_pylist():
         g = shapely.from_wkb(r["geometry"])
         if g.is_empty or g.geom_type not in ("Polygon", "MultiPolygon"):
+            continue
+        if r["class"] in NOT_LAND_CLASSES:
             continue
         geom = json.loads(json.dumps(shapely.geometry.mapping(shapely.set_precision(g, 1e-7))))
         feats.append({"type": "Feature", "geometry": geom,

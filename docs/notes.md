@@ -71,6 +71,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-16 (Claude, Overture archipelago fix)**: `coast.load_land` and `fetch coast` drop
+  Overture `base/land` features of class `archipelago` (`coast.NOT_LAND_CLASSES`). They are OSM
+  place=archipelago outlines tagged subtype `land` that cover whole island groups, sea included;
+  a Sumba mesh failed with "open side E has no water after cleaning". Coast files fetched before
+  this fix are filtered on load, so they need no re-download.
 - **2026-12-16 (Claude + Antigravity, flexible mesh, branch `feature/flexible-mesh`)**:
   `domain.type: flexible` (`mesh.expand_flexible`) translates `resolution` / `refinement_zones`
   into `type: unstructured` sizes, defaults disclosed as "default (not from data)". New in
