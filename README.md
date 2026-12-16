@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/EinggrauMFW/swan-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/EinggrauMFW/swan-agent/actions/workflows/tests.yml)
 [![release](https://img.shields.io/github/v/release/EinggrauMFW/swan-agent)](https://github.com/EinggrauMFW/swan-agent/releases)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25283361.svg)](https://doi.org/10.5281/zenodo.25283361)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25283360.svg)](https://doi.org/10.5281/zenodo.25283360)
 [![project page](https://img.shields.io/badge/project_page-einggraumfw.github.io-0f766e)](https://einggraumfw.github.io/projects/swan-agent/)
 [![licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
 ![python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
@@ -137,7 +137,7 @@ When publishing results generated with swan-agent, please cite both the upstream
 - SWAN Team. (2024). *SWAN User Manual and SWAN Scientific and Technical Documentation, version
   41.51*. Delft University of Technology. <https://swanmodel.sourceforge.io/>
 - Winawan, M. F. (2026). *swan-agent: Run the SWAN spectral wave model from plain requests*.
-  Zenodo. <https://doi.org/10.5281/zenodo.25283361>
+  Zenodo. <https://doi.org/10.5281/zenodo.25283360>
 
 ```bibtex
 @article{booij1999swan,
@@ -177,7 +177,7 @@ When publishing results generated with swan-agent, please cite both the upstream
   author    = {Winawan, Muhammad Faris},
   year      = {2026},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.25283361},
+  doi       = {10.5281/zenodo.25283360},
   url       = {https://github.com/EinggrauMFW/swan-agent}
 }
 ```

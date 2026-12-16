@@ -5,7 +5,7 @@
 - Author: Muhammad Faris Winawan ([EinggrauMFW](https://github.com/EinggrauMFW))
 - Project page: https://einggraumfw.github.io/projects/swan-agent/
 - Repository: https://github.com/EinggrauMFW/swan-agent
-- Zenodo DOI: https://doi.org/10.5281/zenodo.25283361
+- Zenodo DOI: https://doi.org/10.5281/zenodo.25283360
 - Licence: GNU GPL v3 or later (GPL-3.0-or-later)
 - Status: Research and demonstration tool, not a replacement for coastal engineering judgement or site-specific buoy/tide-gauge calibration.
 

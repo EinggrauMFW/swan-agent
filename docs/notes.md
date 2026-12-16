@@ -71,6 +71,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-16 (Claude, v0.2.0 review)**: Zenodo DOI 10.5281/zenodo.25283361 is the v0.2.0
+  version DOI; the concept ("all versions") DOI is 10.5281/zenodo.25283360. README badge and
+  citation, CITATION.cff, llms.txt and pyproject now use the concept DOI so they stay valid for
+  later releases. Release assets: attach the 7 `install_skills.py claude-science` zips to each
+  GitHub release (v0.1.0 had them; v0.2.0 shipped without).
 - **2026-12-16 (Antigravity, unstructured-mesh altimetry validation + submerged-obstacle reflection guard, branch `fix/validate-mesh-and-submerged-kr`)**:
   - `src/swanagent/validate.py`: added `UnstructuredGrid` (linear barycentric interpolation via `matplotlib.tri.Triangulation` + `LinearTriInterpolator`) and `_mesh_node_coords` (loads full-precision `.node` coordinates so 4-decimal `COMPGRID` rounding does not collapse small coastal triangles in `TrapezoidMapTriFinder`), updated `run_info` to use `nanmin`/`nanmax` on mesh coords, and updated `model_grids` to skip mesh `spinup/` folders. Verified live on a 14-day Mandalika / Southern Lombok flexible-mesh hindcast (87 IMOS points, 9 passes, SI 0.19, r 0.88).
   - `src/swanagent/request.py`: added a pre-flight `RequestError` in `_obstacle` when `goda`/`dangremond` transmission has `crest <= water_level` and `reflection > 0` (which otherwise aborts SWAN with `Kt^2 + Kr^2 > 1`).
