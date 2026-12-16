@@ -91,3 +91,13 @@ Windows installer plus the MSYS2 gcc 16 runtime on Windows 11.
 
 OpenMP uses every core by default; `--threads N` on `request`, `run`, `swn`, `batch` and
 `doctor` sets the number.
+
+**MPI** (big grids, many-core servers, clusters): `python -m swanagent setup --mpi --yes`
+builds SWAN with MPI (none of the official downloads is) into
+`~/.local/share/swanagent/mpi/bin/`, linked with Metis when found so unstructured meshes run in
+parallel too, and tests it on 2 processes. Needs gfortran and Open MPI or MPICH on Linux
+(`sudo apt install gfortran make perl openmpi-bin libopenmpi-dev libmetis-dev`), `brew install
+gcc open-mpi metis` on macOS, MSYS2 + Microsoft MPI on Windows (setup installs the packages).
+Then add `--mpi N` to any run command (`--machinefile HOSTS` for several machines). Many
+separate runs over several servers: `swanagent batch LIST -o OUT --shard K/N` on server K.
+See [kb/guides/parallel-runs.md](kb/guides/parallel-runs.md).
