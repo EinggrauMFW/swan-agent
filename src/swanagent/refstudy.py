@@ -15,8 +15,10 @@ Also provides ``rehearse_reference_study`` for clean-room **internal rehearsal**
 (explicitly marked ``rehearsal_mode: "INTERNAL_REHEARSAL"`` and
 ``independent_replication: False`` so a self-run is never mislabelled as an
 independent replication). Each attempt runs in an exclusive attempt directory
-without deleting prior evidence, validates launch success explicitly, and
-verifies declared baseline SHA-256 digests before and after execution.
+without deleting prior evidence, validates launch success explicitly, parses
+actual table header units and coordinates without fabricating metres, and
+cross-checks all required baseline tables and SHA-256 digests before and after
+execution.
 """
 from __future__ import annotations
 
@@ -48,6 +50,65 @@ from .summary import summarize
 
 STUDY_SCHEMA_VERSION = "0.3.0-refstudy.1"
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_BRACKET_RE = re.compile(r"\[([^\]]*)\]")
+_COORD_ATOL = 1e-4
+
+_UNIT_ALIASES: dict[str, str] = {
+    "m": "m",
+    "meter": "m",
+    "meters": "m",
+    "metre": "m",
+    "metres": "m",
+    "s": "s",
+    "sec": "s",
+    "secs": "s",
+    "second": "s",
+    "seconds": "s",
+    "deg": "deg",
+    "degr": "deg",
+    "degree": "deg",
+    "degrees": "deg",
+}
+
+_COORD_ALLOWED_UNITS: dict[str, set[str]] = {
+    "cartesian": {"m"},
+    "spherical": {"deg"},
+}
+
+_HEADER_COL_TO_VAR: dict[str, str] = {
+    "hsig": "hs",
+    "hs": "hs",
+    "tpsmoo": "period",
+    "tps": "period",
+    "rtpeak": "period",
+    "rtp": "period",
+    "tm01": "period",
+    "tm02": "period",
+    "per": "period",
+    "rper": "period",
+    "tmm10": "period",
+    "dir": "direction",
+    "pkdir": "direction",
+    "pdir": "direction",
+    "depth": "depth",
+    "dep": "depth",
+    "botlev": "depth",
+}
+
+_PERIOD_COL_ALIASES: dict[str, set[str]] = {
+    "TPS": {"tpsmoo", "tps"},
+    "RTP": {"rtpeak", "rtp"},
+    "TM01": {"tm01"},
+    "TM02": {"tm02"},
+    "PER": {"per"},
+    "RPER": {"rper"},
+    "TMM10": {"tmm10"},
+}
+
+_DIR_COL_ALIASES: dict[str, set[str]] = {
+    "DIR": {"dir"},
+    "PDIR": {"pkdir", "pdir"},
+}
 
 # Default candidate same-profile tolerances (mirrors RUN-05 CANDIDATE_POLICY;
 # delegates directly to swanagent.tolerances when present).
@@ -55,6 +116,7 @@ _FALLBACK_POLICY: dict[str, Any] = {
     "policy_version": "0.3.0-candidate.1",
     "review_status": "candidate",
     "negligible_hs_m": 0.01,
+    "coord_atol": _COORD_ATOL,
     "variables": {
         "hs": {"kind": "scalar", "units": "m", "atol": 1e-4, "rtol": 1e-4},
         "period": {"kind": "scalar", "units": "s", "atol": 1e-3, "rtol": 1e-4},
@@ -79,13 +141,81 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _evaluate_launch_result(launch_res: Any) -> dict[str, Any]:
-    """Normalize built-in and injected runner return contracts (R10-01).
+def _norm_unit(unit: Any) -> str | None:
+    if unit is None:
+        return None
+    s = str(unit).strip().lower()
+    if not s:
+        return None
+    return _UNIT_ALIASES.get(s, s)
 
-    Requires an affirmative success indicator and zero conflicting failure
-    signals. Rejects None, non-mappings, ok=False, nonzero returncode, and
-    non-passing status strings.
-    """
+
+def _parse_tab_header_units(
+    tab_path: Path,
+    *,
+    period_name: str | None = None,
+    dir_name: str | None = None,
+) -> dict[str, str | None]:
+    """Parse real column-to-unit associations from a SWAN .tab header (never assumes metres)."""
+    comment_lines: list[str] = []
+    for raw in tab_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = raw.strip()
+        if s.startswith("%"):
+            comment_lines.append(s.lstrip("%").strip())
+        elif s:
+            break
+
+    col_names: list[str] = []
+    unit_tokens: list[str] = []
+    for i, ln in enumerate(comment_lines):
+        brackets = _BRACKET_RE.findall(ln)
+        if brackets and i > 0:
+            prev_tokens = comment_lines[i - 1].split()
+            if prev_tokens:
+                col_names = prev_tokens
+                unit_tokens = [b.strip() for b in brackets]
+                break
+
+    if not col_names or len(col_names) != len(unit_tokens):
+        return {}
+
+    period_aliases = _PERIOD_COL_ALIASES.get((period_name or "").upper(), set())
+    dir_aliases = _DIR_COL_ALIASES.get((dir_name or "").upper(), set())
+
+    units: dict[str, str | None] = {}
+    for col, utok in zip(col_names, unit_tokens):
+        cl = col.lower()
+        val = utok if utok else None
+        if cl in ("xp", "x", "lon", "longitude"):
+            units["x"] = val
+        elif cl in ("yp", "y", "lat", "latitude"):
+            units["y"] = val
+        elif cl in ("hsig", "hs"):
+            units["hs"] = val
+        elif cl in ("depth", "dep", "botlev"):
+            units["depth"] = val
+        elif period_aliases and cl in period_aliases:
+            units["period"] = val
+        elif dir_aliases and cl in dir_aliases:
+            units["direction"] = val
+        elif cl in _HEADER_COL_TO_VAR:
+            units.setdefault(_HEADER_COL_TO_VAR[cl], val)
+    return units
+
+
+def _detect_coord_system(swn_path: Path) -> str:
+    for raw in swn_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.split("$", 1)[0].strip().upper()
+        if line.startswith("COORD"):
+            if "SPHE" in line:
+                return "spherical"
+            if "CART" in line:
+                return "cartesian"
+    return "cartesian"
+
+
+def _evaluate_launch_result(launch_res: Any) -> dict[str, Any]:
+    """Normalize built-in and injected runner return contracts (R10-01)."""
     if not isinstance(launch_res, Mapping) or not launch_res:
         return {
             "ok": False,
@@ -139,30 +269,117 @@ def _evaluate_launch_result(launch_res: Any) -> dict[str, Any]:
     }
 
 
-def _extract_case_records(run_dir: Path, case_name: str) -> list[dict[str, Any]]:
+def _read_case_tables(run_dir: Path, case_name: str, *, side: str = "run") -> dict[str, Any]:
+    """Read SWAN point tables using tolerances.read_run_tables when available, else equivalent real header parser."""
+    try:
+        from . import tolerances as tol
+
+        if hasattr(tol, "read_run_tables"):
+            res = tol.read_run_tables(run_dir, case_prefix=case_name, side=side)
+            res["reader"] = "swanagent.tolerances.read_run_tables"
+            return res
+    except ImportError:
+        pass
+
+    from swancheck import parsers as P
+
     swn_files = sorted(run_dir.glob("*.swn"))
     if not swn_files:
         raise FileNotFoundError(f"No .swn file found in {run_dir}")
-    tables = summarize(run_dir, swn_files[0].name)
+    swn_path = swn_files[0]
+    swn = P.parse_swn(swn_path)
+    coord_system = _detect_coord_system(swn_path)
+    declared = [
+        t.fname for t in swn.tables
+        if t.fname and swn.points.get(t.sname, {}).get("type", "") == "POIN"
+    ]
+    tables = summarize(run_dir, swn_path.name)
+    by_file = {tbl.file: tbl for tbl in tables}
+
+    issues: list[dict[str, Any]] = []
+    for fname in declared:
+        tab_path = run_dir / fname
+        if not tab_path.is_file():
+            issues.append({
+                "reason": "missing_table",
+                "side": side,
+                "case": case_name,
+                "table": fname,
+                "message": f"Declared point table {fname!r} is missing on {side} side ({case_name})",
+            })
+        else:
+            tbl = by_file.get(fname)
+            if tbl is None or not tbl.rows:
+                issues.append({
+                    "reason": "empty_table",
+                    "side": side,
+                    "case": case_name,
+                    "table": fname,
+                    "message": f"Declared point table {fname!r} has zero usable rows on {side} side ({case_name})",
+                })
+
     records: list[dict[str, Any]] = []
     for tbl in tables:
+        tab_path = run_dir / tbl.file
+        parsed_units = _parse_tab_header_units(
+            tab_path, period_name=tbl.period_name, dir_name=tbl.dir_name
+        ) if tab_path.is_file() else {}
         for row in tbl.rows:
             rec: dict[str, Any] = {
                 "key": f"{case_name}:{tbl.file}:{row.name}",
                 "table": tbl.file,
                 "point": row.name,
+                "coord_system": coord_system,
                 "x": row.x,
                 "y": row.y,
                 "hs": row.hs,
                 "period": row.period,
                 "direction": row.direction,
                 "wet": row.hs is not None,
-                "units": {"hs": "m", "period": "s", "direction": "deg", "depth": "m"},
+                "units": dict(parsed_units),
             }
             if row.extra and "DEP" in row.extra:
                 rec["depth"] = row.extra["DEP"]
             records.append(rec)
-    return records
+
+    return {
+        "records": records,
+        "issues": issues,
+        "coord_system": coord_system,
+        "declared_tables": declared,
+        "reader": "swanagent.refstudy._read_case_tables",
+    }
+
+
+def _extract_case_records(run_dir: Path, case_name: str) -> list[dict[str, Any]]:
+    return _read_case_tables(run_dir, case_name)["records"]
+
+
+def _enrich_legacy_expected_records(
+    expected_records: list[dict[str, Any]],
+    expected_dir: Path,
+    bundle_swn: Path | None,
+) -> list[dict[str, Any]]:
+    """Derive missing coord_system / header units for legacy archives ONLY from verified expected .tab & .swn files."""
+    coord_sys = _detect_coord_system(bundle_swn) if (bundle_swn and bundle_swn.is_file()) else "cartesian"
+    unit_cache: dict[str, dict[str, str | None]] = {}
+    enriched: list[dict[str, Any]] = []
+    for rec in expected_records:
+        r_copy = dict(rec)
+        tname = r_copy.get("table")
+        if tname and tname not in unit_cache:
+            tpath = expected_dir / tname
+            unit_cache[tname] = _parse_tab_header_units(tpath) if tpath.is_file() else {}
+        if not r_copy.get("coord_system"):
+            r_copy["coord_system"] = coord_sys
+        cur_u = dict(r_copy.get("units") or {})
+        parsed_u = unit_cache.get(tname or "", {})
+        for k in ("x", "y", "hs", "period", "direction", "depth"):
+            if k not in cur_u and k in parsed_u:
+                cur_u[k] = parsed_u[k]
+        r_copy["units"] = cur_u
+        enriched.append(r_copy)
+    return enriched
 
 
 def compare_case_records(
@@ -173,7 +390,7 @@ def compare_case_records(
     observed_profile: Mapping[str, Any] | None = None,
     allow_cross_profile: bool = True,
 ) -> dict[str, Any]:
-    """Compare expected vs observed case records (delegates to swanagent.tolerances if installed)."""
+    """Compare expected vs observed case records with mandatory coordinate & unit checks (R10-04)."""
     try:
         from . import tolerances as tol
 
@@ -183,11 +400,13 @@ def compare_case_records(
             expected_profile=expected_profile,
             observed_profile=observed_profile,
             allow_cross_profile=allow_cross_profile,
+            require_coordinates=True,
+            require_units=True,
         )
     except ImportError:
         pass
 
-    # Standalone compatible fallback when RUN-05 module is not yet merged on this branch
+    # Standalone compatible path enforcing equivalent coordinate + unit + residual checks
     if not expected:
         return {
             "ok": False,
@@ -214,12 +433,167 @@ def compare_case_records(
 
     for k in common:
         er, or_ = exp_map[k], obs_map[k]
+        tbl_name = er.get("table") or or_.get("table")
+        pt_name = er.get("point") or or_.get("point")
+
+        # 1. Coordinate convention & coordinate unit checks (before numeric delta or residuals)
+        e_cs = str(er.get("coord_system") or "cartesian").strip().lower()
+        o_cs = str(or_.get("coord_system") or "cartesian").strip().lower()
+        if e_cs != o_cs:
+            failures.append({
+                "reason": "coord_system_mismatch",
+                "key": k,
+                "table": tbl_name,
+                "point": pt_name,
+                "expected": e_cs,
+                "observed": o_cs,
+                "message": f"Coordinate convention mismatch at {k!r}: expected={e_cs!r}, observed={o_cs!r}",
+            })
+            continue
+
+        allowed_cu = _COORD_ALLOWED_UNITS.get(e_cs)
+        e_units = er.get("units") or {}
+        o_units = or_.get("units") or {}
+        coord_failed = False
+        for axis in ("x", "y"):
+            eu_raw, ou_raw = e_units.get(axis), o_units.get(axis)
+            eu, ou = _norm_unit(eu_raw), _norm_unit(ou_raw)
+            if eu is None or ou is None:
+                coord_failed = True
+                failures.append({
+                    "reason": "missing_coordinate_unit",
+                    "key": k,
+                    "table": tbl_name,
+                    "point": pt_name,
+                    "axis": axis,
+                    "expected_unit": eu_raw,
+                    "observed_unit": ou_raw,
+                    "message": f"Missing coordinate unit for {axis} at {k!r}: expected={eu_raw!r}, observed={ou_raw!r}",
+                })
+            elif allowed_cu is None or eu not in allowed_cu or ou not in allowed_cu:
+                coord_failed = True
+                failures.append({
+                    "reason": "unsupported_coordinate_unit",
+                    "key": k,
+                    "table": tbl_name,
+                    "point": pt_name,
+                    "axis": axis,
+                    "coord_system": e_cs,
+                    "expected_unit": eu_raw,
+                    "observed_unit": ou_raw,
+                    "message": f"Unsupported {e_cs} coordinate unit for {axis} at {k!r}: expected={eu_raw!r}, observed={ou_raw!r}",
+                })
+            elif eu != ou:
+                coord_failed = True
+                failures.append({
+                    "reason": "coordinate_unit_mismatch",
+                    "key": k,
+                    "table": tbl_name,
+                    "point": pt_name,
+                    "axis": axis,
+                    "expected_unit": eu_raw,
+                    "observed_unit": ou_raw,
+                    "message": f"Coordinate unit mismatch for {axis} at {k!r}: expected={eu_raw!r}, observed={ou_raw!r}",
+                })
+        if coord_failed:
+            continue
+
+        for axis in ("x", "y"):
+            ev_c, ov_c = er.get(axis), or_.get(axis)
+            if ev_c is None or ov_c is None:
+                coord_failed = True
+                failures.append({
+                    "reason": "missing_coordinate",
+                    "key": k,
+                    "table": tbl_name,
+                    "point": pt_name,
+                    "field": axis,
+                    "message": f"Missing coordinate {axis} at {k!r}",
+                })
+            elif not (math.isfinite(float(ev_c)) and math.isfinite(float(ov_c))):
+                coord_failed = True
+                failures.append({
+                    "reason": "nonfinite_coordinate",
+                    "key": k,
+                    "table": tbl_name,
+                    "point": pt_name,
+                    "field": axis,
+                    "message": f"Non-finite coordinate {axis} at {k!r}",
+                })
+            elif abs(float(ev_c) - float(ov_c)) > _COORD_ATOL + 1e-12:
+                coord_failed = True
+                failures.append({
+                    "reason": "location_mismatch",
+                    "key": k,
+                    "table": tbl_name,
+                    "point": pt_name,
+                    "field": axis,
+                    "expected": float(ev_c),
+                    "observed": float(ov_c),
+                    "message": f"Location mismatch for {axis} at {k!r}: expected={float(ev_c)}, observed={float(ov_c)}",
+                })
+        if coord_failed:
+            continue
+
+        # 2. Wet/dry mask
         if bool(er.get("wet", True)) != bool(or_.get("wet", True)):
             failures.append({"reason": "wet_dry_mismatch", "key": k, "message": f"Wet/dry mismatch at {k!r}"})
             continue
+        if er.get("wet") is False and or_.get("wet") is False:
+            continue
+
+        # 3. Variable units (before residuals)
+        unit_failed_vars: set[str] = set()
+        for vname, spec in var_specs.items():
+            if er.get(vname) is None and or_.get(vname) is None:
+                continue
+            eu_raw, ou_raw = e_units.get(vname), o_units.get(vname)
+            eu, ou = _norm_unit(eu_raw), _norm_unit(ou_raw)
+            if eu is None or ou is None:
+                unit_failed_vars.add(vname)
+                failures.append({
+                    "reason": "missing_unit",
+                    "key": k,
+                    "table": tbl_name,
+                    "point": pt_name,
+                    "variable": vname,
+                    "expected_unit": eu_raw,
+                    "observed_unit": ou_raw,
+                    "message": f"Missing required unit for {vname} at {k!r}: expected={eu_raw!r}, observed={ou_raw!r}",
+                })
+            elif eu != ou:
+                unit_failed_vars.add(vname)
+                failures.append({
+                    "reason": "unit_mismatch",
+                    "key": k,
+                    "table": tbl_name,
+                    "point": pt_name,
+                    "variable": vname,
+                    "expected_unit": eu_raw,
+                    "observed_unit": ou_raw,
+                    "message": f"Unit mismatch for {vname} at {k!r}: expected={eu_raw!r}, observed={ou_raw!r}",
+                })
+            else:
+                pol_u = _norm_unit(spec.get("units"))
+                if pol_u is not None and eu != pol_u:
+                    unit_failed_vars.add(vname)
+                    failures.append({
+                        "reason": "unsupported_unit",
+                        "key": k,
+                        "table": tbl_name,
+                        "point": pt_name,
+                        "variable": vname,
+                        "expected_unit": spec.get("units"),
+                        "observed_unit": eu_raw,
+                        "message": f"Unsupported unit {eu_raw!r} for {vname} at {k!r} (expected {spec.get('units')!r})",
+                    })
+
+        # 4. Numerical residuals
         e_hs, o_hs = er.get("hs"), or_.get("hs")
         max_hs = max(abs(float(e_hs)), abs(float(o_hs))) if (e_hs is not None and o_hs is not None) else None
         for vname, spec in var_specs.items():
+            if vname in unit_failed_vars:
+                continue
             if vname not in er and vname not in or_:
                 continue
             ev, ov = er.get(vname), or_.get(vname)
@@ -253,6 +627,8 @@ def compare_case_records(
                 failures.append({
                     "reason": "tolerance_exceeded",
                     "key": k,
+                    "table": tbl_name,
+                    "point": pt_name,
                     "variable": vname,
                     "expected": fv_e,
                     "observed": fv_o,
@@ -261,11 +637,10 @@ def compare_case_records(
                     "message": f"{vname} at {k!r} exceeded tolerance ({residual:.6g} > {limit:.6g})",
                 })
 
+    _incomplete_reasons = {"empty_expected", "missing_key", "missing_value", "missing_table", "empty_table"}
     if not failures:
         status = "PASS"
-    elif any(f["reason"] in ("missing_key", "missing_value") for f in failures) and not any(
-        f["reason"] == "tolerance_exceeded" for f in failures
-    ):
+    elif all(f["reason"] in _incomplete_reasons for f in failures):
         status = "INCOMPLETE"
     else:
         status = "FAIL"
@@ -358,7 +733,6 @@ def build_reference_study(
             expected_dir = c_root / "expected"
             expected_dir.mkdir(parents=True, exist_ok=True)
 
-            # Export portable offline bundle (copies all inputs, excludes credentials, sanitizes paths)
             export_bundle(
                 [src_dir],
                 bundle_dir,
@@ -369,20 +743,25 @@ def build_reference_study(
                 notes=f"Synthetic reference case {cname}",
             )
 
-            # Extract normalized expected records and snapshot raw .tab files (read-only baseline)
-            expected_records = _extract_case_records(src_dir, cname)
+            read_info = _read_case_tables(src_dir, cname, side="expected")
+            if read_info["issues"]:
+                raise ValueError(f"Case {cname!r} has incomplete outputs: {read_info['issues']}")
+            expected_records = read_info["records"]
             if not expected_records:
                 raise ValueError(f"Case {cname!r} produced zero expected point records from {src_dir}")
+
             rec_path = expected_dir / "expected_records.json"
             rec_path.write_text(json.dumps(expected_records, indent=2) + "\n", encoding="utf-8")
 
             expected_files: dict[str, str] = {
                 "expected_records.json": _sha256_file(rec_path),
             }
-            for tab in sorted(src_dir.glob("*.tab")):
-                dst_tab = expected_dir / tab.name
-                shutil.copy2(tab, dst_tab)
-                expected_files[tab.name] = _sha256_file(dst_tab)
+            for fname in sorted(set(read_info["declared_tables"]) | {p.name for p in src_dir.glob("*.tab")}):
+                src_tab = src_dir / fname
+                if src_tab.is_file():
+                    dst_tab = expected_dir / fname
+                    shutil.copy2(src_tab, dst_tab)
+                    expected_files[fname] = _sha256_file(dst_tab)
 
             manifest_cases[cname] = {
                 "bundle_relpath": f"cases/{cname}/bundle",
@@ -415,7 +794,6 @@ def build_reference_study(
             _render_replication_template(study_id, case_names), encoding="utf-8"
         )
 
-        # Deterministic sorted zip packaging
         with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for p in sorted(stage.rglob("*")):
                 if p.is_file():
@@ -435,12 +813,31 @@ def build_reference_study(
     }
 
 
+def _declared_tables_from_zip_bundle(zf: zipfile.ZipFile, bundle_relpath: str, member_names: Sequence[str]) -> set[str]:
+    """Parse bundled .swn deck inside the ZIP to obtain required point-table filenames independently (R10-03B)."""
+    from swancheck import parsers as P
+
+    bprefix = bundle_relpath.rstrip("/") + "/"
+    swn_members = sorted(m for m in member_names if m.startswith(bprefix) and m.lower().endswith(".swn"))
+    if not swn_members:
+        return set()
+    declared: set[str] = set()
+    with tempfile.TemporaryDirectory(prefix="swan_swn_parse_") as tmp:
+        tmp_swn = Path(tmp) / Path(swn_members[0]).name
+        tmp_swn.write_bytes(zf.read(swn_members[0]))
+        swn = P.parse_swn(tmp_swn)
+        for t in swn.tables:
+            if t.fname and swn.points.get(t.sname, {}).get("type", "") == "POIN":
+                declared.add(t.fname)
+    return declared
+
+
 def verify_study_package(
     package_zip: str | Path,
     *,
     expected_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Verify archive SHA-256 (if supplied or sidecar present), structure, and declared baseline SHA-256s (R10-03)."""
+    """Verify archive SHA-256, complete baseline table inventory, and declared SHA-256s (R10-03 / R10-03B)."""
     pkg = Path(package_zip).resolve()
     errors: list[str] = []
     if not pkg.is_file():
@@ -514,6 +911,7 @@ def verify_study_package(
                         continue
                     if not isinstance(bun_rel, str) or not bun_rel.strip():
                         errors.append(f"Case {cname!r} missing bundle_relpath")
+                        continue
                     if isinstance(exp_count, bool) or not isinstance(exp_count, int) or exp_count < 1:
                         errors.append(f"Case {cname!r} has invalid expected_records_count: {exp_count!r}")
                     if not isinstance(exp_hashes, dict) or not exp_hashes:
@@ -521,12 +919,19 @@ def verify_study_package(
                         continue
                     if "expected_records.json" not in exp_hashes:
                         errors.append(f"Case {cname!r} missing required expected_records.json digest")
-                    if not any(fname.lower().endswith(".tab") for fname in exp_hashes):
-                        errors.append(f"Case {cname!r} missing required .tab baseline file in expected_files_sha256")
 
-                    prefix = exp_rel.rstrip("/")
+                    prefix = exp_rel.rstrip("/") + "/"
+                    actual_exp_members = {
+                        m[len(prefix):]
+                        for m in seen_names
+                        if m.startswith(prefix) and not m.endswith("/")
+                    }
+                    declared_deck_tables = _declared_tables_from_zip_bundle(zf, bun_rel, member_names)
+                    record_tables: set[str] = set()
+
+                    # Verify every declared digest member
                     for fname, declared_sha in sorted(exp_hashes.items()):
-                        member = f"{prefix}/{fname}"
+                        member = f"{prefix}{fname}"
                         if not isinstance(declared_sha, str) or not _SHA256_RE.match(declared_sha.strip()):
                             errors.append(
                                 f"Case {cname!r} member {member!r} has invalid SHA-256 digest: {declared_sha!r}"
@@ -547,13 +952,30 @@ def verify_study_package(
                                 recs = json.loads(raw_bytes.decode("utf-8"))
                                 if not isinstance(recs, list) or len(recs) == 0:
                                     errors.append(f"Case {cname!r} expected_records.json must be a non-empty list")
-                                elif isinstance(exp_count, int) and not isinstance(exp_count, bool) and len(recs) != exp_count:
-                                    errors.append(
-                                        f"Case {cname!r} expected_records_count mismatch: "
-                                        f"declared={exp_count}, actual={len(recs)}"
-                                    )
+                                else:
+                                    for r_item in recs:
+                                        if isinstance(r_item, dict) and r_item.get("table"):
+                                            record_tables.add(str(r_item["table"]))
+                                    if isinstance(exp_count, int) and not isinstance(exp_count, bool) and len(recs) != exp_count:
+                                        errors.append(
+                                            f"Case {cname!r} expected_records_count mismatch: "
+                                            f"declared={exp_count}, actual={len(recs)}"
+                                        )
                             except Exception as exc:
                                 errors.append(f"Case {cname!r} invalid expected_records.json: {exc}")
+
+                    # R10-03B: cross-check required tables independently of expected_files_sha256
+                    required_files = {"expected_records.json"} | declared_deck_tables | record_tables
+                    if not (declared_deck_tables | record_tables):
+                        errors.append(f"Case {cname!r} has no required baseline tables declared in deck or records")
+
+                    declared_keys = set(exp_hashes.keys())
+                    for req_f in sorted(required_files - declared_keys):
+                        errors.append(f"Case {cname!r} missing required baseline digest for {req_f!r}")
+                    for req_f in sorted(required_files - actual_exp_members):
+                        errors.append(f"Case {cname!r} missing required baseline member {prefix}{req_f}")
+                    for untracked in sorted(actual_exp_members - declared_keys):
+                        errors.append(f"Case {cname!r} has untracked expected baseline file {prefix}{untracked} without digest")
 
     return {
         "ok": len(errors) == 0,
@@ -589,7 +1011,6 @@ def rehearse_reference_study(
     dest = Path(dest_dir).resolve()
     dest.mkdir(parents=True, exist_ok=True)
 
-    # R10-02: exclusive attempt directory preserves all prior evidence under dest
     attempt_id = f"attempt-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
     attempt_dir = dest / "attempts" / attempt_id
     attempt_dir.mkdir(parents=True, exist_ok=False)
@@ -605,7 +1026,6 @@ def rehearse_reference_study(
         bundle_dir = unpack_dir / cmeta["bundle_relpath"]
         expected_dir = unpack_dir / cmeta["expected_relpath"]
 
-        # R10-03: verify staged expected/ bytes against declared manifest SHA-256s BEFORE execution
         declared_hashes: dict[str, str] = {
             fname: sha.strip().lower() for fname, sha in cmeta["expected_files_sha256"].items()
         }
@@ -634,7 +1054,6 @@ def rehearse_reference_study(
         if post_restore_hook is not None:
             post_restore_hook(restored_case_dir)
 
-        # Fresh, exclusive solver workdir for this attempt (never inherits old .tab files)
         solver_workdir = attempt_dir / "workdir" / cname
         solver_workdir.mkdir(parents=True, exist_ok=False)
         entry_swn = swn_matches[0]
@@ -685,7 +1104,7 @@ def rehearse_reference_study(
                 "raw": None,
             }
 
-        # R10-01: never let matching outputs mask a failed launch
+        reader_used = None
         if not launch_eval["ok"]:
             cmp_res = {
                 "ok": False,
@@ -702,11 +1121,17 @@ def rehearse_reference_study(
         else:
             if not list(solver_workdir.glob("*.swn")):
                 shutil.copy2(entry_swn, solver_workdir / entry_swn.name)
-            expected_records = json.loads((expected_dir / "expected_records.json").read_text(encoding="utf-8"))
-            obs_records = _extract_case_records(solver_workdir, cname)
-            cmp_res = compare_case_records(expected_records, obs_records, allow_cross_profile=True)
+            raw_expected = json.loads((expected_dir / "expected_records.json").read_text(encoding="utf-8"))
+            expected_records = _enrich_legacy_expected_records(raw_expected, expected_dir, entry_swn)
+            obs_read = _read_case_tables(solver_workdir, cname, side="observed")
+            reader_used = obs_read.get("reader")
+            cmp_res = compare_case_records(expected_records, obs_read["records"], allow_cross_profile=True)
+            if obs_read["issues"]:
+                cmp_res["failures"] = obs_read["issues"] + list(cmp_res.get("failures") or [])
+                cmp_res["ok"] = False
+                _inc = {"empty_expected", "empty_records", "missing_key", "missing_value", "missing_table", "empty_table"}
+                cmp_res["status"] = "INCOMPLETE" if all(f.get("reason") in _inc for f in cmp_res["failures"]) else "FAIL"
 
-        # R10-03: re-verify expected/ files against manifest after execution
         exp_hashes_after = {
             fname: _sha256_file(expected_dir / fname) for fname in declared_hashes
         }
@@ -720,6 +1145,7 @@ def rehearse_reference_study(
             "ok": case_ok,
             "launch_ok": bool(launch_eval["ok"]),
             "expected_untouched": expected_untouched,
+            "reader": reader_used,
             "launch": launch_eval,
             "comparison": cmp_res,
         }
@@ -763,9 +1189,10 @@ def rehearse_reference_study(
             f"- `{cname}`: ok=`{cr['ok']}`, launch_ok=`{cr['launch_ok']}`, "
             f"comparison=`{cr['comparison']['status']}`, expected_untouched=`{cr['expected_untouched']}`"
         )
+        for f in cr["comparison"].get("failures") or []:
+            md_lines.append(f"  - [{f.get('reason')}] {f.get('message', f)}")
     rep_md = "\n".join(md_lines) + "\n"
 
-    # Write per-attempt reports (preserved across attempts) and latest summary at dest root
     (attempt_dir / "rehearsal_report.json").write_text(rep_json, encoding="utf-8")
     (attempt_dir / "rehearsal_report.md").write_text(rep_md, encoding="utf-8")
     (dest / "rehearsal_report.json").write_text(rep_json, encoding="utf-8")

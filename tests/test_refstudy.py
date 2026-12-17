@@ -429,3 +429,104 @@ def test_r10_03_baseline_sha256_verified_and_tampering_rejected_before_launch(tm
 
     cnt_zip = _repack_zip(pkg, tmp_path / "bad_count.zip", _count_mutator)
     assert verify_study_package(cnt_zip)["ok"] is False
+
+
+# ---------------------------------------------------------------------------
+# Permanent regression tests for R10-03B (complete baseline inventory) & R10-04 (real units)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["omit_digest", "omit_and_mutate", "remove_member_and_digest", "extra_untracked"])
+def test_r10_03b_complete_two_table_inventory_and_zero_launches(tmp_path, mode):
+    from swanagent.refstudy import main as ref_main
+
+    src = _make_fake_flat_case(tmp_path / "src")
+    deck = src / "flat.swn"
+    deck.write_text(
+        deck.read_text(encoding="utf-8").replace("COMPUTE", "TABLE 'PTS' HEAD 'second.tab' XP YP DEP HS TPS DIR\nCOMPUTE"),
+        encoding="utf-8",
+    )
+    shutil.copyfile(src / "pts.tab", src / "second.tab")
+
+    good = tmp_path / "good.zip"
+    build_reference_study({"flat": src}, good, study_id="r10-03b-two")
+    assert verify_study_package(good)["ok"] is True
+
+    bad = tmp_path / f"bad_{mode}.zip"
+
+    def _mutate(zin, zout):
+        man = json.loads(zin.read("study_manifest.json").decode("utf-8"))
+        meta = man["cases"]["flat"]
+        hashes = meta["expected_files_sha256"]
+        target = meta["expected_relpath"] + "/pts.tab"
+        if mode in ("omit_digest", "omit_and_mutate", "remove_member_and_digest"):
+            hashes.pop("pts.tab")
+        for m in zin.infolist():
+            if mode == "remove_member_and_digest" and m.filename == target:
+                continue
+            data = zin.read(m)
+            if m.filename == "study_manifest.json":
+                data = json.dumps(man, indent=2).encode("utf-8")
+            if m.filename == target and mode == "omit_and_mutate":
+                data += b" "
+            zout.writestr(m.filename, data)
+        if mode == "extra_untracked":
+            zout.writestr(meta["expected_relpath"] + "/untracked.tab", b"extra\n")
+
+    _repack_zip(good, bad, _mutate)
+    outer = hashlib.sha256(bad.read_bytes()).hexdigest()
+
+    for sha in (None, outer):
+        res = verify_study_package(bad, expected_sha256=sha)
+        assert res["ok"] is False, (mode, res)
+        err_txt = " ".join(res["errors"])
+        assert "flat" in err_txt
+        assert ("untracked.tab" if mode == "extra_untracked" else "pts.tab") in err_txt
+
+    assert ref_main(["verify", str(bad), "--sha256", outer]) != 0
+    assert ref_main(["rehearse", str(bad), "--sha256", outer, "--dest", str(tmp_path / f"cli_{mode}")]) != 0
+
+    calls: list[Path] = []
+    with pytest.raises(RuntimeError):
+        rehearse_reference_study(bad, tmp_path / f"reh_{mode}", expected_sha256=outer, runner=lambda wd, s: calls.append(wd))
+    assert len(calls) == 0
+
+
+@pytest.mark.parametrize(
+    "old,new,expected_reason",
+    [
+        ("% [m] [m] [m] [m] [sec] [degr]", "% [m] [m] [m] [ft] [sec] [degr]", "unit_mismatch"),
+        ("% [m] [m] [m] [m] [sec] [degr]", "% [m] [m] [m] [m] [min] [degr]", "unit_mismatch"),
+        ("% [m] [m] [m] [m] [sec] [degr]", "% [m] [m] [m] [m] [sec] [rad]", "unit_mismatch"),
+        ("% [m] [m] [m] [m] [sec] [degr]", "% [m] [m] [ft] [m] [sec] [degr]", "unit_mismatch"),
+        ("% [m] [m] [m] [m] [sec] [degr]", "% [ft] [m] [m] [m] [sec] [degr]", "unsupported_coordinate_unit"),
+        ("% [m] [m] [m] [m] [sec] [degr]", "% [m] [ft] [m] [m] [sec] [degr]", "unsupported_coordinate_unit"),
+        ("% [m] [m] [m] [m] [sec] [degr]", "% [m] [m] [m] [ ] [sec] [degr]", "missing_unit"),
+        ("2000.0000 2000.0000", "3000.0000 2000.0000", "location_mismatch"),
+    ],
+)
+def test_r10_04_rehearsal_enforces_real_header_units_and_coords(tmp_path, old, new, expected_reason):
+    src = _make_fake_flat_case(tmp_path / "src")
+    pkg = tmp_path / "study.zip"
+    build_reference_study({"flat": src}, pkg, study_id="r10-04-units")
+    orig_tab = (src / "pts.tab").read_text(encoding="utf-8")
+    assert old in orig_tab
+
+    def _run(tag: str, text: str):
+        def _runner(wd: Path, _swn: str):
+            (wd / "pts.tab").write_text(text, encoding="utf-8")
+            (wd / "norm_end").write_text("SWAN normal end\n", encoding="utf-8")
+            return {"ok": True, "returncode": 0}
+        return rehearse_reference_study(pkg, tmp_path / tag, runner=_runner)
+
+    # Alias control ([metre] / [s] / [deg]) passes
+    alias_tab = orig_tab.replace("% [m] [m] [m] [m] [sec] [degr]", "% [metre] [m] [m] [m] [s] [deg]")
+    assert _run("alias_ok", alias_tab)["ok"] is True
+
+    # Mutated unit / coordinate fails while keeping launch_ok=True and expected_untouched=True
+    rep = _run("mutated", orig_tab.replace(old, new, 1))
+    case = rep["cases"]["flat"]
+    assert case["launch_ok"] is True and case["expected_untouched"] is True
+    assert rep["ok"] is False and case["ok"] is False
+    assert case["comparison"]["ok"] is False
+    assert any(f["reason"] == expected_reason for f in case["comparison"]["failures"]), case["comparison"]["failures"]
