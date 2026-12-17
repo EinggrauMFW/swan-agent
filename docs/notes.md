@@ -71,6 +71,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-17 (Claude, Sumba bug, branch `fix/flexible-nonstat-accuracy`)**: time-varying
+  runs with one iteration per step (flexible-mesh storms) print no convergence lines, so
+  `swancheck` gave every one a WARN. The `accuracy` check now counts the .prt "Time of
+  computation" steps against `COMPUTE NONSTAT` (`SwnInput.nonstat_steps`, `PrtFile.steps`):
+  PASS when all are there, FAIL when steps are missing.
 - **2026-12-17 (Claude, Sumba bugs, branch `fix/sumba-design-waves`)**: `design_waves.py
   nearshore` runs `transfer.check_transfer` per point (storms that set the design values but no
   SWAN storm covers, predictions far above the SWAN peaks, 100-year Hs above 1.5x offshore or 2x

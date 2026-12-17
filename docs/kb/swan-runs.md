@@ -29,7 +29,7 @@ tests:
   - tests/test_zones.py
   - tests/test_results.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-16 PR 90
+verified: 2026-12-17 nonstationary time-step check
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -93,7 +93,7 @@ The SWAN 41.51 defaults active under those bare keywords are:
 ### Grids, boundaries, nesting, and numerics
 
 - **Conventions:** Requests always write `SET NAUTICAL` (coming-from, clockwise from north), except ambient `currents` which use oceanographic going-towards (`u` east, `v` north). Spherical runs with `ElevationGrid` bathymetry set `SET DEPMIN 0.05`. Bare numeric durations default to minutes (`providers.parse_duration`). Relative paths resolve from the request file's directory (`request.resolve_paths`).
-- **Computational grid (`request._grid`):** Supports `regular` (optionally rotated in Cartesian; unrotated in spherical) and `curvilinear` (from external coordinate file, inline 2D `x`/`y`, 4 `corners`, or stretched box; validated for positive CCW cell Jacobian). Unstructured meshes: `domain.type: unstructured` builds a Triangle mesh from the request (coastline, size function, SWAN rules; [`meshing.md`](meshing.md)), or reuses one (`domain.mesh.file`). The builder maps box-side boundary conditions to the mesh markers (`BOUN SIDE k CCW`, `VARIABLE` lengths shifted to each stretch), reads depths per node (`INPGRID BOTTOM UNSTRUCTURED`), writes map output on `COMPGRID`, refuses `setup`, `diffraction` and nests, and runs the stationary start of a time-varying run as a separate hotstart run (`spinup/`), because SWAN 41.51 aborts on a second `COMPUTE` on a mesh. `swangen`, `swancheck` and `plots` also take hand-made meshes.
+- **Computational grid (`request._grid`):** Supports `regular` (optionally rotated in Cartesian; unrotated in spherical) and `curvilinear` (from external coordinate file, inline 2D `x`/`y`, 4 `corners`, or stretched box; validated for positive CCW cell Jacobian). Unstructured meshes: `domain.type: unstructured` builds a Triangle mesh from the request ([`meshing.md`](meshing.md)) or reuses one (`domain.mesh.file`). Box-side boundary conditions map to the mesh markers (`BOUN SIDE k CCW`, `VARIABLE` lengths shifted to each stretch), reads depths per node (`INPGRID BOTTOM UNSTRUCTURED`), writes map output on `COMPGRID`, refuses `setup`, `diffraction` and nests, runs the stationary start of a time-varying run as a separate hotstart run (`spinup/`), because SWAN 41.51 aborts on a second `COMPUTE` on a mesh. Hand-made meshes also work.
 - **Spectral grid (`request._spectrum`):** Full circle, `mdc = 36` (10°), $f_{\text{low}} = \min(0.03,\ 0.5/T_{p,\max})\ \text{Hz}$ (with $T_{p,\max} = 15\ \text{s}$ fallback for ERA5/file forcing, $8\ \text{s}$ if no waves), $f_{\text{high}} = 1.0\ \text{Hz}$, or $2.0\ \text{Hz}$ on grids whose larger cell side is at most 20 m (`FHIGH_FINE`; basin wind sea near 1-1.5 Hz; run note), $msc = \mathrm{round}(\ln(f_{\text{high}}/f_{\text{low}})/\ln 1.1)$ (~10% frequency step required by DIA [@swanteam2024manual]). A `spectrum:` override of `flow` or `fhigh` without `msc` gets `msc` recomputed. Nests may use a different spectral grid from their parent (SWAN interpolates, `BOUNDNEST1`).
 - **Open boundary sides (`request.pick_sides`):** Selects every grid side whose outward normal is within `75°` of the incoming mean wave direction and is at least `50%` wet (`depth > 0.5 m`). On curvilinear grids, `BOUNDSPEC SIDE` is converted to `SEGMENT XY`.
 - **Nesting (`request.build_runs`):** Multi-level nests are checked to lie inside their parent (`_inside`) with cells no coarser than the parent (`_too_coarse`, tolerance 1%). Regular rectangular nests inside regular parents use `NGRID` + `NESTOUT`; curvilinear parents or non-rectangular nests use perimeter `POINTS` + `SPECOUT`. Children read `BOUNDNEST1 NEST '<file>' CLOSED` and inherit parent wind, water levels, currents, time, and default physics.
@@ -152,7 +152,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 `swancheck.checks.check_run()` and `pipeline.run_spec()` run on every execution:
 - `norm_end`, `prt_errors`, `prt_warnings` (flags `SERIOUS_WARNINGS`: boundary file exhausted, outside comp./bottom grid, no boundary), `prt_stop`, `prt_nan`.
-- `accuracy`: checks every stationary computation block reaches required convergence (default 99.5%); nonstationary runs with `mxitns=1` (no convergence lines) emit a `WARN`.
+- `accuracy`: checks every stationary computation block reaches required convergence (default 99.5%); nonstationary runs with `mxitns=1` (no convergence lines) instead need every `COMPUTE NONSTAT` time step in the .prt (else FAIL).
 - `output:<file>` and `consistency:<spc>` (integrates `.spc` plus SWAN's $f^{-p}$ tail above the top frequency, $E(f_h) f_h / (p-1)$ added to $m_0$, vs table `HS` within `spc_hs_rtol = 5%`).
 - `resolution:<spc>` (WARN when more than `tail_share_max = 25%` of a point's $m_0$ lies in that tail: SWAN does not propagate the tail, so the top frequency `fhigh` is too low for that point).
 - `nan_output` (FAIL on any NaN in tables) and `no_waves` (FAIL if all $H_s = 0$ at points and last map time).

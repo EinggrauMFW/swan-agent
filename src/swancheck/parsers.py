@@ -53,6 +53,7 @@ class SwnInput:
     points: dict[str, dict] = field(default_factory=dict)   # sname -> {"type","args"}
     n_compute: int = 0
     nonstationary: bool = False
+    nonstat_steps: int | None = None   # time steps the COMPUTE NONSTAT lines ask for (None: unknown)
     obstacles: list[dict] = field(default_factory=list)   # {"line": [(x, y)...], "trans", "refl", "args"}
     setup: bool = False
     diffraction: bool = False
@@ -95,6 +96,37 @@ def _cmd(word: str, name: str, minlen: int = 4) -> bool:
     """SWAN keywords may be abbreviated (usually to 4 chars)."""
     w = word.upper()
     return len(w) >= min(minlen, len(name)) and name.startswith(w)
+
+
+_DT_UNIT = {"SEC": 1.0, "MIN": 60.0, "HR": 3600.0, "DAY": 86400.0}
+
+
+def _swan_time(tok: str):
+    """SWAN time ``yyyymmdd.hhmmss`` (ISO-notation 1 of SET TIMEFMT) as a datetime, else None."""
+    import datetime as dt
+    try:
+        d, _, t = tok.partition(".")
+        t = (t + "000000")[:6]
+        return dt.datetime(int(d[:4]), int(d[4:6]), int(d[6:8]), int(t[:2]), int(t[2:4]), int(t[4:6]))
+    except (ValueError, IndexError):
+        return None
+
+
+def _nonstat_steps(args: list[str]) -> int | None:
+    """Time steps of ``COMPUTE NONSTAT tbeg delt unit tend`` (SWAN computes at tbeg + k*delt,
+    k = 1..n), or None when the line has another form."""
+    i = next((k for k, a in enumerate(args) if a.upper().startswith("NONST")), None)
+    if i is None or len(args) < i + 5:
+        return None
+    t0, t1 = _swan_time(args[i + 1]), _swan_time(args[i + 4])
+    unit = next((v for k, v in _DT_UNIT.items() if args[i + 3].upper().startswith(k[:2])), None)
+    try:
+        dt_s = float(args[i + 2]) * unit if unit else None
+    except ValueError:
+        dt_s = None
+    if t0 is None or t1 is None or not dt_s or t1 <= t0:
+        return None
+    return int(round((t1 - t0).total_seconds() / dt_s))
 
 
 def parse_swn(path: str | Path) -> SwnInput:
@@ -309,6 +341,9 @@ def parse_swn(path: str | Path) -> SwnInput:
             swn.n_compute += 1
             if any(a.upper().startswith("NONST") for a in args):
                 swn.nonstationary = True
+                n = _nonstat_steps(args)
+                if n is not None:
+                    swn.nonstat_steps = (swn.nonstat_steps or 0) + n
         elif kw in ("POINTS", "POIN", "CURVE", "CURV", "RAY", "ISOLINE", "ISOL", "NGRID", "NGRI", "FRAME", "FRAM"):
             if args:
                 swn.points[args[0]] = {"type": kw[:4], "args": args[1:]}
@@ -400,6 +435,7 @@ class PrtFile:
     blocks: list[ComputeBlock] = field(default_factory=list)
     stopped: bool = False          # reached STOP
     nan_found: bool = False
+    steps: list[str] = field(default_factory=list)   # every "Time of computation" stamp (non-stationary)
 
 
 def parse_prt(path: str | Path) -> PrtFile:
@@ -417,6 +453,7 @@ def parse_prt(path: str | Path) -> PrtFile:
             prt.warnings.append(line.strip())
             continue
         if m := _RE_TIME.search(line):
+            prt.steps.append(m.group(1))
             cur = ComputeBlock(time=m.group(1))
             prt.blocks.append(cur)
             last_iter = 0

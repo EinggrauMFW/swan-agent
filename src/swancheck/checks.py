@@ -147,10 +147,21 @@ def check_run(run_dir: str | Path, swn_name: str, case: str = "", ref_dir: str |
 
         # 3. convergence ---------------------------------------------------
         if not prt.blocks and swn.nonstationary:
-            # one iteration per time step (NUM NONSTAT mxitns=1, the default): SWAN prints no
-            # convergence lines, so there is nothing to check
-            rep.add("accuracy", WARN, "non-stationary run without convergence lines "
-                    "(one iteration per time step); accuracy not checked")
+            # one iteration per time step (NUM NONSTAT mxitns=1, the default; SWAN prints "not
+            # possible to compute accuracy, first iteration"): no convergence to check, so check
+            # instead that every time step was computed. A WARN here would flag every such run.
+            got, want = len(prt.steps), swn.nonstat_steps
+            m = {"time_steps": got, "expected_steps": want}
+            note = ("one iteration per time step, so SWAN reports no accuracy (normal for "
+                    "time-varying runs with NUM NONSTAT mxitns 1)")
+            if want is not None and got < want:
+                rep.add("accuracy", FAIL, f"only {got} of {want} time steps computed; {note}", m)
+            elif want is not None or (got and prt.stopped):
+                rep.add("accuracy", PASS, (f"{got} of {want}" if want is not None else f"{got}")
+                        + f" time steps computed; {note}", m)
+            else:
+                rep.add("accuracy", WARN, "non-stationary run without convergence lines or time steps "
+                        "in the PRINT file; accuracy not checked", m)
         elif not prt.blocks:
             rep.add("accuracy", FAIL, "no iteration / accuracy lines found in PRINT file")
         else:
