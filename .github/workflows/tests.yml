@@ -26,3 +26,23 @@ jobs:
         run: |
           git fetch -q --depth=1 "https://github.com/${{ github.repository }}" "$BASE_SHA"
           python scripts/check_kb_touch.py "$BASE_SHA"
+  # RUN-02: run the real solver on every push/PR. SWANAGENT_REQUIRE_SWAN=1 makes a missing
+  # SWAN fail these tests (tests/conftest.py) instead of skipping them.
+  solver:
+    runs-on: ubuntu-latest
+    env:
+      SWANAGENT_REQUIRE_SWAN: "1"
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[test,plot,spectra,mesh]"
+      - name: Install the official SWAN
+        run: python scripts/setup.py --yes --no-cds-check
+      - name: Solver tests (list in tests/conftest.py; any non-pass fails)
+        run: python -m pytest -q -rs
