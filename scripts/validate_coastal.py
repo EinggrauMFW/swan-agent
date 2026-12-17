@@ -166,6 +166,8 @@ def figure(curves, setup_data, path, theme=None):
 
 
 def main(argv=None):
+    from swanagent.console import safe_console
+    safe_console()
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("-o", "--out", default="runs/coastal")
     ap.add_argument("--fig", default=None, help="figure path (default OUT/coastal_validation.png)")

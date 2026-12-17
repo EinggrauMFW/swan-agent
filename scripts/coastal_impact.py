@@ -671,6 +671,8 @@ def morphology_cmd(a):
 
 
 def main(argv=None):
+    from swanagent.console import safe_console
+    safe_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("stations", help="shore stations and the template with their output points")

@@ -296,6 +296,8 @@ def coast(bbox, out, release: str | None = None, log=print):
 
 
 def main(argv=None) -> int:
+    from .console import safe_console
+    safe_console()
     ap = argparse.ArgumentParser(prog="python -m swanagent.fetch", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "osm-land", "landcover", "coast", "tide", "era5-spectra", "altimetry", "gtsm"])

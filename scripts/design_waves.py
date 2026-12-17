@@ -81,6 +81,23 @@ def template_bbox_gmrt(tmpl: dict, bbox: str | None, gmrt: str | None) -> tuple[
     return bbox, gmrt
 
 
+def existing_bathymetry(tmpl: dict, tmpl_dir: Path, out: Path, name: str) -> Path | None:
+    """The depth grid the storm requests will read, if it is already on disk: the template's
+    bathymetry esri path seen from the template's folder and from the output folder (the
+    requests are written there with the same relative path), and data/<name>."""
+    b = tmpl.get("bathymetry") or {}
+    e = b.get("esri") if isinstance(b, dict) else None
+    e = e.get("path") if isinstance(e, dict) else e
+    cand = [Path("data") / Path(name).name]
+    if e:
+        e = Path(str(e))
+        cand = ([e] if e.is_absolute() else [tmpl_dir / e, out / e]) + cand
+    for c in cand:
+        if c.is_file():
+            return c
+    return None
+
+
 def offshore(a):
     out = Path(a.out); res_dir = out / "results"; res_dir.mkdir(parents=True, exist_ok=True)
     t, hs, (ci, cj, clat, clon) = load_record(a.record, a.lon, a.lat)
@@ -115,7 +132,15 @@ def offshore(a):
     # plain command lines (no shell variables), so they run as they are in PowerShell, cmd or bash
     reqs, fetch = [], ["# ERA5 for every storm window (into data/, which the requests read as ../data)"]
     if a.gmrt:
-        fetch.append(f"python -m swanagent.fetch gmrt --bbox {a.bbox} -o data/{Path(a.gmrt).name}")
+        have = existing_bathymetry(tmpl, tmpl_dir, out, a.gmrt)
+        if have:
+            # never replace a depth grid that is already there (it may be BATNAS, a survey or an edit)
+            print(f"bathymetry {have} exists: fetch.sh will not download GMRT over it")
+            fetch.append(f"# depth grid {have.as_posix()} exists, so GMRT is not fetched over it. To use GMRT instead:")
+            fetch.append(f"# python -m swanagent.fetch gmrt --bbox {a.bbox} -o data/gmrt_{Path(a.gmrt).stem}.asc"
+                         " (then point the template's bathymetry at that file)")
+        else:
+            fetch.append(f"python -m swanagent.fetch gmrt --bbox {a.bbox} -o data/{Path(a.gmrt).name}")
     rows = []
     for k, i in enumerate(pk):
         name = f"s{str(t[i])[:13].replace('-', '').replace('T', '')}"       # sYYYYMMDDHH
@@ -224,7 +249,12 @@ def nearshore(a):
         if wl_meta.get("tide_levels"):
             scen["mhws"] = (f"all storms at MHWS {wl_meta['tide_levels']['MHWS']:+.2f} m",
                             float(wl_meta["tide_levels"]["MHWS"]))
-    table, fits, design, extra = [], {}, {}, {}
+    table, fits, design, extra, checks = [], {}, {}, {}, {}
+    off100 = None
+    if "offshore" in meta:
+        lv = [max((r["level"] for r in meta["offshore"][k]["return_levels"] if r["T"] == 100), default=None)
+              for k in ("gev", "gpd")]
+        off100 = max([v for v in lv if v is not None], default=None)
     for p in points:
         names = [s for s in sim if p in sim[s]]
         ii = np.array([idx[s] for s in names])
@@ -245,6 +275,12 @@ def nearshore(a):
         res = TR.nearshore_extremes(t, pred, tr.sigma, years, PERIODS, rate=a.rate, n_boot=a.boot)
         gev, gpd = res["gev"], res["gpd"]
         design[p] = res
+        # does the storm sample cover the storms that set the design values? (transfer.check_transfer)
+        chk = TR.check_transfer(p, hs[ii], tp[ii], dr[ii], near, hs, tp, dr, pred,
+                                design100=max(gev.level(100), gpd.level(100)), offshore100=off100)
+        checks[p] = chk
+        for msg in chk["warnings"]:
+            print(f"WARNING {p}: {msg}")
         for key, (_, z) in scen.items():
             r2 = TR.nearshore_extremes(t, tr.predict(hs, tp, dr, np.full_like(hs, z)), tr.sigma, years, PERIODS,
                                        rate=a.rate, n_boot=max(100, a.boot // 5))
@@ -279,9 +315,18 @@ def nearshore(a):
     lines = [f"Design Hs (m) from {len(sim)} SWAN storm runs and {len(cat)} ERA5 storms over {years:.1f} years"
              + (", each storm with its tide + surge still water level (GTSM)." if has_wl else ", at mean sea level."),
              "Return period = mean time between exceedances. Intervals: 90% bootstrap, incl. transfer scatter.",
-             "", "| point | T (yr) | GEV (annual max) | 90% | GPD (peaks) | 90% |", "|---|---|---|---|---|---|"]
+             ""]
+    warned = {p: c for p, c in checks.items() if c["warnings"]}
+    if warned:
+        lines += ["## Warnings", "",
+                  "The storm sample does not cover the storms that set the design values at "
+                  + ", ".join(warned) + ". Points marked IMPLAUSIBLE must not be used.", ""]
+        lines += [f"- {p}: {m}" for p, c in warned.items() for m in c["warnings"]]
+        lines.append("")
+    lines += ["| point | T (yr) | GEV (annual max) | 90% | GPD (peaks) | 90% |", "|---|---|---|---|---|---|"]
     for r in table:
-        lines.append(f"| {r['point']} | {r['T']} | {r['gev']:.2f} | {r['gev_lo']:.2f}-{r['gev_hi']:.2f} | "
+        mark = " (IMPLAUSIBLE)" if checks[r["point"]]["implausible"] else (" (check)" if r["point"] in warned else "")
+        lines.append(f"| {r['point']}{mark} | {r['T']} | {r['gev']:.2f} | {r['gev_lo']:.2f}-{r['gev_hi']:.2f} | "
                      f"{r['gpd']:.2f} | {r['gpd_lo']:.2f}-{r['gpd_hi']:.2f} |")
     if scen:
         lines += ["", "Same transfer, every storm at one fixed water level (central values, m):", "",
@@ -329,10 +374,13 @@ def nearshore(a):
                                                                                 for p, r in extra[k].items()}} for k in scen},
                                                  "transfer": {p: tr.to_dict() for p, tr in fits.items()},
                                                  "storm_peaks_swan": sim,
+                                                 "coverage": checks,
+                                                 "warnings": {p: c["warnings"] for p, c in warned.items()},
                                                  "standards_meta": standards_meta(
                                                      workflow="nearshore_design_waves",
                                                      extrapolated=[x for p, r in design.items()
-                                                                   for x in ev_flags(r, f"{p} ")],
+                                                                   for x in ev_flags(r, f"{p} ")]
+                                                     + [f"{p} transfer: {m}" for p, c in warned.items() for m in c["warnings"]],
                                                      standards=["ISO 19901-1:2015 Cl. 5.7 & 8", "DNVGL-RP-C205 (2017) Sec. 3.4 & 3.7",
                                                                 "BS 6349-1-1:2013 Cl. 10", "SE Dirjen SDA 11/SE/D/2021"],
                                                      datum="as water_levels.json (GTSM MSL 1986-2005 when a GTSM station was used)" if has_wl else "bathymetry MSL",
@@ -635,6 +683,8 @@ def metocean(a):
 
 
 def main(argv=None):
+    from swanagent.console import safe_console
+    safe_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("offshore")

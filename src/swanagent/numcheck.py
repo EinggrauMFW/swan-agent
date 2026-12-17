@@ -708,6 +708,8 @@ def format_result(res: dict, verbose: bool = False) -> str:
 
 
 def main(argv=None) -> int:
+    from .console import safe_console
+    safe_console()
     p = argparse.ArgumentParser(prog="python -m swanagent.numcheck", description=__doc__.split("\n")[0])
     p.add_argument("report")
     p.add_argument("--root", action="append", default=[],

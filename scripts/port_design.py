@@ -118,6 +118,8 @@ def agitation_cmd(a) -> int:
 
 
 def main(argv=None) -> int:
+    from swanagent.console import safe_console
+    safe_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
