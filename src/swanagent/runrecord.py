@@ -19,7 +19,9 @@ stored. `reuse_gaps()` lists the RUN-08 reasons the solver evidence is not reuse
 References. `inputs[].locator`: a record-relative path or a provider id
 (`provider:<name>/<id>`). `evidence.*`: null or a record-relative path. Relative paths use
 `/` only, no root, drive, URI scheme, `:`, backslash, control character, empty, `.` or `..`
-segment. Solver locators: a token `<UPPER_NAME>` optionally followed by `/`-path segments.
+segment; provider ids follow the same segment rule. Integers must fit in MAX_INT_BITS (1024)
+bits, so every valid record encodes; deeper nesting than the JSON decoder handles reads as
+`record_corrupt`. Solver locators: a token `<UPPER_NAME>` optionally followed by `/`-path segments.
 
 `compat`: null (no decision yet) or `{"decision": "reuse"|"rerun", "policy": "<ns>/<n>",
 "reasons": [{"code": <REASON_CODES>, ...string fields}]}`.
@@ -75,11 +77,12 @@ REASON_CODES = frozenset(REASONS + SOLVER_REASONS)
 _HEX = re.compile(r"[0-9a-f]{64}")
 _SEG = r"[A-Za-z0-9_][A-Za-z0-9._ -]*"            # no leading dot: no '.', '..' or hidden root
 _REL = re.compile(rf"{_SEG}(/{_SEG})*")
-_PROVIDER = re.compile(r"provider:[a-z0-9_-]+(/[A-Za-z0-9._-]+)+")
+_PROVIDER = re.compile(r"provider:[a-z0-9_-]+(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+")   # no "."/".." segment
 _TOKEN = re.compile(rf"<[A-Z][A-Z0-9_]*>(/{_SEG})*")
 _POLICY = re.compile(r"[a-z0-9_.]+/[0-9]+")
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 MAX_DEPTH = 32
+MAX_INT_BITS = 1024     # |int| < 2**1024 (<= 309 digits): portable, encodable on every Python
 
 
 def _rel_ok(v) -> bool:
@@ -145,7 +148,7 @@ def read(rundir) -> tuple[dict | None, list[dict]]:
         rec = json.loads((Path(rundir) / NAME).read_bytes(), parse_constant=_no_constant)
     except FileNotFoundError:
         return None, [_p("record_corrupt", "", "no run_record.json")]
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:   # RecursionError: nesting beyond the decoder
         return None, [_p("record_corrupt", "", f"unreadable: {type(e).__name__}")]
     return rec, validate(rec)
 
@@ -162,8 +165,11 @@ def _json_problems(v, field, depth=0) -> list[dict]:
     """Values dumps() cannot write deterministically: non-finite, non-JSON types, odd keys."""
     if depth > MAX_DEPTH:
         return [_p("record_corrupt", field, "nested too deeply")]
-    if v is None or isinstance(v, (bool, int, str)):
+    if v is None or isinstance(v, (bool, str)):
         return []
+    if isinstance(v, int):
+        return [] if v.bit_length() <= MAX_INT_BITS else [
+            _p("record_corrupt", field, f"integer beyond {MAX_INT_BITS} bits")]
     if isinstance(v, float):
         return [] if math.isfinite(v) else [_p("record_corrupt", field, "non-finite number")]
     if isinstance(v, list):
@@ -183,7 +189,10 @@ def validate(rec) -> list[dict]:
     if not isinstance(rec, dict):
         return [_p("record_corrupt", "", f"not a JSON object ({type(rec).__name__})")]
     if "marker_version" in rec or ("schema" not in rec and "status" in rec):
-        return [_p("legacy_marker", "", f"batch_done.json marker v{rec.get('marker_version', 1)}")]
+        v = rec.get("marker_version", 1)
+        known = type(v) is int and v in (1, 2)
+        return [_p("legacy_marker", "marker_version" if not known else "",
+                   f"batch_done.json marker v{v}" if known else "batch_done.json marker, unsupported version")]
     if rec.get("schema") != SCHEMA:
         return [_p("schema_unknown", "schema", f"need {SCHEMA}")]
     out = _json_problems(rec, "")
@@ -242,7 +251,8 @@ def validate(rec) -> list[dict]:
             enum(f + ".state", it.get("state"), INPUT_STATES)
             need(f + ".required", isinstance(it.get("required"), bool), "not true/false")
             loc = it.get("locator")
-            need(f + ".locator", _rel_ok(loc) or (isinstance(loc, str) and bool(_PROVIDER.fullmatch(loc))),
+            need(f + ".locator", _rel_ok(loc) or (isinstance(loc, str) and len(loc) <= 1024
+                                                    and bool(_PROVIDER.fullmatch(loc))),
                  "not a portable relative path or provider:<name>/<id>")
             if it.get("state") in ("resolved", "mismatched"):
                 digest(f + ".sha256", it.get("sha256"))

@@ -33,7 +33,7 @@ tests:
   - tests/test_solver_identity.py
   - tests/test_runrecord.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
-verified: 2026-12-17 RUN-01 run record review fix
+verified: 2026-12-17 RUN-01 run record sign-off fix
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)

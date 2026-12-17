@@ -303,3 +303,91 @@ def test_failed_publish_keeps_old_record_and_others_files(tmp_path, monkeypatch,
         RR.write(tmp_path, load("solver_changed"))
     assert (tmp_path / RR.NAME).read_bytes() == old and other.read_bytes() == b"keep"
     assert set(tmp_path.iterdir()) == {tmp_path / RR.NAME, other}
+
+
+# ------------------------------------------------------------------ PR 108 sign-off regressions
+@pytest.mark.parametrize("depth", [3000, 100000])
+def test_nesting_beyond_decoder_reads_as_corrupt(tmp_path, depth):
+    (tmp_path / RR.NAME).write_text('{"schema":"%s","x":%s0%s}' % (RR.SCHEMA, "[" * depth, "]" * depth),
+                                    encoding="ascii")
+    rec, problems = RR.read(tmp_path)
+    assert rec is None or problems
+    assert problems[0]["code"] == "record_corrupt" and len(problems[0]["detail"]) < 500
+
+
+@pytest.mark.parametrize("depth,ok", [(RR.MAX_DEPTH - 3, True), (RR.MAX_DEPTH + 2, False)])
+def test_schema_depth_guard(depth, ok):
+    v = 0
+    for _ in range(depth):
+        v = [v]
+    r = _mut(["request", "defaults_applied", "deep"], v)
+    assert (RR.validate(r) == []) is ok
+
+
+@pytest.mark.parametrize("make", [lambda: 10 ** 5000, lambda: "x" * 10000, lambda: [1], lambda: True, lambda: 3.5,
+                                  lambda: None, lambda: 0])
+def test_odd_marker_versions_give_bounded_diagnostic(make):
+    p = RR.validate({"marker_version": make(), "status": "PASS"})
+    assert p[0]["code"] == "legacy_marker" and p[0]["field"] == "marker_version" and len(p[0]["detail"]) < 100
+
+
+@pytest.mark.parametrize("v", [1, 2])
+def test_real_marker_versions_named(v):
+    assert RR.validate({"marker_version": v, "status": "PASS"}) == [
+        {"code": "legacy_marker", "field": "", "detail": f"batch_done.json marker v{v}"}]
+
+
+@pytest.mark.parametrize("loc", ["provider:gebco/.", "provider:gebco/..", "provider:gebco/./2024",
+                                 "provider:gebco/v1/../2024", "provider:gebco/2024/.", "provider:gebco//2024",
+                                 "provider:gebco/", "provider:gebco", "provider:GEBCO/2024",
+                                 "provider:gebco/.hidden", "provider:gebco/a\\b", "provider:gebco/" + "a" * 1100])
+def test_provider_ids_reject_dot_and_empty_segments(tmp_path, loc):
+    r = _mut(["inputs", 0, "locator"], loc)
+    r["inputs"][0]["origin"] = "provider"
+    assert {"code": "record_corrupt", "field": "inputs[0].locator"} in [
+        {"code": p["code"], "field": p["field"]} for p in RR.validate(r)]
+    RR.write(tmp_path, BASE)
+    old = (tmp_path / RR.NAME).read_bytes()
+    with pytest.raises(ValueError):
+        RR.write(tmp_path, r)
+    assert (tmp_path / RR.NAME).read_bytes() == old
+    (tmp_path / RR.NAME).write_text(json.dumps(r), encoding="ascii")
+    assert any(p["field"] == "inputs[0].locator" for p in RR.read(tmp_path)[1])
+
+
+@pytest.mark.parametrize("loc", ["provider:gebco/2024", "provider:gebco/release.v2/grid.nc", "provider:era5/2024-01"])
+def test_provider_id_controls(loc):
+    assert RR.validate(_mut(["inputs", 0, "locator"], loc)) == []
+
+
+@pytest.mark.parametrize("make,ok", [(lambda: 2 ** 1024 - 1, True), (lambda: -(2 ** 1024 - 1), True),
+                                     (lambda: 2 ** 1024, False), (lambda: -(2 ** 1024), False),
+                                     (lambda: 10 ** 5000, False), (lambda: [1, 10 ** 400], False),
+                                     (lambda: True, True), (lambda: 2 ** 62, True)])
+def test_integer_bound(tmp_path, make, ok):
+    r = _mut(["request", "defaults_applied", "n"], make())
+    problems = RR.validate(r)
+    assert (problems == []) is ok, problems
+    RR.write(tmp_path, BASE)
+    old = (tmp_path / RR.NAME).read_bytes()
+    if ok:
+        digest = RR.write(tmp_path, r)
+        data = (tmp_path / RR.NAME).read_bytes()
+        assert digest == hashlib.sha256(data).hexdigest() and RR.read(tmp_path) == (r, [])
+    else:
+        assert problems[0]["code"] == "record_corrupt"
+        assert problems[0]["field"].startswith("request.defaults_applied.n") and len(problems[0]["detail"]) < 100
+        with pytest.raises(ValueError):
+            RR.write(tmp_path, r)
+        assert (tmp_path / RR.NAME).read_bytes() == old
+    assert list(tmp_path.iterdir()) == [tmp_path / RR.NAME]
+
+
+def test_large_byte_count_still_valid():
+    assert RR.validate(_mut(["inputs", 0, "bytes"], 2 ** 50)) == []
+
+
+def test_huge_integer_on_disk_is_corrupt(tmp_path):
+    (tmp_path / RR.NAME).write_text(RR.dumps(BASE).replace('"1 hr"', "1" * 400), encoding="ascii")
+    rec, problems = RR.read(tmp_path)
+    assert problems and problems[0]["code"] == "record_corrupt"
