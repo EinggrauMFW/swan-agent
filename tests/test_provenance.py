@@ -468,3 +468,158 @@ def test_conversion_requires_finite_offset_units_direction_evidence_and_pair():
     assert reloaded["datum_alignment"]["conversions"][0]["offset"] == -0.45
 
 
+@pytest.mark.parametrize("section", ["root", "bathymetry", "water_level", "tide"])
+@pytest.mark.parametrize("bad_val", ["false", "true", "0", "no", 0, 1, ["false"], {"v": False}])
+def test_swan_run_meta_rejects_nonboolean_datum_flags(section, bad_val):
+    import yaml
+
+    if section == "root":
+        req_dict = {"datum": "MSL", "datum_verified": bad_val}
+    else:
+        req_dict = {"datum": "MSL", section: {"datum": "MSL", "datum_verified": bad_val}}
+
+    with pytest.raises(ValueError) as ei:
+        swan_run_meta({}, req_dict)
+    assert "datum_verified" in str(ei.value)
+
+    # Also test YAML-parsed quoted "false"
+    if bad_val == "false":
+        body = 'datum: MSL\ndatum_verified: "false"'
+        if section != "root":
+            body = "datum: MSL\n" + section + ":\n  " + body.replace("\n", "\n  ")
+        req_yaml = yaml.safe_load(body)
+        with pytest.raises(ValueError):
+            swan_run_meta({}, req_yaml)
+
+
+@pytest.mark.parametrize("section", ["root", "bathymetry", "water_level", "tide"])
+@pytest.mark.parametrize("literal,expected", [("false", False), ("true", True), ("null", False)])
+def test_swan_run_meta_preserves_boolean_flags_after_json(section, literal, expected):
+    import yaml
+
+    body = f"datum: MSL\ndatum_verified: {literal}"
+    if section != "root":
+        body = "datum: MSL\n" + section + ":\n  " + body.replace("\n", "\n  ")
+    req = yaml.safe_load(body)
+    key = {"root": "datum", "tide": "water_level_datum"}.get(section, f"{section}_datum")
+    meta = json.loads(json.dumps(swan_run_meta({}, req)))
+    val = meta["provenance"][key]["verified"]
+    assert type(val) is bool and val is expected
+    # Verified top-level datum must not mark unverified component as verified
+    if section == "root" and expected is True:
+        req2 = {"datum": "MSL", "datum_verified": True, "bathymetry": {"datum": "MSL"}}
+        m2 = json.loads(json.dumps(swan_run_meta({}, req2)))
+        assert m2["provenance"]["datum"]["verified"] is True
+        assert m2["provenance"]["bathymetry_datum"]["verified"] is False
+
+
+@pytest.mark.parametrize(
+    "units,direction",
+    [
+        ("unknown", "add_to_source"),
+        ("m", "unknown"),
+        ("unknown", "unknown"),
+        ("seconds", "add_to_source"),
+        ("m", "sideways"),
+        ("", "add_to_source"),
+        ("m", ""),
+        ("   ", "add_to_source"),
+    ],
+)
+def test_conversion_rejects_unsupported_units_and_direction(units, direction):
+    conv = {
+        "from_datum": "LAT",
+        "to_datum": "MSL",
+        "method": "benchmark offset",
+        "offset": -0.45,
+        "units": units,
+        "direction": direction,
+        "evidence": "BM-01",
+        "applied": True,
+    }
+    meta = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datum_verified=True,
+        datums={"water_level": provenance_entry("user", value="LAT", verified=True)},
+        datum_conversions=[conv],
+    )
+    meta = json.loads(json.dumps(meta))
+    assert meta["datum_alignment"]["status"] == "unresolved"
+    assert meta["datum_alignment"]["conflicts"][0]["resolved"] is False
+
+    # Non-string containers for units or direction must be rejected before string coercion
+    for bad_container in (["m"], {"u": "m"}, 1):
+        with pytest.raises(ValueError):
+            standards_meta(
+                workflow="test",
+                standards=[],
+                datum="MSL",
+                datum_verified=True,
+                datums={"water_level": provenance_entry("user", value="LAT", verified=True)},
+                datum_conversions=[{**conv, "units": bad_container, "direction": "add_to_source"}],
+            )
+        with pytest.raises(ValueError):
+            standards_meta(
+                workflow="test",
+                standards=[],
+                datum="MSL",
+                datum_verified=True,
+                datums={"water_level": provenance_entry("user", value="LAT", verified=True)},
+                datum_conversions=[{**conv, "units": "m", "direction": bad_container}],
+            )
+
+
+def test_conversion_preserves_signed_direction_after_round_trip():
+    # Positive control: LAT -> MSL (converting water_level=LAT into top-level datum=MSL)
+    pos = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datum_verified=True,
+        datums={"water_level": provenance_entry("user", value="LAT", verified=True)},
+        datum_conversions=[
+            {
+                "from_datum": "LAT",
+                "to_datum": "MSL",
+                "method": "benchmark offset",
+                "offset": -0.45,
+                "units": " M ",
+                "direction": "ADD_TO_SOURCE",
+                "evidence": "BM-01",
+                "applied": True,
+            }
+        ],
+    )
+    pos = json.loads(json.dumps(pos))
+    assert pos["datum_alignment"]["status"] == "aligned"
+    c = pos["datum_alignment"]["conversions"][0]
+    assert c["from_datum"] == "LAT" and c["to_datum"] == "MSL"
+    assert c["offset"] == -0.45 and c["units"] == "m" and c["direction"] == "add_to_source"
+    assert c["evidence"] == "BM-01" and c["applied"] is True
+
+    # Reversed pair (MSL -> LAT) does NOT convert component water_level=LAT into target datum=MSL
+    rev = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datum_verified=True,
+        datums={"water_level": provenance_entry("user", value="LAT", verified=True)},
+        datum_conversions=[
+            {
+                "from_datum": "MSL",
+                "to_datum": "LAT",
+                "method": "benchmark offset",
+                "offset": -0.45,
+                "units": "m",
+                "direction": "add_to_source",
+                "evidence": "BM-01",
+                "applied": True,
+            }
+        ],
+    )
+    assert rev["datum_alignment"]["status"] == "unresolved"
+
+
+

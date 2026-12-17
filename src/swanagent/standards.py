@@ -108,43 +108,94 @@ def summarize_provenance(meta: dict) -> dict[str, list[str]]:
     return out
 
 
+SUPPORTED_DATUM_UNITS = frozenset({"m"})
+SUPPORTED_DATUM_DIRECTIONS = frozenset({"add_to_source"})
+
+
 def _is_finite_offset(val: object) -> bool:
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         return False
     return math.isfinite(float(val))
 
 
+def _clean_conv_token(val: object, field_name: str) -> str | None:
+    """Validate a conversion convention token (units or direction): str or None only."""
+    if val is None:
+        return None
+    if not isinstance(val, str):
+        raise ValueError(f"datum conversion {field_name} must be a string or None, got {type(val).__name__}")
+    cleaned = val.strip().lower()
+    return cleaned or None
+
+
 def _normalize_conversion(conv: dict) -> dict:
     if not isinstance(conv, dict):
-        raise ValueError(f"datum conversion must be a dict, got {conv!r}")
+        raise ValueError(f"datum conversion must be a dict, got {type(conv).__name__}")
     off = conv.get("offset")
     return {
         "from_datum": str(conv.get("from_datum") or "").strip(),
         "to_datum": str(conv.get("to_datum") or "").strip(),
         "method": str(conv.get("method") or "").strip() or None,
         "offset": float(off) if _is_finite_offset(off) else None,
-        "units": str(conv.get("units") or "").strip() or None,
-        "direction": str(conv.get("direction") or "").strip() or None,
+        "units": _clean_conv_token(conv.get("units"), "units"),
+        "direction": _clean_conv_token(conv.get("direction"), "direction"),
         "evidence": str(conv.get("evidence") or "").strip() or None,
         "applied": _parse_strict_bool(conv.get("applied", False), "applied"),
     }
 
 
-def _conversion_resolves_pair(a: str, b: str, conversions: list[dict]) -> bool:
-    pair = {a.strip().lower(), b.strip().lower()}
+def _conversion_resolves_pair(
+    a: str,
+    b: str,
+    conversions: list[dict],
+    *,
+    target_datum: str | None = None,
+) -> tuple[bool, str]:
+    """Check whether applied conversion evidence resolves a conflict between ``a`` and ``b``.
+
+    Supported convention: ``units == "m"`` and ``direction == "add_to_source"`` (meaning
+    ``target_value = source_value + signed_offset``). When a top-level ``target_datum`` is
+    present and matches one side of the conflict, conversion must explicitly map from the
+    conflicting component datum (``from_datum``) to ``target_datum`` (``to_datum``); reversed
+    evidence is not silently sign-flipped.
+    """
+    al, bl = a.strip().lower(), b.strip().lower()
+    pair = {al, bl}
+    tl = target_datum.strip().lower() if target_datum else None
+    reason = "conflicting vertical references without applied conversion evidence"
     for c in conversions:
-        if c.get("applied") is not True:
-            continue
-        if not c.get("evidence"):
-            continue
-        # Require a finite numeric offset with units and direction (a method name alone is insufficient)
-        if not (_is_finite_offset(c.get("offset")) and bool(c.get("units")) and bool(c.get("direction"))):
-            continue
         fa = str(c.get("from_datum") or "").strip().lower()
         tb = str(c.get("to_datum") or "").strip().lower()
-        if fa and tb and fa != tb and {fa, tb} == pair:
-            return True
-    return False
+        if not (fa and tb and fa != tb and {fa, tb} == pair):
+            continue
+        if c.get("applied") is not True:
+            reason = "datum conversion evidence is not marked applied=True"
+            continue
+        if not c.get("evidence"):
+            reason = "datum conversion is missing evidence reference"
+            continue
+        if not _is_finite_offset(c.get("offset")):
+            reason = "datum conversion requires a finite numeric offset"
+            continue
+        if c.get("units") not in SUPPORTED_DATUM_UNITS:
+            reason = f"unsupported datum conversion units {c.get('units')!r} (supported: {sorted(SUPPORTED_DATUM_UNITS)})"
+            continue
+        if c.get("direction") not in SUPPORTED_DATUM_DIRECTIONS:
+            reason = (
+                f"unsupported datum conversion direction {c.get('direction')!r} "
+                f"(supported: {sorted(SUPPORTED_DATUM_DIRECTIONS)})"
+            )
+            continue
+        if tl and tl in pair:
+            other = bl if tl == al else al
+            if fa != other or tb != tl:
+                reason = (
+                    f"conversion direction {c.get('from_datum')}->{c.get('to_datum')} does not convert "
+                    f"component datum into target datum {target_datum!r}"
+                )
+                continue
+        return True, "resolved by applied datum conversion"
+    return False, reason
 
 
 def _build_datum_alignment(
@@ -200,23 +251,23 @@ def _build_datum_alignment(
         else:
             by_label[norm][1].append(comp)
 
+    target_datum = None
+    if "datum" in refs and not _is_omitted_datum(refs["datum"].get("value")):
+        target_datum = str(refs["datum"]["value"]).strip()
+
     conflicts: list[dict] = []
     keys = list(by_label.keys())
     for i in range(len(keys)):
         for j in range(i + 1, len(keys)):
             la, comps_a = by_label[keys[i]]
             lb, comps_b = by_label[keys[j]]
-            resolved = _conversion_resolves_pair(la, lb, conversions)
+            resolved, reason = _conversion_resolves_pair(la, lb, conversions, target_datum=target_datum)
             conflicts.append(
                 {
                     "components": comps_a + comps_b,
                     "labels": [la, lb],
                     "resolved": resolved,
-                    "reason": (
-                        "resolved by applied datum conversion"
-                        if resolved
-                        else "conflicting vertical references without applied conversion evidence"
-                    ),
+                    "reason": reason,
                 }
             )
 
@@ -489,9 +540,11 @@ def swan_run_meta(spec: dict, request: dict | None = None) -> dict:
         sec = request.get(sec_key)
         if isinstance(sec, dict) and sec.get("datum"):
             src = "provider" if prov.get(d_key, {}).get("source") == "provider" else "user"
-            sub_datums[d_key] = provenance_entry(src, value=str(sec["datum"]), verified=bool(sec.get("datum_verified", False)))
+            sec_verified = _parse_strict_bool(sec.get("datum_verified"), f"{sec_key}.datum_verified")
+            sub_datums[d_key] = provenance_entry(src, value=str(sec["datum"]), verified=sec_verified)
 
     datum = request.get("datum")
+    root_verified = _parse_strict_bool(request.get("datum_verified"), "datum_verified")
     if not datum:
         defaulted.append(SWAN_DATUM_DEFAULT)
     if defaulted:
@@ -500,7 +553,7 @@ def swan_run_meta(spec: dict, request: dict | None = None) -> dict:
         workflow="swan_run",
         standards=[],
         datum=str(datum) if datum else None,
-        datum_verified=bool(request.get("datum_verified", False)),
+        datum_verified=root_verified,
         datums=sub_datums or None,
         provenance=prov,
         defaulted_inputs=defaulted,
