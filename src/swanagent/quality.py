@@ -5,11 +5,34 @@ quality dimensions so a synthetic calculation success is never conflated with fi
 validation or engineering qualification:
 
 * ``execution``: did SWAN finish normally without fatal errors?
-* ``numerical_checks``: convergence, iterations, Courant, frequency tail, nest boundary, NaNs.
-* ``physical_plausibility``: near-dry Hs/d, DISSURF, surf-zone pumping, obstacles, setup, analytic checks.
-* ``input_quality``: whether inputs rest on defaults, guesses, extrapolations, omitted datums, or unresolved manifest entries.
-* ``observational_validation``: ``NOT_PERFORMED`` unless compared against independent field observations (buoy/altimetry/gauge).
-* ``engineering_qualification``: ``NOT_ESTABLISHED`` unless explicitly established by engineering review.
+* ``numerical_checks``: solver/grid/spectral checks (``input``, ``norm_end``, ``prt*``,
+  ``accuracy``, ``output``, ``consistency``, ``resolution``, ``nest_boundary``, ``nan_output``,
+  ``checker``).
+* ``physical_plausibility``: coastal/physical checks (``near_dry``, ``surf_dissipation``,
+  ``points``, ``obstacle``, ``setup``, ``analytic``, ``reference``, ``no_waves``).
+* ``input_quality``: whether inputs rest on defaults, guesses, extrapolations, omitted or
+  conflicting vertical datums (consuming structured ``datum_alignment`` as well as legacy
+  ``provenance`` datum labels), or unresolved manifest entries.
+* ``observational_validation``: ``NOT_PERFORMED`` unless compared against independent field
+  observations (``measured``, ``insitu``, ``altimetry``, or an explicit validation dict).
+* ``engineering_qualification``: ``NOT_ESTABLISHED`` unless explicitly established by
+  engineering review.
+
+Unknown check families
+----------------------
+If a check name's family (the token before the first ``:``) is not in the audited numerical,
+physical, or observational sets, a ``WARN`` or ``FAIL`` is propagated conservatively to both
+``numerical_checks`` and ``physical_plausibility`` so a new check family can never silently
+imply physical success; an unknown ``PASS`` does not synthesize a physical ``PASS``.
+Skipped-only checks (``SKIP``) do not count as performed (``NOT_PERFORMED``).
+
+Stored-quality precedence (``quality_from_outcome_file``)
+---------------------------------------------------------
+When ``quality_from_outcome_file()`` is given fresh ``manifest``, ``validation``, or
+``standards_meta`` evidence, or when the stored ``quality`` record lacks any dimension or
+contradicts the file's own recomputed ``input_quality`` / ``numerical_checks`` /
+``physical_plausibility``, the quality record is recomputed from current evidence rather than
+reusing a stale stored dict.
 """
 from __future__ import annotations
 
@@ -25,26 +48,41 @@ QUALITY_DIMENSIONS = (
     "engineering_qualification",
 )
 
-_NUMERICAL_PREFIXES = (
+NUMERICAL_FAMILIES = frozenset({
+    "input",
     "norm_end",
+    "prt",
+    "prt_errors",
+    "prt_warnings",
+    "prt_stop",
+    "prt_nan",
     "errors",
     "warnings",
     "accuracy",
-    "iterations",
-    "courant",
+    "output",
+    "consistency",
     "resolution",
     "nest_boundary",
-    "time_steps",
-    "stationary",
     "nan_output",
     "checker",
+    "courant",
+    "iterations",
+    "time_steps",
+    "stationary",
     "spectrum",
     "spc",
     "fhigh",
-)
+})
 
-_PHYSICAL_PREFIXES = (
+PHYSICAL_FAMILIES = frozenset({
     "near_dry",
+    "surf_dissipation",
+    "points",
+    "obstacle",
+    "setup",
+    "analytic",
+    "reference",
+    "no_waves",
     "surf_zone",
     "point_state",
     "hs_d",
@@ -53,14 +91,17 @@ _PHYSICAL_PREFIXES = (
     "pumping",
     "drying",
     "depth_limit",
-    "obstacle",
-    "setup",
-    "analytic",
-    "reference",
     "bounds",
     "conservation",
-    "no_waves",
-)
+})
+
+OBSERVATIONAL_FAMILIES = frozenset({
+    "measured",
+    "insitu",
+    "altimetry",
+})
+
+_UNSPECIFIED_DATUMS = {"", "unspecified", "unknown", "none"}
 
 
 def _as_dict(outcome_or_dict) -> dict:
@@ -72,27 +113,32 @@ def _as_dict(outcome_or_dict) -> dict:
 
 
 def _worst_status(statuses: list[str]) -> str:
-    if not statuses:
+    # SKIP is ignored: skipped-only checks yield NOT_PERFORMED
+    performed = [str(s).upper() for s in statuses if str(s).upper() in ("PASS", "WARN", "FAIL")]
+    if not performed:
         return "NOT_PERFORMED"
-    up = [str(s).upper() for s in statuses]
-    if "FAIL" in up:
+    if "FAIL" in performed:
         return "FAIL"
-    if "WARN" in up:
+    if "WARN" in performed:
         return "WARN"
-    if "PASS" in up:
-        return "PASS"
-    return "NOT_PERFORMED"
+    return "PASS"
 
 
-def _classify_check(name: str) -> str:
-    low = str(name or "").strip().lower()
-    head = low.split(":", 1)[0]
-    if any(low.startswith(p) or head == p for p in _PHYSICAL_PREFIXES):
+def check_family(name: str) -> str:
+    """Return the normalized check family (the prefix before the first ``:``)."""
+    return str(name or "").strip().lower().split(":", 1)[0]
+
+
+def classify_check(name: str) -> str:
+    """Classify a check name into ``'numerical'``, ``'physical'``, ``'observational'``, or ``'unknown'``."""
+    fam = check_family(name)
+    if fam in OBSERVATIONAL_FAMILIES:
+        return "observational"
+    if fam in PHYSICAL_FAMILIES:
         return "physical"
-    if any(low.startswith(p) or head == p for p in _NUMERICAL_PREFIXES):
+    if fam in NUMERICAL_FAMILIES:
         return "numerical"
-    # Default unknown checks to numerical so nothing is silently dropped
-    return "numerical"
+    return "unknown"
 
 
 def legacy_status(outcome_or_dict) -> str:
@@ -108,6 +154,26 @@ def legacy_status(outcome_or_dict) -> str:
     return "PASS"
 
 
+def _has_legacy_datum_conflict(standards_meta: dict) -> bool:
+    """Detect conflicting vertical datum labels directly from provenance when datum_alignment is absent."""
+    prov = standards_meta.get("provenance")
+    if not isinstance(prov, dict):
+        return False
+    labels: set[str] = set()
+    for key, entry in prov.items():
+        if key != "datum" and not str(key).endswith("_datum"):
+            continue
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("source") == "unknown":
+            return True
+        val = entry.get("value")
+        if val is None or str(val).strip().lower() in _UNSPECIFIED_DATUMS:
+            return True
+        labels.add(str(val).strip().lower())
+    return len(labels) > 1
+
+
 def _input_quality(standards_meta: dict | None, manifest: dict | None) -> str:
     if isinstance(manifest, dict):
         if manifest.get("unresolved_inputs") or manifest.get("missing_inputs") or manifest.get("mismatched_inputs"):
@@ -117,8 +183,22 @@ def _input_quality(standards_meta: dict | None, manifest: dict | None) -> str:
     for key in ("guessed_inputs", "defaulted_inputs", "extrapolated"):
         if standards_meta.get(key):
             return "REVIEW_REQUIRED"
+    # Consume structured datum_alignment from RUN-09 without parsing prose
+    da = standards_meta.get("datum_alignment")
+    if isinstance(da, dict):
+        if da.get("status") == "unresolved":
+            return "REVIEW_REQUIRED"
+        if da.get("missing_components"):
+            return "REVIEW_REQUIRED"
+        for c in da.get("conflicts") or []:
+            if isinstance(c, dict) and not c.get("resolved", False):
+                return "REVIEW_REQUIRED"
+    else:
+        # Backward-compatible guard for metadata lacking datum_alignment
+        if _has_legacy_datum_conflict(standards_meta):
+            return "REVIEW_REQUIRED"
     datum = standards_meta.get("datum")
-    if datum is None or str(datum).strip().lower() in ("", "unspecified", "unknown"):
+    if datum is None or str(datum).strip().lower() in _UNSPECIFIED_DATUMS:
         return "REVIEW_REQUIRED"
     prov = standards_meta.get("provenance")
     if isinstance(prov, dict):
@@ -133,12 +213,14 @@ def _observational_validation(validation: dict | None, checks: list[dict]) -> st
         n = validation.get("n") or validation.get("n_points") or validation.get("count") or 0
         if isinstance(n, (int, float)) and n > 0:
             return "PERFORMED"
+    obs_statuses = []
     for c in checks:
-        name = str(c.get("name") or "").lower()
-        if name.startswith("measured") or name.startswith("insitu") or name.startswith("altimetry"):
+        if classify_check(c.get("name", "")) == "observational":
             st = str(c.get("status") or "").upper()
             if st in ("PASS", "WARN", "FAIL"):
-                return st
+                obs_statuses.append(st)
+    if obs_statuses:
+        return _worst_status(obs_statuses)
     return "NOT_PERFORMED"
 
 
@@ -166,18 +248,25 @@ def build_quality_record(
     else:
         execution = "PASS"
 
-    # 2 & 3. Numerical vs physical checks
+    # 2 & 3. Numerical vs physical checks (audited family routing)
     num_statuses: list[str] = []
     phys_statuses: list[str] = []
     for c in checks:
-        st = c.get("status")
-        if not st:
+        st = str(c.get("status") or "").upper()
+        if st not in ("PASS", "WARN", "FAIL"):
             continue
-        cat = _classify_check(c.get("name", ""))
+        cat = classify_check(c.get("name", ""))
         if cat == "physical":
             phys_statuses.append(st)
-        else:
+        elif cat == "numerical":
             num_statuses.append(st)
+        elif cat == "unknown":
+            # Unknown WARN/FAIL conservatively flags both dimensions so it never implies physical PASS
+            if st in ("WARN", "FAIL"):
+                num_statuses.append(st)
+                phys_statuses.append(st)
+            else:
+                num_statuses.append(st)
 
     numerical_checks = _worst_status(num_statuses)
     physical_plausibility = _worst_status(phys_statuses)
@@ -211,12 +300,35 @@ def format_quality_summary(quality: dict[str, str], *, status: str | None = None
     return "\n".join(lines)
 
 
-def quality_from_outcome_file(path: str | Path, *, manifest: dict | None = None,
-                              validation: dict | None = None) -> dict:
-    """Read an ``outcome.json`` (v0.3+ or legacy v0.2.x) and return ``{status, quality}``."""
+def quality_from_outcome_file(
+    path: str | Path,
+    *,
+    manifest: dict | None = None,
+    validation: dict | None = None,
+    standards_meta: dict | None = None,
+) -> dict:
+    """Read an ``outcome.json`` (v0.3+ or legacy v0.2.x) and return ``{status, quality}``.
+
+    Precedence rule: if fresh ``manifest``, ``validation``, or ``standards_meta`` evidence is
+    supplied, or if the stored ``quality`` record is incomplete or disagrees with recomputed
+    dimensions from the file's own checks/metadata, the quality record is recomputed rather
+    than returning a stale stored value.
+    """
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if standards_meta is not None:
+        data = {**data, "standards_meta": standards_meta}
     st = legacy_status(data)
-    q = data.get("quality")
-    if not isinstance(q, dict) or not all(k in q for k in QUALITY_DIMENSIONS):
-        q = build_quality_record(data, manifest=manifest, validation=validation)
+    stored = data.get("quality")
+    recomputed = build_quality_record(data, manifest=manifest, validation=validation)
+    if (
+        manifest is not None
+        or validation is not None
+        or standards_meta is not None
+        or not isinstance(stored, dict)
+        or not all(k in stored for k in QUALITY_DIMENSIONS)
+        or any(stored.get(k) != recomputed.get(k) for k in ("execution", "numerical_checks", "physical_plausibility", "input_quality"))
+    ):
+        q = recomputed
+    else:
+        q = stored
     return {"status": st, "quality": q}
