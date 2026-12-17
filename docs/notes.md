@@ -77,6 +77,8 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   test that skips for want of SWAN fails instead. Review fix: `REQUIRED_SOLVER_TESTS` in
   `tests/conftest.py` is the only list; with the env var pytest runs just those and fails unless
   each has a passing call (any skip reason, xfail, missing node). `tests/test_require_swan.py`.
+  Second review: no env override of the list (empty/duplicate list is a usage error); the
+  synthetic harness runs in a sealed temp project (`-c`, `--rootdir`, `--confcutdir`).
 - **2026-12-17 (Claude, branch `feature/near-dry-surf-checks`)**: section 3A of the Enric
   Günther (SWAN_GPU) handoff. New `swancheck` checks `near_dry:<map>` (WARN on Hs/d > 1.5,
   worst cell position/time/depth), `surf_dissipation:<map>` (DISSURF > 5 x p95) and
