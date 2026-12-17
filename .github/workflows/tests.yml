@@ -41,11 +41,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install swan-agent and the official SWAN
+      - run: pip install -e ".[test,plot,spectra,mesh]"
+      - name: Install the official SWAN
         run: python scripts/setup.py --yes --no-cds-check
-      - name: Solver tests (sloping beach, flat bottom, shoaling benchmark)
-        run: >
-          python -m pytest -q -rs
-          tests/test_swanagent.py::test_sloping_beach_breaks
-          tests/test_swanagent.py::test_constant_depth_keeps_hs
-          tests/test_setup.py::test_shoaling_benchmark_runs
+      - name: Solver tests (list in tests/conftest.py; any non-pass fails)
+        run: python -m pytest -q -rs
