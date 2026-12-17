@@ -114,9 +114,12 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   v1/v2 markers are `legacy_marker`: rerun once, old folder kept under `_previous/`. After a run
   the inputs are resolved again; if they changed nothing reusable is published. Record first,
   marker last. The v2 fingerprint no longer decides anything.
-- A runner must report inputs it picks itself (`runner.bindings(req)`) and its solver identity;
-  the default pipeline has no such hook yet, so its cases always rerun (safe, slower) until the
-  pipeline capture lands. Output checks stay with RUN-07. Examples: `tests/fixtures/runcompat/`.
+- A runner must report inputs it picks itself (`runner.bindings(req)`); a runner without it
+  always reruns. The default pipeline uses `pipeline.plan_bindings`: `request.build_runs` in a
+  scratch folder (provider/cache picks happen there, as in a real run), then every staged file
+  and each generated deck (scratch path replaced by `<STAGED>`) is a required input. So a
+  changed cache tile, converted grid or deck generator reruns. Planned solver: serial only;
+  MPI launchers are picked at run time, so MPI cases rerun. Output checks stay with RUN-07.
 
 ## Limitations and open issues
 

@@ -180,6 +180,14 @@ def _run_pipeline(req: str, rundir: str, threads, timeout, plot, theme=None) -> 
     return {"status": out.status, "solver": run.get("solver") if isinstance(run, dict) else None}
 
 
+def _plan_bindings(req):
+    from . import pipeline as PL
+    return PL.plan_bindings(req)
+
+
+_run_pipeline.bindings = _plan_bindings     # staged files + generated decks, planned in scratch
+
+
 def _case(runner, req: str, rundir: str, threads, timeout, plot, theme=None, key=None, attempt=None,
           cur=None, compat=None, mpi=1) -> tuple[str, float]:
     """Run one case; only if its outputs exist and its inputs did not change while it ran,

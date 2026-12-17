@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -71,7 +72,11 @@ def current(req, runner, threads, mpi, key: str) -> dict:
         raise ValueError("request is not a mapping")
     pick = getattr(runner, "bindings", None)
     extra = list(pick(str(req)) or []) if pick else []
-    r = RI.resolve(spec, req.resolve().parent, raw=raw, extra=extra, case_key=key)
+    try:
+        r = RI.resolve(spec, req.resolve().parent, raw=raw, extra=extra, case_key=key)
+    finally:
+        for d in {b["scratch"] for b in extra if b.get("scratch")}:
+            shutil.rmtree(d, ignore_errors=True)
     mk = getattr(runner, "solver", None)
     solver = mk(threads, mpi) if mk else planned_solver(threads, mpi)
     return {"request": r["request"], "inputs": r["inputs"], "problems": r["problems"],

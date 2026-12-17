@@ -412,9 +412,10 @@ command exits 1 unless all of them ended PASS or WARN, so scripts can check it.
 
 Upgrading: `batch_done.json` files written before v0.3 hold no run record, so those cases
 rerun once (the old folders are kept under `_previous/`). To keep an old result without
-rerunning, take it out of the list. Until the pipeline reports the data it picks by itself
-(ERA5, GEBCO, STOFS caches), `swanagent batch` cannot prove such a case unchanged and reruns
-every case on each call; a request whose inputs cannot be resolved is reported, not run.
+rerunning, take it out of the list. Data the pipeline picks by itself (ERA5, GEBCO, STOFS
+caches) is checked through the files it stages and the command file it writes, prepared in a
+scratch folder before each decision. MPI cases (`--mpi`) always rerun for now. A request whose
+inputs cannot be resolved is reported, not run.
 
 `--jobs N` runs N at a time with the cores split between
 them; `--mpi P` runs each on P MPI processes; `--shard K/N` runs only requests K, K+N, ... so

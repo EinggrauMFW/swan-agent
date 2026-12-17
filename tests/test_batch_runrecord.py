@@ -104,3 +104,59 @@ def test_c01_auto_selected_cache_change_reruns_only_that_case(tmp_path, monkeypa
     assert rows[-1]["consumed"] == "A.asc" and rows[-1]["sha256"] == hashlib.sha256(a.read_bytes()).hexdigest()
     assert list((out / B.PREVIOUS / "A").iterdir()), "earlier A attempt preserved"
     assert (out / "A" / "run_record.json").is_file()
+
+
+# ------------------------------------------------------------------ C26 real SWAN through run_batch
+def counting_pipeline(req, rundir, threads, timeout, plot, theme=None):
+    """The real default pipeline, with each dispatch appended to the test log (process-safe)."""
+    with open(os.environ["SWANAGENT_TEST_DISPATCH_LOG"], "a", encoding="utf-8") as f:
+        f.write(json.dumps({"case": Path(req).stem}) + "\n")
+    return B._run_pipeline(req, rundir, threads, timeout, plot, theme)
+
+
+counting_pipeline.bindings = B._plan_bindings
+
+
+def _have_swan():
+    try:
+        from swanagent.paths import swan_exe
+        swan_exe()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.skipif(os.environ.get("SWANAGENT_SKIP_SWAN") == "1" or not _have_swan(), reason="no SWAN executable")
+def test_c26_real_swan_batch_run_reuse_then_rerun(tmp_path, monkeypatch):
+    log = tmp_path / "dispatch.jsonl"
+    monkeypatch.setenv("SWANAGENT_TEST_DISPATCH_LOG", str(log))
+    req = tmp_path / "flat.yaml"
+    body = ("name: flat\ndomain: {{length: [4000, 4000], resolution: 100}}\nbathymetry: {{depth: 50}}\n"
+            "waves: {{hs: {hs}, tp: 8, dir: 270, spread: 10}}\nphysics: propagation\n"
+            "points: [{{name: C, x: 2000, y: 2000}}]\nmap: false\n")
+    req.write_text(body.format(hs=1.0))
+    out, ev = tmp_path / "out", tmp_path / "evidence"
+    ev.mkdir()
+    run = lambda n: (B.run_batch([str(req)], out, runner=counting_pipeline, threads=1, plot=False,  # noqa: E731
+                                 log=lambda *a, **k: None), (ev / f"summary_{n}.json").write_bytes(
+                                 (out / "batch_summary.json").read_bytes()))[0]
+    n = lambda: len(log.read_text().splitlines()) if log.exists() else 0  # noqa: E731
+    first = run(1)
+    assert first["flat"]["action"] == "ran" and first["flat"]["status"] in ("PASS", "WARN"), first
+    rec1 = (out / "flat" / "run_record.json").read_bytes()
+    r1 = json.loads(rec1)
+    assert n() == 1 and any(e["role"] == "deck" for e in r1["inputs"]) and r1["solver"]["mode"]["effective"]["omp_threads"] == "1"
+    second = run(2)
+    assert second["flat"]["action"] == "reused", second["flat"]
+    assert n() == 1 and (out / "flat" / "run_record.json").read_bytes() == rec1
+    req.write_text(body.format(hs=1.5))
+    third = run(3)
+    assert third["flat"]["action"] == "ran" and "physics_changed" in third["flat"]["reasons"], third["flat"]
+    r3 = json.loads((out / "flat" / "run_record.json").read_bytes())
+    assert n() == 2 and r3["case"]["attempt"] != r1["case"]["attempt"]
+    assert r3["request"]["physics_sha256"] != r1["request"]["physics_sha256"]
+    prev = list((out / B.PREVIOUS / "flat").iterdir())
+    assert len(prev) == 1 and (prev[0] / "run_record.json").read_bytes() == rec1

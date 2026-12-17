@@ -405,6 +405,43 @@ def nest_consistency(parent_tab: Path, child_tab: Path, tol: float = 0.10) -> di
     return C.nest_consistency(parent_tab, child_tab, tol=tol)
 
 
+def plan_bindings(request) -> list[dict]:
+    """RUN-01: what ``run_request`` would hand SWAN, without running it. ``request.build_runs``
+    runs in a scratch folder (provider and cache picks happen there, as in a real run); every
+    staged file and each generated command file (scratch path replaced by ``<STAGED>``) becomes
+    a ``runinputs`` binding. The caller hashes them and then removes ``binding["scratch"]``.
+    Raises on a request the builder rejects."""
+    import tempfile
+    from . import request as RQ
+    req = load_spec(request)
+    if not isinstance(request, dict):
+        req = RQ.resolve_paths(req, Path(request).resolve().parent)
+    tmp = Path(tempfile.mkdtemp(prefix="swanplan_"))
+    out = []
+    try:
+        plan = RQ.build_runs(req, tmp / "build")
+        decks = tmp / "decks"
+        decks.mkdir()
+        for run in plan:
+            folder = Path(run.folder)
+            for f in sorted(x for x in folder.rglob("*") if x.is_file()):
+                rel = f.relative_to(folder).as_posix()
+                out.append({"id": f"plan.{run.name}.files.{rel}", "role": "other", "origin": "generated",
+                            "path": f, "locator": f"generated/{run.name}/{rel}", "scratch": str(tmp)})
+            for tag, spec in (("deck", run.spec), ("spinup_deck", run.spinup)):
+                if spec is None:
+                    continue
+                text, _ = generate(spec)
+                d = decks / f"{run.name}.{tag}.swn"
+                d.write_text(text.replace(str(folder), "<STAGED>").replace(str(tmp), "<STAGED>"), encoding="utf-8")
+                out.append({"id": f"plan.{run.name}.{tag}", "role": "deck", "origin": "generated",
+                            "path": d, "locator": f"generated/{run.name}/{tag}.swn", "scratch": str(tmp)})
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return out
+
+
 def run_request(request, workdir=".", **kw) -> RunOutcome:
     """Plain request (dict or YAML path, see request.py) -> spec(s) + inputs -> run_spec.
 
