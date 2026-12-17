@@ -1,7 +1,5 @@
 """Local-run helpers: picking MSYS2 runtime packages, and batch resume (no SWAN needed)."""
-import json
-
-from swanagent.batch import read_list, run_batch
+from swanagent.batch import read_list
 from swanagent.doctor import package_file
 
 
@@ -16,13 +14,8 @@ def test_latest_packages_natural_order():
     assert "r777" in w and "-git-" not in w
 
 
-def test_batch_skips_finished_runs(tmp_path):
+def test_batch_read_list(tmp_path):
+    """Resume rules (reuse only unchanged PASS/WARN) are tested in tests/test_batch.py."""
     lst = tmp_path / "requests.txt"
     lst.write_text("# storms\nruns/a.yaml\nruns/b.yaml  # second\n\n")
     assert [p.name for p in read_list([lst])] == ["a.yaml", "b.yaml"]
-    out = tmp_path / "out"
-    for s in ("a", "b"):
-        (out / s).mkdir(parents=True)
-        (out / s / "batch_done.json").write_text(json.dumps({"status": "PASS"}))
-    assert run_batch([lst], out, log=lambda *a, **k: None) == {}       # nothing left to run
-    assert "0 to run" in (out / "batch.log").read_text()

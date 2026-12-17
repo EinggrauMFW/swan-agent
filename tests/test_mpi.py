@@ -226,8 +226,11 @@ def test_batch_shard_picks_every_nth(tmp_path):
     lst = tmp_path / "requests.txt"
     lst.write_text("\n".join(str(tmp_path / f"{n}.yaml") for n in names))
     for n in names:                                      # all finished: nothing runs
+        (tmp_path / f"{n}.yaml").write_text(f"name: {n}\n")
         (out / n).mkdir(parents=True)
-        (out / n / B.DONE).write_text("{}")
+        (out / n / "outcome.json").write_text('{"status": "PASS"}')
+        B.write_marker(out / n, {"marker_version": B.MARKER_VERSION, "status": "PASS",
+                                 **B.fingerprint(tmp_path / f"{n}.yaml")})
     lines = []
     B.run_batch([lst], out, shard="1/3", log=lambda m, **k: lines.append(m))
     assert "3 requests (shard 1/3), 3 already done, 0 to run" in lines[0]    # r1, r4, r7

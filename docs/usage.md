@@ -394,8 +394,26 @@ variants.
 
 `swanagent batch LIST.txt -o runs/out` runs every request listed (one path per line, `#`
 comments) into `runs/out/<file stem>`, one line per finished run in `runs/out/batch.log`.
-Requests that finished (`batch_done.json` in their folder) are skipped, so the same command
-resumes after a stop or a reboot. `--jobs N` runs N at a time with the cores split between
+Rerunning the same command resumes after a stop or a reboot: a request is skipped only if it
+finished PASS or WARN, its `outcome.json` is there, and neither the request file nor any data
+file it names has changed since (`batch_done.json` records their fingerprints). A FAIL, an
+edited request, a replaced data file, a missing output or a half-written record runs again,
+and `batch.log` says why. `--rerun-warn` also reruns WARN cases; `--redo` reruns everything.
+Before a case reruns, its old folder moves to `runs/out/_previous/<stem>/<time>/`, so nothing
+is deleted and a stopped rerun never destroys the last result. Two requests with the same
+file name (two `storm.yaml` in different folders) would share `runs/out/storm`, so the batch
+stops before running anything and names both: rename one. At the end `batch_summary.json`
+lists every requested case (reused, ran, error or unresolved) with its status, and the
+command exits 1 unless all of them ended PASS or WARN, so scripts can check it.
+
+Upgrading from v0.2.0: `batch_done.json` files written before v0.2.1 hold no record of the
+inputs, so those cases are treated as unverified and rerun once (the old folders are kept
+under `_previous/`). To keep an old result without rerunning, take it out of the list.
+Files a request names are fingerprinted by content (by size and time stamp above 512 MB);
+data the pipeline downloads by itself (ERA5, GEBCO, STOFS caches it does not name) is not
+yet tracked, so use `--redo` after replacing such data until v0.3.
+
+`--jobs N` runs N at a time with the cores split between
 them; `--mpi P` runs each on P MPI processes; `--shard K/N` runs only requests K, K+N, ... so
 N servers can share one list. To keep it going after you close the terminal:
 
