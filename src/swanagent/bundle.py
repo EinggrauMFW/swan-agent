@@ -440,6 +440,24 @@ def export_bundle(
         if c_clean and c_clean not in cmd_list:
             cmd_list.append(c_clean)
 
+    # Validate project_context and pre-select eligible files across all sources
+    # BEFORE creating any destination or truncating an existing bundle (R04-110-01).
+    ctx_src: Path | None = None
+    if project_context is not None:
+        ctx_src = Path(project_context).resolve()
+        if not ctx_src.exists():
+            raise FileNotFoundError(f"Project context file not found: {ctx_src}")
+
+    used_labels: set[str] = set()
+    selected_by_source: list[tuple[Path, str, list[tuple[Path, str]]]] = []
+    for sp in src_paths:
+        label = _safe_label(sp, used_labels)
+        picked = _iter_source_files(sp)
+        if picked:
+            selected_by_source.append((sp, label, picked))
+    if not selected_by_source:
+        raise ValueError("No eligible files to export after filtering")
+
     # Stage into a directory (temp dir if building a zip, target dir otherwise)
     tmp_ctx = tempfile.TemporaryDirectory(prefix="swanagent_bundle_") if zip_archive else None
     try:
@@ -455,14 +473,10 @@ def export_bundle(
         agg_extrap: set[str] = set()
         agg_not_assessed: set[str] = set()
         agg_caveats: set[str] = set()
-        used_labels: set[str] = set()
         context_bundle_rel: str | None = None
 
         # Copy explicit project-context.md if supplied
-        if project_context is not None:
-            ctx_src = Path(project_context).resolve()
-            if not ctx_src.exists():
-                raise FileNotFoundError(f"Project context file not found: {ctx_src}")
+        if ctx_src is not None:
             ctx_rel = "project-context.md"
             ctx_dst = stage / ctx_rel
             shutil.copy2(ctx_src, ctx_dst)
@@ -477,10 +491,9 @@ def export_bundle(
                 "copied": True,
             })
 
-        # Walk all sources
-        for sp in src_paths:
-            label = _safe_label(sp, used_labels)
-            for abs_p, rel_p in _iter_source_files(sp):
+        # Process pre-selected eligible files (single enumeration)
+        for sp, label, picked in selected_by_source:
+            for abs_p, rel_p in picked:
                 size_bytes = abs_p.stat().st_size
                 role = _classify_role(abs_p)
                 digest = _sha256_file(abs_p)
@@ -570,6 +583,9 @@ def export_bundle(
                         recovery_notes, f"{label}/{rel_p}", rel_p, abs_p.name, digest
                     )
                 file_entries.append(entry_obj)
+
+        if not any(e.get("role") != "context" for e in file_entries):
+            raise ValueError("No eligible files to export after filtering")
 
         # Write commands.txt if we have any
         if cmd_list:

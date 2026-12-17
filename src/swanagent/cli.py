@@ -264,11 +264,15 @@ def main(argv=None) -> int:
         if not a.out:
             print("export requires -o/--out DEST", file=sys.stderr)
             return 2
-        res = BN.export_bundle(
-            a.sources, a.out, zip_archive=a.zip, name=a.name, commands=a.command,
-            project_context=a.context, include_large_data=a.include_large_data,
-            max_copy_mb=a.max_copy_mb, include_figures=not a.no_figures, notes=a.notes,
-        )
+        try:
+            res = BN.export_bundle(
+                a.sources, a.out, zip_archive=a.zip, name=a.name, commands=a.command,
+                project_context=a.context, include_large_data=a.include_large_data,
+                max_copy_mb=a.max_copy_mb, include_figures=not a.no_figures, notes=a.notes,
+            )
+        except (ValueError, FileNotFoundError) as e:
+            print(f"export failed: {e}", file=sys.stderr)
+            return 2
         if a.json:
             out_summary = {k: v for k, v in res.items() if k != "manifest"}
             print(json.dumps(out_summary, indent=2))
