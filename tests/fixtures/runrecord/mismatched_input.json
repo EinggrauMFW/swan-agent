@@ -1,0 +1,99 @@
+{
+ "case": {
+  "attempt": "00000000-0000-4000-8000-000000000001",
+  "key": "flat",
+  "parent": null,
+  "state": "complete"
+ },
+ "compat": null,
+ "completion": {
+  "codes": [],
+  "status": "PASS",
+  "text": ""
+ },
+ "evidence": {
+  "provenance": null,
+  "provider_history": null,
+  "quality": "outcome.json"
+ },
+ "inputs": [
+  {
+   "bytes": 1234,
+   "id": "bathy",
+   "locator": "data/bathy.xyz",
+   "origin": "user",
+   "produced_by": null,
+   "required": true,
+   "role": "bathymetry",
+   "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+   "state": "mismatched",
+   "used_by": [
+    "flat"
+   ]
+  },
+  {
+   "bytes": 900,
+   "id": "deck",
+   "locator": "flat.swn",
+   "origin": "generated",
+   "produced_by": "flat",
+   "required": true,
+   "role": "deck",
+   "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+   "state": "resolved",
+   "used_by": [
+    "flat"
+   ]
+  }
+ ],
+ "outputs": null,
+ "producer": {
+  "commit": null,
+  "version": "0.3.0.dev"
+ },
+ "request": {
+  "defaults_applied": {
+   "time.output": "1 hr"
+  },
+  "normalization": "swanagent.normalize/0",
+  "physics_sha256": "84e359726573d15c7c336aa6ce02d3fb94f20d7c53c8320973cb8ddec15cae93",
+  "presentation_keys": [
+   "map",
+   "plot",
+   "theme"
+  ],
+  "raw_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+ },
+ "schema": "swanagent.run_record/1",
+ "solver": {
+  "build": {
+   "metis": false,
+   "mpi": false
+  },
+  "exe": {
+   "bytes": 12345678,
+   "locator": "<SWAN_HOME>/bin/swan.exe",
+   "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "state": "present"
+  },
+  "launcher": null,
+  "mode": {
+   "effective": {
+    "mpi": 1,
+    "omp_threads": "4"
+   },
+   "fallback_reason": null,
+   "requested": {
+    "mpi": 1,
+    "omp_threads": null
+   }
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12",
+  "schema": "swan_runner.solver_identity/1",
+  "version": {
+   "reported": "41.51AB",
+   "source": "PRINT"
+  }
+ }
+}
