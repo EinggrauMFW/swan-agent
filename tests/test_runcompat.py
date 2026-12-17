@@ -352,6 +352,82 @@ def test_b15_only_complete_accepted_reuse(tmp_path, state, status, accept, ok):
         assert codes(dec) == ["status_fail"]
 
 
+def fixture_pair():
+    prior = json.loads((Path(__file__).parent / "fixtures" / "runrecord" / "complete.json").read_text(encoding="ascii"))
+    return prior, {k: copy.deepcopy(prior[k]) for k in ("request", "inputs", "solver")}
+
+
+@pytest.mark.parametrize("variant", ["conflict_first", "conflict_last", "same_bytes", "optional_copy",
+                                     "both_optional", "null", "empty", "list", "object", "missing", "row"])
+def test_r01b01_ambiguous_or_invalid_current_ids(variant):
+    """PR 109 review R01B-01: a dict keyed by id must never pick one of two rows."""
+    prior, cur = fixture_pair()
+    rows = cur["inputs"]
+    other = copy.deepcopy(rows[0])
+    at = 0
+    if variant.startswith("conflict"):
+        other["sha256"] = "f" * 64
+    if variant in ("optional_copy", "both_optional"):
+        other["required"] = False
+    if variant == "both_optional":
+        other["id"] = "extra.display"
+        rows.append(copy.deepcopy(other))
+    if variant in ("conflict_first", "conflict_last", "same_bytes", "optional_copy", "both_optional"):
+        at = 0 if variant == "conflict_first" else len(rows)
+        rows.insert(at, other)
+        at = len(rows) - 1 if at else 1
+    elif variant == "missing":
+        del rows[0]["id"]
+    elif variant == "row":
+        rows[0] = "bathy"
+    else:
+        rows[0]["id"] = {"null": None, "empty": "", "list": [], "object": {}}[variant]
+    before = copy.deepcopy((prior, cur))
+    d = RC.decide(prior, cur)
+    assert d == RC.decide(prior, cur) and (prior, cur) == before
+    assert d["decision"] == "rerun" and "identical" not in codes(d)
+    bad = [r for r in d["reasons"] if r["code"] == "record_corrupt"]
+    want = f"inputs[{at}]" if variant == "row" else f"inputs[{at}].id"
+    assert [(r["field"], r["side"]) for r in bad] == [(want, "new")]
+    check_valid(d, prior)
+
+
+def test_r01b01_current_inputs_not_a_list_and_unique_reorder():
+    prior, cur = fixture_pair()
+    cur["inputs"].reverse()
+    assert codes(RC.decide(prior, cur)) == ["identical"]
+    cur["inputs"] = {"bathymetry": cur["inputs"][0]}
+    assert [(r["code"], r["field"]) for r in RC.decide(prior, cur)["reasons"]] == [("record_corrupt", "inputs")]
+
+
+@pytest.mark.parametrize("state,status,accept,ok", [
+    ("complete", "FAIL", ("PASS", "WARN", "FAIL"), False), ("complete", "FAIL", ("FAIL",), False),
+    ("complete", "FAIL", None, False), ("complete", "WARN", None, True), ("complete", "WARN", ("PASS",), False),
+    ("complete", "PASS", (), False), ("complete", "PASS", ("PASS",), True),
+    ("failed", "PASS", ("PASS", "WARN", "FAIL"), False),
+])
+def test_r01b02_caller_cannot_widen_accepted_status(state, status, accept, ok):
+    """PR 109 review R01B-02: FAIL (or a not-complete attempt) never reuses, whatever `accept` says."""
+    prior, cur = fixture_pair()
+    prior["case"]["state"], prior["completion"]["status"] = state, status
+    assert RR.validate(prior) == []
+    d = RC.decide(prior, cur, **({} if accept is None else {"accept": accept}))
+    assert (d["decision"] == "reuse") is ok
+    if not ok:
+        assert [(r["code"], r["field"], r["side"]) for r in d["reasons"]] == [("status_fail", "completion.status", "old")]
+    check_valid(d, prior)
+
+
+def test_r01b02_fail_with_force_and_stale_stored_reuse():
+    prior, cur = fixture_pair()
+    prior["completion"]["status"] = "FAIL"
+    prior["compat"] = {"decision": "reuse", "policy": RC.POLICY,
+                       "reasons": [{"code": "identical", "field": "record", "side": "both", "detail": "x"}]}
+    assert RR.validate(prior) == []
+    d = RC.decide(prior, cur, accept=("PASS", "WARN", "FAIL"), force=True)
+    assert codes(d) == ["status_fail", "forced"] and prior["completion"]["status"] == "FAIL"
+
+
 def test_b16_force_and_stale_stored_decision(tmp_path):
     d, req = site(tmp_path)
     p = record(current(d, req))

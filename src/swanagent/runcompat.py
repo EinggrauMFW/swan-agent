@@ -8,9 +8,12 @@ strings with a code from `runrecord.REASON_CODES`. A stored `compat` is never tr
 Rules, in this order (any blocker means rerun; reasons keep this order, inputs by id):
   prior unreadable / invalid / legacy marker / unknown schema -> record_corrupt / legacy_marker
                                                                  / schema_unknown
-  prior attempt not complete, or status not accepted (PASS and WARN by default) -> status_fail
+  prior attempt not complete, or status outside PASS/WARN or outside `accept`  -> status_fail
+                                     (`accept` can only narrow ACCEPT: FAIL never reuses)
   force                                                          -> forced
   physics digest differs                                         -> physics_changed
+  current inputs not a list of objects with unique nonempty string ids -> record_corrupt
+                                     (side new; the inventory is then not compared)
   required input added, removed, role or digest changed, made optional -> input_changed
   required input missing now                                     -> input_missing
   required input unresolved or mismatched (either side)          -> input_unresolved / input_changed
@@ -39,6 +42,24 @@ def _record_reason(problems):
             return _r(code, "record", code.replace("_", " "), "old")
     p = problems[0]
     return _r("record_corrupt", "record." + p["field"] if p["field"] else "record", p["code"], "old")
+
+
+def _current_ids(new):
+    """First problem with the current inventory's ids (PR 1 semantics), else None. Runs before
+    any lookup table, so a duplicate can never be hidden by a dict or a required filter."""
+    if not isinstance(new, list):
+        return _r("record_corrupt", "inputs", "not a list", "new")
+    seen = set()
+    for i, e in enumerate(new):
+        if not isinstance(e, dict):
+            return _r("record_corrupt", f"inputs[{i}]", "not an object", "new")
+        iid = e.get("id")
+        if not (isinstance(iid, str) and iid):
+            return _r("record_corrupt", f"inputs[{i}].id", "not a nonempty string", "new")
+        if iid in seen:
+            return _r("record_corrupt", f"inputs[{i}].id", "duplicate input id", "new")
+        seen.add(iid)
+    return None
 
 
 def _inputs(old, new):
@@ -81,13 +102,15 @@ def decide(prior, current: dict, *, prior_problems=None, accept=ACCEPT, force=Fa
         reasons.append(_record_reason(problems))
         return {"decision": "rerun", "policy": POLICY, "reasons": reasons}
     case, comp = prior["case"], prior.get("completion") or {}
-    if case["state"] != "complete" or comp.get("status") not in accept:
-        reasons.append(_r("status_fail", "completion.status", f"{case['state']}/{comp.get('status')}", "old"))
+    status = comp.get("status")
+    if case["state"] != "complete" or status not in ACCEPT or status not in accept:   # caller may narrow, never widen
+        reasons.append(_r("status_fail", "completion.status", f"{case['state']}/{status}", "old"))
     if force:
         reasons.append(_r("forced", "force", "rerun requested"))
     if prior["request"]["physics_sha256"] != current["request"]["physics_sha256"]:
         reasons.append(_r("physics_changed", "request.physics_sha256", "normalized request differs"))
-    reasons += _inputs(prior["inputs"], current["inputs"])
+    bad = _current_ids(current.get("inputs"))
+    reasons += [bad] if bad else _inputs(prior["inputs"], current["inputs"])
     info = []
     if prior.get("solver") is None or current.get("solver") is None:
         reasons.append(_r("solver_unknown", "solver", "no solver identity",
