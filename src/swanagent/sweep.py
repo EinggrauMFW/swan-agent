@@ -189,10 +189,14 @@ def collect(rundir: str | Path) -> dict:
                 continue
             for row in s.get("rows") or []:
                 pk = row.get("peak") or {}
+                ex = row.get("extra") or {}
                 g[str(row.get("name"))] = {
                     "hs": pk.get("hs", row.get("hs")),
                     "period": pk.get("period", row.get("period")),
                     "direction": pk.get("direction", row.get("direction")),
+                    # last output time for time-varying runs (the peak has no QB/depth)
+                    "qb": ex.get("QB"),
+                    "depth": ex.get("DEP"),
                 }
         # worst status of the nested runs counts too
         st = d.get("status")
@@ -251,11 +255,62 @@ def compare(out: str | Path, rows: list[tuple[str, Path, dict]]) -> dict:
                 ch = r["hs_change_pct"]
                 cells.append(_f(r["hs"]) + ("" if k == 0 or ch is None else f" ({ch:+.1f}%)"))
         L.append(f"| {g} | {p} | " + " | ".join(cells) + " |")
+    states = point_states(recs, [n for n, _, _ in runs])
+    if len(runs) > 1 and states:
+        L += ["", "Wet fraction and breaking fraction (QB) at each output point over the variants "
+              "(a point that dries in some variants, or sits in the breaker zone where its Hs follows "
+              "the water depth, is a misleading station: report it with care).", "",
+              "| grid | point | wet | Hs min-max (m) | depth min-max (m) | QB max | flags |",
+              "|---|---|---|---|---|---|---|"]
+        for st in states:
+            hsr = "-" if st.get("hs_min") is None else f"{st['hs_min']:.2f}-{st['hs_max']:.2f}"
+            dr = "-" if st.get("depth_min") is None else f"{st['depth_min']:.2f}-{st['depth_max']:.2f}"
+            L.append(f"| {st['grid']} | {st['point']} | {st['wet']}/{st['variants']} | {hsr} | {dr} | "
+                     f"{_f(st.get('qb_max'), 2) or '-'} | {', '.join(st['flags']) or '-'} |")
     (out / "sweep.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     summary = {"parameters": params, "variants": [{"name": n, "values": v, "status": r["status"]} for n, v, r in runs],
-               "points": recs}
+               "points": recs, "point_states": states}
     (out / "sweep.json").write_text(json.dumps(summary, indent=1, default=str), encoding="utf-8")
     return summary
+
+
+def point_states(recs: list[dict], variants: list[str], qb_surf: float = 0.05,
+                 pump_corr: float = 0.7, pump_min_range: float = 0.10) -> list[dict]:
+    """Per grid/point over the sweep variants: wet count, Hs and depth range, highest QB and
+    flags ``dries`` (no Hs in some variants), ``surf_zone`` (QB >= qb_surf) and ``pumping``
+    (in the breaker zone and Hs follows depth). Same thresholds as swancheck's points check."""
+    import numpy as np
+    keys: dict = {}
+    for r in recs:
+        keys.setdefault((r["grid"], r["point"]), {})[r["variant"]] = r
+    out = []
+    for (g, p), by in keys.items():
+        rows = [by.get(v) for v in variants]
+        wet = [r for r in rows if r is not None and r.get("hs") is not None]
+        st = {"grid": g, "point": p, "variants": len(variants), "wet": len(wet), "flags": []}
+        if wet:
+            hs = [r["hs"] for r in wet]
+            st |= {"hs_min": min(hs), "hs_max": max(hs)}
+        deps = [r["depth"] for r in rows if r is not None and r.get("depth") is not None]
+        if deps:
+            st |= {"depth_min": min(deps), "depth_max": max(deps)}
+        qbs = [r["qb"] for r in wet if r.get("qb") is not None]
+        if qbs:
+            st["qb_max"] = max(qbs)
+        if len(wet) < len(variants):
+            st["flags"].append("dries")
+        if st.get("qb_max", 0.0) >= qb_surf:
+            st["flags"].append("surf_zone")
+            pairs = [(r["hs"], r["depth"]) for r in wet if r.get("depth") is not None]
+            if len(pairs) >= 3:
+                h, d = np.array(pairs, float).T
+                if np.ptp(d) >= pump_min_range and np.std(h) > 0:
+                    c = float(np.corrcoef(h, d)[0, 1])
+                    st["hs_depth_corr"] = round(c, 3)
+                    if c >= pump_corr:
+                        st["flags"].append("pumping")
+        out.append(st)
+    return out
 
 
 def run_sweep(base, set_args: list[str], out, zip_: bool = False, jobs: int = 1, threads: int | None = None,

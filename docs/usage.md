@@ -41,6 +41,7 @@ name: beach1                       # <= 16 chars, used for file names
 domain: {origin: [0, 0], length: [4000, 2000], resolution: 50, angle: 0}   # metres
 bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15}, {file: {...}}, {esri: grid.asc}, {gebco: gebco.nc}
 water_level: 0.3                   # optional, m above datum; or tide, see below
+datum: MSL (BATNAS)                # optional: vertical datum of depths, levels and crests (else listed as not stated)
 waves: {hs: 2.0, tp: 10, dir: 250, spread: 25, gamma: 3.3, sides: auto}   # or {file: spectra.bnd}
 wind: {speed: 12, dir: 260}        # optional
 physics: coastal                   # coastal | ocean | swell | propagation | a swangen physics dict
@@ -388,7 +389,10 @@ of every grid in `OUT/sweep.md`, `OUT/sweep.csv` and `OUT/sweep.json`, with the 
 the first variant. A path step is a key, a list index (`obstacles.0`) or an item's `name`
 (`obstacles.west_bw`, `nests.harbour`); a path that only one nest has is found in that nest.
 Several `--set` give every combination (`--zip` pairs them). `--dry-run` only writes the
-variants.
+variants. With more than one variant, `sweep.md` also has a table of each point's wet count,
+Hs and depth range, highest QB and flags (`dries`, `surf_zone`, `pumping`; `point_states` in
+`sweep.json`): for a water-level sweep (`--set water_level=-1,0,1`) it shows which nearshore
+points dry out or just follow the tide inside the breaker zone.
 
 ## Long and many runs
 

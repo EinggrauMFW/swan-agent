@@ -24,7 +24,7 @@ Why each item matters, and what the agent uses when it is missing:
 - Site name, country:
 - Area of interest (lon/lat box or description):
 - Key points (name, lon, lat, depth, what it is: structure toe, berth, beach, device site):
-- Coordinate system and vertical datum you work in (for example WGS84, MSL / chart datum / LAT):
+- Coordinate system and vertical datum you work in (for example WGS84, MSL / chart datum / LAT), and how the bathymetry, tide gauge and structure levels are tied to it:
 
 ## 3. Project stage and structures
 
@@ -43,6 +43,7 @@ Why each item matters, and what the agent uses when it is missing:
 
 For each: source, date, resolution or sampling, datum, file format, can it be shared with the agent.
 
+- Seabed type near the site (sand / mud / rock / coral reef / volcanic; where it changes):
 - Bathymetry survey (multibeam / single-beam / chart / none):
 - Wider-area bathymetry (national grid, GEBCO, GMRT, other):
 - Coastline (survey, imagery, OSM, other):

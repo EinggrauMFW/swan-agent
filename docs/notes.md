@@ -71,6 +71,17 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-17 (Claude, branch `feature/near-dry-surf-checks`)**: section 3A of the Enric
+  Günther (SWAN_GPU) handoff. New `swancheck` checks `near_dry:<map>` (WARN on Hs/d > 1.5,
+  worst cell position/time/depth), `surf_dissipation:<map>` (DISSURF > 5 x p95) and
+  `points:<table>` (wet fraction, QB, `dries`/`surf_zone`/`pumping` over time steps);
+  `sweep.md`/`sweep.json` get the same per-point states across variants. Request runs write
+  `QB` (points, maps) and `DISSURF` (maps); `QB` = -1 is parsed as an exception. Every request
+  run's `outcome.json` now has `standards_meta` (`standards.swan_run_meta`): default friction,
+  breaking and unnamed vertical datum (new request key `datum:`) are `defaulted_inputs`, so
+  reports citing `outcome.json` must disclose them. KB: new page `docs/kb/run-checks.md` owns
+  `swancheck/checks.py` + `parsers.py` (moved out of `swan-runs.md`, which was at 24 KB).
+  Skills `swan-wave-model` and `swan-validate` read it.
 - **2026-12-17 (Claude, v0.2.1 FIX-01..05, branch `fix/batch-resume-identity`)**: `batch`
   rejects two requests with the same stem before writing anything; `batch_done.json` v2
   (`marker_version: 2`) is written atomically after `outcome.json` exists and records the

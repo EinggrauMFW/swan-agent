@@ -29,6 +29,7 @@ from swancheck import checks as C
 from swancheck.cases import CASES, RunSpec
 
 from . import summary as S
+from .standards import swan_run_meta
 
 OUTPUT_SUFFIXES = {".prt", ".erf"}
 
@@ -51,6 +52,8 @@ class RunOutcome:
     coordinates: str = "cartesian"
     nests: list["RunOutcome"] = field(default_factory=list)     # nested runs fed by this one
     figures: list[str] = field(default_factory=list)            # PNG/GIF files in <workdir>/figures
+    # SWAN defaults used instead of site values (friction, breaking, datum); request runs only
+    standards_meta: dict | None = None
 
     def to_dict(self) -> dict:
         d = dict(self.__dict__)
@@ -81,6 +84,8 @@ class RunOutcome:
                      f"({', '.join(Path(f).name for f in self.figures)})")
         for n in self.notes:
             L.append(f"  note: {n}")
+        for d in (self.standards_meta or {}).get("defaulted_inputs") or []:
+            L.append(f"  default: {d}")
         for n in self.nests:
             L.append("")
             L.append(n.report_text(verbose))
@@ -453,6 +458,7 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
             shutil.rmtree(keep.parent, ignore_errors=True)
             out.notes.append(f"stationary spin-up: {spin.status} ({workdir / 'spinup'})")
         out.notes = [f"assumption: {n}" for n in main.notes] + out.notes
+        out.standards_meta = swan_run_meta(main.spec, req)
         done = {main.name: out}
         plan_by_name = {p.name: p for p in plan}
         for p in plan[1:]:
@@ -466,6 +472,7 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
             else:
                 n = run_spec(p.spec, sub, input_dir=p.folder, input_files=[nest_src], name=p.name, **kw)
                 n.notes = [f"assumption: {x}" for x in p.notes] + n.notes
+                n.standards_meta = swan_run_meta(p.spec, req)
                 pm, cm = _map_file(plan_by_name[p.parent].spec), _map_file(p.spec)
                 if n.run and n.run.get("completed") and pm and cm \
                         and (parent.workdir / pm).exists() and (sub / cm).exists():

@@ -1,0 +1,95 @@
+---
+workflow: run-checks
+title: Run checks (swancheck)
+skills: [swan-wave-model, swan-validate]
+modules:
+  - src/swancheck/checks.py
+  - src/swancheck/parsers.py
+scripts: []
+tests:
+  - tests/test_near_dry.py
+  - tests/test_swancheck.py
+  - tests/test_nonstat_nesting.py
+related: [swan-runs, validation, coastal-structures, water-levels, site-report]
+verified: 2026-12-17 near-dry, surf-zone and point-state checks
+---
+
+# Run checks (swancheck)
+
+What `swancheck.checks.check_run()` looks at after every SWAN run, what each `PASS`/`WARN`/`FAIL` means, and the tolerances behind them. `swanagent` runs it on every run (`report.txt`, `outcome.json` `checks`); `python -m swancheck` runs it on any run folder. A converged run with `norm_end` is not yet a usable run: the checks below catch runs that end normally but should not be reported as they stand. Benchmarks and measured data are on [`validation.md`](validation.md); obstacle and setup checks on [`coastal-structures.md`](coastal-structures.md).
+
+## Scope
+
+Answers: did SWAN finish and converge, do the outputs exist and agree with each other, is the top frequency high enough, does a nest agree with its parent, are there numerical spikes at the wet/dry edge, and are output points dry or inside the breaker zone across tide levels or time steps. It does not judge whether the physics settings suit the site (see the defaults in `standards_meta`, [`site-report.md`](site-report.md)) or score the run against measurements ([`validation.md`](validation.md)).
+
+## Inputs and outputs
+
+Input: a run folder with the `.swn`, `.prt`, `norm_end` and the output tables and spectra. Output: a list of checks `{name, status, detail, metrics}`; the run's status is the worst of them. Request runs write map tables with `XP YP DEP HS TPS TM01 DIR QB DISSURF` and point tables with `... DEP HS ... QB` (see [`swan-runs.md`](swan-runs.md)), which the near-dry and point checks need; runs without those columns skip the parts they cannot do. SWAN writes `QB` = -1 on dry points; the parser turns it into NaN like the other exception values (`swancheck.parsers.COLUMN_EXCEPTIONS`). The `DISSURF` header label is `Ssurf`.
+
+## Method
+
+Checks, in order:
+
+- `norm_end`, `prt_errors`, `prt_warnings` (`SERIOUS_WARNINGS`: boundary file exhausted, outside comp./bottom grid, no boundary), `prt_stop`, `prt_nan`.
+- `accuracy`: every stationary computation reaches the required convergence (99.5% by default); time-varying runs with `mxitns = 1` instead need every time step in the `.prt`.
+- `output:<file>` and `consistency:<spc>`: `.spc` integrated with SWAN's $f^{-p}$ tail above the top frequency, $E(f_h) f_h/(p-1)$ added to $m_0$ [@swanteam2024manual], against the table `HS`.
+- `resolution:<spc>`: WARN when more than `tail_share_max` of a point's $m_0$ is in that tail, which SWAN does not propagate.
+- `nest_boundary`: child outer-ring $H_s$ against the parent interpolated to it (PASS up to 10% median difference, FAIL from 90%).
+- `near_dry:<map>`: $H_s/d$ in every wet map cell (all time steps). With Battjes-Janssen breaking ($\gamma = 0.73$) $H_s/d$ stays below about 0.8-1.0 in the surf zone [@battjes1978energy]; a 5 m test beach gave 0.8 inside the surf zone and 0.9-1.2 in the last wet cell. WARN when a cell exceeds `hsd_max` (1.5), with the count, how many are shallower than `near_dry_depth` (0.10 m), and the worst cell's position, time, depth and $H_s$. PASS reports the highest $H_s/d$ and where.
+- `surf_dissipation:<map>`: WARN when a cell's `DISSURF` exceeds `dissurf_spike` (5) times the 95th percentile of the cells that break (at least `dissurf_min_cells`). Isolated spikes come from the wet/dry edge or a one-cell shoal.
+- `points:<table>`: per output point over all states (time steps of a time-varying run, one state for a stationary run): wet fraction, $H_s$, depth and `QB` ranges (`checks.point_states`). Flags `dries` (dry or exception in some state), `surf_zone` (`QB` >= `qb_surf`) and `pumping` (in the breaker zone and $H_s$ follows depth: correlation >= `pump_corr` over a depth range >= `pump_min_range`). WARN on `dries` or `pumping`; surf-zone points are listed.
+- `swanagent sweep` writes the same wet count, $H_s$ and depth range, highest `QB` and flags per point across the variants (`sweep.point_states`, table in `sweep.md`, `point_states` in `sweep.json`), for water-level sweeps.
+- `pipeline.run_spec()` adds `nan_output` and `no_waves` ([`swan-runs.md`](swan-runs.md)).
+
+## Parameters and defaults
+
+| Parameter | Value | Code | Source | Status |
+|---|---|---|---|---|
+| Reference check $H_s$ relative tolerance | 0.05 | `swancheck.checks.Options.hs_rtol` | this project | heuristic |
+| Reference check $T_{m01}$ relative tolerance | 0.05 | `swancheck.checks.Options.tm01_rtol` | this project | heuristic |
+| Reference check absolute floor (m or s) | 0.02 | `swancheck.checks.Options.abs_floor` | this project | heuristic |
+| Spectra vs table $H_s$ relative tolerance (tail added) | 0.05 | `swancheck.checks.Options.spc_hs_rtol` | this project | heuristic |
+| Share of $m_0$ in SWAN's diagnostic tail before `resolution:` WARN | 0.25 | `swancheck.checks.Options.tail_share_max` | this project | heuristic |
+| High-frequency tail power `pwtail` (read from the `.swn`) | 4 (`GEN3` KOMEN/WESTH), 5 (`GEN1`, `GEN2`, `GEN3 JANSSEN`), or `SET PWTAIL` | `swancheck.parsers.SwnInput.pwtail` | `swanteam2024manual` (SET) | documented |
+| Nest boundary median $H_s$ WARN tolerance | 0.10 | - | this project | heuristic |
+| Highest $H_s/d$ in a map cell before `near_dry` WARN | 1.5 | `swancheck.checks.Options.hsd_max` | this project | heuristic |
+| Depth of a wet/dry-edge cell (m) | 0.10 | `swancheck.checks.Options.near_dry_depth` | this project | heuristic |
+| `DISSURF` spike factor over the 95th percentile | 5.0 | `swancheck.checks.Options.dissurf_spike` | this project | heuristic |
+| Breaking cells needed to judge `DISSURF` spikes | 20 | `swancheck.checks.Options.dissurf_min_cells` | this project | heuristic |
+| `QB` from which a point is in the breaker zone | 0.05 | `swancheck.checks.Options.qb_surf` | this project | heuristic |
+| $H_s$-depth correlation for `pumping` | 0.7 | `swancheck.checks.Options.pump_corr` | this project | heuristic |
+| Depth range needed for `pumping` (m) | 0.10 | `swancheck.checks.Options.pump_min_range` | this project | heuristic |
+
+## Data sources and access
+
+None known.
+
+## SWAN quirks and workarounds
+
+- **Wet/dry-edge spikes pass every convergence check:** cells a few cm deep at the shoreline can carry $H_s/d$ far above any breaking limit, worst in time-varying runs where the tide moves the edge. A 10 m test beach with a ±1 m tide (SWAN 41.51AB, 2026-12-17) gave $H_s/d$ = 4.4 in a 0.099 m deep cell at the lateral boundary while `norm_end` and the time-step check passed. Do not report values from such cells; `near_dry` names them. Reported from 5-10 m rocky-coast runs by Enric Günther (SWAN_GPU, swanmodel-users list, 2026-12-16).
+- **`QB` exception value is -1, not -9/-99:** without `COLUMN_EXCEPTIONS` a dry point reads as negative breaking (`swanmain.ftn`, OVEXCV). Guarded by `tests/test_near_dry.py`.
+- **SWAN's table $H_s$ includes a diagnostic tail:** see `consistency:` above and [`swan-runs.md`](swan-runs.md#swan-quirks-and-workarounds).
+
+## Checks and validation
+
+`tests/test_near_dry.py` (synthetic beach maps with an edge spike and a `DISSURF` spike, points over five tide levels, sweep point states, `QB` exception), `tests/test_swancheck.py` (parsers, tail, selftest on the SWAN test-bench references), `tests/test_nonstat_nesting.py` (nest boundary). Live SWAN 41.51AB check 2026-12-17: stationary 5 m beach, highest $H_s/d$ 1.22 (PASS), two points on land WARN as dry; time-varying tide run, `near_dry` WARN (30 cells, highest 4.4) and `points` WARN (surf-zone point wet 11/13 with $r$ = 0.97, edge point wet 6/13); five-level water-level sweep table flags the same points.
+
+## Limitations and open issues
+
+- `hsd_max`, `near_dry_depth`, `dissurf_spike`, `qb_surf`, `pump_corr` and `pump_min_range` are heuristics from a synthetic beach, not calibrated on many sites; steep reef faces with other breaking formulations may need other limits (`Options`).
+- `near_dry` uses depth alone to call a cell an edge cell (no neighbour test), so it also works on meshes.
+- Sweep point states use each variant's reported row (the peak for time-varying variants, `QB` and depth at the last output time).
+- WARN only: no check fails a run for edge spikes or drying points.
+
+## Lessons from sites
+
+None known.
+
+## Decisions
+
+- **2026-12-17 (Faris, Claude):** Added the near-dry, surf-dissipation and point-state checks after Enric Günther's review on the swanmodel-users list; request runs now write `QB` (points, maps) and `DISSURF` (maps). Checks moved here from `swan-runs.md` to keep that page under its size limit.
+
+## References
+
+- [@battjes1978energy]
+- [@swanteam2024manual]

@@ -495,6 +495,8 @@ HEADER_ALIASES = {
     # long HEAD labels written by SWAN 41.51
     "TPSMOO": "TPS", "PKDIR": "PDIR", "TM-10": "TMM10", "BOTLEV": "BOTLEV", "WATLEV": "WATLEV",
     "PERIOD": "PER", "RPERIOD": "RPER", "SETUP": "SETUP", "QB": "QB",
+    # dissipation: SWAN 41.51 heads DISSURF 'Ssurf', DISWCAP 'Swcap', DISBOT 'Sfric' (swanmain.ftn)
+    "SSURF": "DISSURF", "DISSURF": "DISSURF", "SWCAP": "DISWCAP", "SFRIC": "DISBOT",
 }
 # quantities that expand to two columns
 VECTOR_QUANTS = {
@@ -506,6 +508,8 @@ _HEADER_VECTOR = {"X-TRANSP": "TRANSP_X", "Y-TRANSP": "TRANSP_Y", "X-WFORCE": "F
                   "X-WINDV": "WIND_X", "Y-WINDV": "WIND_Y"}
 # SWAN exception values written for dry/undefined points (manual, QUANTITY defaults)
 EXCEPTION_VALUES = {-9.0, -99.0, -999.0, -9999.0}
+# quantities whose exception value is not in the list above (swanmain.ftn OVEXCV): QB is -1
+COLUMN_EXCEPTIONS = {"QB": -1.0}
 
 
 @dataclass
@@ -575,6 +579,10 @@ def parse_table_lines(lines: list[str], columns: list[str] | None = None, source
         ncol = max((len(r) for r in rows), default=0)
         cols = [f"C{i}" for i in range(ncol)]
     data = _rows_to_array(rows, len(cols))
+    for c, ev in COLUMN_EXCEPTIONS.items():
+        if c in cols and data.size:
+            col = data[:, cols.index(c)]
+            col[np.isclose(col, ev)] = np.nan
     return Table(columns=cols, data=data, run=run, name=name, version=version, source=source)
 
 

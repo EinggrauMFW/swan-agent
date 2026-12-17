@@ -11,8 +11,8 @@ description: >-
 
 # SWAN Model Validation, Comparisons & Benchmarks
 
-**Knowledge base.** Before running or changing this workflow, read `docs/kb/validation.md`
-and `docs/kb/coastal-structures.md` (installed copies: `kb/` next to this file). Take
+**Knowledge base.** Before running or changing this workflow, read `docs/kb/validation.md`,
+`docs/kb/run-checks.md` and `docs/kb/coastal-structures.md` (installed copies: `kb/` next to this file). Take
 methods, defaults, limits and references from there. If the code and the page disagree,
 the code is right and the page needs a fix: say so to the user.
 If a run fails or a result looks wrong, read `docs/kb/guides/troubleshooting.md` before

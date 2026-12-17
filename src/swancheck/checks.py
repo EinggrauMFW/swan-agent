@@ -65,6 +65,17 @@ class Options:
     # field cases with buoy data are judged on the buoys; diffs vs an old-version
     # reference run are warnings (decided 2026-12-08: SWAN 41.51 changed GEN3/TRIAD defaults)
     strict_reference: bool = False
+    # wet/dry edge (Enric Günther's rocky-coast advice, 2026-12): depth-induced breaking keeps
+    # Hs/d in the surf zone below about 0.8-1.0 (Battjes-Janssen, gamma 0.73); cells far above
+    # that, mostly right at the wet/dry edge, are numerical spikes even when the run converged
+    hsd_max: float = 1.5             # WARN above this Hs/d in a map cell
+    near_dry_depth: float = 0.10     # m; cells shallower than this count as wet/dry-edge cells
+    dissurf_spike: float = 5.0       # WARN when a cell's DISSURF exceeds this x the 95th percentile
+    dissurf_min_cells: int = 20      # cells with surf dissipation needed before spikes are judged
+    # output points across water levels / time steps
+    qb_surf: float = 0.05            # QB at or above this: the point is inside the breaker zone
+    pump_corr: float = 0.7           # Hs-depth correlation above this in the breaker zone = pumping
+    pump_min_range: float = 0.10     # m; depth must change at least this much to call it pumping
 
 
 
@@ -317,6 +328,10 @@ def check_run(run_dir: str | Path, swn_name: str, case: str = "", ref_dir: str |
     # 8. coastal features: obstacles and wave setup -----------------------
     _check_coastal(rep, swn, tables)
 
+    # 8a. wet/dry edge spikes in the maps; output points that dry or sit in the surf zone
+    _check_near_dry(rep, swn, tables, opts)
+    _check_point_states(rep, run_dir, swn, tables, opts)
+
     # 8b. nested grid boundary consistency against parent run -------------
     if parent_dir is not None:
         _check_nest_parent(rep, run_dir, swn, Path(parent_dir), tol=nest_rtol)
@@ -433,6 +448,201 @@ def _check_coastal(rep: RunReport, swn: P.SwnInput, tables: dict) -> None:
                     {"setup_max": smax, "setup_min": smin, "hs_max": hmax})
         if not found:
             rep.add("setup", WARN, "SETUP computed but no table writes it")
+
+
+def _map_tables(swn: P.SwnInput, tables: dict):
+    """(table command, table) of every map output: FRAME, COMPGRID or BOTTGRID."""
+    for t in swn.tables:
+        tab = tables.get(t.fname)
+        info = swn.points.get(t.sname, {})
+        if tab is None or tab.has("DIST"):
+            continue
+        if info.get("type") == "FRAM" or (info.get("type") is None
+                                          and t.sname.upper() in ("COMPGRID", "BOTTGRID")):
+            yield t, tab
+
+
+def _where(tab: P.Table, i: int) -> str:
+    """'x=.., y=..[, time ..]' of table row i (row number when the table has no XP/YP)."""
+    parts = []
+    if tab.has("XP") and tab.has("YP"):
+        parts.append(f"x={tab['XP'][i]:.6g}, y={tab['YP'][i]:.6g}")
+    else:
+        parts.append(f"row {i}")
+    if tab.has("TIME"):
+        parts.append(f"time {_time_text(tab['TIME'][i])}")
+    return ", ".join(parts)
+
+
+def _time_text(v: float) -> str:
+    """SWAN TIME column value 20240101.120000 -> '2024-01-01 12:00'."""
+    t = f"{float(v):.6f}"
+    return f"{t[0:4]}-{t[4:6]}-{t[6:8]} {t[9:11]}:{t[11:13]}"
+
+
+def _check_near_dry(rep: RunReport, swn: P.SwnInput, tables: dict, opts: Options) -> None:
+    """Hs/d and surf-dissipation (DISSURF) spikes in the map cells, mostly at the wet/dry edge.
+
+    On steep coasts, cells only a few cm deep at the shoreline can carry Hs/d or DISSURF far
+    above anything depth-limited breaking allows, while norm_end and the accuracy check pass.
+    Every map with HS and DEP gets a near_dry check (PASS reports the highest Hs/d and where);
+    maps with DISSURF get a surf_dissipation check as well."""
+    for t, tab in _map_tables(swn, tables):
+        if not (tab.has("HS") and tab.has("DEP")) or tab.data.shape[0] == 0:
+            continue
+        hs, dep = tab["HS"], tab["DEP"]
+        wet = np.isfinite(hs) & np.isfinite(dep) & (dep > 0)
+        if not wet.any():
+            continue
+        hsd = np.full(hs.shape, np.nan)
+        hsd[wet] = hs[wet] / dep[wet]
+        i = int(np.nanargmax(hsd))
+        over = wet & (hsd > opts.hsd_max)
+        edge_over = over & (dep < opts.near_dry_depth)
+        m = {"hsd_max": float(hsd[i]), "at_row": i, "depth": float(dep[i]), "hs": float(hs[i]),
+             "cells_above": int(over.sum()), "edge_cells_above": int(edge_over.sum()),
+             "cells_above_1": int((wet & (hsd > 1.0)).sum()), "wet_cells": int(wet.sum()),
+             "edge_cells": int((wet & (dep < opts.near_dry_depth)).sum()),
+             "hsd_limit": opts.hsd_max, "near_dry_depth": opts.near_dry_depth}
+        if tab.has("XP") and tab.has("YP"):
+            m["x"], m["y"] = float(tab["XP"][i]), float(tab["YP"][i])
+        if tab.has("TIME"):
+            m["time"] = float(tab["TIME"][i])
+        worst = (f"highest Hs/d {hsd[i]:.2f} at {_where(tab, i)} (depth {dep[i]:.3f} m, Hs {hs[i]:.2f} m)")
+        if over.any():
+            rep.add(f"near_dry:{t.fname}", WARN,
+                    f"{int(over.sum())} wet cell(s) with Hs/d above {opts.hsd_max:g} "
+                    f"({int(edge_over.sum())} of them under {opts.near_dry_depth:g} m deep); {worst}. "
+                    "Depth-induced breaking keeps Hs/d below about 0.8-1.0, so these are numerical spikes "
+                    "at the wet/dry edge, not waves: do not report values there; smooth the shoreline "
+                    "bathymetry, raise the minimum depth (SET depmin) or move points and zones off the edge",
+                    m)
+        else:
+            rep.add(f"near_dry:{t.fname}", PASS, worst + f" (limit {opts.hsd_max:g})", m)
+
+        if not tab.has("DISSURF"):
+            continue
+        ds = tab["DISSURF"]
+        pos = wet & np.isfinite(ds) & (ds > 0)
+        if pos.sum() < opts.dissurf_min_cells:
+            continue
+        p95 = float(np.percentile(ds[pos], 95))
+        if p95 <= 0:
+            continue
+        j = int(np.flatnonzero(pos)[np.argmax(ds[pos])])
+        spikes = pos & (ds > opts.dissurf_spike * p95)
+        dm = {"dissurf_max": float(ds[j]), "p95": p95, "ratio": float(ds[j] / p95), "at_row": j,
+              "depth": float(dep[j]), "hs": float(hs[j]), "spike_cells": int(spikes.sum()),
+              "edge_spike_cells": int((spikes & (dep < opts.near_dry_depth)).sum()),
+              "cells_with_breaking": int(pos.sum()), "spike_factor": opts.dissurf_spike}
+        if tab.has("XP") and tab.has("YP"):
+            dm["x"], dm["y"] = float(tab["XP"][j]), float(tab["YP"][j])
+        txt = (f"highest DISSURF {ds[j]:.3g} m2/s at {_where(tab, j)} (depth {dep[j]:.3f} m), "
+               f"{ds[j] / p95:.1f} x the 95th percentile {p95:.3g} of the {int(pos.sum())} breaking cells")
+        if spikes.any():
+            rep.add(f"surf_dissipation:{t.fname}", WARN,
+                    f"{int(spikes.sum())} cell(s) with surf-breaking dissipation over {opts.dissurf_spike:g} x the "
+                    f"95th percentile ({int(dm['edge_spike_cells'])} under {opts.near_dry_depth:g} m deep); {txt}: "
+                    "isolated spikes like this are numerical (wet/dry edge or a one-cell shoal), check the "
+                    "bathymetry there before using setup, run-up or transport from these cells", dm)
+        else:
+            rep.add(f"surf_dissipation:{t.fname}", PASS, txt, dm)
+
+
+def point_states(tab: P.Table, npts: int, names: list[str] | None = None, opts: Options | None = None) -> list[dict]:
+    """Per output point over all states of a table (time steps of a time-varying run; one
+    state for a stationary run): wet fraction, Hs range, QB, depth range and flags.
+
+    Rows are time-major (all points of the first time, then the next). Flags: ``dries`` (dry
+    or exception in some states), ``surf_zone`` (QB >= qb_surf in some state), ``pumping``
+    (in the breaker zone and Hs follows the depth: correlation >= pump_corr over a depth
+    range >= pump_min_range)."""
+    opts = opts or Options()
+    n = tab.data.shape[0]
+    if npts <= 0 or n == 0 or n % npts:
+        return []
+    names = names if names and len(names) == npts else [f"#{i + 1}" for i in range(npts)]
+    out = []
+    for i in range(npts):
+        hs = tab["HS"][i::npts]
+        dep = tab["DEP"][i::npts] if tab.has("DEP") else None
+        wet = np.isfinite(hs) & (np.isfinite(dep) & (dep > 0) if dep is not None else True)
+        r: dict = {"point": names[i], "states": int(hs.size), "wet_states": int(wet.sum()),
+                   "wet_fraction": float(wet.mean()), "flags": []}
+        if wet.any():
+            r |= {"hs_min": float(hs[wet].min()), "hs_mean": float(hs[wet].mean()), "hs_max": float(hs[wet].max())}
+        if dep is not None and np.isfinite(dep).any():
+            r |= {"depth_min": float(np.nanmin(dep)), "depth_max": float(np.nanmax(dep))}
+        if tab.has("QB"):
+            qb = tab["QB"][i::npts]
+            q = qb[wet & np.isfinite(qb)]
+            if q.size:
+                r |= {"qb_mean": float(q.mean()), "qb_max": float(q.max())}
+        if r["wet_fraction"] < 1:
+            r["flags"].append("dries")
+        if r.get("qb_max", 0.0) >= opts.qb_surf:
+            r["flags"].append("surf_zone")
+            if dep is not None and wet.sum() >= 3:
+                h, d = hs[wet], dep[wet]
+                if np.ptp(d) >= opts.pump_min_range and np.std(h) > 0:
+                    c = float(np.corrcoef(h, d)[0, 1])
+                    r["hs_depth_corr"] = c
+                    if c >= opts.pump_corr:
+                        r["flags"].append("pumping")
+        out.append(r)
+    return out
+
+
+def _n_points(tab: P.Table) -> int:
+    """Points per state: rows sharing the first TIME value (all rows without TIME)."""
+    if not tab.has("TIME") or tab.data.shape[0] == 0:
+        return tab.data.shape[0]
+    tv = np.round(tab["TIME"], 4)
+    return int((tv == tv[0]).sum())
+
+
+def _check_point_states(rep: RunReport, run_dir: Path, swn: P.SwnInput, tables: dict, opts: Options) -> None:
+    """Wet fraction and breaking fraction (QB) next to Hs at every POINTS output.
+
+    A nearshore station can silently go dry (exception values) at low water, or sit in the
+    breaker zone where its Hs just follows the water level (Enric Günther, 2026-12). WARN
+    when a point is dry in any state or pumps with the tide; surf-zone points are listed."""
+    for t in swn.tables:
+        tab = tables.get(t.fname)
+        if tab is None or swn.points.get(t.sname, {}).get("type") != "POIN" or not tab.has("HS"):
+            continue
+        npts = _n_points(tab)
+        rows = point_states(tab, npts, _point_names(run_dir, t.sname, npts), opts)
+        if not rows:
+            continue
+        nst = rows[0]["states"]
+        dry = [r for r in rows if "dries" in r["flags"]]
+        pump = [r for r in rows if "pumping" in r["flags"]]
+        surf = [r for r in rows if "surf_zone" in r["flags"]]
+
+        def _wf(r):
+            return f"{r['point']} wet {r['wet_states']}/{r['states']}"
+
+        def _qb(r):
+            return f"{r['point']} QB max {r['qb_max']:.2f}"
+
+        msgs = []
+        if dry:
+            msgs.append(("dry or exception in some states: " if nst > 1 else "dry (exception values): ")
+                        + ", ".join(_wf(r) if nst > 1 else r["point"] for r in dry)
+                        + "; move the point into water that stays wet, or report it only for the wet states")
+        if pump:
+            msgs.append("Hs follows the water level inside the breaker zone (depth-limited): "
+                        + ", ".join(f"{r['point']} (QB max {r['qb_max']:.2f}, Hs {r['hs_min']:.2f}-{r['hs_max']:.2f} m, "
+                                    f"depth {r['depth_min']:.2f}-{r['depth_max']:.2f} m, r={r['hs_depth_corr']:.2f})"
+                                    for r in pump)
+                        + "; its Hs is set by local depth and datum, not by the offshore waves")
+        info = (f"{len(rows)} point(s) over {nst} state(s)"
+                + (f"; in the breaker zone (QB >= {opts.qb_surf:g}): " + ", ".join(_qb(r) for r in surf) if surf
+                   else f"; none in the breaker zone (QB < {opts.qb_surf:g})" if tab.has("QB")
+                   else "; no QB column, breaker zone not checked"))
+        rep.add(f"points:{t.fname}", WARN if msgs else PASS, " | ".join(msgs + [info]),
+                {"points": rows, "states": nst})
 
 
 def _auto_find_swn(tab_path: Path) -> P.SwnInput | None:
