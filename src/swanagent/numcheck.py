@@ -576,11 +576,11 @@ def check_report(path: str | Path, roots: list[str | Path], min_int: int = 10,
     return res
 
 
-DISCLOSE_RE = re.compile(r"(?i)guess|default|extrapolat|assumed")
+DISCLOSE_RE = re.compile(r"(?i)guess|default|extrapolat|assumed|unspecified|unknown|unverified")
 
 
 def disclosed_items(path: Path) -> dict[str, list[str]]:
-    """``{key: items}`` of non-empty guessed/defaulted/extrapolated lists in a result JSON."""
+    """``{key: items}`` of non-empty guessed/defaulted/extrapolated lists or unknown provenance in a result JSON."""
     from swanagent.standards import DISCLOSURE_KEYS
     if path.suffix.lower() != ".json":
         return {}
@@ -595,6 +595,11 @@ def disclosed_items(path: Path) -> dict[str, list[str]]:
             for k, v in o.items():
                 if k in DISCLOSURE_KEYS and isinstance(v, list) and v:
                     out.setdefault(k, []).extend(str(x) for x in v)
+                elif k == "provenance" and isinstance(v, dict):
+                    for pname, pentry in v.items():
+                        if isinstance(pentry, dict) and pentry.get("source") == "unknown":
+                            detail = pentry.get("detail") or "unknown provenance"
+                            out.setdefault("unknown_provenance", []).append(f"{pname}: {detail}")
                 else:
                     walk(v)
         elif isinstance(o, list):

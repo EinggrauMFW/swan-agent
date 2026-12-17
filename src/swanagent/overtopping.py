@@ -736,12 +736,16 @@ def assess_config(cfg: dict, base: Path | None = None, legacy: bool = False) -> 
             "SE Menteri PU 07/SE/M/2010", "SE Dirjen SDA 11/SE/D/2021"]
     if not legacy:
         stds.insert(1, "Goda (2000) Ch. 3 (Eqs. 3.30-3.34)")
+    datum_raw = out.get("datum") or None
+    defaulted_all = [f"{s['name']}: {d}" for s in out["structures"] for d in s.get("defaulted", [])]
+    if not datum_raw:
+        defaulted_all.append("vertical datum: not stated in structures config; assumed common reference (not surveyed)")
     out["standards_meta"] = standards_meta(
         workflow="overtopping_and_runup",
         standards=stds,
-        datum=out.get("datum") or "bathymetry MSL",
+        datum=datum_raw,
         guessed_inputs=guessed,
-        defaulted_inputs=[f"{s['name']}: {d}" for s in out["structures"] for d in s.get("defaulted", [])],
+        defaulted_inputs=defaulted_all,
         extrapolated=[f"{s['name']}: {x}" for s in out["structures"] for x in s.get("extrapolated", [])],
         not_assessed=["armour_unit_stability_hudson_vandermeer", "cross_shore_storm_erosion"],
         caveats=["EurOtop empirical discharges scatter by factor 2-3 around mean; verify guessed geometry by survey"],

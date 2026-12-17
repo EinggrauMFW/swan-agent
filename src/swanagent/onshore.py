@@ -116,10 +116,16 @@ def toe_design_table(
             wl_periods = np.asarray(wl_fit["periods"], dtype=float)
             wl_levels = np.asarray(wl_fit["levels"], dtype=float)
         if datum is None:
-            datum = (wl_obj.get("standards_meta") or {}).get("datum") or wl_obj.get("datum")
+            cand = (wl_obj.get("standards_meta") or {}).get("datum") or wl_obj.get("datum")
+            if cand and str(cand).strip().lower() not in ("unspecified", "unknown"):
+                datum = cand
     if datum is None:
-        datum = (d_obj.get("standards_meta") or {}).get("datum") or "MSL"
-        defaulted.append(f"datum={datum}")
+        cand = (d_obj.get("standards_meta") or {}).get("datum")
+        if cand and str(cand).strip().lower() not in ("unspecified", "unknown"):
+            datum = cand
+        else:
+            datum = "unspecified"
+            defaulted.append("datum=unspecified (not stated; assumed common reference, not surveyed)")
 
     # Default Tp and direction from storm_peaks_swan if not explicitly passed
     default_tp = None
