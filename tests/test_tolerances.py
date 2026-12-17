@@ -137,7 +137,9 @@ def test_live_swan_compare_tables_and_cli_nonzero_on_perturbation(tmp_path):
     from swanagent.paths import swan_exe
     from swanagent.tolerances import main as tol_main
 
-    if not swan_exe():
+    try:
+        swan_exe()
+    except FileNotFoundError:
         pytest.skip("SWAN executable not available")
 
     from swanagent.pipeline import run_request
