@@ -29,12 +29,12 @@ tests:
   - tests/test_zones.py
   - tests/test_results.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-17 nonstationary time-step check
+verified: 2026-12-17 batch resume identity (v0.2.1)
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
 
-Turns a plain YAML site request (or lower-level `swangen` spec or raw `.swn` command file) into SWAN 41.51 inputs, executes SWAN locally (single run, multi-level nested hierarchy, or resumable batch), runs automated sanity and consistency checks, summarizes wave parameters, and draws maps, transects, spectra, and 3D figures. Use this page for core SWAN modelling, physics presets, grids, nesting, numerics, and run diagnostics; use [`forcing.md`](forcing.md) for data providers, [`water-levels.md`](water-levels.md) for tides/surge, [`vegetation-mud-ice.md`](vegetation-mud-ice.md) for canopies/mud/ice, and [`coastal-structures.md`](coastal-structures.md) for breakwaters, diffraction, and setup.
+Turns a YAML site request (or `swangen` spec or raw `.swn`) into SWAN 41.51 inputs, runs SWAN locally (single, nested, or resumable batch), checks the run, summarizes wave parameters, and draws maps, transects, spectra and 3D figures. Use this page for core SWAN modelling, physics presets, grids, nesting, numerics, and run diagnostics; use [`forcing.md`](forcing.md) for data providers, [`water-levels.md`](water-levels.md) for tides/surge, [`vegetation-mud-ice.md`](vegetation-mud-ice.md) for canopies/mud/ice, and [`coastal-structures.md`](coastal-structures.md) for breakwaters, diffraction, and setup.
 
 ## Scope
 
@@ -59,7 +59,7 @@ Entry points (full request schema in [`.agents/skills/swan-wave-model/references
 - `swanagent spec REQUEST.yaml -o OUTDIR` -> dry-run `request.build_runs()` without executing SWAN.
 - `swanagent run SPEC.yaml -o RUNDIR --inputs DIR` -> `pipeline.run_spec()` from a `swangen` spec.
 - `swanagent swn FILE.swn -o RUNDIR --inputs DIR [--timeout 21600]` -> `pipeline.run_spec(swn=...)` on a raw `.swn`.
-- `swanagent batch LIST.txt -o OUTROOT [--jobs J] [--threads N] [--timeout 21600] [--redo]` -> `batch.run_batch()` (resumable via `batch_done.json`, logs to `batch.log`, PID in `batch.pid`).
+- `swanagent batch LIST.txt -o OUTROOT [--jobs J] [--redo] [--rerun-warn]` -> `batch.run_batch()`: same-stem requests rejected; reuses only unchanged PASS/WARN (`batch_done.json` v2 fingerprints request + data files); reruns move the old folder to `_previous/`; `batch_summary.json` + exit 1 unless all PASS/WARN.
 - `swanagent results RUNDIR [--format csv|parquet]` -> `results.write()`; `results.load(RUNDIR)` returns a pandas DataFrame.
 - `swanagent plot RUNDIR` -> `plots.plot_run()`; `swanagent summary RUNDIR` -> reprints stored report (does not re-run checks).
 
@@ -181,7 +181,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 ## Decisions
 
 - **2026-12-15 (Claude):** From a Claude Science session on the PPN port runs: spectra-vs-table check adds SWAN's tail plus a `resolution:` WARN; `fhigh` 2 Hz on cells <= 20 m and `msc` recomputed on overrides; `swanagent sweep` (item names in paths, as indices shift); `zones:` with mean/p90/max Hs per polygon; one tidy results file per run (Parquet with pyarrow, else CSV, so the core install stays numpy + PyYAML).
-- **2026-12-12 (Claude):** Checked against the SWAN 41.51 manuals (same text as the online docs via https://delftwaves.github.io/swan-docs/), the 41.51 source (`swanmain.ftn`, `swanpre1.ftn`) and live 41.51AB runs. Confirmed defaults: `GEN3 WESTH` ($C_{ds} = 5.0 \times 10^{-5}$, $B_r = 1.75 \times 10^{-3}$), `DRAG WU`, DIA `iquad 2` ($\lambda = 0.25$, $C_{nl4} = 3 \times 10^7$), breaking $\alpha = 1.0$, $\gamma = 0.73$, `FRICTION JONSWAP` 0.038, `TRIAD` DCTA `trfac` 4.4, `STOPC` 99.5%. Default since 41.45 (change log; 41.01-41.41 used Komen, Zijlema drag, LTA); the 41.51 technical manual's Zijlema remark is stale. Corrected the Courant and `NUM STAT` quirks.
+- **2026-12-12 (Claude):** Checked against the SWAN 41.51 manuals (= https://delftwaves.github.io/swan-docs/), the 41.51 source (`swanmain.ftn`, `swanpre1.ftn`) and live 41.51AB runs. Confirmed defaults: `GEN3 WESTH` ($C_{ds} = 5.0 \times 10^{-5}$, $B_r = 1.75 \times 10^{-3}$), `DRAG WU`, DIA `iquad 2` ($\lambda = 0.25$, $C_{nl4} = 3 \times 10^7$), breaking $\alpha = 1.0$, $\gamma = 0.73$, `FRICTION JONSWAP` 0.038, `TRIAD` DCTA `trfac` 4.4, `STOPC` 99.5%. Default since 41.45 (change log; 41.01-41.41 used Komen, Zijlema drag, LTA); the 41.51 technical manual's Zijlema remark is stale. Corrected the Courant and `NUM STAT` quirks.
 - **2026-12-11 (Claude):** Corrected earlier project overview statements: SWAN 41.51's default `GEN3` is `WESTH` (Van der Westhuysen et al. whitecapping + Yan wind input), not Komen [@komen1984existence]; default triads are `DCTA` [@booij2009distributed], not LTA [@eldeberky1996nonlinear]. `GEN3 KOMEN` and `TRIAD LTA` are only used when written explicitly.
 - **2026-12-10 (Claude):** Added `_inputs_inside()` guard in `pipeline.run_spec()` so `-o DIR --inputs DIR` fails safely instead of deleting inputs.
 - **2026-12-09 (Claude):** Added `nan_output` and `no_waves` FAIL checks, set `nest_boundary` >= 90% median diff to FAIL, and raised `swanagent swn --timeout` default to 6 h.

@@ -123,7 +123,7 @@ on separate servers instead.
 
 ## Many runs over several servers
 
-`batch` already skips finished requests. With `--shard K/N` server K of N runs requests K,
+`batch` already skips finished, unchanged requests (see `docs/usage.md`). With `--shard K/N` server K of N runs requests K,
 K+N, K+2N, ... of the same list, so N servers share the work without talking to each other:
 
     # on server 1 of 3          # on server 2 of 3          # on server 3 of 3
@@ -131,5 +131,6 @@ K+N, K+2N, ... of the same list, so N servers share the work without talking to 
 
 Each server writes `batch-K-of-N.log` and `.pid`. With a shared disk all results land in one
 `runs/storms`; without one, copy the run folders together afterwards (each request has its
-own folder, so nothing clashes). `--mpi P` and `--jobs J` combine: each server then uses
+own folder, so nothing clashes). The completion record names data files by absolute
+path, so a case copied from a server with other paths reruns once on the next resume. `--mpi P` and `--jobs J` combine: each server then uses
 J x P processes.

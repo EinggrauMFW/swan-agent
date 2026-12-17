@@ -148,6 +148,8 @@ def main(argv=None) -> int:
                    help="run only request K of every N (1-based), so N servers can split one list")
     p.add_argument("--timeout", type=float, default=21600, help="seconds per run (default 6 h)")
     p.add_argument("--redo", action="store_true", help="rerun finished requests too")
+    p.add_argument("--rerun-warn", action="store_true",
+                   help="rerun requests that finished with WARN (default: reuse them, status kept)")
     p.add_argument("--no-plot", action="store_true")
     styleopts(p)
     p = sub.add_parser("sweep", help="sensitivity sweep: run variants of one request, compare Hs")
@@ -319,11 +321,13 @@ def main(argv=None) -> int:
         from .batch import run_batch
         try:
             st = run_batch(a.requests, a.out, jobs=a.jobs, threads=a.threads, timeout=a.timeout,
-                           redo=a.redo, plot=not a.no_plot, theme=a.style, shard=a.shard)
+                           redo=a.redo, plot=not a.no_plot, theme=a.style, shard=a.shard,
+                           rerun_warn=a.rerun_warn)
         except ValueError as e:
             print(f"batch error: {e}", file=sys.stderr)
             return 2
-        return 1 if any(s.startswith("FAIL") for s in st.values()) else 0
+        from .batch import failed
+        return 1 if failed(st) else 0       # any FAIL, error or unresolved case
     if a.cmd == "sweep":
         from .sweep import SweepError, run_sweep
         try:

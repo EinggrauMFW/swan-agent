@@ -293,8 +293,9 @@ Full metocean core suite (IFORM/ISORM contours, wind stats & extremes, direction
   - Linux/macOS: `nohup python3 -m swanagent batch runs/requests.txt -o runs/out > runs/batch.out 2>&1 &`
 - **Needs:** the computer awake until it ends.
 - **Gives:** one folder per request in `runs/out/`, one line per finished run in
-  `runs/out/batch.log`. Finished requests are skipped, so the same command resumes after a
-  stop, crash or reboot. `--jobs 2` runs two at a time; stop it with
+  `runs/out/batch.log`, every case in `batch_summary.json`. Unchanged PASS/WARN requests are
+  skipped, so the same command resumes after a stop, crash or reboot; FAIL or edited ones rerun
+  (old folder kept in `_previous/`). Exit code 1 if any case did not end PASS or WARN. `--jobs 2` runs two at a time; stop it with
   `taskkill /T /F /PID <runs/out/batch.pid>` (Windows) or `pkill -P <pid>; kill <pid>`.
 - **Runs:** your computer.
 

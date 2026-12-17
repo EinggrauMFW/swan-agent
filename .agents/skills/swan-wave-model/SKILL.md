@@ -273,8 +273,11 @@ starting a long run.
 
 For long or multi-case jobs, put request paths in `runs/requests.txt` (one per
 line) and run `python -m swanagent batch runs/requests.txt -o runs/out`:
-- Finished folders (`batch_done.json`) are skipped, so rerunning the same
-  command resumes cleanly (`--redo` reruns all).
+- Rerunning the same command resumes: only unchanged PASS/WARN cases are reused
+  (FAIL, edited requests or data files rerun, old folders kept in `_previous/`;
+  `--redo` reruns all). Give each request a unique file name. Before using the
+  results, read `batch_summary.json` (every case, reused/ran/error/unresolved) or
+  check the exit code: 1 means some case did not end PASS or WARN.
 - `--jobs 2` runs two requests in parallel with threads split between them.
 - To outlive the chat session, detach the process and remind the user to keep
   the machine awake:

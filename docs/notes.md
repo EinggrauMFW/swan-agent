@@ -71,6 +71,15 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-17 (Claude, v0.2.1 FIX-01..05, branch `fix/batch-resume-identity`)**: `batch`
+  rejects two requests with the same stem before writing anything; `batch_done.json` v2
+  (`marker_version: 2`) is written atomically after `outcome.json` exists and records the
+  request sha256 and the fingerprints of data files it names; a case is reused only if PASS
+  (or WARN without `--rerun-warn`), outputs intact, statuses agree and nothing changed. v1
+  markers rerun. Reruns move the old folder to `OUT/_previous/<stem>/<time>/`. `run_batch`
+  now returns a ledger `{stem: {action, status, reason, ...}}` for every case and writes
+  `batch_summary.json`; exit 1 on any FAIL/error/unresolved. Tests: `tests/test_batch.py`
+  (fake runner, serial + parallel). Auto-downloaded data is not fingerprinted yet (RUN-01).
 - **2026-12-17 (Claude, Sumba bug, branch `fix/flexible-nonstat-accuracy`)**: time-varying
   runs with one iteration per step (flexible-mesh storms) print no convergence lines, so
   `swancheck` gave every one a WARN. The `accuracy` check now counts the .prt "Time of
