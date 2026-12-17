@@ -98,6 +98,12 @@ _DIR_COL_ALIASES: dict[str, set[str]] = {
     "PDIR": {"pkdir", "pdir"},
 }
 
+# Supported canonical coordinate units by coordinate convention (R05-03B)
+_COORD_ALLOWED_UNITS: dict[str, set[str]] = {
+    "cartesian": {"m"},
+    "spherical": {"deg"},
+}
+
 CANDIDATE_POLICY: dict[str, Any] = {
     "policy_version": POLICY_VERSION,
     "review_status": "candidate",
@@ -473,6 +479,101 @@ def compare_records(
         check_coords = require_coordinates or any(c in er or c in or_ for c in ("x", "y"))
         if check_coords:
             coord_failed = False
+            coord_sys = str(e_cs or o_cs or "cartesian").strip().lower()
+            allowed_cu = _COORD_ALLOWED_UNITS.get(coord_sys)
+            e_units_c = er.get("units") or {}
+            o_units_c = or_.get("units") or {}
+            tbl_name = er.get("table") or or_.get("table")
+            pt_name = er.get("point") or or_.get("point")
+
+            # R05-03B: validate coordinate units independently against convention and each other BEFORE numeric delta
+            for axis in ("x", "y"):
+                eu_raw = e_units_c.get(axis)
+                ou_raw = o_units_c.get(axis)
+                check_axis_unit = require_units or (axis in e_units_c) or (axis in o_units_c)
+                if not check_axis_unit:
+                    continue
+                eu = _norm_unit(eu_raw)
+                ou = _norm_unit(ou_raw)
+                if eu is None or ou is None:
+                    coord_failed = True
+                    missing_side = "both" if (eu is None and ou is None) else ("expected" if eu is None else "observed")
+                    failures.append({
+                        "reason": "missing_coordinate_unit",
+                        "key": k,
+                        "table": tbl_name,
+                        "point": pt_name,
+                        "axis": axis,
+                        "side": missing_side,
+                        "coord_system": coord_sys,
+                        "expected_unit": eu_raw,
+                        "observed_unit": ou_raw,
+                        "message": (
+                            f"Missing coordinate unit for {axis} at {k!r} ({missing_side} side): "
+                            f"expected={eu_raw!r}, observed={ou_raw!r}"
+                        ),
+                    })
+                    continue
+                if allowed_cu is None:
+                    coord_failed = True
+                    failures.append({
+                        "reason": "unsupported_coord_system",
+                        "key": k,
+                        "table": tbl_name,
+                        "point": pt_name,
+                        "axis": axis,
+                        "coord_system": coord_sys,
+                        "expected_unit": eu_raw,
+                        "observed_unit": ou_raw,
+                        "message": f"Unsupported coordinate convention {coord_sys!r} at {k!r}",
+                    })
+                    continue
+                bad_sides = [
+                    (side_lbl, raw_u)
+                    for side_lbl, norm_u, raw_u in (("expected", eu, eu_raw), ("observed", ou, ou_raw))
+                    if norm_u not in allowed_cu
+                ]
+                if bad_sides:
+                    coord_failed = True
+                    side_str = "both" if len(bad_sides) == 2 else bad_sides[0][0]
+                    failures.append({
+                        "reason": "unsupported_coordinate_unit",
+                        "key": k,
+                        "table": tbl_name,
+                        "point": pt_name,
+                        "axis": axis,
+                        "side": side_str,
+                        "coord_system": coord_sys,
+                        "expected_unit": eu_raw,
+                        "observed_unit": ou_raw,
+                        "allowed_units": sorted(allowed_cu),
+                        "message": (
+                            f"Unsupported {coord_sys} coordinate unit for {axis} at {k!r} ({side_str} side): "
+                            f"expected={eu_raw!r}, observed={ou_raw!r}, allowed={sorted(allowed_cu)}"
+                        ),
+                    })
+                    continue
+                if eu != ou:
+                    coord_failed = True
+                    failures.append({
+                        "reason": "coordinate_unit_mismatch",
+                        "key": k,
+                        "table": tbl_name,
+                        "point": pt_name,
+                        "axis": axis,
+                        "side": "observed",
+                        "coord_system": coord_sys,
+                        "expected_unit": eu_raw,
+                        "observed_unit": ou_raw,
+                        "message": (
+                            f"Coordinate unit mismatch for {axis} at {k!r}: "
+                            f"expected={eu_raw!r}, observed={ou_raw!r}"
+                        ),
+                    })
+
+            if coord_failed:
+                continue
+
             for axis in ("x", "y"):
                 ev_c = er.get(axis)
                 ov_c = or_.get(axis)
@@ -743,7 +844,11 @@ def _parse_tab_header_units(
     for col, utok in zip(col_names, unit_tokens):
         cl = col.lower()
         val = utok if utok else None
-        if cl in ("hsig", "hs"):
+        if cl in ("xp", "x", "lon", "longitude"):
+            units["x"] = val
+        elif cl in ("yp", "y", "lat", "latitude"):
+            units["y"] = val
+        elif cl in ("hsig", "hs"):
             units["hs"] = val
         elif cl in ("depth", "dep", "botlev"):
             units["depth"] = val
@@ -843,6 +948,34 @@ def _inspect_run_dir(
                 rec["depth"] = row.extra["DEP"]
             records.append(rec)
     return records, issues
+
+
+def read_run_tables(
+    run_dir: str | Path,
+    *,
+    case_prefix: str = "",
+    side: str = "run",
+) -> dict[str, Any]:
+    """Public validated SWAN point-table reader returning records, units, convention, and inventory issues."""
+    from swancheck import parsers as P
+
+    rdir = Path(run_dir)
+    swn_files = sorted(rdir.glob("*.swn"))
+    if not swn_files:
+        raise FileNotFoundError(f"No .swn file found in {rdir}")
+    swn_path = swn_files[0]
+    swn = P.parse_swn(swn_path)
+    declared = [
+        t.fname for t in swn.tables
+        if t.fname and swn.points.get(t.sname, {}).get("type", "") == "POIN"
+    ]
+    records, issues = _inspect_run_dir(rdir, case_prefix=case_prefix, side=side)
+    return {
+        "records": records,
+        "issues": issues,
+        "coord_system": _detect_coord_system(swn_path),
+        "declared_tables": declared,
+    }
 
 
 def extract_run_records(run_dir: str | Path, *, case_prefix: str = "") -> list[dict[str, Any]]:

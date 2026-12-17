@@ -410,3 +410,103 @@ def test_r05_03_coordinates_units_multicol_header_and_cli(tmp_path):
         {"key": "p:B", "x": 2000.0, "y": 500.0, "hs": 0.8, "period": 8.2, "direction": 268.0, "wet": True, "units": {"hs": "m", "period": "s", "direction": "deg"}},
     ]
     assert compare_records(r_two, [r_two[1], r_two[0]], expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)["ok"] is True
+
+
+# ---------------------------------------------------------------------------
+# Permanent regression tests for R05-03B (coordinate units & read_run_tables)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_r05_03b_coordinate_unit_mismatch_and_cli(tmp_path, axis):
+    from swanagent.tolerances import main as tol_main
+
+    base_row = "2000.0000 2000.0000 50.0000 1.00284 7.9580 270.000\n"
+    a = _write_deck(tmp_path / f"a_{axis}", rows=base_row)
+    b = _write_deck(tmp_path / f"b_{axis}", rows=base_row)
+    assert compare_tables(a, b, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)["ok"] is True
+
+    tab = b / "pts.tab"
+    hdr = "% [m] [m] [m] [m] [sec] [degr]"
+    toks = hdr.split()
+    toks[1 if axis == "x" else 2] = "[ft]"
+    tab.write_text(tab.read_text(encoding="utf-8").replace(hdr, " ".join(toks), 1), encoding="utf-8")
+
+    a_sha = hashlib.sha256((a / "pts.tab").read_bytes()).hexdigest()
+    b_sha = hashlib.sha256(tab.read_bytes()).hexdigest()
+
+    res = compare_tables(a, b, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert res["ok"] is False and res["per_variable"] == {}
+    f0 = res["failures"][0]
+    assert f0["reason"] == "unsupported_coordinate_unit"
+    assert f0["axis"] == axis and f0["side"] == "observed"
+    assert f0["table"] == "pts.tab" and f0["point"] == "C"
+    assert f0["expected_unit"] == "m" and f0["observed_unit"] == "ft"
+
+    # Profile override cannot mask coordinate unit error
+    res_ovr = compare_tables(a, b, allow_cross_profile=True)
+    assert res_ovr["ok"] is False and res_ovr["per_variable"] == {}
+
+    # CLI exits nonzero and JSON agrees without modifying inputs
+    prof_path = tmp_path / "prof.json"
+    prof_path.write_text(json.dumps(_VALID_PROFILE), encoding="utf-8")
+    out_json = tmp_path / f"cli_{axis}.json"
+    rc = tol_main([str(a), str(b), "--expected-profile", str(prof_path), "--observed-profile", str(prof_path), "--json-out", str(out_json)])
+    assert rc != 0
+    assert json.loads(out_json.read_text(encoding="utf-8"))["ok"] is False
+    assert hashlib.sha256((a / "pts.tab").read_bytes()).hexdigest() == a_sha
+    assert hashlib.sha256(tab.read_bytes()).hexdigest() == b_sha
+
+
+def test_r05_03b_both_unsupported_blank_spherical_aliases_and_reordered_cols(tmp_path):
+    from swanagent.tolerances import read_run_tables
+
+    base_row = "2000.0000 2000.0000 50.0000 1.00284 7.9580 270.000\n"
+    # Both sides carrying [ft] in Cartesian fails structurally
+    ft_hdr = "%\n%\n% Run:A1 Table:PTS SWAN version:41.51AB\n%\n% Xp Yp Depth Hsig TPsmoo Dir\n% [ft] [ft] [m] [m] [sec] [degr]\n%\n"
+    a_ft = _write_deck(tmp_path / "a_ft", rows=base_row, header=ft_hdr)
+    b_ft = _write_deck(tmp_path / "b_ft", rows=base_row, header=ft_hdr)
+    r_ft = compare_tables(a_ft, b_ft, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert r_ft["ok"] is False and any(f["reason"] == "unsupported_coordinate_unit" and f["side"] == "both" for f in r_ft["failures"])
+
+    # Blank [ ] coordinate unit fails structurally
+    blank_hdr = "%\n%\n% Run:A1 Table:PTS SWAN version:41.51AB\n%\n% Xp Yp Depth Hsig TPsmoo Dir\n% [ ] [m] [m] [m] [sec] [degr]\n%\n"
+    a_bl = _write_deck(tmp_path / "a_bl", rows=base_row, header=blank_hdr)
+    b_ok = _write_deck(tmp_path / "b_ok", rows=base_row)
+    r_bl = compare_tables(a_bl, b_ok, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert r_bl["ok"] is False and any(f["reason"] == "missing_coordinate_unit" and f["axis"] == "x" for f in r_bl["failures"])
+
+    # Equivalent alias [metre] vs [m] passes
+    alias_hdr = "%\n%\n% Run:A1 Table:PTS SWAN version:41.51AB\n%\n% Xp Yp Depth Hsig TPsmoo Dir\n% [metre] [meters] [m] [m] [sec] [degr]\n%\n"
+    a_al = _write_deck(tmp_path / "a_al", rows=base_row, header=alias_hdr)
+    assert compare_tables(a_al, b_ok, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)["ok"] is True
+
+    # Spherical deck with [degr] passes; spherical deck with [m] fails
+    def _write_sph(root: Path, xy_unit: str) -> Path:
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "sph.swn").write_text(
+            "PROJ 'sph' 'A1'\nCOORD SPHERICAL\nPOINTS 'PTS' 106.5 -7.0\n"
+            "TABLE 'PTS' HEAD 'pts.tab' XP YP DEP HS TPS DIR\nCOMPUTE\nSTOP\n",
+            encoding="utf-8",
+        )
+        (root / "PTS.names").write_text("S1\n", encoding="utf-8")
+        (root / "pts.tab").write_text(
+            f"%\n%\n% Run:A1 Table:PTS SWAN version:41.51AB\n%\n% Xp Yp Depth Hsig TPsmoo Dir\n"
+            f"% [{xy_unit}] [{xy_unit}] [m] [m] [sec] [degr]\n%\n"
+            "106.5000 -7.0000 50.0000 1.00284 7.9580 270.000\n",
+            encoding="utf-8",
+        )
+        return root
+
+    s1 = _write_sph(tmp_path / "sph1", "degr")
+    s2 = _write_sph(tmp_path / "sph2", "deg")
+    s_bad = _write_sph(tmp_path / "sph_bad", "m")
+    assert compare_tables(s1, s2, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)["ok"] is True
+    r_sph_bad = compare_tables(s1, s_bad, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert r_sph_bad["ok"] is False and any(f["reason"] == "unsupported_coordinate_unit" for f in r_sph_bad["failures"])
+
+    # Public read_run_tables returns coord_system, declared_tables, and parsed x/y units
+    info = read_run_tables(s1, case_prefix="sph")
+    assert info["coord_system"] == "spherical"
+    assert info["declared_tables"] == ["pts.tab"]
+    assert info["records"][0]["units"]["x"] == "degr" and info["records"][0]["units"]["y"] == "degr"
