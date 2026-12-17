@@ -265,3 +265,105 @@ def test_cli_restore_bundle(tmp_path: Path, capsys):
     d2 = json.loads(capsys.readouterr().out)
     assert d2["ok"] and d2["ready_to_run"]
 
+
+def test_empty_and_malformed_manifests_rejected_for_folder_and_zip(tmp_path: Path):
+    for label, payload in (
+        ("empty_obj", "{}"),
+        ("empty_files", '{"files": []}'),
+        ("supported_empty", '{"bundle_version": "1.0", "files": []}'),
+        ("bad_sha", '{"bundle_version": "1.0", "files": [{"source_rel": "a/x.swn", "bundle_path": "artifacts/a/x.swn", "role": "swn", "copied": true, "sha256": "not-a-sha"}]}'),
+        ("unsupported_ver", '{"bundle_version": "9.9", "files": []}'),
+    ):
+        # Folder
+        fdir = tmp_path / f"folder_{label}"
+        fdir.mkdir()
+        (fdir / "manifest.json").write_text(payload, encoding="utf-8")
+        r = BN.restore_bundle(fdir, tmp_path / f"dest_f_{label}")
+        assert not r["ok"] and not r["ready_to_run"] and r["errors"], label
+        chk = BN.check_restored_inputs(fdir)
+        assert not chk["ok"] and not chk["ready_to_run"] and chk["errors"], label
+
+        # ZIP
+        zpath = tmp_path / f"zip_{label}.zip"
+        with zipfile.ZipFile(zpath, "w") as zf:
+            zf.writestr("manifest.json", payload)
+        rz = BN.restore_bundle(zpath, tmp_path / f"dest_z_{label}")
+        assert not rz["ok"] and not rz["ready_to_run"] and rz["errors"], label
+
+
+def test_excluded_figure_is_optional_and_report_only_not_ready_to_run(tmp_path: Path):
+    # 1. Case with .swn + excluded PNG -> ready_to_run=True, plot.png in omitted_optional (not missing_inputs)
+    src = tmp_path / "case"
+    src.mkdir()
+    (src / "case.swn").write_text("PROJECT 'c' '1'\nSTOP\n", encoding="utf-8")
+    (src / "plot.png").write_bytes(b"\x89PNG\r\n\x1a\nplot")
+    pack = tmp_path / "pack"
+    BN.export_bundle([src], pack, include_figures=False)
+
+    dest = tmp_path / "dest"
+    r = BN.restore_bundle(pack, dest)
+    assert r["ok"] and r["ready_to_run"]
+    assert r["missing_inputs"] == []
+    assert any("plot.png" in o["source_rel"] for o in r["omitted_optional"])
+
+    chk = BN.check_restored_inputs(dest)
+    assert chk["ok"] and chk["ready_to_run"]
+    assert chk["missing"] == []
+    assert any("plot.png" in o["source_rel"] for o in chk["omitted_optional"])
+
+    # 2. Report-only archive -> archive_ok=True, ready_to_run=False
+    rep_src = tmp_path / "report_only"
+    rep_src.mkdir()
+    (rep_src / "report.md").write_text("# Report\n", encoding="utf-8")
+    rep_pack = tmp_path / "rep_pack"
+    BN.export_bundle([rep_src], rep_pack)
+    assert BN.verify_bundle(rep_pack)["ok"]
+    r_rep = BN.restore_bundle(rep_pack, tmp_path / "rep_dest")
+    assert r_rep["archive_ok"] is True
+    assert r_rep["ready_to_run"] is False
+    assert r_rep["ok"] is False
+
+
+def test_later_data_dir_match_and_preflight_launch_gate_spy(tmp_path: Path):
+    import shutil
+
+    orig = tmp_path / "orig"
+    orig.mkdir()
+    run = _make_sample_analysis(orig)
+    bathy_bytes = (run / "bathy.nc").read_bytes()
+    zpath = tmp_path / "study.zip"
+    BN.export_bundle([run], zpath)
+    shutil.rmtree(orig)
+
+    # Wrong dir first, exact match in later dir -> must find exact match in later dir
+    wrong_dir = tmp_path / "wrong"
+    wrong_dir.mkdir()
+    (wrong_dir / "bathy.nc").write_bytes(b"NEWER_WRONG_BYTES")
+    exact_dir = tmp_path / "exact"
+    exact_dir.mkdir()
+    (exact_dir / "bathy.nc").write_bytes(bathy_bytes)
+
+    dest = tmp_path / "restored"
+    r = BN.restore_bundle(zpath, dest, data_dirs=[wrong_dir, exact_dir])
+    assert r["ok"] and r["ready_to_run"]
+
+    # Mutate restored input -> launch gate must block with zero solver calls
+    spy_calls: list[Path] = []
+
+    def spy_runner(entry_path: Path):
+        spy_calls.append(entry_path)
+        return {"status": "PASS"}
+
+    bathy_dst = dest / "artifacts" / "site_run" / "bathy.nc"
+    bathy_dst.write_bytes(b"MUTATED_BEFORE_LAUNCH")
+    with pytest.raises(BN.RestoredInputError):
+        BN.launch_restored_bundle(dest, runner=spy_runner)
+    assert spy_calls == []
+
+    # Restore exact bytes -> spy runner reached exactly once
+    bathy_dst.write_bytes(bathy_bytes)
+    res = BN.launch_restored_bundle(dest, runner=spy_runner)
+    assert res == {"status": "PASS"}
+    assert len(spy_calls) == 1
+
+

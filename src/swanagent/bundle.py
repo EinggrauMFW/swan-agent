@@ -29,6 +29,18 @@ from . import __version__ as SWANAGENT_VERSION
 from .standards import standards_meta
 
 BUNDLE_VERSION = "1.0"
+SUPPORTED_BUNDLE_VERSIONS = frozenset({"1.0"})
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+RUNNABLE_ROLES = frozenset({"swn", "request", "spec"})
+OPTIONAL_ROLES = frozenset({"figure", "sidecar", "report", "document", "log", "result_json", "bibliography"})
+
+
+class RestoredInputError(RuntimeError):
+    """Raised when pre-flight verification of a restored bundle fails before launch."""
+
+    def __init__(self, message: str, *, report: dict):
+        super().__init__(message)
+        self.report = report
 
 # Never packaged: credential files a user might keep next to a run (CDS key, env files)
 SKIP_FILE_NAMES = {".cdsapirc", ".env", ".netrc", "credentials.json"}
@@ -719,16 +731,20 @@ def verify_bundle(bundle_path: str | Path) -> dict:
             "errors": [f"manifest.json is not valid JSON: {exc}"],
         }
 
+    manifest_errors, _ = _validate_manifest(manifest, require_runnable=False)
+    errors.extend(manifest_errors)
+
     checked = 0
     hashed_only = 0
-    for entry in manifest.get("files") or []:
+    for entry in (manifest.get("files") or []) if isinstance(manifest, dict) and isinstance(manifest.get("files"), list) else []:
+        if not isinstance(entry, dict):
+            continue
         if not entry.get("copied"):
             hashed_only += 1
             continue
         rel = entry.get("bundle_path")
         expected = entry.get("sha256")
-        if not rel or not expected:
-            errors.append(f"Malformed file entry in manifest: {entry}")
+        if not rel or not expected or not _SHA256_RE.match(str(expected).strip().lower()):
             continue
         actual = _hash_rel(rel)
         if actual is None:
@@ -772,6 +788,43 @@ def verify_bundle(bundle_path: str | Path) -> dict:
     }
 
 
+def _validate_manifest(manifest: object, *, require_runnable: bool = False) -> tuple[list[str], list[dict]]:
+    """Shared manifest validation for verify_bundle, restore_bundle, and check_restored_inputs.
+
+    Returns ``(errors, runnable_entries)``.
+    """
+    errors: list[str] = []
+    runnable: list[dict] = []
+    if not isinstance(manifest, dict):
+        return ["manifest.json root must be a JSON object"], []
+    ver = manifest.get("bundle_version")
+    if not ver or str(ver) not in SUPPORTED_BUNDLE_VERSIONS:
+        errors.append(f"Unsupported or missing bundle_version: {ver!r}")
+    files = manifest.get("files")
+    if not isinstance(files, list) or len(files) == 0:
+        errors.append("manifest.json has no file entries ('files' must be a non-empty list)")
+        return errors, []
+    for idx, entry in enumerate(files):
+        if not isinstance(entry, dict):
+            errors.append(f"Malformed file entry at index {idx}: expected dict")
+            continue
+        sha = str(entry.get("sha256") or "").strip().lower()
+        if not _SHA256_RE.match(sha):
+            errors.append(f"Invalid or missing sha256 for entry {entry.get('source_rel') or idx!r}")
+        if entry.get("copied") and not entry.get("bundle_path"):
+            errors.append(f"Copied entry {entry.get('source_rel') or idx!r} is missing bundle_path")
+        if not entry.get("copied") and not entry.get("source_rel"):
+            errors.append(f"Hashed-only entry at index {idx} is missing source_rel")
+        role = str(entry.get("role") or "").lower()
+        if role in RUNNABLE_ROLES:
+            runnable.append(entry)
+    if require_runnable and not runnable:
+        errors.append("No runnable entry point (.swn, request, or spec) found in manifest")
+    return errors, runnable
+
+
+def _is_optional_omission(entry: dict) -> bool:
+    return (not entry.get("copied")) and str(entry.get("role") or "").lower() in OPTIONAL_ROLES
 def _safe_dest_path(root: Path, rel: str) -> Path:
     """Resolve ``rel`` under ``root`` while rejecting path traversal outside ``root``."""
     target = (root / rel).resolve()
@@ -804,10 +857,12 @@ def restore_bundle(
 ) -> dict:
     """Restore a reproducibility bundle (folder or ``.zip``) into ``dest`` outside its original dir.
 
-    Verifies bundle integrity first, extracts/copies all packaged files into ``dest``, and resolves
-    any hashed-only (large/restricted) inputs strictly by exact SHA-256 from ``data_dirs``.
-    Never silently swaps in a newer or modified dataset: any missing or mismatched input is named
-    explicitly and sets ``ok = False`` / ``ready_to_run = False`` before SWAN starts.
+    Separates archive integrity (``archive_ok``) from runnable readiness (``ready_to_run``):
+    - Validates manifest schema, version, entry hashes, and presence of a runnable entry point.
+    - Excluded optional outputs (figures, sidecars, reports, logs) are listed in ``omitted_optional``
+      rather than blocking ``ready_to_run``.
+    - Resolves hashed-only required inputs strictly by exact SHA-256 from ``data_dirs``; never
+      silently swaps in a newer or modified dataset.
     """
     bp = Path(bundle_path).resolve()
     dest_path = Path(dest).resolve()
@@ -817,12 +872,16 @@ def restore_bundle(
     missing_inputs: list[dict] = []
     mismatched_inputs: list[dict] = []
     restored_external: list[dict] = []
+    omitted_optional: list[dict] = []
+    archive_ok = True
 
     if verify_first:
         ver = verify_bundle(bp)
-        if not ver["ok"]:
+        archive_ok = bool(ver["ok"])
+        if not archive_ok:
             return {
                 "ok": False,
+                "archive_ok": False,
                 "ready_to_run": False,
                 "bundle_path": str(bp),
                 "dest": str(dest_path),
@@ -830,6 +889,8 @@ def restore_bundle(
                 "restored_external": [],
                 "missing_inputs": [],
                 "mismatched_inputs": [],
+                "omitted_optional": [],
+                "entry_points": [],
                 "errors": list(ver.get("errors") or [])
                 + [f"missing in bundle: {m}" for m in ver.get("missing") or []]
                 + [f"mismatched in bundle: {m}" for m in ver.get("mismatched") or []],
@@ -839,6 +900,7 @@ def restore_bundle(
     if not is_zip and not bp.is_dir():
         return {
             "ok": False,
+            "archive_ok": False,
             "ready_to_run": False,
             "bundle_path": str(bp),
             "dest": str(dest_path),
@@ -846,6 +908,8 @@ def restore_bundle(
             "restored_external": [],
             "missing_inputs": [],
             "mismatched_inputs": [],
+            "omitted_optional": [],
+            "entry_points": [],
             "errors": [f"Bundle must be a directory or .zip file: {bp}"],
         }
 
@@ -873,17 +937,32 @@ def restore_bundle(
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src_p, target)
 
+    manifest_errors, runnable_entries = _validate_manifest(manifest, require_runnable=True)
+    errors.extend(manifest_errors)
+
     restored_copied = 0
-    for entry in manifest.get("files") or []:
+    entry_points: list[str] = []
+    for entry in (manifest.get("files") or []) if isinstance(manifest, dict) and isinstance(manifest.get("files"), list) else []:
+        if not isinstance(entry, dict):
+            continue
         if entry.get("copied"):
             restored_copied += 1
+            if str(entry.get("role") or "").lower() in RUNNABLE_ROLES and entry.get("bundle_path"):
+                entry_points.append(str(_safe_dest_path(dest_path, entry["bundle_path"])))
             continue
         source_rel = entry.get("source_rel") or ""
         expected = entry.get("sha256") or ""
+        if _is_optional_omission(entry):
+            omitted_optional.append({
+                "source_rel": source_rel,
+                "role": entry.get("role"),
+                "expected_sha256": expected,
+            })
+            continue
+
         recovery = entry.get("recovery") or _default_recovery_note(source_rel, expected)
         target = _safe_dest_path(dest_path, f"artifacts/{source_rel}")
 
-        # Already present in dest with exact SHA-256?
         if target.is_file() and _sha256_file(target) == expected:
             restored_external.append({
                 "source_rel": source_rel,
@@ -891,6 +970,8 @@ def restore_bundle(
                 "dest_path": str(target),
                 "sha256": expected,
             })
+            if str(entry.get("role") or "").lower() in RUNNABLE_ROLES:
+                entry_points.append(str(target))
             continue
 
         cands = _find_external_candidates(source_rel, search_dirs)
@@ -913,6 +994,8 @@ def restore_bundle(
                 "dest_path": str(target),
                 "sha256": expected,
             })
+            if str(entry.get("role") or "").lower() in RUNNABLE_ROLES:
+                entry_points.append(str(target))
         elif mismatched_cand is not None:
             cand, actual = mismatched_cand
             mismatched_inputs.append({
@@ -931,45 +1014,79 @@ def restore_bundle(
                 "recovery": recovery,
             })
 
-    ok = not errors and not missing_inputs and not mismatched_inputs
+    ready_to_run = archive_ok and not errors and not missing_inputs and not mismatched_inputs and bool(entry_points)
     return {
-        "ok": ok,
-        "ready_to_run": ok,
+        "ok": ready_to_run,
+        "archive_ok": archive_ok,
+        "ready_to_run": ready_to_run,
         "bundle_path": str(bp),
-        "bundle_version": manifest.get("bundle_version"),
-        "name": manifest.get("name"),
+        "bundle_version": manifest.get("bundle_version") if isinstance(manifest, dict) else None,
+        "name": manifest.get("name") if isinstance(manifest, dict) else None,
         "dest": str(dest_path),
         "restored_copied": restored_copied,
         "restored_external": restored_external,
         "missing_inputs": missing_inputs,
         "mismatched_inputs": mismatched_inputs,
+        "omitted_optional": omitted_optional,
+        "entry_points": entry_points,
         "errors": errors,
     }
 
 
 def check_restored_inputs(restored_dir: str | Path) -> dict:
-    """Pre-flight check on a restored bundle directory before starting SWAN.
+    """Pre-flight check on a restored bundle directory immediately before starting SWAN.
 
-    Verifies every file recorded in ``manifest.json`` (both copied and hashed-only) exists
-    at its restored location and matches its exact SHA-256 digest.
+    Uses the shared manifest validator, verifies every packaged file and every required
+    hashed-only input against its exact SHA-256 digest, and separates optional omissions
+    (such as excluded figures) from missing required inputs.
     """
     rd = Path(restored_dir).resolve()
     mp = rd / "manifest.json"
     if not mp.is_file():
         return {
             "ok": False,
+            "ready_to_run": False,
             "restored_dir": str(rd),
             "checked": 0,
             "missing": [],
             "mismatched": [],
+            "omitted_optional": [],
+            "entry_points": [],
             "errors": [f"manifest.json not found in {rd}"],
         }
-    manifest = json.loads(mp.read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(mp.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {
+            "ok": False,
+            "ready_to_run": False,
+            "restored_dir": str(rd),
+            "checked": 0,
+            "missing": [],
+            "mismatched": [],
+            "omitted_optional": [],
+            "entry_points": [],
+            "errors": [f"manifest.json is not valid JSON: {exc}"],
+        }
+    errors, _ = _validate_manifest(manifest, require_runnable=True)
     checked = 0
     missing: list[dict] = []
     mismatched: list[dict] = []
-    for entry in manifest.get("files") or []:
-        expected = entry.get("sha256") or ""
+    omitted_optional: list[dict] = []
+    entry_points: list[str] = []
+    for entry in (manifest.get("files") or []) if isinstance(manifest, dict) and isinstance(manifest.get("files"), list) else []:
+        if not isinstance(entry, dict):
+            continue
+        expected = str(entry.get("sha256") or "").strip().lower()
+        if not _SHA256_RE.match(expected):
+            continue
+        if _is_optional_omission(entry):
+            omitted_optional.append({
+                "source_rel": entry.get("source_rel") or "",
+                "role": entry.get("role"),
+                "expected_sha256": expected,
+            })
+            continue
         rel = entry.get("bundle_path") or f"artifacts/{entry.get('source_rel', '')}"
         source_rel = entry.get("source_rel") or rel
         target = _safe_dest_path(rd, rel)
@@ -992,11 +1109,65 @@ def check_restored_inputs(restored_dir: str | Path) -> dict:
             })
             continue
         checked += 1
+        if str(entry.get("role") or "").lower() in RUNNABLE_ROLES:
+            entry_points.append(str(target))
+    ready_to_run = not errors and not missing and not mismatched and bool(entry_points)
     return {
-        "ok": not missing and not mismatched,
+        "ok": ready_to_run,
+        "ready_to_run": ready_to_run,
         "restored_dir": str(rd),
         "checked": checked,
         "missing": missing,
         "mismatched": mismatched,
-        "errors": [],
+        "omitted_optional": omitted_optional,
+        "entry_points": entry_points,
+        "errors": errors,
     }
+
+
+def _select_entry_point(entry_points: list[str]) -> Path:
+    """Pick the primary runnable entry point (request YAML > spec YAML > .swn)."""
+    paths = [Path(p) for p in entry_points]
+    for pred in (
+        lambda p: p.suffix.lower() in (".yaml", ".yml") and "spec" not in p.name.lower(),
+        lambda p: p.suffix.lower() in (".yaml", ".yml"),
+        lambda p: p.suffix.lower() == ".swn",
+    ):
+        for p in paths:
+            if pred(p):
+                return p
+    return paths[0]
+
+
+def launch_restored_bundle(
+    restored_dir: str | Path,
+    *,
+    runner=None,
+    workdir: str | Path | None = None,
+):
+    """Recheck all restored inputs immediately before launching SWAN on a restored bundle.
+
+    Raises ``RestoredInputError`` (with zero calls to ``runner``) if any required input is
+    missing or mutated, or if the restored manifest is invalid or non-runnable. Ordinary
+    non-bundle runs are unaffected.
+    """
+    chk = check_restored_inputs(restored_dir)
+    if not chk["ok"] or not chk["ready_to_run"] or not chk["entry_points"]:
+        reasons = list(chk["errors"])
+        reasons += [f"missing: {m['source_rel']}" for m in chk["missing"]]
+        reasons += [f"mismatched: {m['source_rel']}" for m in chk["mismatched"]]
+        raise RestoredInputError(
+            "Refused to launch restored bundle: " + ("; ".join(reasons) or "not ready to run"),
+            report=chk,
+        )
+    entry = _select_entry_point(chk["entry_points"])
+    if runner is not None:
+        return runner(entry)
+    from . import pipeline as PL
+
+    out_dir = Path(workdir).resolve() if workdir is not None else entry.parent / "rerun"
+    if entry.suffix.lower() == ".swn":
+        return PL.run_swn(entry, workdir=out_dir)
+    if "spec" in entry.name.lower():
+        return PL.run_spec(entry, workdir=out_dir)
+    return PL.run_request(entry, workdir=out_dir)
