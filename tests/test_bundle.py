@@ -367,3 +367,142 @@ def test_later_data_dir_match_and_preflight_launch_gate_spy(tmp_path: Path):
     assert len(spy_calls) == 1
 
 
+def test_unrelated_yaml_rejected_and_ambiguous_entries_explicit(tmp_path: Path):
+    # 1. Unrelated YAML must NOT be accepted as a runnable entry
+    unrel = tmp_path / "unrel"
+    unrel.mkdir()
+    (unrel / "notes.yaml").write_text("author: someone\nnote: not a swan request\n", encoding="utf-8")
+    pack1 = tmp_path / "pack1"
+    BN.export_bundle([unrel], pack1)
+    r1 = BN.restore_bundle(pack1, tmp_path / "dest1")
+    assert r1["archive_ok"] is True
+    assert r1["ready_to_run"] is False
+    assert r1["ok"] is False
+
+    # 2. Ambiguous runnable decks require explicit entry_point
+    amb = tmp_path / "amb"
+    amb.mkdir()
+    (amb / "a.swn").write_text("PROJECT 'a' '1'\nSTOP\n", encoding="utf-8")
+    (amb / "b.swn").write_text("PROJECT 'b' '1'\nSTOP\n", encoding="utf-8")
+    pack2 = tmp_path / "pack2"
+    BN.export_bundle([amb], pack2)
+    dest2 = tmp_path / "dest2"
+    r2 = BN.restore_bundle(pack2, dest2)
+    assert r2["ok"] and r2["ready_to_run"]
+    with pytest.raises(BN.RestoredInputError, match="[Aa]mbiguous"):
+        BN.launch_restored_bundle(dest2, runner=lambda p: p)
+    picked = BN.launch_restored_bundle(dest2, entry_point="b.swn", runner=lambda p: p)
+    assert picked.name == "b.swn"
+
+
+def test_default_launcher_uses_pipeline_run_spec_with_disjoint_workdir(tmp_path: Path, monkeypatch):
+    src = tmp_path / "deck"
+    src.mkdir()
+    (src / "case.swn").write_text("PROJECT 'c' '1'\nSTOP\n", encoding="utf-8")
+    BN.export_bundle([src], tmp_path / "arch")
+    dest = tmp_path / "dest"
+    assert BN.restore_bundle(tmp_path / "arch", dest)["ready_to_run"]
+
+    seen: list[dict] = []
+
+    def fake_run_spec(spec=None, workdir=".", **kw):
+        seen.append({"spec": spec, "workdir": Path(workdir), **kw})
+        return {"status": "PASS"}
+
+    import swanagent.pipeline as PL
+
+    monkeypatch.setattr(PL, "run_spec", fake_run_spec)
+    out = BN.launch_restored_bundle(dest)
+    assert out == {"status": "PASS"}
+    assert len(seen) == 1
+    assert seen[0]["swn"].name == "case.swn"
+    assert seen[0]["input_dir"] == seen[0]["swn"].parent
+    # Default workdir must NOT live inside input_dir (pipeline cleans workdir!)
+    assert seen[0]["input_dir"] not in seen[0]["workdir"].parents
+    assert seen[0]["workdir"] != seen[0]["input_dir"]
+
+
+def _have_swan() -> bool:
+    import os
+    if os.environ.get("SWANAGENT_SKIP_SWAN") == "1":
+        return False
+    try:
+        from swanagent.paths import swan_exe
+        return swan_exe() is not None
+    except Exception:
+        return False
+
+
+@pytest.mark.skipif(not _have_swan(), reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_restored_deck_real_swan_round_trip(tmp_path: Path, monkeypatch):
+    import shutil
+    from swanagent.request import build_runs
+    from swangen import generate
+    import swan_runner as SR
+
+    # Generate flat constant-depth case (deck + bottom grid only; NO request/spec YAML)
+    req = {
+        "name": "flat",
+        "domain": {"length": [4000, 4000], "resolution": 100},
+        "bathymetry": {"depth": 50},
+        "waves": {"hs": 1.0, "tp": 8, "dir": 270, "spread": 10},
+        "physics": "propagation",
+        "points": [{"name": "C", "x": 2000, "y": 2000}],
+        "map": False,
+    }
+    gen_dir = tmp_path / "gen"
+    plan = build_runs(req, gen_dir)
+    main_run = plan[0]
+    swn_text, _ = generate(main_run.spec)
+
+    deck_src = tmp_path / "deck_only"
+    deck_src.mkdir()
+    (deck_src / "flat.swn").write_text(swn_text, encoding="utf-8")
+    for f in main_run.folder.iterdir():
+        if f.is_file() and f.suffix.lower() not in (".yaml", ".yml"):
+            shutil.copy2(f, deck_src / f.name)
+
+    # Export bundle (any .bot / large files are hashed-only); preserve recovery copy separately
+    recovery_dir = tmp_path / "recovery_data"
+    recovery_dir.mkdir()
+    for f in deck_src.iterdir():
+        if f.is_file() and f.suffix.lower() in BN.LARGE_DATA_EXTS:
+            shutil.copy2(f, recovery_dir / f.name)
+
+    archive = tmp_path / "flat_bundle"
+    BN.export_bundle([deck_src], archive)
+
+    # Make original source path unavailable while preserving its contents elsewhere
+    archived_orig = tmp_path / "preserved_orig_elsewhere"
+    deck_src.rename(archived_orig)
+
+    restored = tmp_path / "restored_flat"
+    r = BN.restore_bundle(archive, restored, data_dirs=[recovery_dir])
+    assert r["ok"] and r["ready_to_run"], r
+
+    # 1. Mutate one required restored input -> preflight error + zero calls at solver boundary
+    solver_calls = []
+    orig_run_swan = SR.run_swan
+
+    def spy_run_swan(*args, **kwargs):
+        solver_calls.append(args)
+        return orig_run_swan(*args, **kwargs)
+
+    monkeypatch.setattr(SR, "run_swan", spy_run_swan)
+    restored_swn = Path(r["entry_points"][0])
+    orig_swn_bytes = restored_swn.read_bytes()
+    restored_swn.write_bytes(orig_swn_bytes + b"\n! mutated\n")
+    with pytest.raises(BN.RestoredInputError):
+        BN.launch_restored_bundle(restored, workdir=tmp_path / "bad_rerun")
+    assert solver_calls == []
+
+    # 2. Restore exact bytes -> production default launcher runs real SWAN and matches bounds
+    restored_swn.write_bytes(orig_swn_bytes)
+    out = BN.launch_restored_bundle(restored, workdir=tmp_path / "good_rerun")
+    assert len(solver_calls) == 1
+    assert out.status == "PASS", out.report_text()
+    row = out.summary[0].rows[0]
+    assert abs(row.hs - 1.0) < 0.02 and abs(row.direction - 270) < 1 and 7.5 < row.period < 8.5
+
+
+

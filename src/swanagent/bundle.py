@@ -823,6 +823,32 @@ def _validate_manifest(manifest: object, *, require_runnable: bool = False) -> t
     return errors, runnable
 
 
+_SPEC_KEYS = frozenset({"grid", "cgrid", "compute", "mode", "outputs", "inputs"})
+_REQUEST_KEYS = frozenset({"domain", "bathymetry", "waves", "site", "coordinates", "points", "wind", "nests"})
+
+
+def _classify_runnable_file(path: Path, role: str) -> str | None:
+    """Return ``'swn'``, ``'spec'``, ``'request'``, or ``None`` if not a runnable SWAN entry."""
+    ext = path.suffix.lower()
+    if ext == ".swn" or role == "swn":
+        return "swn" if ext == ".swn" and path.is_file() else None
+    if ext in (".yaml", ".yml") and path.is_file():
+        try:
+            import yaml
+            data = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+        except Exception:
+            return None
+        if not isinstance(data, dict):
+            return None
+        if "project" in data and any(k in data for k in _SPEC_KEYS):
+            return "spec"
+        if any(k in data for k in _REQUEST_KEYS):
+            return "request"
+        if "project" in data and "spec" in path.name.lower():
+            return "spec"
+    return None
+
+
 def _is_optional_omission(entry: dict) -> bool:
     return (not entry.get("copied")) and str(entry.get("role") or "").lower() in OPTIONAL_ROLES
 def _safe_dest_path(root: Path, rel: str) -> Path:
@@ -947,8 +973,10 @@ def restore_bundle(
             continue
         if entry.get("copied"):
             restored_copied += 1
-            if str(entry.get("role") or "").lower() in RUNNABLE_ROLES and entry.get("bundle_path"):
-                entry_points.append(str(_safe_dest_path(dest_path, entry["bundle_path"])))
+            if entry.get("bundle_path"):
+                target_c = _safe_dest_path(dest_path, entry["bundle_path"])
+                if _classify_runnable_file(target_c, str(entry.get("role") or "")) is not None:
+                    entry_points.append(str(target_c))
             continue
         source_rel = entry.get("source_rel") or ""
         expected = entry.get("sha256") or ""
@@ -1109,8 +1137,10 @@ def check_restored_inputs(restored_dir: str | Path) -> dict:
             })
             continue
         checked += 1
-        if str(entry.get("role") or "").lower() in RUNNABLE_ROLES:
+        if _classify_runnable_file(target, str(entry.get("role") or "")) is not None:
             entry_points.append(str(target))
+    if not entry_points and not any("runnable entry point" in e for e in errors):
+        errors.append("No validated runnable entry point (.swn, swan request YAML, or swangen spec YAML) found")
     ready_to_run = not errors and not missing and not mismatched and bool(entry_points)
     return {
         "ok": ready_to_run,
@@ -1125,33 +1155,78 @@ def check_restored_inputs(restored_dir: str | Path) -> dict:
     }
 
 
-def _select_entry_point(entry_points: list[str]) -> Path:
-    """Pick the primary runnable entry point (request YAML > spec YAML > .swn)."""
-    paths = [Path(p) for p in entry_points]
-    for pred in (
-        lambda p: p.suffix.lower() in (".yaml", ".yml") and "spec" not in p.name.lower(),
-        lambda p: p.suffix.lower() in (".yaml", ".yml"),
-        lambda p: p.suffix.lower() == ".swn",
-    ):
-        for p in paths:
-            if pred(p):
-                return p
-    return paths[0]
+def _select_entry_point(
+    entry_points: list[str],
+    *,
+    entry_point: str | Path | None = None,
+    report: dict | None = None,
+) -> tuple[Path, str]:
+    """Select one validated runnable entry point ``(path, kind)`` or raise ``RestoredInputError``.
+
+    Never silently picks the first arbitrary YAML when multiple runnable entries of the same
+    kind exist: callers must pass ``entry_point`` to disambiguate.
+    """
+    classified: list[tuple[Path, str]] = []
+    for raw in entry_points:
+        p = Path(raw)
+        kind = _classify_runnable_file(p, "")
+        if kind is not None:
+            classified.append((p, kind))
+    if not classified:
+        raise RestoredInputError("No validated runnable entry point found in restored bundle", report=report or {})
+
+    if entry_point is not None:
+        want = str(entry_point).replace("\\", "/")
+        hits = [
+            (p, k)
+            for p, k in classified
+            if p.name == want or p.as_posix().endswith(want) or str(p) == str(entry_point)
+        ]
+        if len(hits) == 1:
+            return hits[0]
+        if not hits:
+            raise RestoredInputError(
+                f"Requested entry_point {entry_point!r} not found among runnable entries: "
+                + ", ".join(p.name for p, _ in classified),
+                report=report or {},
+            )
+        raise RestoredInputError(
+            f"Ambiguous entry_point {entry_point!r} matched multiple files: "
+            + ", ".join(str(p) for p, _ in hits),
+            report=report or {},
+        )
+
+    for pref in ("request", "spec", "swn"):
+        group = [(p, k) for p, k in classified if k == pref]
+        if len(group) == 1:
+            return group[0]
+        if len(group) > 1:
+            raise RestoredInputError(
+                f"Ambiguous runnable {pref} entry points ("
+                + ", ".join(p.name for p, _ in group)
+                + "); pass entry_point= explicitly",
+                report=report or {},
+            )
+    raise RestoredInputError("No validated runnable entry point found in restored bundle", report=report or {})
 
 
 def launch_restored_bundle(
     restored_dir: str | Path,
     *,
+    entry_point: str | Path | None = None,
     runner=None,
     workdir: str | Path | None = None,
 ):
     """Recheck all restored inputs immediately before launching SWAN on a restored bundle.
 
-    Raises ``RestoredInputError`` (with zero calls to ``runner``) if any required input is
-    missing or mutated, or if the restored manifest is invalid or non-runnable. Ordinary
-    non-bundle runs are unaffected.
+    Uses ``pipeline.run_spec(swn=entry, workdir=..., input_dir=entry.parent)`` for ``.swn``
+    decks, ``pipeline.run_spec(spec=entry, workdir=..., input_dir=entry.parent)`` for swangen
+    specs, and ``pipeline.run_request(entry, workdir=...)`` for request YAMLs. Keeps the run
+    output directory disjoint from the restored input directory (since ``pipeline.run_spec``
+    cleans its workdir). Raises ``RestoredInputError`` with zero solver calls if preflight fails.
     """
-    chk = check_restored_inputs(restored_dir)
+    rd = Path(restored_dir).resolve()
+    chk = check_restored_inputs(rd)
     if not chk["ok"] or not chk["ready_to_run"] or not chk["entry_points"]:
         reasons = list(chk["errors"])
         reasons += [f"missing: {m['source_rel']}" for m in chk["missing"]]
@@ -1160,14 +1235,20 @@ def launch_restored_bundle(
             "Refused to launch restored bundle: " + ("; ".join(reasons) or "not ready to run"),
             report=chk,
         )
-    entry = _select_entry_point(chk["entry_points"])
+    entry, kind = _select_entry_point(chk["entry_points"], entry_point=entry_point, report=chk)
     if runner is not None:
         return runner(entry)
     from . import pipeline as PL
 
-    out_dir = Path(workdir).resolve() if workdir is not None else entry.parent / "rerun"
-    if entry.suffix.lower() == ".swn":
-        return PL.run_swn(entry, workdir=out_dir)
-    if "spec" in entry.name.lower():
-        return PL.run_spec(entry, workdir=out_dir)
+    out_dir = Path(workdir).resolve() if workdir is not None else (rd / "rerun")
+    inp_dir = entry.parent.resolve()
+    if out_dir == inp_dir or inp_dir in out_dir.parents or out_dir in inp_dir.parents:
+        raise RestoredInputError(
+            f"Run workdir {out_dir} overlaps restored input folder {inp_dir}; choose a separate workdir",
+            report=chk,
+        )
+    if kind == "swn":
+        return PL.run_spec(swn=entry, workdir=out_dir, input_dir=inp_dir)
+    if kind == "spec":
+        return PL.run_spec(spec=entry, workdir=out_dir, input_dir=inp_dir)
     return PL.run_request(entry, workdir=out_dir)
