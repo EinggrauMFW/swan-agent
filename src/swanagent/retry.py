@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import contextvars
 import errno
+import http
 import http.client
 import json
 import re
@@ -60,6 +61,9 @@ _TRANSIENT_REASON_HINTS = ("timed out", "temporary failure", "connection reset",
 _URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>'\"\)\]]+")
 _SECRET_KV_RE = re.compile(
     r"(?i)\b(token|sig|signature|key|api[_-]?key|password|passwd|secret|auth|credential|access_token)=([^\s&'\"<>]+)"
+)
+_AUTH_HEADER_RE = re.compile(
+    r"(?im)\b(authorization|proxy-authorization|x-api-key|api-key|cookie|set-cookie)\s*:\s*[^\r\n]+"
 )
 
 _HISTORY_LOCK = threading.Lock()
@@ -199,12 +203,47 @@ def sanitize_target(req_or_url) -> str:
 
 
 def sanitize_text(text: str | None) -> str | None:
-    """Scrub URLs (credentials + query strings) and secret key=value pairs from error text."""
+    """Scrub URLs (credentials + query strings), auth headers, and secret key=value pairs."""
     if text is None:
         return None
-    cleaned = _URL_IN_TEXT_RE.sub(lambda m: sanitize_target(m.group(0)), str(text))
+    cleaned = _AUTH_HEADER_RE.sub(r"\1: <redacted>", str(text))
+    cleaned = _URL_IN_TEXT_RE.sub(lambda m: sanitize_target(m.group(0)), cleaned)
     cleaned = _SECRET_KV_RE.sub(r"\1=<redacted>", cleaned)
     return cleaned
+
+
+def _safe_error_summary(exc: BaseException) -> str:
+    """Bounded, safe error summary derived only from exception class and status/errno codes.
+
+    Never copies arbitrary provider exception text (which may echo Authorization headers,
+    API keys, cookies, or signed URLs) into attempt records or RetryError messages.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        code = int(getattr(exc, "code", 0) or 0)
+        try:
+            phrase = http.HTTPStatus(code).phrase
+        except ValueError:
+            phrase = "HTTP error"
+        return f"HTTP {code} {phrase}" if code else "HTTP error"
+    if isinstance(exc, ssl.SSLError):
+        return f"SSL/TLS error ({type(exc).__name__})"
+    if isinstance(exc, socket.gaierror):
+        if _is_transient_gaierror(exc):
+            return "DNS temporary resolution failure (EAI_AGAIN)"
+        if getattr(exc, "errno", None) == getattr(socket, "EAI_NONAME", None):
+            return "DNS permanent resolution failure (EAI_NONAME)"
+        return "DNS resolution error"
+    if isinstance(exc, urllib.error.URLError):
+        if isinstance(exc.reason, BaseException):
+            return _safe_error_summary(exc.reason)
+        return "URL transport error"
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return "request timed out"
+    if isinstance(exc, ConnectionError):
+        return f"connection error ({type(exc).__name__})"
+    if isinstance(exc, (http.client.IncompleteRead, http.client.RemoteDisconnected)):
+        return f"HTTP transport error ({type(exc).__name__})"
+    return f"provider error ({type(exc).__name__})"
 
 
 def record_provider_call(
@@ -331,7 +370,7 @@ def retry_call(
                 ra = _retry_after_seconds(exc)
                 raw_delay = ra if ra is not None else base_delay * (backoff ** (attempt - 1))
                 delay = min(max_delay, max(0.0, float(raw_delay)))
-            safe_err = sanitize_text(str(exc))
+            safe_err = _safe_error_summary(exc)
             _record(
                 {
                     "attempt": attempt,

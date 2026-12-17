@@ -387,3 +387,93 @@ def test_interleaved_runs_isolated_and_auto_persisted(tmp_path, monkeypatch):
     assert all("a1.nc" not in r["target"] and "a2.nc" not in r["target"] for r in recs_b)
 
 
+@pytest.mark.parametrize(
+    "raw_msg",
+    [
+        "Authorization: Bearer TEST_MARKER",
+        "authorization:   basic TEST_MARKER",
+        "X-API-Key: TEST_MARKER\nHost: example.test",
+        "proxy-authorization: Bearer TEST_MARKER\nhttps://user:TEST_MARKER@example.test/x?sig=TEST_MARKER",
+    ],
+)
+def test_header_canary_absent_from_all_retry_outputs(tmp_path, raw_msg):
+    import json
+    from urllib.error import URLError
+    import swanagent.retry as R
+
+    marker = "TEST_MARKER"
+
+    def fake(url, timeout):
+        raise URLError(raw_msg)
+
+    out = tmp_path / "events.json"
+    caller: list[dict] = []
+    with R.provider_history_scope("case-A", persist_path=out):
+        with pytest.raises(RetryError) as ei:
+            urlopen_with_retry(
+                "https://example.test/data",
+                provider="fixture",
+                opener=fake,
+                max_attempts=1,
+                history=caller,
+            )
+        attempts = ei.value.attempts
+        message = str(ei.value)
+        scoped = R.last_provider_history()
+
+    raw = out.read_text(encoding="utf-8")
+    assert json.loads(raw) == scoped and len(scoped) == 1
+    assert len(caller) == len(attempts) == len(scoped[0]["attempts"]) == 1
+    for where, val in (
+        ("caller", caller),
+        ("RetryError.attempts", attempts),
+        ("RetryError message", message),
+        ("scoped", scoped),
+        ("persisted JSON", raw),
+    ):
+        assert marker not in json.dumps(val), f"marker leaked in {where}: {val!r}"
+    # Useful safe metadata remains intact
+    rec = scoped[0]
+    assert rec["provider"] == "fixture" and rec["run_id"] == "case-A"
+    assert rec["target"] == "https://example.test/data"
+    assert rec["attempts"][0]["error_type"] == "URLError"
+    assert rec["attempts"][0]["ok"] is False
+
+
+def test_recovered_provider_attempt_does_not_retain_credentials(tmp_path):
+    import json
+    import swanagent.retry as R
+
+    marker = "RECOVER_CANARY"
+    calls = {"n": 0}
+
+    def flaky(url, timeout):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise _http_err(503, f"Authorization: Bearer {marker}")
+        return _FakeResp(b"ok-bytes")
+
+    out = tmp_path / "recovered.json"
+    caller: list[dict] = []
+    with R.provider_history_scope("case-B", persist_path=out):
+        data = urlopen_with_retry(
+            f"https://example.test/data?token={marker}",
+            provider="fixture",
+            opener=flaky,
+            max_attempts=2,
+            base_delay=0.1,
+            sleep=lambda _: None,
+            history=caller,
+        )
+        scoped = R.last_provider_history()
+
+    assert data == b"ok-bytes"
+    assert len(caller) == 2 and caller[0]["ok"] is False and caller[1]["ok"] is True
+    assert caller[0]["status_code"] == 503
+    raw = out.read_text(encoding="utf-8")
+    assert marker not in raw
+    assert marker not in json.dumps(caller)
+    assert marker not in json.dumps(scoped)
+
+
+
