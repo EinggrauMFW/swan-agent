@@ -29,6 +29,7 @@ from swancheck import checks as C
 from swancheck.cases import CASES, RunSpec
 
 from . import summary as S
+from .quality import build_quality_record, format_quality_summary
 from .standards import swan_run_meta
 
 OUTPUT_SUFFIXES = {".prt", ".erf"}
@@ -54,6 +55,8 @@ class RunOutcome:
     figures: list[str] = field(default_factory=list)            # PNG/GIF files in <workdir>/figures
     # SWAN defaults used instead of site values (friction, breaking, datum); request runs only
     standards_meta: dict | None = None
+    # Split quality record (RUN-03): execution, numerical, physical, input, validation, qualification
+    quality: dict[str, str] | None = None
 
     def to_dict(self) -> dict:
         d = dict(self.__dict__)
@@ -86,6 +89,9 @@ class RunOutcome:
             L.append(f"  note: {n}")
         for d in (self.standards_meta or {}).get("defaulted_inputs") or []:
             L.append(f"  default: {d}")
+        if self.quality:
+            L.append("  -- quality --")
+            L.extend(format_quality_summary(self.quality).splitlines())
         for n in self.nests:
             L.append("")
             L.append(n.report_text(verbose))
@@ -335,6 +341,7 @@ def _finish(out: RunOutcome) -> None:
         out.status = "WARN"
     else:
         out.status = "PASS"
+    out.quality = build_quality_record(out)
     out.workdir.mkdir(parents=True, exist_ok=True)
     (out.workdir / "outcome.json").write_text(json.dumps(out.to_dict(), indent=1, default=_json_default))
     (out.workdir / "report.txt").write_text(out.report_text() + "\n")
