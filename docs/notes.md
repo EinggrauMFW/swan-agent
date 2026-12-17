@@ -71,6 +71,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-17 (Claude, Sumba bug, branch `fix/flexible-nonstat-accuracy`)**: time-varying
+  runs with one iteration per step (flexible-mesh storms) print no convergence lines, so
+  `swancheck` gave every one a WARN. The `accuracy` check now counts the .prt "Time of
+  computation" steps against `COMPUTE NONSTAT` (`SwnInput.nonstat_steps`, `PrtFile.steps`):
+  PASS when all are there, FAIL when steps are missing.
 - **2026-12-16 (Claude, v0.2.0 review)**: Zenodo DOI 10.5281/zenodo.25283361 is the v0.2.0
   version DOI; the concept ("all versions") DOI is 10.5281/zenodo.25283360. README badge and
   citation, CITATION.cff, llms.txt and pyproject now use the concept DOI so they stay valid for

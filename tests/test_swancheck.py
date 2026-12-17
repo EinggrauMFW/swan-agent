@@ -199,3 +199,38 @@ def test_tm01_drift_fails(run_copy, ref_root):
     p.write_text("\n".join(out) + "\n")
     reps = check_case("shoal", d, case_dir(ref_root, "shoal"))
     assert status(reps, "reference:a21sho01.tbl:TM01") == "FAIL"
+
+
+def _nonstat_run(tmp_path, n_steps_done, mxitns_lines=True):
+    d = tmp_path / "ns"
+    d.mkdir()
+    (d / "ns.swn").write_text("PROJECT 'p' 'A1'\nMODE NONSTATIONARY TWODIMENSIONAL\n"
+                              "CGRID UNSTRUCTURED CIRCLE 36 0.05 1.0 30\nREADGRID UNSTRUC TRIANGLE 'ns'\n"
+                              "COMPUTE NONSTAT 19961228.030000 30. MIN 19961228.050000\nSTOP\n")
+    lines = [" MODE NONSTATIONARY TWODIMENSIONAL"]
+    for k in range(n_steps_done):
+        lines += [f" Time of computation ->  19961228.{3 + (k + 1) // 2:02d}{30 * ((k + 1) % 2):02d}00      in sec: 1.",
+                  "       not possible to compute accuracy, first iteration"]
+    lines += ["", " STOP"]
+    (d / "ns.prt").write_text("\n".join(lines) + "\n")
+    (d / "norm_end").write_text("Normal end of run A1\n")
+    return d
+
+
+def test_flexible_mesh_nonstationary_checks_time_steps(tmp_path):
+    """Sumba: unstructured time-varying runs print no convergence lines (one iteration per
+    step), so every run came out WARN. Now every time step must be there instead."""
+    from swancheck.checks import check_run
+    swn = P.parse_swn(_nonstat_run(tmp_path, 4) / "ns.swn")
+    assert swn.nonstationary and swn.nonstat_steps == 4
+    rep = check_run(tmp_path / "ns", "ns.swn")
+    acc = next(c for c in rep.checks if c.name == "accuracy")
+    assert acc.status == "PASS" and acc.metrics == {"time_steps": 4, "expected_steps": 4}
+
+
+def test_nonstationary_missing_steps_fail(tmp_path):
+    from swancheck.checks import check_run
+    _nonstat_run(tmp_path, 2)
+    rep = check_run(tmp_path / "ns", "ns.swn")
+    acc = next(c for c in rep.checks if c.name == "accuracy")
+    assert acc.status == "FAIL" and "only 2 of 4" in acc.detail
