@@ -7,6 +7,7 @@ modules:
   - src/swanagent/pipeline.py
   - src/swanagent/quality.py
   - src/swanagent/batch.py
+  - src/swanagent/runrecord.py
   - src/swanagent/sweep.py
   - src/swanagent/summary.py
   - src/swanagent/results.py
@@ -30,8 +31,9 @@ tests:
   - tests/test_results.py
   - tests/test_quality.py
   - tests/test_solver_identity.py
+  - tests/test_runrecord.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
-verified: 2026-12-17 RUN-08 solver identity
+verified: 2026-12-17 RUN-01 run record sign-off fix
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -68,6 +70,7 @@ Entry points (full request schema in [`.agents/skills/swan-wave-model/references
 Per-run outputs in `<workdir>` (and `<workdir>/<nest>/` for each nest):
 - `<name>.swn`, `spec.yaml`, `request.yaml` (top-level), `<name>.prt`, `norm_end`, `<name>_pts.tab`, `<name>_pts.spc`, `<name>_<transect>.tab`, `<name>_map.tab`. Point tables carry `QB` and map tables `QB` and `DISSURF` (for the near-dry and point checks, [`run-checks.md`](run-checks.md)).
 - `outcome.json`: machine-readable `RunOutcome` (`status` in `PASS|WARN|FAIL`, `stage`, `run`, `checks`, `summary`, `notes`, `nests`, `figures`, `standards_meta`). Request runs set `standards_meta` with `standards.swan_run_meta`: `defaulted_inputs` lists SWAN's default friction (JONSWAP 0.038) and breaking ($\gamma$ 0.73) when the request does not set them, and the vertical datum unless the request names it (`datum:`); `report.txt` prints them as `default:` lines. Reports citing `outcome.json` must disclose them (`numcheck`).
+- `run_record.json` (RUN-01, provisional; runs do not write it yet): `swanagent.runrecord`, fixtures `tests/fixtures/runrecord/`.
 - `outcome.json` `run.solver` (RUN-08, `swan_runner.identity`): the exe that ran (SHA-256 of its bytes), the version from `<name>.prt`, requested vs effective MPI processes and `OMP_NUM_THREADS`, fallback reason, MPI launcher digest. Exe and launcher are hashed before launch and after exit; a change makes the run not `ok`. `identity.compare` (policy `swan_runner.solver_compat/2`) validates each side, then reruns on invalid or unknown evidence (unknown `OMP_NUM_THREADS` included) or any digest or effective-mode change; fixtures in `tests/fixtures/solver_identity/`.
 - `report.txt`: human summary with `assumption:` lines, check results, and point/map wave tables.
 - `results.parquet` (pyarrow) or `results.csv`, plus `results_meta.json` (top folder; `results.write`, from `run_request` and `run`/`swn`): every TABLE of every grid, no spin-up, long form (`grid`, `kind`, `location`, `name`, `time` UTC, SWAN quantities lower-cased; exceptions empty). Meta: run, status, conventions, units, grids, zones. Never fails the run.

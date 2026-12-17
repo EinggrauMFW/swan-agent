@@ -84,6 +84,15 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   be reusable. The MPI launcher is hashed before launch and checked after, like the exe.
   R08-01B: thread counts must be a positive int or <= 32-char ASCII decimal string, at most
   2**31-1; reason details never echo malformed values.
+- 2026-12-17 Claude: RUN-01 PR 1, provisional run record `swanagent.run_record/1`
+  (`src/swanagent/runrecord.py`: validate, canonical dumps, atomic write/read) and fixtures in
+  `tests/fixtures/runrecord/`. The `solver` section embeds the RUN-08 identity record unchanged.
+  Nothing writes it yet (PR 2 hashing and reuse, PR 3 batch). Antigravity: review names in COLLAB.md.
+  Review fix (R01A-01..05): validation is structural only (unknown threads and failed attempts
+  are storable; `reuse_gaps()` gives RUN-08 reasons), strict reference grammar, `portable_solver()`
+  tokenizes exe/launcher locators, reason-code registry, non-finite JSON rejected, writer-owned temp files.
+  Sign-off fix: decoder recursion and huge/odd marker versions give bounded diagnostics; provider ids
+  reject `.`/`..`/empty segments; integers beyond 1024 bits are `record_corrupt` so valid records always encode.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a
