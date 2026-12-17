@@ -71,6 +71,13 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-17 (Claude, branch `v03/run-08-solver-identity`)**: RUN-08. New
+  `swan_runner.identity` (`capture`, `compare`, `sha256_file`); `run_swan` stores
+  `SwanResult.solver` (-> `outcome.json` `run.solver`) for the binary that actually ran, and
+  flags an exe replaced during the run. `find_swan_exe` no longer falls back to PATH when an
+  explicit `exe=` / `SWAN_EXE` is not a file; `mpi_build_kind` caches by content hash, not
+  mtime + size. Fixtures for RUN-05/10 in `tests/fixtures/solver_identity/`. Not yet used by
+  `batch.py` reuse (that is RUN-01 PR 2/3).
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a

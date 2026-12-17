@@ -1,0 +1,83 @@
+[
+ {
+  "name": "identical",
+  "a": "serial_reference.json",
+  "b": "serial_reference.json",
+  "decision": "reuse",
+  "codes": []
+ },
+ {
+  "name": "relocated same bytes",
+  "a": "serial_reference.json",
+  "b": "serial_relocated.json",
+  "decision": "reuse",
+  "codes": [
+   "info_exe_locator"
+  ]
+ },
+ {
+  "name": "replaced binary, same version label",
+  "a": "serial_reference.json",
+  "b": "serial_replaced_same_version.json",
+  "decision": "rerun",
+  "codes": [
+   "solver_changed"
+  ]
+ },
+ {
+  "name": "OpenMP threads changed",
+  "a": "serial_reference.json",
+  "b": "serial_threads_changed.json",
+  "decision": "rerun",
+  "codes": [
+   "mode_changed"
+  ]
+ },
+ {
+  "name": "threads now runtime default (unknown)",
+  "a": "serial_reference.json",
+  "b": "serial_threads_unknown.json",
+  "decision": "rerun",
+  "codes": [
+   "mode_changed"
+  ]
+ },
+ {
+  "name": "MPI requested, ran serial (same effective mode)",
+  "a": "serial_reference.json",
+  "b": "mpi_requested_serial_fallback.json",
+  "decision": "reuse",
+  "codes": [
+   "info_requested"
+  ]
+ },
+ {
+  "name": "serial vs MPI 2",
+  "a": "serial_reference.json",
+  "b": "mpi_2.json",
+  "decision": "rerun",
+  "codes": [
+   "launcher_changed",
+   "mode_changed",
+   "info_requested"
+  ]
+ },
+ {
+  "name": "executable missing",
+  "a": "serial_reference.json",
+  "b": "missing_exe.json",
+  "decision": "rerun",
+  "codes": [
+   "solver_unknown"
+  ]
+ },
+ {
+  "name": "no previous identity (legacy result)",
+  "a": "serial_reference.json",
+  "b": null,
+  "decision": "rerun",
+  "codes": [
+   "solver_unknown"
+  ]
+ }
+]

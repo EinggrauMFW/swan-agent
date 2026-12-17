@@ -24,6 +24,7 @@ block output are gathered by SWAN itself into the usual files.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -33,6 +34,8 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from . import identity as _identity
 
 __all__ = [
     "SwanResult", "find_swan_exe", "write_swn", "run_swan",
@@ -135,8 +138,11 @@ def declared_inputs(swn_text: str) -> list[str]:
 # --------------------------------------------------------------------------
 def find_swan_exe(exe: str | os.PathLike | None = None) -> Path:
     for cand in (exe, os.environ.get("SWAN_EXE")):
-        if cand and Path(cand).is_file():
-            return Path(cand).resolve()
+        if cand:   # an explicit choice is never swapped for another binary on PATH
+            if Path(cand).is_file():
+                return Path(cand).resolve()
+            raise FileNotFoundError(f"SWAN executable {cand} (from {'exe=' if cand == exe else 'SWAN_EXE'}) "
+                                    "is not a file")
     for name in ("swan.exe", "swan"):
         hit = shutil.which(name)
         if hit:
@@ -164,9 +170,9 @@ def mpi_build_kind(exe) -> dict:
     the same files, so MPI runs check this first.
     """
     exe = Path(exe).resolve()
-    key = (str(exe), exe.stat().st_mtime, exe.stat().st_size)
+    data = exe.read_bytes()
+    key = (str(exe), hashlib.sha256(data).hexdigest())   # content, not mtime/size (RUN-08)
     if key not in _KIND_CACHE:
-        data = exe.read_bytes()
         _KIND_CACHE[key] = {"mpi": any(m in data for m in _MPI_MARKS),
                             "metis": any(m in data for m in _METIS_MARKS)}
     return dict(_KIND_CACHE[key])
@@ -308,6 +314,7 @@ class SwanResult:
     mpi: int = 1                          # MPI processes (1 = not an MPI run)
     exe: str = ""
     prt_ranks: list[Path] = field(default_factory=list)  # print files of processes 2..N
+    solver: dict | None = None            # identity of what actually ran (swan_runner.identity)
 
     @property
     def ok(self) -> bool:
@@ -330,6 +337,7 @@ class SwanResult:
             "final_accuracy_pct": self.accuracy[-1] if self.accuracy else None,
             "iterations": self.iterations, "mpi": self.mpi, "exe": self.exe,
             "outputs": {k: str(v) for k, v in self.outputs.items()},
+            "solver": self.solver,
         }
 
 
@@ -357,6 +365,7 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
     text = swn.read_text(errors="replace")
     nproc = mpi if mpi is not None else _mpi_from_env()
     nproc = 1 if nproc is None else int(nproc)
+    mpi_requested = nproc
     if nproc < 1:
         raise ValueError(f"mpi={nproc}: give 1 or more processes")
     serial_why = mpi_unsupported(text) if nproc > 1 else None
@@ -412,6 +421,7 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         env["OMP_NUM_THREADS"] = "1"   # one thread per MPI process unless asked otherwise
     machinefile = machinefile or os.environ.get("SWAN_MACHINEFILE") or None
     cmd = mpi_launch_command(exe, nproc, mpiexec, machinefile, env) if nproc > 1 else [str(exe)]
+    exe_sha_before = _identity.sha256_file(exe)
     before = {p: p.stat().st_mtime for p in workdir.iterdir() if p.is_file()}
     t0 = time.time()
     try:
@@ -455,6 +465,17 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         res.errors, res.warnings = info["errors"], info["warnings"]
         res.accuracy, res.version = info["accuracy"], info["version"]
         res.iterations = info["iterations"]
+    launcher = Path(cmd[0]) if nproc > 1 else None
+    res.solver = _identity.capture(
+        exe, mpi_requested=mpi_requested, mpi_effective=nproc, omp_requested=omp_threads,
+        omp_effective=env.get("OMP_NUM_THREADS"), fallback_reason=serial_why,
+        launcher=launcher, launcher_flavour=_mpi_flavour(launcher) if launcher else None,
+        build=mpi_build_kind(exe) if Path(exe).is_file() else None,
+        version=res.version, version_source="PRINT" if res.version else None)
+    if res.solver["exe"]["sha256"] != exe_sha_before:
+        res.errors.append(f"swan-agent: the SWAN executable {exe} changed during the run "
+                          f"(SHA-256 {exe_sha_before[:12]} before, {str(res.solver['exe']['sha256'])[:12]} after); "
+                          "this result cannot be attributed to one solver")
         for rp in ranks:   # errors raised on another process only show in its print file
             ri = parse_prt(rp)
             res.errors += [f"[{rp.name}] {e}" for e in ri["errors"] if e not in res.errors]
