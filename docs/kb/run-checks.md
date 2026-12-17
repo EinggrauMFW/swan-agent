@@ -5,13 +5,16 @@ skills: [swan-wave-model, swan-validate]
 modules:
   - src/swancheck/checks.py
   - src/swancheck/parsers.py
+  - src/swanagent/runinputs.py
+  - src/swanagent/runcompat.py
 scripts: []
 tests:
   - tests/test_near_dry.py
   - tests/test_swancheck.py
   - tests/test_nonstat_nesting.py
+  - tests/test_runcompat.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-17 near-dry, surf-zone and point-state checks
+verified: 2026-12-18 RUN-01 PR 2 review fix, malformed current evidence and colliding ids rejected
 ---
 
 # Run checks (swancheck)
@@ -73,6 +76,37 @@ None known.
 ## Checks and validation
 
 `tests/test_near_dry.py` (synthetic beach maps with an edge spike and a `DISSURF` spike, points over five tide levels, sweep point states, `QB` exception), `tests/test_swancheck.py` (parsers, tail, selftest on the SWAN test-bench references), `tests/test_nonstat_nesting.py` (nest boundary). Live SWAN 41.51AB check 2026-12-17: stationary 5 m beach, highest $H_s/d$ 1.22 (PASS), two points on land WARN as dry; time-varying tide run, `near_dry` WARN (30 cells, highest 4.4) and `points` WARN (surf-zone point wet 11/13 with $r$ = 0.97, edge point wet 6/13); five-level water-level sweep table flags the same points.
+
+### Is an earlier run still valid? (RUN-01 PR 2, not yet used by `batch`)
+
+`swanagent.runinputs.resolve` lists what a case reads and hashes it; `swanagent.runcompat.decide`
+compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rules:
+
+- Inputs: every file or folder the request names (relative ones against its folder), plus
+  bindings the caller adds (provider/cache picks, generated deck, parent boundary). Id = the
+  request key path (`bathymetry.esri.path`, `nests.0.waves.file`). Full streaming SHA-256,
+  no size/mtime shortcut; a folder hashes its sorted file list. Changed while read: one
+  retry, then `unresolved`. Unreadable: `unresolved`. Absent: `missing`. A named data file
+  that does not exist is still a required input (`missing`), never dropped.
+- Physics digest (`swanagent.normalize/0`): canonical JSON of the request minus `title`,
+  with bound paths replaced by input ids. Key order and YAML layout do not matter; list order,
+  unknown keys and explicitly written defaults do (conservative rerun).
+- Rerun on: bad, legacy or unknown prior record; prior not complete with PASS (or WARN unless
+  excluded); force; physics change; any required input added, removed, changed, swapped,
+  relabelled, made optional, missing or unresolved; any RUN-08 solver blocker. Optional inputs
+  never decide. Reuse starts with `identical` and keeps RUN-08 `info_*` reasons.
+- `accept` can only narrow PASS/WARN: FAIL or a not-complete attempt is `status_fail` whatever
+  the caller passes. Current inputs that are not a list of objects with unique nonempty string
+  ids are `record_corrupt` (side `new`, position named) before any comparison, so a duplicate id
+  can never pick one row. A required current row with an unknown state, a non-boolean `required`,
+  or `resolved` without a valid SHA-256 is also `record_corrupt` (malformed evidence), unlike
+  a known `unresolved` dependency (`input_unresolved`).
+- Two request paths that join to one id (a literal key `bathymetry.esri.path` beside the nested
+  one, or `nests.0.waves.file` beside `nests: [...]`) make `resolve` raise `ValueError`
+  (ambiguous input id), even for the same file. A single dotted key is fine. PR 3 must treat a
+  resolution error as no reuse, never fall back to an older inventory.
+- A reuse decision alone does not skip work: `batch.py` still uses its v2 fingerprint until
+  RUN-01 PR 3, and output checks stay with RUN-07. Examples: `tests/fixtures/runcompat/`.
 
 ## Limitations and open issues
 

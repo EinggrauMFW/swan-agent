@@ -1,0 +1,121 @@
+[
+ {
+  "compat": {
+   "decision": "reuse",
+   "policy": "swanagent.compat/1",
+   "reasons": [
+    {
+     "code": "identical",
+     "detail": "physics, required inputs and solver match",
+     "field": "record",
+     "side": "both"
+    }
+   ]
+  },
+  "current": "runrecord/complete.json",
+  "name": "complete",
+  "prior": "runrecord/complete.json"
+ },
+ {
+  "compat": {
+   "decision": "rerun",
+   "policy": "swanagent.compat/1",
+   "reasons": [
+    {
+     "code": "input_missing",
+     "detail": "missing now",
+     "field": "inputs.bathy",
+     "side": "new"
+    }
+   ]
+  },
+  "current": "runrecord/missing_input.json",
+  "name": "missing_input",
+  "prior": "runrecord/complete.json"
+ },
+ {
+  "compat": {
+   "decision": "rerun",
+   "policy": "swanagent.compat/1",
+   "reasons": [
+    {
+     "code": "input_changed",
+     "detail": "does not match the expected digest",
+     "field": "inputs.bathy",
+     "side": "new"
+    }
+   ]
+  },
+  "current": "runrecord/mismatched_input.json",
+  "name": "mismatched_input",
+  "prior": "runrecord/complete.json"
+ },
+ {
+  "compat": {
+   "decision": "rerun",
+   "policy": "swanagent.compat/1",
+   "reasons": [
+    {
+     "code": "input_unresolved",
+     "detail": "cannot be verified now",
+     "field": "inputs.bathy",
+     "side": "new"
+    }
+   ]
+  },
+  "current": "runrecord/unresolved_input.json",
+  "name": "unresolved_input",
+  "prior": "runrecord/complete.json"
+ },
+ {
+  "compat": {
+   "decision": "rerun",
+   "policy": "swanagent.compat/1",
+   "reasons": [
+    {
+     "code": "solver_changed",
+     "detail": "aaaaaaaaaaaa -> bbbbbbbbbbbb",
+     "field": "exe.sha256",
+     "side": "both"
+    }
+   ]
+  },
+  "current": "runrecord/solver_changed.json",
+  "name": "solver_changed",
+  "prior": "runrecord/complete.json"
+ },
+ {
+  "compat": {
+   "decision": "reuse",
+   "policy": "swanagent.compat/1",
+   "reasons": [
+    {
+     "code": "identical",
+     "detail": "physics, required inputs and solver match",
+     "field": "record",
+     "side": "both"
+    }
+   ]
+  },
+  "current": "runrecord/presentation_only.json",
+  "name": "presentation_only",
+  "prior": "runrecord/complete.json"
+ },
+ {
+  "compat": {
+   "decision": "rerun",
+   "policy": "swanagent.compat/1",
+   "reasons": [
+    {
+     "code": "legacy_marker",
+     "detail": "legacy marker",
+     "field": "record",
+     "side": "old"
+    }
+   ]
+  },
+  "current": "runrecord/complete.json",
+  "name": "legacy_marker_v2",
+  "prior": "runrecord/legacy_marker_v2.json"
+ }
+]
