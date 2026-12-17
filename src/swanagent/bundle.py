@@ -223,15 +223,22 @@ def _safe_label(path: Path, used: set[str]) -> str:
     return label
 
 
+def _should_skip_file(fname: str) -> bool:
+    """Exclude credential files and unfinished atomic run_record temp files."""
+    if fname in SKIP_FILE_NAMES:
+        return True
+    return fname.startswith(".run_record.json.") and fname.endswith(".tmp")
+
+
 def _iter_source_files(src: Path) -> list[tuple[Path, str]]:
     """Return list of (abs_path, rel_posix_path_inside_source)."""
     if src.is_file():
-        return [(src, src.name)]
+        return [] if _should_skip_file(src.name) else [(src, src.name)]
     out: list[tuple[Path, str]] = []
     for root, dirs, files in os.walk(src):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIR_NAMES)
         for fname in sorted(files):
-            if fname in SKIP_FILE_NAMES:
+            if _should_skip_file(fname):
                 continue
             p = Path(root) / fname
             rel = p.relative_to(src).as_posix()

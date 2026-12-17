@@ -506,3 +506,51 @@ def test_restored_deck_real_swan_round_trip(tmp_path: Path, monkeypatch):
 
 
 
+
+
+def test_export_bundle_excludes_run_record_atomic_tmp_and_keeps_run_record(tmp_path):
+    """R01A-05: bundle export ignores .run_record.json.*.tmp while packaging run_record.json with exact SHA-256."""
+    from swanagent import runrecord as rr
+    from swanagent.bundle import export_bundle, restore_bundle, verify_bundle
+
+    fix = Path("tests/fixtures/runrecord/complete.json")
+    rec = json.loads(fix.read_text(encoding="utf-8"))
+
+    src = tmp_path / "case1"
+    src.mkdir()
+    (src / "run.swn").write_text(
+        "PROJ 't' '1'\nREADINP BOTTOM 1. 'bathy.bot' 3 0 FREE\nCOMPUTE\nSTOP\n",
+        encoding="utf-8",
+    )
+    (src / "bathy.bot").write_text("10.0 10.0\n", encoding="utf-8")
+    expected_sha = rr.write(src, rec)
+
+    # Drop stray unfinished writer temp files at top level and in a nested subdirectory
+    (src / ".run_record.json.abc123.tmp").write_text("{partial", encoding="utf-8")
+    nested = src / "nest1"
+    nested.mkdir()
+    (nested / ".run_record.json.xyz789.tmp").write_text("{partial2", encoding="utf-8")
+    nested_sha = rr.write(nested, rec)
+
+    # Test both folder bundle and .zip bundle
+    for is_zip, out_name in ((False, "bundle_dir"), (True, "bundle.zip")):
+        out_path = tmp_path / out_name
+        export_bundle([src], out_path, zip_archive=is_zip, include_large_data=True)
+        ver = verify_bundle(out_path)
+        assert ver["ok"] is True
+
+        restored = tmp_path / f"restored_{out_name.replace('.', '_')}"
+        rres = restore_bundle(out_path, restored, verify_first=True)
+        assert rres["ok"] is True and rres["ready_to_run"] is True
+
+        # No .run_record.json.*.tmp anywhere in manifest or restored files
+        man = json.loads((restored / "manifest.json").read_text(encoding="utf-8"))
+        rels = [e["source_rel"] for e in man["files"]]
+        assert not any(".run_record.json." in r and r.endswith(".tmp") for r in rels), rels
+        assert list(restored.rglob(".run_record.json.*.tmp")) == []
+
+        # Both real run_record.json files are packaged with exact write() SHA-256
+        rr_entries = {e["source_rel"]: e["sha256"] for e in man["files"] if e["source_rel"].endswith("run_record.json")}
+        assert len(rr_entries) == 2
+        assert expected_sha in rr_entries.values()
+        assert nested_sha in rr_entries.values()
