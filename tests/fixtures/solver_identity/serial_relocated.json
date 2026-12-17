@@ -1,0 +1,31 @@
+{
+ "schema": "swan_runner.solver_identity/1",
+ "exe": {
+  "locator": "<OTHER_ROOT>/swan/swan.exe",
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "bytes": 12345678,
+  "state": "present"
+ },
+ "version": {
+  "reported": "41.51AB",
+  "source": "PRINT"
+ },
+ "build": {
+  "mpi": false,
+  "metis": false
+ },
+ "mode": {
+  "requested": {
+   "mpi": 1,
+   "omp_threads": null
+  },
+  "effective": {
+   "mpi": 1,
+   "omp_threads": "4"
+  },
+  "fallback_reason": null
+ },
+ "launcher": null,
+ "platform": "linux-x86_64",
+ "python": "3.12"
+}
