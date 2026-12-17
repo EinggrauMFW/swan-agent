@@ -6,7 +6,7 @@ modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swancheck/cases
 scripts: [scripts/verify_refrac.py]
 tests: [tests/test_validate.py, tests/test_swancheck.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-16 (unstructured mesh validation)
+verified: 2026-12-17 RUN-06 bounded retries for IMOS downloads
 ---
 
 # Validation and benchmarks

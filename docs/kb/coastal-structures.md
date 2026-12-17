@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py, src/swanagent/po
 scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py, scripts/port_design.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py, tests/test_port.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-16 (submerged obstacle reflection guard)
+verified: 2026-12-17 RUN-06 bounded retries for OSM downloads
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits

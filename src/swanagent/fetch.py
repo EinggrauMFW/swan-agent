@@ -159,16 +159,17 @@ def era5_record(bbox, start, end, out, variables=("hs",), every: int = 1, hours=
     return out
 
 
-def gmrt(bbox, out, resolution: str = "max", log=print):
+def gmrt(bbox, out, resolution: str = "max", log=print, max_attempts: int = 3,
+         history: list[dict] | None = None):
     import urllib.parse
     import urllib.request
+    from .retry import urlopen_with_retry
     lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
     q = urllib.parse.urlencode({"minlongitude": lon0, "maxlongitude": lon1, "minlatitude": lat0,
                                 "maxlatitude": lat1, "format": "esriascii", "resolution": resolution,
                                 "layer": "topo"})
     req = urllib.request.Request(f"{GMRT_URL}?{q}", headers={"User-Agent": "swan-agent"})
-    with urllib.request.urlopen(req, timeout=600) as r:
-        data = r.read()
+    data = urlopen_with_retry(req, timeout=600, max_attempts=max_attempts, history=history)
     if not data.lstrip().lower().startswith(b"ncols"):
         raise RuntimeError(f"GMRT did not return an ESRI ASCII grid: {data[:200]!r}")
     Path(out).parent.mkdir(parents=True, exist_ok=True)

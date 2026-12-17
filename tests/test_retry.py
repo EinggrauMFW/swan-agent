@@ -1,0 +1,219 @@
+"""RUN-06: Bounded provider retries for recoverable errors with attempt history."""
+from __future__ import annotations
+
+import io
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+from swanagent import bathyedit, fetch, validate
+from swanagent.retry import RetryError, is_recoverable, retry_call, urlopen_with_retry
+
+
+def _http_err(code: int, msg: str = "err", headers: dict | None = None) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(
+        url="https://example.test/data",
+        code=code,
+        msg=msg,
+        hdrs=headers or {},
+        fp=io.BytesIO(b""),
+    )
+
+
+class _FakeResp:
+    def __init__(self, payload: bytes):
+        self._payload = payload
+
+    def read(self) -> bytes:
+        return self._payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_is_recoverable_classification():
+    for code in (408, 429, 500, 502, 503, 504):
+        assert is_recoverable(_http_err(code)) is True
+    for code in (400, 401, 403, 404, 422):
+        assert is_recoverable(_http_err(code)) is False
+    assert is_recoverable(urllib.error.URLError("dns failure")) is True
+    assert is_recoverable(TimeoutError("timed out")) is True
+    assert is_recoverable(ConnectionResetError("reset")) is True
+    assert is_recoverable(ValueError("bad parameter")) is False
+
+
+def test_temporary_interruption_recovers_and_records_history():
+    calls = {"n": 0}
+    sleeps: list[float] = []
+    history: list[dict] = []
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise _http_err(503, "Service Unavailable")
+        if calls["n"] == 2:
+            raise TimeoutError("read timed out")
+        return b"ok-data"
+
+    result = retry_call(
+        flaky,
+        max_attempts=3,
+        base_delay=0.5,
+        backoff=2.0,
+        sleep=sleeps.append,
+        history=history,
+    )
+    assert result == b"ok-data"
+    assert calls["n"] == 3
+    assert sleeps == [0.5, 1.0]
+    assert len(history) == 3
+    assert history[0]["ok"] is False and history[0]["recoverable"] is True and history[0]["status_code"] == 503
+    assert history[1]["ok"] is False and history[1]["recoverable"] is True and history[1]["error_type"] == "TimeoutError"
+    assert history[2]["ok"] is True and history[2]["attempt"] == 3
+
+
+def test_invalid_request_fails_immediately_without_retry():
+    calls = {"n": 0}
+    sleeps: list[float] = []
+    history: list[dict] = []
+
+    def bad_req():
+        calls["n"] += 1
+        raise _http_err(400, "Bad Request")
+
+    with pytest.raises(RetryError) as ei:
+        retry_call(bad_req, max_attempts=4, base_delay=0.5, sleep=sleeps.append, history=history)
+
+    assert calls["n"] == 1
+    assert sleeps == []
+    assert len(history) == 1
+    assert history[0]["ok"] is False
+    assert history[0]["recoverable"] is False
+    assert history[0]["status_code"] == 400
+    assert ei.value.attempts == history
+    assert isinstance(ei.value.cause, urllib.error.HTTPError)
+
+
+def test_persistent_outage_stops_at_max_attempts_and_keeps_history():
+    calls = {"n": 0}
+    sleeps: list[float] = []
+
+    def always_down():
+        calls["n"] += 1
+        raise _http_err(503, "Down")
+
+    with pytest.raises(RetryError) as ei:
+        retry_call(always_down, max_attempts=3, base_delay=1.0, max_delay=1.5, sleep=sleeps.append)
+
+    assert calls["n"] == 3
+    assert sleeps == [1.0, 1.5]
+    assert len(ei.value.attempts) == 3
+    assert all(not a["ok"] and a["recoverable"] for a in ei.value.attempts)
+
+
+def test_urlopen_with_retry_respects_retry_after_cap():
+    calls = {"n": 0}
+    sleeps: list[float] = []
+
+    def opener(req, timeout=120):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise _http_err(429, "Too Many Requests", headers={"Retry-After": "999"})
+        return _FakeResp(b"payload")
+
+    data = urlopen_with_retry(
+        "https://example.test/x",
+        max_attempts=2,
+        base_delay=0.5,
+        max_delay=5.0,
+        sleep=sleeps.append,
+        opener=opener,
+    )
+    assert data == b"payload"
+    assert sleeps == [5.0]
+
+
+def test_gmrt_retries_transient_503_and_does_not_retry_400(tmp_path, monkeypatch):
+    calls = {"n": 0}
+    grid = b"ncols 2\nnrows 2\nxllcorner 0\nyllcorner 0\ncellsize 1\n-1 -1\n-1 -1\n"
+
+    def fake_urlopen(req, timeout=600):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise _http_err(503, "Busy")
+        return _FakeResp(grid)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    out = tmp_path / "gmrt.asc"
+    fetch.gmrt((106.0, -7.5, 106.5, -7.0), out, log=lambda *_: None)
+    assert out.read_bytes() == grid
+    assert calls["n"] == 2
+
+    calls["n"] = 0
+
+    def fake_400(req, timeout=600):
+        calls["n"] += 1
+        raise _http_err(400, "Bad bbox")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_400)
+    with pytest.raises(RetryError):
+        fetch.gmrt((106.0, -7.5, 106.5, -7.0), tmp_path / "gmrt2.asc", log=lambda *_: None)
+    assert calls["n"] == 1
+
+
+def test_validate_download_retries_503_but_not_404(tmp_path, monkeypatch):
+    calls = {"n": 0}
+
+    def fake_404(req, timeout=120):
+        calls["n"] += 1
+        raise _http_err(404, "Not Found")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_404)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    assert validate._download("https://example.test/missing.nc", tmp_path / "m.nc") is None
+    assert calls["n"] == 1
+
+    calls["n"] = 0
+
+    def fake_flaky(req, timeout=120):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise _http_err(503, "Unavailable")
+        return _FakeResp(b"netcdf-bytes")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_flaky)
+    dest = tmp_path / "ok.nc"
+    got = validate._download("https://example.test/ok.nc", dest)
+    assert got == dest and dest.read_bytes() == b"netcdf-bytes"
+    assert calls["n"] == 2
+
+
+def test_osm_land_retries_transient_timeout(tmp_path, monkeypatch):
+    calls = {"n": 0}
+    osm_xml = (
+        b"<osm>"
+        b'<node id="1" lat="-7.1" lon="106.1"/>'
+        b'<node id="2" lat="-7.1" lon="106.2"/>'
+        b'<node id="3" lat="-7.2" lon="106.2"/>'
+        b'<node id="4" lat="-7.1" lon="106.1"/>'
+        b'<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/>'
+        b'<tag k="natural" v="coastline"/></way>'
+        b"</osm>"
+    )
+
+    def fake_urlopen(req, timeout=300):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise TimeoutError("transient timeout")
+        return _FakeResp(osm_xml)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    out = tmp_path / "land.geojson"
+    bathyedit.osm_land((106.0, -7.3, 106.3, -7.0), out, log=lambda *_: None)
+    assert out.exists() and calls["n"] == 2

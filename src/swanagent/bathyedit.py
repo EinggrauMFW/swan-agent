@@ -228,17 +228,17 @@ def land_polygons(ways: list[list[tuple]], box) -> list[list[tuple]]:
     return polys
 
 
-def osm_land(bbox, out, log=print):
+def osm_land(bbox, out, log=print, max_attempts: int = 3, history: list[dict] | None = None):
     """Fetch the OpenStreetMap coastline in bbox (OSM editing API, small boxes only) and
     write the land polygons as GeoJSON for ``edits: [{land: FILE}]``. Data (c)
     OpenStreetMap contributors, ODbL."""
     import urllib.request
     import xml.etree.ElementTree as ET
+    from .retry import urlopen_with_retry
     lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
     u = f"https://api.openstreetmap.org/api/0.6/map?bbox={lon0},{lat0},{lon1},{lat1}"
     req = urllib.request.Request(u, headers={"User-Agent": "swan-agent"})
-    with urllib.request.urlopen(req, timeout=300) as r:
-        root = ET.fromstring(r.read())
+    root = ET.fromstring(urlopen_with_retry(req, timeout=300, max_attempts=max_attempts, history=history))
     nodes = {n.get("id"): (float(n.get("lon")), float(n.get("lat"))) for n in root.iter("node")}
     ways = []
     for w in root.iter("way"):
