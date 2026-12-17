@@ -238,7 +238,9 @@ def osm_land(bbox, out, log=print, max_attempts: int = 3, history: list[dict] | 
     lon0, lat0, lon1, lat1 = [float(v) for v in bbox]
     u = f"https://api.openstreetmap.org/api/0.6/map?bbox={lon0},{lat0},{lon1},{lat1}"
     req = urllib.request.Request(u, headers={"User-Agent": "swan-agent"})
-    root = ET.fromstring(urlopen_with_retry(req, timeout=300, max_attempts=max_attempts, history=history))
+    root = ET.fromstring(
+        urlopen_with_retry(req, timeout=300, max_attempts=max_attempts, history=history, provider="osm_coastline")
+    )
     nodes = {n.get("id"): (float(n.get("lon")), float(n.get("lat"))) for n in root.iter("node")}
     ways = []
     for w in root.iter("way"):

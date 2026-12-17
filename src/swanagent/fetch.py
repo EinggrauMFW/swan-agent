@@ -169,7 +169,7 @@ def gmrt(bbox, out, resolution: str = "max", log=print, max_attempts: int = 3,
                                 "maxlatitude": lat1, "format": "esriascii", "resolution": resolution,
                                 "layer": "topo"})
     req = urllib.request.Request(f"{GMRT_URL}?{q}", headers={"User-Agent": "swan-agent"})
-    data = urlopen_with_retry(req, timeout=600, max_attempts=max_attempts, history=history)
+    data = urlopen_with_retry(req, timeout=600, max_attempts=max_attempts, history=history, provider="gmrt")
     if not data.lstrip().lower().startswith(b"ncols"):
         raise RuntimeError(f"GMRT did not return an ESRI ASCII grid: {data[:200]!r}")
     Path(out).parent.mkdir(parents=True, exist_ok=True)

@@ -217,3 +217,74 @@ def test_osm_land_retries_transient_timeout(tmp_path, monkeypatch):
     out = tmp_path / "land.geojson"
     bathyedit.osm_land((106.0, -7.3, 106.3, -7.0), out, log=lambda *_: None)
     assert out.exists() and calls["n"] == 2
+
+
+def test_ssl_and_permanent_urlerror_do_not_retry():
+    import ssl
+    from urllib.error import URLError
+
+    direct_ssl = ssl.SSLCertVerificationError("certificate verify failed")
+    wrapped_ssl = URLError(direct_ssl)
+    unknown_reason = URLError(ValueError("unsupported scheme"))
+
+    assert is_recoverable(direct_ssl) is False
+    assert is_recoverable(wrapped_ssl) is False
+    assert is_recoverable(unknown_reason) is False
+
+    # Wrapped transient reason IS recoverable
+    assert is_recoverable(URLError(TimeoutError("connect timed out"))) is True
+    assert is_recoverable(URLError(ConnectionResetError("reset by peer"))) is True
+
+    for err in (direct_ssl, wrapped_ssl, unknown_reason):
+        delays: list[float] = []
+        with pytest.raises(RetryError) as ei:
+            retry_call(lambda e=err: (_ for _ in ()).throw(e), max_attempts=3, sleep=delays.append)
+        assert len(ei.value.attempts) == 1
+        assert ei.value.attempts[0]["recoverable"] is False
+        assert ei.value.cause is err
+        assert delays == []
+
+
+def test_provider_callers_record_sanitized_history_and_cache_hits(tmp_path, monkeypatch):
+    from swanagent.retry import (
+        clear_provider_history,
+        last_provider_history,
+        read_attempt_history,
+        sanitize_target,
+        write_attempt_history,
+    )
+
+    # Sanitization strips credentials and query tokens
+    assert sanitize_target("https://user:secret@example.test/api/data?token=abc&sig=xyz") == "https://example.test/api/data"
+
+    clear_provider_history()
+    # 1. IMOS download: retry on 503 then succeed, then cache hit on second call
+    calls = {"n": 0}
+
+    def fake_imos(req, timeout=120):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise _http_err(503, "Busy")
+        return _FakeResp(b"netcdf-bytes")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_imos)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    dest = tmp_path / "tile.nc"
+    validate._download("https://example.test/imos/tile.nc?signed=secret", dest)
+    validate._download("https://example.test/imos/tile.nc?signed=secret", dest)
+
+    recs = last_provider_history()
+    assert len(recs) == 2
+    assert recs[0]["provider"] == "imos_altimetry"
+    assert recs[0]["cache_hit"] is False
+    assert len(recs[0]["attempts"]) == 2
+    assert "secret" not in recs[0]["target"]
+    assert recs[1]["cache_hit"] is True
+    assert recs[1]["attempts"] == []
+
+    # 2. Durable round-trip via write/read helper
+    hist_file = tmp_path / "provider_history.json"
+    write_attempt_history(hist_file, recs)
+    reloaded = read_attempt_history(hist_file)
+    assert reloaded == recs
+
