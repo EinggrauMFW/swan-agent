@@ -421,7 +421,11 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         env["OMP_NUM_THREADS"] = "1"   # one thread per MPI process unless asked otherwise
     machinefile = machinefile or os.environ.get("SWAN_MACHINEFILE") or None
     cmd = mpi_launch_command(exe, nproc, mpiexec, machinefile, env) if nproc > 1 else [str(exe)]
-    exe_sha_before = _identity.sha256_file(exe)
+    # RUN-08: hash exactly what is dispatched, just before launch (no second PATH lookup)
+    launcher = Path(cmd[0]) if nproc > 1 else None
+    exe_sha_before = _identity.sha256_file(exe)          # unreadable -> OSError before launch
+    launcher_sha_before = _identity.sha256_file(launcher) if launcher else None
+    launcher_flavour = _mpi_flavour(launcher) if launcher else None
     before = {p: p.stat().st_mtime for p in workdir.iterdir() if p.is_file()}
     t0 = time.time()
     try:
@@ -469,17 +473,22 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
             ri = parse_prt(rp)
             res.errors += [f"[{rp.name}] {e}" for e in ri["errors"] if e not in res.errors]
             res.warnings += [w for w in ri["warnings"] if w not in res.warnings]
-    launcher = Path(cmd[0]) if nproc > 1 else None
+    try:
+        build = mpi_build_kind(exe)
+    except OSError:
+        build = None
     res.solver = _identity.capture(
         exe, mpi_requested=mpi_requested, mpi_effective=nproc, omp_requested=omp_threads,
         omp_effective=env.get("OMP_NUM_THREADS"), fallback_reason=serial_why,
-        launcher=launcher, launcher_flavour=_mpi_flavour(launcher) if launcher else None,
-        build=mpi_build_kind(exe) if Path(exe).is_file() else None,
-        version=res.version, version_source="PRINT" if res.version else None)
-    if res.solver["exe"]["sha256"] != exe_sha_before:
-        res.errors.append(f"swan-agent: the SWAN executable {exe} changed during the run "
-                          f"(SHA-256 {exe_sha_before[:12]} before, {str(res.solver['exe']['sha256'])[:12]} after); "
-                          "this result cannot be attributed to one solver")
+        launcher=launcher, launcher_flavour=launcher_flavour, build=build,
+        version=res.version, version_source="PRINT" if res.version else None,
+        exe_sha256=exe_sha_before, launcher_sha256=launcher_sha_before)
+    for what, f in (("SWAN executable", res.solver["exe"]), ("MPI launcher", res.solver["launcher"])):
+        if f and f["sha256_after"] != f["sha256"]:
+            after = "gone or unreadable" if f["sha256_after"] is None else f"SHA-256 {f['sha256_after'][:12]}"
+            res.errors.append(f"swan-agent: the {what} {f['locator']} changed during the run (launched "
+                              f"with SHA-256 {f['sha256'][:12]}, now {after}); the result cannot be "
+                              "attributed to one solver and is not reusable")
     if serial_why:
         res.warnings.insert(0, f"swan-agent: ran as 1 process instead of MPI: {serial_why}")
     if nproc > 1 and prt is not None and not ranks and (workdir / f"{name}.prt").exists() \
