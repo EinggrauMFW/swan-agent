@@ -71,6 +71,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
+  `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
+  benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a
+  test that skips for want of SWAN fails instead.
 - **2026-12-17 (Claude, branch `feature/near-dry-surf-checks`)**: section 3A of the Enric
   Günther (SWAN_GPU) handoff. New `swancheck` checks `near_dry:<map>` (WARN on Hs/d > 1.5,
   worst cell position/time/depth), `surf_dissipation:<map>` (DISSURF > 5 x p95) and
