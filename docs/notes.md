@@ -78,6 +78,10 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   explicit `exe=` / `SWAN_EXE` is not a file; `mpi_build_kind` caches by content hash, not
   mtime + size. Fixtures for RUN-05/10 in `tests/fixtures/solver_identity/`. Not yet used by
   `batch.py` reuse (that is RUN-01 PR 2/3).
+  Review fix (R08-01/R08-02): policy `swan_runner.solver_compat/2` validates each record
+  (64-hex digests, positive integer MPI, known threads, hashed launcher when MPI > 1);
+  unknown threads on both sides now means rerun, so a batch must pass explicit threads to
+  be reusable. The MPI launcher is hashed before launch and checked after, like the exe.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a

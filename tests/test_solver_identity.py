@@ -25,6 +25,7 @@ def _exe(p: Path, data: bytes) -> Path:
 def _ident(exe, **kw):
     kw.setdefault("mpi_requested", 1)
     kw.setdefault("mpi_effective", 1)
+    kw.setdefault("omp_effective", "1")      # known threads, so each test isolates one variable
     return ID.capture(exe, **kw)
 
 
@@ -73,6 +74,7 @@ def test_missing_executable_is_unknown_and_reruns(tmp_path):
     assert b["exe"]["sha256"] is None and b["exe"]["state"] == "missing"
     d = ID.compare(a, b)
     assert d["decision"] == "rerun" and d["reasons"][0]["code"] == "solver_unknown"
+    assert d["reasons"][0]["side"] == "new" and d["reasons"][0]["field"] == "exe.sha256"
     assert ID.compare(None, a)["decision"] == "rerun"
 
 
@@ -162,3 +164,218 @@ def test_run_swan_missing_executable_raises(tmp_path, monkeypatch):
     monkeypatch.setenv("SWAN_EXE", str(tmp_path / "nope.exe"))
     with pytest.raises(FileNotFoundError):
         SR.run_swan(_swn(tmp_path))
+
+
+# ------------------------------------------------------------------ R08-01: validate each side
+import copy  # noqa: E402
+
+SERIAL = json.loads((FIX / "serial_reference.json").read_text(encoding="utf-8"))
+MPI2 = json.loads((FIX / "mpi_2.json").read_text(encoding="utf-8"))
+
+
+def _mut(base, path, value=KeyError):
+    r = copy.deepcopy(base)
+    *head, last = path
+    t = r
+    for k in head:
+        t = t[k]
+    if value is KeyError:
+        del t[last]
+    else:
+        t[last] = value
+    return r
+
+
+BAD = {
+    "no exe": (SERIAL, ["exe"], KeyError, "solver_unknown"),
+    "exe not a dict": (SERIAL, ["exe"], "swan.exe", "solver_unknown"),
+    "short digest": (SERIAL, ["exe", "sha256"], "bad", "solver_unknown"),
+    "non-hex digest": (SERIAL, ["exe", "sha256"], "z" * 64, "solver_unknown"),
+    "digest not str": (SERIAL, ["exe", "sha256"], 12, "solver_unknown"),
+    "state missing but hash": (SERIAL, ["exe", "state"], "missing", "solver_unknown"),
+    "exe changed during run": (SERIAL, ["exe", "sha256_after"], "b" * 64, "solver_unstable"),
+    "exe gone after run": (SERIAL, ["exe", "sha256_after"], None, "solver_unstable"),
+    "no mode.effective": (SERIAL, ["mode", "effective"], KeyError, "mode_unknown"),
+    "mode not dict": (SERIAL, ["mode"], [], "mode_unknown"),
+    "mpi zero": (SERIAL, ["mode", "effective", "mpi"], 0, "mode_unknown"),
+    "mpi negative": (SERIAL, ["mode", "effective", "mpi"], -2, "mode_unknown"),
+    "mpi bool": (SERIAL, ["mode", "effective", "mpi"], True, "mode_unknown"),
+    "threads unknown": (SERIAL, ["mode", "effective", "omp_threads"], None, "threads_unknown"),
+    "threads zero": (SERIAL, ["mode", "effective", "omp_threads"], "0", "threads_unknown"),
+    "threads false": (SERIAL, ["mode", "effective", "omp_threads"], False, "threads_unknown"),
+    "mpi without launcher": (MPI2, ["launcher"], None, "launcher_unknown"),
+    "launcher unhashed": (MPI2, ["launcher", "sha256"], None, "launcher_unknown"),
+    "launcher bad digest": (MPI2, ["launcher", "sha256"], "bad", "launcher_unknown"),
+    "launcher changed during run": (MPI2, ["launcher", "sha256_after"], "d" * 64, "launcher_unstable"),
+    "schema unsupported": (SERIAL, ["schema"], "swan_runner.solver_identity/0", "schema_unknown"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(BAD))
+def test_invalid_evidence_never_reuses(name):
+    base, path, value, code = BAD[name]
+    bad = _mut(base, path, value)
+    for a, b, sides in ((bad, copy.deepcopy(bad), {"old", "new"}), (base, bad, {"new"}), (bad, base, {"old"})):
+        before = copy.deepcopy((a, b))
+        d = ID.compare(a, b)
+        assert (a, b) == before                                   # pure
+        assert d["decision"] == "rerun", (name, d)
+        hits = [r for r in d["reasons"] if r["code"] == code]
+        assert {r["side"] for r in hits} == sides, (name, d)
+        assert all(r["code"] and r["field"] for r in d["reasons"])
+
+
+@pytest.mark.parametrize("rec", [None, [], "x", 3])
+def test_non_record_inputs_rerun(rec):
+    for a, b in ((rec, SERIAL), (SERIAL, rec), (rec, rec)):
+        d = ID.compare(a, b)
+        assert d["decision"] == "rerun" and d["reasons"][0]["code"] == "solver_unknown"
+
+
+def test_complete_profiles_reuse_and_change_reasons_survive_unknowns():
+    assert ID.compare(SERIAL, copy.deepcopy(SERIAL))["decision"] == "reuse"
+    assert ID.compare(MPI2, copy.deepcopy(MPI2))["decision"] == "reuse"
+    other = _mut(_mut(SERIAL, ["exe", "sha256"], "b" * 64), ["mode", "effective", "omp_threads"], None)
+    codes = [r["code"] for r in ID.compare(SERIAL, other)["reasons"]]
+    assert "threads_unknown" in codes and "solver_changed" in codes
+
+
+def test_threads_given_as_int_or_numeric_string_both_valid():
+    a = _mut(SERIAL, ["mode", "effective", "omp_threads"], 4)
+    assert ID.validate(a) == [] and ID.validate(SERIAL) == []
+
+
+def test_fallback_to_serial_needs_no_launcher():
+    fb = json.loads((FIX / "mpi_requested_serial_fallback.json").read_text(encoding="utf-8"))
+    assert fb["launcher"] is None and ID.validate(fb) == []
+    assert ID.compare(SERIAL, fb)["decision"] == "reuse"
+
+
+# ------------------------------------------------------------------ R08-02: launcher lifecycle
+import subprocess  # noqa: E402
+
+
+@pytest.fixture
+def mocked_mpi(tmp_path, monkeypatch):
+    """Two-rank run through the real command builder with dispatch intercepted (any OS)."""
+    import platform
+    solver = tmp_path / "solver.exe"
+    solver.write_bytes(b"solver libmpi.so.40")
+    launcher = tmp_path / "mpiexec.exe"
+    launcher.write_bytes(b"original")
+    deck = tmp_path / "flat.swn"
+    deck.write_text("COMPUTE\nSTOP\n")
+    state = {"calls": [], "during": None, "rank_error": False}
+
+    def dispatch(cmd, **kw):
+        if cmd[1:2] == ["--version"]:
+            raise AssertionError("launcher probed for metadata after selection")
+        assert Path(cmd[0]) == launcher and Path(cmd[-1]) == solver
+        state["calls"].append(cmd)
+        wd = Path(kw["cwd"])
+        (wd / "PRINT-001").write_text(" SWAN version: 41.51AB\n")
+        (wd / "PRINT-002").write_text(" SWAN version: 41.51AB\n" +
+                                      (" ** Severe error     : rank two\n" if state["rank_error"] else ""))
+        (wd / "norm_end").write_text("x")
+        if state["during"]:
+            state["during"]()
+        if state.get("timeout"):
+            raise subprocess.TimeoutExpired(cmd, 1)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(SR, "find_mpi_swan_exe", lambda *a, **k: solver)
+    monkeypatch.setattr(SR, "find_mpiexec", lambda *a, **k: launcher)
+    monkeypatch.setattr(SR, "_mpi_flavour", lambda *a, **k: "openmpi")
+    platform.uname()
+    monkeypatch.setattr(SR.subprocess, "run", dispatch)
+    state.update(solver=solver, launcher=launcher, deck=deck,
+                 run=lambda: SR.run_swan(deck, exe=solver, mpi=2, mpiexec=launcher, timeout=5))
+    return state
+
+
+def _swap(p, data):
+    def f():
+        st = p.stat()
+        p.write_bytes(data)
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+    return f
+
+
+def test_stable_mpi_run_records_launcher(mocked_mpi):
+    res = mocked_mpi["run"]()
+    assert res.ok, res.errors
+    assert len(mocked_mpi["calls"]) == 1 and res.solver["mode"]["effective"]["mpi"] == 2
+    assert res.solver["launcher"]["sha256"] == ID.sha256_file(mocked_mpi["launcher"])
+    assert ID.validate(res.solver) == [] and res.solver["launcher"]["flavour"] == "openmpi"
+
+
+@pytest.mark.parametrize("change", ["launcher_replaced", "launcher_gone", "solver_replaced", "both_replaced"])
+def test_changes_during_run_fail_and_never_reuse(mocked_mpi, change):
+    L, S = mocked_mpi["launcher"], mocked_mpi["solver"]
+    acts = {"launcher_replaced": [_swap(L, b"replaced")], "launcher_gone": [L.unlink],
+            "solver_replaced": [_swap(S, b"solver libmpi.so.41")],
+            "both_replaced": [_swap(L, b"replaced"), _swap(S, b"solver libmpi.so.41")]}[change]
+    mocked_mpi["during"] = lambda: [a() for a in acts]
+    res = mocked_mpi["run"]()
+    assert not res.ok
+    want = {"launcher_replaced": ["MPI launcher"], "launcher_gone": ["MPI launcher"],
+            "solver_replaced": ["SWAN executable"], "both_replaced": ["SWAN executable", "MPI launcher"]}[change]
+    for w in want:
+        assert any(w in e and "changed during the run" in e for e in res.errors), res.errors
+    for other in (copy.deepcopy(res.solver), ID.capture(S, mpi_requested=2, mpi_effective=2, omp_effective="1",
+                                                        launcher=L if L.exists() else None)):
+        assert ID.compare(res.solver, other)["decision"] == "rerun"
+    persisted = json.loads(json.dumps(res.summary(), default=str))
+    assert persisted["ok"] is False and ID.compare(persisted["solver"], persisted["solver"])["decision"] == "rerun"
+
+
+def test_timeout_path_still_checks_launcher(mocked_mpi):
+    mocked_mpi["timeout"] = True
+    mocked_mpi["during"] = _swap(mocked_mpi["launcher"], b"replaced")
+    res = mocked_mpi["run"]()
+    assert res.returncode == -9 and not res.ok
+    assert any("MPI launcher" in e for e in res.errors)
+
+
+def test_rank_errors_still_parsed_with_identity(mocked_mpi):
+    mocked_mpi["rank_error"] = True
+    res = mocked_mpi["run"]()
+    assert not res.ok and any(e.startswith("[flat.prt-002]") for e in res.errors), res.errors
+    assert ID.validate(res.solver) == []
+
+
+def test_unreadable_solver_refused_before_launch(mocked_mpi, monkeypatch):
+    real = ID.sha256_file
+    monkeypatch.setattr(ID, "sha256_file", lambda p: (_ for _ in ()).throw(PermissionError(p))
+                        if Path(p) == mocked_mpi["solver"] else real(p))
+    with pytest.raises(PermissionError):
+        mocked_mpi["run"]()
+    assert mocked_mpi["calls"] == []
+
+
+def test_unreadable_launcher_refused_before_launch(mocked_mpi, monkeypatch):
+    real = ID.sha256_file
+    monkeypatch.setattr(ID, "sha256_file", lambda p: (_ for _ in ()).throw(PermissionError(p))
+                        if Path(p) == mocked_mpi["launcher"] else real(p))
+    with pytest.raises(PermissionError):
+        mocked_mpi["run"]()
+    assert mocked_mpi["calls"] == []
+
+
+def test_serial_fallback_does_not_touch_launcher(mocked_mpi, monkeypatch):
+    deck = mocked_mpi["deck"]
+    deck.write_text("SETUP\nCOMPUTE\nSTOP\n")
+    monkeypatch.setattr(SR, "find_swan_exe", lambda *a, **k: mocked_mpi["solver"])
+
+    def serial(cmd, **kw):
+        assert cmd == [str(mocked_mpi["solver"])]
+        wd = Path(kw["cwd"])
+        (wd / "PRINT").write_text(" SWAN version: 41.51AB\n")
+        (wd / "norm_end").write_text("x")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(SR.subprocess, "run", serial)
+    mocked_mpi["launcher"].unlink()                      # unused launcher may even be gone
+    res = SR.run_swan(deck, exe=mocked_mpi["solver"], mpi=2)
+    assert res.ok, res.errors
+    assert res.solver["launcher"] is None and res.solver["mode"]["effective"]["mpi"] == 1
+    assert res.solver["mode"]["fallback_reason"]

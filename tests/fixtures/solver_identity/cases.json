@@ -39,6 +39,7 @@
   "b": "serial_threads_unknown.json",
   "decision": "rerun",
   "codes": [
+   "threads_unknown",
    "mode_changed"
   ]
  },
@@ -68,7 +69,8 @@
   "b": "missing_exe.json",
   "decision": "rerun",
   "codes": [
-   "solver_unknown"
+   "solver_unknown",
+   "info_version"
   ]
  },
  {
@@ -78,6 +80,16 @@
   "decision": "rerun",
   "codes": [
    "solver_unknown"
+  ]
+ },
+ {
+  "name": "unknown threads on both sides",
+  "a": "serial_threads_unknown.json",
+  "b": "serial_threads_unknown.json",
+  "decision": "rerun",
+  "codes": [
+   "threads_unknown",
+   "threads_unknown"
   ]
  }
 ]
