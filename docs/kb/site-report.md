@@ -4,9 +4,9 @@ title: Formal site report
 skills: [swan-site-report]
 modules: [src/swanagent/standards.py, src/swanagent/numcheck.py, src/swanagent/refcheck.py, src/swanagent/bundle.py]
 scripts: [scripts/render_report.py]
-tests: [tests/test_report.py, tests/test_numcheck.py, tests/test_refcheck.py, tests/test_disclosure.py, tests/test_bundle.py]
+tests: [tests/test_report.py, tests/test_numcheck.py, tests/test_refcheck.py, tests/test_disclosure.py, tests/test_provenance.py, tests/test_bundle.py]
 related: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, figures]
-verified: 2026-12-17 swan_run_meta
+verified: 2026-12-17 run-09-structured-provenance
 ---
 
 # Formal site report
@@ -146,6 +146,7 @@ and reports how many wrong values still pass (39% on the Pelabuhan Ratu report o
 
 ## Decisions
 
+- `2026-12-17 (Antigravity, RUN-09)`: extended `standards_meta` with structured `provenance` (`provenance_entry`, `summarize_provenance`, canonical sources `user` / `provider` / `default` / `unknown`), machine-readable `datum_alignment` (`status`: `aligned` / `unresolved` / `not_applicable`, `conflicts`, `conversions`, `missing_components`; verified labels alone never resolve a vertical datum conflict without applied conversion evidence), and explicit provider-key vs local-file classification in `swan_run_meta` (without inferring upstream origin from filename substrings). Omitted datums stay `"unspecified"` (`source: "unknown"`), and `numcheck` flags reports citing `unknown` provenance without disclosure. Covered by `tests/test_provenance.py`.
 - `2026-12-17 (Claude)`: the CLIs call `swanagent.console.safe_console()` first, so a Windows cp1252 console cannot crash them (see `setup.md`). No change to methods or outputs.
 - 2026-12-15 (Claude, review of PR 78): bundles never copy `.cdsapirc`, `.env`, `.netrc` or `credentials.json`; Python and SWAN paths are stored with the home folder as `~`; the git commit is the swan-agent checkout's, not the working folder's; the aggregated `standards_meta` is built with `standards_meta()`.
 - 2026-12-09 (Claude): Added `swan-site-report` skill, `scripts/render_report.py` (pandoc + headless browser PDF), and the Pelabuhan Ratu worked example (`docs/examples/pelabuhanratu/`).
