@@ -125,6 +125,7 @@ Do **not** rely on an unpaired regression term $f\,\eta$ in the transfer fit: on
 
 ## Decisions
 
+- `2026-12-17 (Claude)`: the CLIs call `swanagent.console.safe_console()` first, so a Windows cp1252 console cannot crash them (see `setup.md`). No change to methods or outputs.
 - **2026-12-09 (Claude / Faris):** Default STOFS kind is `htp` (astronomical tide), not `cwl`, because `cwl` carried a steady ~+0.35 m offset at Pelabuhan Ratu.
 - **2026-12-09 (Claude):** Working tide route for multi-decade design storms is 1 year of STOFS `htp` + UTide harmonic fit + GTSM `daily_maximum` surge/MSL, because CDS hourly GTSM waits ~50 min/month and omits `tidal_elevation`.
 - **2026-12-09 (Claude):** Use paired MSL/water-level runs (`--msl-runs`) instead of an unpaired regression `wl` term in `design_waves.py nearshore`.

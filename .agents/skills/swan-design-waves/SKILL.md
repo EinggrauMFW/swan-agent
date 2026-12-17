@@ -125,6 +125,13 @@ Run the transfer fit and nearshore GEV/GPD analysis (matching the command in
 python scripts/design_waves.py nearshore runs/ -o runs/results
 ```
 
+Run it only after **all** storms in `requests.txt` have finished: a partial set can miss
+the directions that load a sheltered point. Read every `WARNING` it prints (also under
+`## Warnings` in `design_hs.md` and in `design.json` `warnings`). A point marked
+IMPLAUSIBLE must not be reported as a design value; add SWAN storms from the directions
+and periods the warning names, rerun the batch and the nearshore step. `fetch.sh` never
+fetches GMRT over a depth grid that already exists (that line is left as a comment).
+
 ## Step 5 (Optional): Full Metocean Core Suite
 
 For environmental contours (IFORM & ISORM), wind statistics and extremes (1-h, 10-min, 3-s gust),
@@ -153,6 +160,7 @@ Always report:
   GPD agree within their intervals).
 - The **offshore-to-nearshore transfer quality** (R2 and leave-one-out scatter)
   per point, plus any storms that failed or warned during spin-up.
+- Every transfer coverage warning from `design_hs.md`, next to the point it affects.
 - Key **assumptions and caveats**:
   - ERA5 is treated as offshore truth.
   - Mean sea level unless tide/surge is explicitly included (step 3b).

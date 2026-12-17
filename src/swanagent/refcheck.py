@@ -569,6 +569,8 @@ def _cmd_cited(a) -> int:
 
 
 def main(argv=None) -> int:
+    from .console import safe_console
+    safe_console()
     p = argparse.ArgumentParser(prog="python -m swanagent.refcheck", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("lint", help="offline evidence rules (CI)")

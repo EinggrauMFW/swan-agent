@@ -332,6 +332,8 @@ def yield_cmd(a):
 
 
 def main(argv=None):
+    from swanagent.console import safe_console
+    safe_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     o = sub.add_parser("offshore", help="ERA5 statistics and SWAN state requests")

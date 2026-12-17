@@ -182,6 +182,8 @@ def nearshore(a):
 
 
 def main(argv=None):
+    from swanagent.console import safe_console
+    safe_console()
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     o = sub.add_parser("offshore", help="weather windows at the ERA5 cell")

@@ -2,11 +2,11 @@
 workflow: setup
 title: Machine setup and SWAN installation
 skills: [swan-wave-model]
-modules: [src/swanagent/setup.py, src/swanagent/mpi_setup.py, src/swanagent/doctor.py, src/swanagent/paths.py]
+modules: [src/swanagent/setup.py, src/swanagent/mpi_setup.py, src/swanagent/doctor.py, src/swanagent/paths.py, src/swanagent/console.py]
 scripts: [scripts/setup.py, scripts/build_swan.sh]
 tests: [tests/test_setup.py, tests/test_local.py, tests/test_mpi.py]
 related: [swan-runs, validation]
-verified: 2026-12-16 MPI build (setup --mpi)
+verified: 2026-12-17 safe console output on Windows code pages
 ---
 
 # Machine setup and SWAN installation
@@ -96,6 +96,8 @@ Outputs:
 - **No official MPI build; SWAN's Makefile does not know MSYS2:** every official 41.51 download is serial/OpenMP, so `setup --mpi` compiles one. `platform.pl` only recognises Windows through `uname` = `WindowsNT`/`MSWin32`/`CYGWIN` (Strawberry Perl + native gfortran) and dies under MSYS2 (`MINGW64_NT`/`UCRT64_NT`), so `build_swan.sh` writes `macros.inc` there itself. SWAN's own `-impi` switch (`MODULE MPI` around `mpif.h`) does not link against MSYS2's MS-MPI (the sentinels come out as `__imp___mpi_MOD_*`), so the script uses MSYS2's `mpi.mod` instead.
 - **A serial build under `mpiexec` runs N independent copies** that all write `PRINT` and the same output files. `run_swan` checks the executable first (`mpi_build_kind`) and fails a run that wrote `PRINT` instead of `PRINT-001..`.
 - **GitHub `actions/checkout` fails on SHA-256 git repositories:** CI workflows fetch by hand; local users should clone with plain `git`.
+
+- **Windows console code pages:** when output goes to a pipe or file, Python on Windows writes with the ANSI code page (often cp1252), and one arrow or Greek letter in a printed table ends the command with `UnicodeEncodeError` after its files are written (Sumba, `design_waves.py metocean`). Every CLI (`swanagent`, `swanagent.fetch/numcheck/refcheck/tide`, `scripts/*` workflows) now calls `swanagent.console.safe_console()` first, which keeps the console encoding but replaces such characters, so `PYTHONUTF8` / `PYTHONIOENCODING` are no longer needed. Files are written as UTF-8 regardless.
 
 ## Checks and validation
 

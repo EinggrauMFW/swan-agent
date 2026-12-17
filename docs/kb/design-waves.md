@@ -4,9 +4,9 @@ title: Design waves (return periods)
 skills: [swan-design-waves]
 modules: [src/swanagent/extremes.py, src/swanagent/transfer.py, src/swanagent/metocean.py]
 scripts: [scripts/design_waves.py]
-tests: [tests/test_extremes.py, tests/test_metocean.py]
+tests: [tests/test_extremes.py, tests/test_metocean.py, tests/test_design_waves_guards.py]
 related: [water-levels, swan-runs, forcing]
-verified: 2026-12-15 PR 79
+verified: 2026-12-17 transfer coverage check, fetch.sh keeps existing depths
 ---
 
 # Design waves (return periods)
@@ -34,10 +34,10 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI commands and [request-sc
 
 **Three-stage CLI (`scripts/design_waves.py`):**
 1. `offshore RECORD_DIR --lon LON --lat LAT --template TMPL.yaml -o RUNS_DIR` (optional `--bbox`, `--gmrt`, `--rate`, `--gap`, `--n-top`, `--n-dir`, `--n-mid`, `--n-bins`, `--dir-bins`, `--boot`):
-   - **Outputs:** `storm_catalogue.csv`, one `<storm>.yaml` per selected storm, `requests.txt`, `fetch.sh`, `report.sh`, plus `results/offshore_return_levels.png`, `results/offshore.txt`, and `results/offshore.json` (includes `dir_bins`, `stability`, and `standards_meta` citing `[@iso19901_1_2015]`, `[@dnvrpc205_2017]`, `[@bs6349_1_1_2013]`, `[@usace2002cem]`).
+   - **Outputs:** `storm_catalogue.csv`, one `<storm>.yaml` per selected storm, `requests.txt`, `fetch.sh` (its GMRT line is commented out when the template's depth grid already exists, so BATNAS or survey depths are never overwritten), `report.sh`, plus `results/offshore_return_levels.png`, `results/offshore.txt`, and `results/offshore.json` (includes `dir_bins`, `stability`, and `standards_meta` citing `[@iso19901_1_2015]`, `[@dnvrpc205_2017]`, `[@bs6349_1_1_2013]`, `[@usace2002cem]`).
 2. *(Optional)* `water-levels RUNS_DIR --lon LON --lat LAT [--gtsm DIR] [--tide-nc FILE...] [--keep-swan-level] [--half-window 3]` — attaches storm water levels and writes `wl/<storm>.csv`, `results/water_levels.md`, `results/water_levels.json`, `results/still_water_level_return_levels.png` (method in [water-levels.md](water-levels.md)).
 3. `nearshore RUNS_DIR -o OUT_DIR [--rate 3.0] [--boot 1000] [--msl-runs OLD_RUNS] [--baseline OLD_DESIGN.json]`:
-   - **Outputs:** `design_hs.md`, `design_hs.csv` (rows for $T \in \{1, 10, 50, 100\}$ yr), `design.json` (all `PERIODS`, transfer fits, `fixed_level` scenarios, `storm_peaks_swan`, and `standards_meta` citing `[@iso19901_1_2015]`, `[@dnvrpc205_2017]`, `[@bs6349_1_1_2013]`, `[@pupr_se11_2021]`), `return_levels_<point>.png`, `transfer_fit.png`, and (with `--msl-runs`) `water_level_response.png`.
+   - **Outputs:** `design_hs.md`, `design_hs.csv` (rows for $T \in \{1, 10, 50, 100\}$ yr), `design.json` (all `PERIODS`, transfer fits, `fixed_level` scenarios, `storm_peaks_swan`, `coverage` and `warnings` (see step 6 below), and `standards_meta` citing `[@iso19901_1_2015]`, `[@dnvrpc205_2017]`, `[@bs6349_1_1_2013]`, `[@pupr_se11_2021]`), `return_levels_<point>.png`, `transfer_fit.png`, and (with `--msl-runs`) `water_level_response.png`.
 4. `metocean RECORD_DIR --lon LON --lat LAT -o OUT_DIR [--site NAME] [--periods 1,10,50,100] [--contour-method both|iform|isorm] [--dt-hours 3.0] [--sectors 8] [--gust-10min 1.06] [--gust-3s 1.35] [--boot 500] [--no-plot] [--style THEME]`:
    - **Outputs:** `metocean.json` (with `standards_meta`), `metocean.md`, CSV tables (`hs_dir_table.csv`, `hs_tp_table.csv`, `monthly_hs.csv`, `monthly_u10.csv`, `u10_dir_table.csv`), and figures (`wave_rose.png`, `wind_rose.png`, `scatter_hs_tp.png`, `env_contours_iform.png`, `env_contours_isorm.png`, `monthly_hs_box.png`).
 
@@ -77,6 +77,7 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
    $$\frac{H_{s,\text{with}}}{H_{s,\text{msl}}} = \exp(k\,\eta), \qquad k = \frac{\sum \eta_i \ln(H_{s,\text{with},i}/H_{s,\text{msl},i})}{\sum \eta_i^2}$$
    Preferred over an unpaired regression term $f\,\eta$, which can confound water level with storm differences (see [water-levels.md](water-levels.md)).
 5. **Nearshore extremes with transfer scatter (`nearshore_extremes`):** Smooth regression predictions bias extremes low. Every catalogue storm therefore receives multiplicative scatter $\exp(\mathcal{N}(0, \sigma))$. Central GEV/GPD values are fitted to `n_rep = 50` pooled noisy replicates; 90% intervals come from `n_boot = 1000` resamples (whole years for GEV, Poisson storm counts for GPD) with fresh noise each time, centred on the pooled central estimate to avoid single-record bounded-tail bias.
+6. **Coverage check (`check_transfer`):** per point, the storms with the largest predictions (the larger of 10 and 5% of the catalogue) set the design values. The check warns when 20% or more of them are more than 20 deg from every SWAN storm's direction or have a peak period more than 10% outside the SWAN range, when a prediction exceeds 1.5x the largest SWAN storm peak, or when a storm's nearshore/offshore ratio exceeds 1.5x the largest SWAN ratio. A 100-year value above 1.5x the offshore 100-year Hs or 2x the largest SWAN peak is marked IMPLAUSIBLE. Warnings print, head `design_hs.md`, and go to `design.json` and `standards_meta.extrapolated`.
 
 ### Metocean core analytics (`src/swanagent/metocean.py`)
 
@@ -136,6 +137,7 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 
 ## Lessons from sites
 
+- **Storm sample must cover the directions that load each point:** at Sumba the first 23 of 37 storms had almost no south-easterly storms; sheltered points got 100-year Hs of 38.6 m (WANOKAKA), 18.2 m and 10.6 m with no warning. All 37 storms gave 5.3, 4.3 and 5.3 m. The picker ranks storms by offshore Hs, which come from the west; swells from the south with lower offshore Hs load the sheltered beaches. `check_transfer` now flags this.
 - **Scatter-free transfer biases extremes low:** Without noisy pooled replicates, the largest simulated storm exceeded the scatter-free 100-year return level; adding leave-one-out log-normal scatter fixes this ([sites/pelabuhanratu.md](sites/pelabuhanratu.md)).
 - **Bounded nearshore tails:** Sheltered or partially depth-limited port entrances can show strongly bounded GEV tails ($\xi \approx -0.25$), where single-record bootstrap fits bias $\xi$ too negative; centring the bootstrap spread on the 50-replicate pooled fit prevents shifted intervals ([sites/pelabuhanratu.md](sites/pelabuhanratu.md)).
 - **Paired runs for water-level sensitivity:** Unpaired regression gave a spurious water-level response; paired MSL vs tide runs showed the true effect was negligible at ~11 m depth ([sites/pelabuhanratu.md](sites/pelabuhanratu.md)).
@@ -143,6 +145,8 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 - **Major tropical-cyclone storms dominate the tail:** The largest offshore storm in a multi-decade record can correspond to a named cyclone period (e.g. Cempaka/Dahlia in Nov 2017 at Pelabuhan Ratu); verify whether the ERA5 grid resolves the cyclone core ([sites/pelabuhanratu.md](sites/pelabuhanratu.md)).
 
 ## Decisions
+
+- **2026-12-17 (Claude, Sumba bugs):** `transfer.check_transfer` coverage and plausibility warnings in `nearshore`; `offshore` no longer writes a GMRT download over an existing depth grid; all CLIs call `swanagent.console.safe_console()` so a cp1252 console cannot crash them (`metocean` ended with `UnicodeEncodeError` on an arrow).
 
 - **2026-12-15 (Claude, review of PR 79):** DNV-RP-C205 Sec. 2 (wind) and 3.6 checked against the full text; the unchecked ISO 19901-1 wind clause dropped (paywalled). Contours disclose that the conditional Tp moments use our fitted forms, not DNV's; wind discloses that ERA5 hourly instantaneous winds are taken as 1-h means.
 - **2026-12-11 (Claude):** Replaced hard-coded Pelabuhan Ratu direction bins `(150, 195, 215, 235, 255, 300)°` in `transfer.select_storms` with site-adaptive equal-count `direction_bins` (unwrapped at the largest empty arc); `--dir-bins` retains manual override.

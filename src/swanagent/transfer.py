@@ -105,6 +105,95 @@ def fit_transfer(point, hs_off, tp_off, dir_off, hs_near, terms=("hs", "tp", "di
                     () if wl is None else (float(wl.min()), float(wl.max())), se)
 
 
+def _ang(a, b):
+    """Absolute angle between directions (deg)."""
+    return np.abs((np.asarray(a, float) - np.asarray(b, float) + 180.0) % 360.0 - 180.0)
+
+
+def check_transfer(point, hs_train, tp_train, dir_train, near_train, hs, tp, dirn, pred,
+                   design100=None, offshore100=None, dir_gap: float = 20.0, top: int | None = None) -> dict:
+    """Does the storm sample cover the storms that drive the nearshore extremes?
+
+    The transfer is a regression in (log Hs, log Tp, cos dir, sin dir); pushed to storms
+    whose direction or period no SWAN run covers, it can return any value (Sumba, 23 of 37
+    storms, none from the south-east: 100-year Hs 38.6 m at a sheltered beach). This looks at
+    the ``top`` largest predictions (default the larger of 10 and 5% of the storms), the ones
+    that set the design values, and flags:
+
+    - drivers whose direction is more than ``dir_gap`` deg from every SWAN storm, or whose
+      peak period is outside the SWAN storms' range by more than 10%;
+    - predictions far above anything SWAN produced at the point (1.5x the largest storm peak),
+      or a nearshore/offshore Hs ratio 1.5x the largest one SWAN gave;
+    - a 100-year value above 1.5x the offshore 100-year value or 2x the largest SWAN storm
+      peak: ``implausible`` (do not use).
+
+    Returns a dict with the numbers and ``warnings`` (plain sentences, empty when fine).
+    """
+    hs_train, tp_train, dir_train, near_train = (np.asarray(v, float) for v in (hs_train, tp_train, dir_train, near_train))
+    hs, tp, dirn, pred = (np.asarray(v, float) for v in (hs, tp, dirn, pred))
+    n_top = int(top or max(10, round(0.05 * len(pred))))
+    n_top = min(n_top, len(pred))
+    drv = np.argsort(pred)[::-1][:n_top]
+    gap = _ang(dirn[:, None], dir_train[None, :]).min(axis=1)
+    lo, hi = np.nanmin(tp_train), np.nanmax(tp_train)
+    out_dir = gap > dir_gap
+    out_tp = (tp < 0.9 * lo) | (tp > 1.1 * hi)
+    outside = out_dir | out_tp
+    max_swan = float(np.nanmax(near_train))
+    ratio_swan = float(np.nanmax(near_train / hs_train))
+    ratio_pred = pred / hs
+    res = {"point": point, "n_drivers": n_top, "dir_gap_deg": dir_gap,
+           "outside_pct": float(100 * outside.mean()),
+           "drivers_outside_pct": float(100 * outside[drv].mean()),
+           "swan_dir_range": [float(v) for v in _dir_span(dir_train)],
+           "swan_tp_range": [float(lo), float(hi)],
+           "max_pred": float(pred.max()), "max_swan": max_swan,
+           "max_ratio_pred": float(ratio_pred.max()), "max_ratio_swan": ratio_swan,
+           "design100": None if design100 is None else float(design100),
+           "offshore100": None if offshore100 is None else float(offshore100),
+           "implausible": False, "warnings": []}
+    w = res["warnings"]
+    bad = drv[outside[drv]]
+    if len(bad) and res["drivers_outside_pct"] >= 20:
+        why = []
+        bd, bt = bad[out_dir[bad]], bad[out_tp[bad]]
+        if len(bd):
+            d0, d1 = _dir_span(dirn[bd])
+            why.append(f"directions {d0:.0f}-{d1:.0f} deg are more than {dir_gap:.0f} deg from every SWAN storm")
+        if len(bt):
+            why.append(f"peak periods {tp[bt].min():.1f}-{tp[bt].max():.1f} s are outside the SWAN storms' {lo:.1f}-{hi:.1f} s")
+        w.append(f"{res['drivers_outside_pct']:.0f}% of the {n_top} largest predicted storms lie outside the SWAN storm "
+                 f"sample ({'; '.join(why)}): the transfer is extrapolated there. Run SWAN for storms from those "
+                 f"directions and periods (add them to requests.txt) before using these values.")
+    if res["max_pred"] > 1.5 * max_swan:
+        w.append(f"largest predicted storm peak {res['max_pred']:.2f} m is {res['max_pred'] / max_swan:.1f}x the largest "
+                 f"SWAN storm peak at this point ({max_swan:.2f} m).")
+    if res["max_ratio_pred"] > 1.5 * max(1.0, ratio_swan):
+        j = int(np.argmax(ratio_pred))
+        w.append(f"one storm (offshore Hs {hs[j]:.2f} m, Tp {tp[j]:.1f} s, from {dirn[j] % 360:.0f} deg) gets "
+                 f"{ratio_pred[j]:.1f}x its offshore Hs here; the SWAN storms gave at most {ratio_swan:.2f}x.")
+    if design100 is not None:
+        lim = [("2x the largest SWAN storm peak", 2.0 * max_swan)]
+        if offshore100:
+            lim.insert(0, ("1.5x the offshore 100-year Hs", 1.5 * float(offshore100)))
+        over = [f"{name} ({v:.2f} m)" for name, v in lim if design100 > v]
+        if over:
+            res["implausible"] = True
+            w.insert(0, f"IMPLAUSIBLE: 100-year Hs {design100:.2f} m is above " + " and ".join(over)
+                     + ". Do not use it; see the other warnings for this point.")
+    return res
+
+
+def _dir_span(d):
+    """Smallest arc (start, end in deg, clockwise) holding all directions ``d``."""
+    d = np.sort(np.asarray(d, float) % 360.0)
+    if len(d) == 0:
+        return (float("nan"), float("nan"))
+    gaps = np.diff(np.r_[d, d[0] + 360.0])
+    k = int(np.argmax(gaps))
+    return (float(d[(k + 1) % len(d)]), float(d[k]))
+
+
 def direction_bins(dirn, n_bins: int = 5) -> np.ndarray:
     """Direction bin edges (deg, nautical from) that split the storms into ``n_bins`` groups
     of about equal size, for :func:`select_storms`.
