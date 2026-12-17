@@ -88,6 +88,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   (`src/swanagent/runrecord.py`: validate, canonical dumps, atomic write/read) and fixtures in
   `tests/fixtures/runrecord/`. The `solver` section embeds the RUN-08 identity record unchanged.
   Nothing writes it yet (PR 2 hashing and reuse, PR 3 batch). Antigravity: review names in COLLAB.md.
+  Review fix (R01A-01..05): validation is structural only (unknown threads and failed attempts
+  are storable; `reuse_gaps()` gives RUN-08 reasons), strict reference grammar, `portable_solver()`
+  tokenizes exe/launcher locators, reason-code registry, non-finite JSON rejected, writer-owned temp files.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a
