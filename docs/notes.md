@@ -76,6 +76,14 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   `swancheck` gave every one a WARN. The `accuracy` check now counts the .prt "Time of
   computation" steps against `COMPUTE NONSTAT` (`SwnInput.nonstat_steps`, `PrtFile.steps`):
   PASS when all are there, FAIL when steps are missing.
+- **2026-12-17 (Claude, Sumba bugs, branch `fix/sumba-design-waves`)**: `design_waves.py
+  nearshore` runs `transfer.check_transfer` per point (storms that set the design values but no
+  SWAN storm covers, predictions far above the SWAN peaks, 100-year Hs above 1.5x offshore or 2x
+  the largest SWAN peak = IMPLAUSIBLE); warnings print, head `design_hs.md`, and land in
+  `design.json` (`coverage`, `warnings`, `standards_meta.extrapolated`). The Sumba 23-storm trial
+  (38.6 m at WANOKAKA) now comes out IMPLAUSIBLE; the full 37 storms give no warning.
+  `offshore` comments out the GMRT line of `fetch.sh` when the template's depth grid exists.
+  Every CLI calls `swanagent.console.safe_console()` (cp1252 consoles no longer crash).
 - **2026-12-16 (Claude, v0.2.0 review)**: Zenodo DOI 10.5281/zenodo.25283361 is the v0.2.0
   version DOI; the concept ("all versions") DOI is 10.5281/zenodo.25283360. README badge and
   citation, CITATION.cff, llms.txt and pyproject now use the concept DOI so they stay valid for

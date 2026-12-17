@@ -198,6 +198,8 @@ def fetch_stofs(bbox, start, end, kind: str = "htp", out: str | Path | None = No
 
 
 def main(argv=None) -> int:
+    from .console import safe_console
+    safe_console()
     ap = argparse.ArgumentParser(prog="python -m swanagent.tide", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("LON0", "LAT0", "LON1", "LAT1"))

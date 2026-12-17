@@ -146,6 +146,7 @@ Conventions: depths are positive below datum (negative on land); wave and wind d
 
 ## Decisions
 
+- `2026-12-17 (Claude)`: the CLIs call `swanagent.console.safe_console()` first, so a Windows cp1252 console cannot crash them (see `setup.md`). No change to methods or outputs.
 - **2026-12-09 (Faris):** Stopped the ~18 h ERA5 2D spectra CDS download attempts after no `era5-complete` request completed; side-by-side comparison of ERA5 2D spectra vs parametric TPAR at the Pelabuhan Ratu nest is skipped for now.
 - **2026-12-11 (Faris, via Antigravity, PR 49):** Ran the real-data check on a 3-hourly request for the 28 Nov - 2 Dec 2017 storm, which the CDS delivered; results under Checks and validation.
 - **2026-12-09 (Claude / Antigravity):** `fetch.landcover` prunes parquet row groups manually from footer bbox statistics because pyarrow's nested-struct filter failed to prune on Windows.

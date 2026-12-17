@@ -48,6 +48,8 @@ import yaml
 
 
 def main(argv=None) -> int:
+    from .console import safe_console
+    safe_console()
     ap = argparse.ArgumentParser(prog="swanagent", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
