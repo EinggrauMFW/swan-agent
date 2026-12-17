@@ -335,3 +335,136 @@ def test_demak_yaml_and_provider_vs_local_file_classification():
     assert p_mislead["bathymetry"].get("upstream_origin") == "unknown"
     assert p_mislead["waves"]["source"] == "unknown"
 
+
+def test_strict_boolean_validation_rejects_quoted_false_and_non_bools():
+    # Quoted "false", "0", "no", ints must NEVER silently become True
+    for bad in ("false", "False", "0", "no", "true", 0, 1):
+        with pytest.raises((TypeError, ValueError)):
+            provenance_entry("user", value="MSL", verified=bad)
+        with pytest.raises((TypeError, ValueError)):
+            standards_meta(workflow="test", standards=[], datum="MSL", datum_verified=bad)
+        with pytest.raises((TypeError, ValueError)):
+            standards_meta(
+                workflow="test",
+                standards=[],
+                datum="MSL",
+                datum_verified=True,
+                datums={"water_level": provenance_entry("user", value="LAT", verified=True)},
+                datum_conversions=[
+                    {
+                        "from_datum": "LAT",
+                        "to_datum": "MSL",
+                        "offset": -0.45,
+                        "units": "m",
+                        "direction": "add_to_source",
+                        "evidence": "BM-01",
+                        "applied": bad,
+                    }
+                ],
+            )
+    # None / omitted defaults cleanly to False
+    e = provenance_entry("user", value="MSL", verified=None)
+    assert e["verified"] is False
+    m = standards_meta(workflow="test", standards=[], datum="MSL", datum_verified=None)
+    assert m["provenance"]["datum"]["verified"] is False
+
+
+def test_conversion_requires_finite_offset_units_direction_evidence_and_pair():
+    base_datums = {"water_level": provenance_entry("user", value="LAT", verified=True)}
+
+    # 1. Method name alone (no finite offset/units/direction) must NOT resolve conflict
+    m_method_only = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datum_verified=True,
+        datums=base_datums,
+        datum_conversions=[
+            {"from_datum": "LAT", "to_datum": "MSL", "method": "offset", "evidence": "fixture", "applied": True}
+        ],
+    )
+    assert m_method_only["datum_alignment"]["status"] == "unresolved"
+
+    # 2. Missing evidence -> unresolved
+    m_no_ev = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datum_verified=True,
+        datums=base_datums,
+        datum_conversions=[
+            {"from_datum": "LAT", "to_datum": "MSL", "offset": -0.45, "units": "m", "direction": "add_to_source", "applied": True}
+        ],
+    )
+    assert m_no_ev["datum_alignment"]["status"] == "unresolved"
+
+    # 3. Non-finite or invalid offset -> rejected or unresolved
+    for bad_off in (float("nan"), float("inf"), "not-a-number", True):
+        m_bad_off = standards_meta(
+            workflow="test",
+            standards=[],
+            datum="MSL",
+            datum_verified=True,
+            datums=base_datums,
+            datum_conversions=[
+                {
+                    "from_datum": "LAT",
+                    "to_datum": "MSL",
+                    "offset": bad_off,
+                    "units": "m",
+                    "direction": "add_to_source",
+                    "evidence": "BM-01",
+                    "applied": True,
+                }
+            ],
+        )
+        assert m_bad_off["datum_alignment"]["status"] == "unresolved"
+
+    # 4. Unrelated datum pair -> unresolved
+    m_other = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datum_verified=True,
+        datums=base_datums,
+        datum_conversions=[
+            {
+                "from_datum": "CD",
+                "to_datum": "NAVD88",
+                "offset": 0.2,
+                "units": "m",
+                "direction": "add_to_source",
+                "evidence": "BM-01",
+                "applied": True,
+            }
+        ],
+    )
+    assert m_other["datum_alignment"]["status"] == "unresolved"
+
+    # 5. Genuine positive fixture survives JSON round-trip with exact bool types
+    m_ok = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datum_verified=True,
+        datums=base_datums,
+        datum_conversions=[
+            {
+                "from_datum": "LAT",
+                "to_datum": "MSL",
+                "method": "tidal benchmark offset",
+                "offset": -0.45,
+                "units": "m",
+                "direction": "add_to_source",
+                "evidence": "BIG benchmark BM-01",
+                "applied": True,
+            }
+        ],
+    )
+    reloaded = json.loads(json.dumps(m_ok))
+    assert reloaded["datum_alignment"]["status"] == "aligned"
+    assert reloaded["datum_alignment"]["all_verified"] is True
+    assert reloaded["datum_alignment"]["conversions"][0]["applied"] is True
+    assert reloaded["datum_alignment"]["conversions"][0]["offset"] == -0.45
+
+

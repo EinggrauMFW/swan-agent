@@ -16,6 +16,8 @@ Reports must carry every item of these lists into the text that cites the file
 """
 from __future__ import annotations
 
+import math
+
 DISCLOSURE_KEYS = ("guessed_inputs", "defaulted_inputs", "extrapolated")
 PROVENANCE_SOURCES = ("user", "provider", "default", "unknown")
 _UNSPECIFIED_DATUMS = {"", "unspecified", "unknown", "none"}
@@ -31,12 +33,25 @@ _LOCAL_FORMAT_KEYS = ("esri", "geotiff", "netcdf", "bot", "tpar", "spectrum")
 _GENERIC_FILE_KEYS = ("file", "path", "files")
 
 
+def _parse_strict_bool(val: object, field_name: str) -> bool:
+    """Strictly validate boolean flags: only ``True``, ``False``, or ``None`` (as ``False``).
+
+    Rejects strings (e.g. ``"false"``, ``"0"``, ``"no"``) and integers so invalid inputs can
+    never silently coerce to ``True``.
+    """
+    if val is None:
+        return False
+    if isinstance(val, bool):
+        return val
+    raise ValueError(f"{field_name} must be a boolean (True/False) or None, got {type(val).__name__}: {val!r}")
+
+
 def provenance_entry(
     source: str,
     *,
     value: object = None,
     detail: str | None = None,
-    verified: bool = False,
+    verified: bool | None = False,
     **extra,
 ) -> dict:
     """Build one validated structured-provenance entry.
@@ -52,7 +67,7 @@ def provenance_entry(
         "source": src,
         "value": value,
         "detail": str(detail) if detail else None,
-        "verified": bool(verified),
+        "verified": _parse_strict_bool(verified, "verified"),
     }
     for k, v in extra.items():
         if v is not None:
@@ -68,7 +83,7 @@ def _normalize_provenance_entry(entry: dict) -> dict:
         entry["source"],
         value=entry.get("value"),
         detail=entry.get("detail"),
-        verified=bool(entry.get("verified", False)),
+        verified=_parse_strict_bool(entry.get("verified", False), "verified"),
         **extra,
     )
 
@@ -93,35 +108,41 @@ def summarize_provenance(meta: dict) -> dict[str, list[str]]:
     return out
 
 
+def _is_finite_offset(val: object) -> bool:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return False
+    return math.isfinite(float(val))
+
+
 def _normalize_conversion(conv: dict) -> dict:
     if not isinstance(conv, dict):
         raise ValueError(f"datum conversion must be a dict, got {conv!r}")
+    off = conv.get("offset")
     return {
         "from_datum": str(conv.get("from_datum") or "").strip(),
         "to_datum": str(conv.get("to_datum") or "").strip(),
         "method": str(conv.get("method") or "").strip() or None,
-        "offset": conv.get("offset"),
+        "offset": float(off) if _is_finite_offset(off) else None,
         "units": str(conv.get("units") or "").strip() or None,
         "direction": str(conv.get("direction") or "").strip() or None,
         "evidence": str(conv.get("evidence") or "").strip() or None,
-        "applied": bool(conv.get("applied", False)),
+        "applied": _parse_strict_bool(conv.get("applied", False), "applied"),
     }
 
 
 def _conversion_resolves_pair(a: str, b: str, conversions: list[dict]) -> bool:
     pair = {a.strip().lower(), b.strip().lower()}
     for c in conversions:
-        if not c.get("applied"):
+        if c.get("applied") is not True:
             continue
         if not c.get("evidence"):
             continue
-        has_spec = bool(c.get("method")) or (
-            c.get("offset") is not None and bool(c.get("units")) and bool(c.get("direction"))
-        )
-        if not has_spec:
+        # Require a finite numeric offset with units and direction (a method name alone is insufficient)
+        if not (_is_finite_offset(c.get("offset")) and bool(c.get("units")) and bool(c.get("direction"))):
             continue
-        cpair = {str(c.get("from_datum") or "").strip().lower(), str(c.get("to_datum") or "").strip().lower()}
-        if cpair == pair:
+        fa = str(c.get("from_datum") or "").strip().lower()
+        tb = str(c.get("to_datum") or "").strip().lower()
+        if fa and tb and fa != tb and {fa, tb} == pair:
             return True
     return False
 
@@ -240,6 +261,7 @@ def standards_meta(
 
     caveat_list = [str(x) for x in (caveats or []) if x]
 
+    datum_verified_bool = _parse_strict_bool(datum_verified, "datum_verified")
     if _is_omitted_datum(datum):
         datum_str = "unspecified"
         prov.setdefault(
@@ -260,7 +282,7 @@ def standards_meta(
             provenance_entry(
                 datum_source or "user",
                 value=datum_str,
-                verified=bool(datum_verified),
+                verified=datum_verified_bool,
             ),
         )
 
