@@ -88,15 +88,19 @@ def _tiles(bbox):
             yield la, lo
 
 
-def _download(url: str, dest: Path, log=None) -> Path | None:
+def _download(url: str, dest: Path, log=None, max_attempts: int = 3,
+              history: list[dict] | None = None) -> Path | None:
+    from .retry import RetryError, record_provider_call, urlopen_with_retry
     if dest.exists() and dest.stat().st_size > 0:
+        record_provider_call("imos_altimetry", url, [], cache_hit=True)
         return dest
     try:
-        with urllib.request.urlopen(url, timeout=120) as r:
-            data = r.read()
-    except urllib.error.HTTPError as e:
-        if e.code in (403, 404):        # S3 answers 403 for a missing key without list rights
-            return None
+        data = urlopen_with_retry(
+            url, timeout=120, max_attempts=max_attempts, history=history, provider="imos_altimetry"
+        )
+    except RetryError as e:
+        if isinstance(e.cause, urllib.error.HTTPError) and e.cause.code in (403, 404):
+            return None        # S3 answers 403 for a missing key without list rights
         raise
     tmp = dest.with_suffix(".part")
     tmp.write_bytes(data)

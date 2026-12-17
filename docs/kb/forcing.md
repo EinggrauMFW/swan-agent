@@ -2,11 +2,11 @@
 workflow: forcing
 title: Boundary, wind, current, and bathymetry forcing
 skills: [swan-wave-model]
-modules: [src/swanagent/providers.py, src/swanagent/fetch.py, src/swanagent/era5spec.py]
+modules: [src/swanagent/providers.py, src/swanagent/fetch.py, src/swanagent/era5spec.py, src/swanagent/retry.py]
 scripts: [scripts/compare_spectra.py]
-tests: [tests/test_era5spec.py, tests/test_gebco_ww3.py]
+tests: [tests/test_era5spec.py, tests/test_gebco_ww3.py, tests/test_retry.py]
 related: [swan-runs, water-levels, vegetation-mud-ice, coastal-structures]
-verified: 2026-12-16 Overture archipelago fix
+verified: 2026-12-17 RUN-06 bounded provider retries
 ---
 
 # Boundary, wind, current, and bathymetry forcing
