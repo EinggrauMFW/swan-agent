@@ -476,4 +476,116 @@ def test_recovered_provider_attempt_does_not_retain_credentials(tmp_path):
     assert marker not in json.dumps(scoped)
 
 
+@pytest.mark.parametrize(
+    "mode,expected_calls,expected_summary",
+    [
+        ("permanent", 1, "URL transport error"),
+        ("exhausted", 3, "HTTP 503"),
+    ],
+)
+def test_fetch_cli_failure_keeps_provider_headers_out_of_stderr(
+    tmp_path, mode, expected_calls, expected_summary
+):
+    import os
+    import subprocess
+    import sys
+    import uuid
 
+    src = Path(__file__).resolve().parent.parent / "src"
+    marker = "TEST_" + uuid.uuid4().hex
+    child = r"""
+import os, runpy, sys
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
+
+mode = os.environ["PROBE_CASE"]
+marker = os.environ["PROBE_MARKER"]
+calls = 0
+def fake_open(request, *args, **kwargs):
+    global calls
+    calls += 1
+    if mode == "permanent":
+        raise URLError("Authorization: Bearer " + marker)
+    raise HTTPError("https://example.test/grid", 503, "X-API-Key: " + marker, {}, None)
+
+sys.argv = ["swanagent.fetch", "gmrt", "--bbox", "106", "-7", "107", "-6", "-o", "unused.asc"]
+with patch("urllib.request.urlopen", side_effect=fake_open), patch("time.sleep"):
+    try:
+        runpy.run_module("swanagent.fetch", run_name="__main__")
+    finally:
+        print("mock_calls=" + str(calls), file=sys.stderr)
+"""
+    env = dict(os.environ, PYTHONPATH=str(src), PROBE_CASE=mode, PROBE_MARKER=marker)
+    p = subprocess.run(
+        [sys.executable, "-B", "-c", child],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert p.returncode != 0
+    assert f"mock_calls={expected_calls}" in p.stderr.splitlines()
+    assert expected_summary in p.stderr
+    assert marker not in p.stdout
+    assert marker not in p.stderr
+    assert not (tmp_path / "unused.asc").exists()
+
+
+def test_retry_error_default_traceback_hides_provider_message():
+    import traceback
+    import uuid
+    from urllib.error import URLError
+
+    marker = "TB_" + uuid.uuid4().hex
+    original = URLError("Authorization: Bearer " + marker)
+
+    def fail_once():
+        raise original
+
+    with pytest.raises(RetryError) as caught:
+        retry_call(fail_once, max_attempts=2, sleep=lambda _: None)
+
+    wrapped = caught.value
+    rendered = "".join(
+        traceback.format_exception(type(wrapped), wrapped, wrapped.__traceback__, chain=True)
+    )
+    assert wrapped.cause is original
+    assert "Provider call failed" in rendered
+    assert "URL transport error" in rendered
+    assert marker not in rendered
+
+
+def test_retry_error_logging_keeps_original_cause_private():
+    import logging
+    import uuid
+
+    marker = "LOG_" + uuid.uuid4().hex
+    original = _http_err(503, "X-API-Key: " + marker)
+
+    def fail_always():
+        raise original
+
+    records: list[str] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record):
+            records.append(self.format(record))
+
+    logger = logging.getLogger("swanagent.test_retry_log")
+    logger.handlers.clear()
+    logger.propagate = False
+    handler = _ListHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s:%(message)s"))
+    logger.addHandler(handler)
+
+    try:
+        retry_call(fail_always, max_attempts=2, base_delay=0.01, sleep=lambda _: None)
+    except RetryError as exc:
+        assert exc.cause is original
+        logger.exception("provider fetch failed")
+
+    assert len(records) == 1
+    formatted = records[0]
+    assert "HTTP 503" in formatted
+    assert marker not in formatted

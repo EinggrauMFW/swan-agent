@@ -390,12 +390,12 @@ def retry_call(
                     f"Provider call failed ({kind}, {attempt}/{max_attempts} attempt(s)): {safe_err}",
                     attempts=attempts,
                     cause=exc,
-                ) from exc
+                ) from None
             if delay is not None and delay > 0:
                 sleep_fn(delay)
 
     assert last_exc is not None
-    raise RetryError("Provider call failed", attempts=attempts, cause=last_exc) from last_exc
+    raise RetryError("Provider call failed", attempts=attempts, cause=last_exc) from None
 
 
 def urlopen_with_retry(
