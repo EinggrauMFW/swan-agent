@@ -832,6 +832,131 @@ def _declared_tables_from_zip_bundle(zf: zipfile.ZipFile, bundle_relpath: str, m
     return declared
 
 
+def _validate_case_records_against_raw(
+    zf: zipfile.ZipFile,
+    cname: str,
+    bundle_relpath: str,
+    expected_relpath: str,
+    expected_records: Sequence[Mapping[str, Any]],
+    member_names: Sequence[str],
+    expected_tab_files: Sequence[str],
+) -> list[str]:
+    """Validate saved expected_records.json against verified bundled .swn and expected/*.tab (R10-04B).
+
+    Uses tolerances.read_run_tables (via _read_case_tables) in an isolated temp
+    directory containing ONLY the verified deck, point-name files, and expected/
+    raw tables (never stale .tab files from bundle/). Separates recoverable
+    legacy omissions from semantic unit/convention conflicts.
+    """
+    errs: list[str] = []
+    bprefix = bundle_relpath.rstrip("/") + "/"
+    eprefix = expected_relpath.rstrip("/") + "/"
+
+    swn_members = sorted(m for m in member_names if m.startswith(bprefix) and m.lower().endswith(".swn"))
+    if not swn_members:
+        return [f"Case {cname!r} has no bundled .swn deck for semantic baseline validation"]
+
+    with tempfile.TemporaryDirectory(prefix="swan_verify_raw_") as tmp:
+        stage = Path(tmp)
+        # Stage verified .swn deck and .names files from bundle (never .tab from bundle/)
+        deck_member = swn_members[0]
+        deck_parent = str(Path(deck_member).parent).replace("\\", "/") + "/"
+        (stage / Path(deck_member).name).write_bytes(zf.read(deck_member))
+        for m in member_names:
+            if m.startswith(deck_parent) and m.lower().endswith(".names"):
+                (stage / Path(m).name).write_bytes(zf.read(m))
+        # Stage ONLY verified expected/*.tab files
+        for tf in sorted(expected_tab_files):
+            member = f"{eprefix}{tf}"
+            if member in member_names:
+                (stage / tf).write_bytes(zf.read(member))
+
+        raw_info = _read_case_tables(stage, cname, side="expected")
+        for iss in raw_info.get("issues") or []:
+            errs.append(f"Case {cname!r} raw expected table issue: {iss.get('message', iss)}")
+
+        raw_cs = str(raw_info.get("coord_system") or "cartesian").strip().lower()
+        allowed_cu = _COORD_ALLOWED_UNITS.get(raw_cs)
+        raw_by_tp: dict[tuple[str, str], Mapping[str, Any]] = {}
+        for r in raw_info.get("records") or []:
+            raw_by_tp[(str(r.get("table") or ""), str(r.get("point") or ""))] = r
+
+        var_expected_units = {
+            v: _norm_unit(spec.get("units")) for v, spec in _FALLBACK_POLICY["variables"].items()
+        }
+
+        for idx, srec in enumerate(expected_records):
+            if not isinstance(srec, Mapping):
+                errs.append(f"Case {cname!r} expected_records[{idx}] is not a mapping")
+                continue
+            tname = str(srec.get("table") or "")
+            pname = str(srec.get("point") or "")
+            raw_rec = raw_by_tp.get((tname, pname))
+            if raw_rec is None:
+                errs.append(
+                    f"baseline_record_mismatch: {cname} / {tname} / {pname} not found in verified raw table"
+                )
+                continue
+
+            # 1. Coordinate convention check (omission is recoverable; conflict is rejected)
+            saved_cs_raw = srec.get("coord_system")
+            if saved_cs_raw is not None and str(saved_cs_raw).strip():
+                saved_cs = str(saved_cs_raw).strip().lower()
+                if saved_cs != raw_cs:
+                    errs.append(
+                        f"baseline_unit_conflict: {cname} / {tname} / {pname} / coord_system — "
+                        f"saved {saved_cs_raw}, raw {raw_cs}"
+                    )
+
+            # 2. Coordinate & wave variable unit checks
+            raw_units = raw_rec.get("units") or {}
+            saved_units = srec.get("units") or {}
+
+            for var in ("x", "y", "hs", "period", "direction", "depth"):
+                is_coord = var in ("x", "y")
+                has_val = is_coord or (raw_rec.get(var) is not None) or (srec.get(var) is not None)
+                if not has_val:
+                    continue
+
+                raw_u_raw = raw_units.get(var)
+                saved_u_raw = saved_units.get(var)
+                raw_u_norm = _norm_unit(raw_u_raw)
+                saved_u_norm = _norm_unit(saved_u_raw)
+
+                if raw_u_norm is None:
+                    errs.append(
+                        f"baseline_unit_conflict: {cname} / {tname} / {pname} / {var} — "
+                        f"raw unit missing/blank (saved {saved_u_raw!r})"
+                    )
+                    continue
+
+                # Check saved vs raw BEFORE/ALONGSIDE supported-unit check so conflicts always report both units
+                if saved_u_raw is not None and str(saved_u_raw).strip():
+                    if saved_u_norm != raw_u_norm:
+                        errs.append(
+                            f"baseline_unit_conflict: {cname} / {tname} / {pname} / {var} — "
+                            f"saved {saved_u_raw}, raw {raw_u_raw}"
+                        )
+                        continue
+
+                # Check raw unit is supported by convention / policy
+                if is_coord:
+                    if allowed_cu is None or raw_u_norm not in allowed_cu:
+                        errs.append(
+                            f"baseline_unit_conflict: {cname} / {tname} / {pname} / {var} — "
+                            f"unsupported {raw_cs} raw unit {raw_u_raw} (saved {saved_u_raw!r})"
+                        )
+                else:
+                    pol_u = var_expected_units.get(var)
+                    if pol_u is not None and raw_u_norm != pol_u:
+                        errs.append(
+                            f"baseline_unit_conflict: {cname} / {tname} / {pname} / {var} — "
+                            f"unsupported raw unit {raw_u_raw} (expected {pol_u}, saved {saved_u_raw!r})"
+                        )
+
+    return errs
+
+
 def verify_study_package(
     package_zip: str | Path,
     *,
@@ -929,6 +1054,7 @@ def verify_study_package(
                     declared_deck_tables = _declared_tables_from_zip_bundle(zf, bun_rel, member_names)
                     record_tables: set[str] = set()
 
+                    parsed_expected_records: list[Any] | None = None
                     # Verify every declared digest member
                     for fname, declared_sha in sorted(exp_hashes.items()):
                         member = f"{prefix}{fname}"
@@ -953,6 +1079,7 @@ def verify_study_package(
                                 if not isinstance(recs, list) or len(recs) == 0:
                                     errors.append(f"Case {cname!r} expected_records.json must be a non-empty list")
                                 else:
+                                    parsed_expected_records = recs
                                     for r_item in recs:
                                         if isinstance(r_item, dict) and r_item.get("table"):
                                             record_tables.add(str(r_item["table"]))
@@ -970,12 +1097,28 @@ def verify_study_package(
                         errors.append(f"Case {cname!r} has no required baseline tables declared in deck or records")
 
                     declared_keys = set(exp_hashes.keys())
+                    case_err_count_before = len(errors)
                     for req_f in sorted(required_files - declared_keys):
                         errors.append(f"Case {cname!r} missing required baseline digest for {req_f!r}")
                     for req_f in sorted(required_files - actual_exp_members):
                         errors.append(f"Case {cname!r} missing required baseline member {prefix}{req_f}")
                     for untracked in sorted(actual_exp_members - declared_keys):
                         errors.append(f"Case {cname!r} has untracked expected baseline file {prefix}{untracked} without digest")
+
+                    # R10-04B: semantic consistency check of saved records vs verified raw expected tables & deck
+                    if parsed_expected_records is not None and len(errors) == case_err_count_before:
+                        tab_files = sorted(f for f in actual_exp_members if f != "expected_records.json")
+                        errors.extend(
+                            _validate_case_records_against_raw(
+                                zf,
+                                cname,
+                                bun_rel,
+                                exp_rel,
+                                parsed_expected_records,
+                                member_names,
+                                tab_files,
+                            )
+                        )
 
     return {
         "ok": len(errors) == 0,

@@ -530,3 +530,150 @@ def test_r10_04_rehearsal_enforces_real_header_units_and_coords(tmp_path, old, n
     assert rep["ok"] is False and case["ok"] is False
     assert case["comparison"]["ok"] is False
     assert any(f["reason"] == expected_reason for f in case["comparison"]["failures"]), case["comparison"]["failures"]
+
+
+# ---------------------------------------------------------------------------
+# Permanent regression tests for R10-04B (legacy baseline semantic consistency)
+# ---------------------------------------------------------------------------
+
+
+def _build_legacy_variant(
+    tmp_path: Path,
+    *,
+    raw_header: str | None = None,
+    saved_units: dict | None = None,
+    saved_coord_system: str | None = None,
+    omit_saved_keys: tuple[str, ...] = ("x", "y"),
+    extra_case: bool = False,
+) -> tuple[Path, str, bytes]:
+    src = _make_fake_flat_case(tmp_path / "flat_src")
+    observed = (src / "pts.tab").read_bytes()
+    cases = {"flat": src}
+    if extra_case:
+        cases["alpha_ok"] = _make_fake_flat_case(tmp_path / "alpha_src")
+    original = tmp_path / "orig.zip"
+    build_reference_study(cases, original, study_id="r10-04b-legacy")
+    assert verify_study_package(original)["ok"] is True
+
+    with zipfile.ZipFile(original, "r") as z:
+        members = {n: z.read(n) for n in z.namelist()}
+
+    manifest = json.loads(members["study_manifest.json"].decode("utf-8"))
+    meta = manifest["cases"]["flat"]
+    prefix = meta["expected_relpath"] + "/"
+    records = json.loads(members[prefix + "expected_records.json"].decode("utf-8"))
+    rec = records[0]
+    if saved_coord_system is None:
+        rec.pop("coord_system", None)
+    else:
+        rec["coord_system"] = saved_coord_system
+    for k in omit_saved_keys:
+        rec["units"].pop(k, None)
+    if saved_units:
+        for k, v in saved_units.items():
+            if v is None:
+                rec["units"].pop(k, None)
+            else:
+                rec["units"][k] = v
+    members[prefix + "expected_records.json"] = json.dumps(records).encode("utf-8")
+
+    if raw_header is not None:
+        raw_txt = members[prefix + "pts.tab"].decode("utf-8")
+        members[prefix + "pts.tab"] = raw_txt.replace("% [m] [m] [m] [m] [sec] [degr]", raw_header, 1).encode("utf-8")
+
+    for name in ("expected_records.json", "pts.tab"):
+        meta["expected_files_sha256"][name] = hashlib.sha256(members[prefix + name]).hexdigest()
+    members["study_manifest.json"] = json.dumps(manifest).encode("utf-8")
+
+    pkg = tmp_path / "legacy_variant.zip"
+    with zipfile.ZipFile(pkg, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name, contents in members.items():
+            z.writestr(name, contents)
+    return pkg, hashlib.sha256(pkg.read_bytes()).hexdigest(), observed
+
+
+@pytest.mark.parametrize(
+    "saved_units",
+    [
+        {"hs": "m"},
+        {"hs": None},
+        {"hs": "metre", "period": "s", "direction": "deg"},
+    ],
+    ids=["consistent", "omitted-hs", "valid-aliases"],
+)
+def test_r10_04b_legacy_valid_omissions_and_aliases_pass(tmp_path, saved_units):
+    pkg, digest, observed = _build_legacy_variant(tmp_path, saved_units=saved_units)
+    assert verify_study_package(pkg, expected_sha256=digest)["ok"] is True
+
+    calls: list[str] = []
+
+    def runner(wd: Path, name: str):
+        calls.append(name)
+        (wd / "pts.tab").write_bytes(observed)
+        (wd / "norm_end").write_text("SWAN normal end\n", encoding="utf-8")
+        return {"ok": True, "returncode": 0}
+
+    rep = rehearse_reference_study(pkg, tmp_path / "run", runner=runner, expected_sha256=digest)
+    assert rep["ok"] is True and len(calls) == 1
+    assert rep["cases"]["flat"]["expected_untouched"] is True
+    assert hashlib.sha256(pkg.read_bytes()).hexdigest() == digest
+
+
+@pytest.mark.parametrize(
+    "raw_header,saved_units,saved_cs,token",
+    [
+        ("% [m] [m] [m] [ft] [sec] [degr]", {"hs": "m"}, None, "hs"),
+        ("% [m] [m] [m] [m] [sec] [degr]", {"hs": "ft"}, None, "hs"),
+        ("% [m] [m] [m] [m] [min] [degr]", {"period": "s"}, None, "period"),
+        ("% [m] [m] [m] [m] [sec] [rad]", {"direction": "deg"}, None, "direction"),
+        ("% [m] [m] [ft] [m] [sec] [degr]", {"depth": "m"}, None, "depth"),
+        ("% [ft] [m] [m] [m] [sec] [degr]", {"x": "m"}, None, "x"),
+        ("% [m] [ft] [m] [m] [sec] [degr]", {"y": "m"}, None, "y"),
+        ("% [m] [m] [m] [ ] [sec] [degr]", {"hs": "m"}, None, "hs"),
+        ("% [m] [m] [m] [m] [sec] [degr]", {"hs": "m"}, "spherical", "coord_system"),
+    ],
+)
+def test_r10_04b_legacy_semantic_conflicts_rejected_before_launch(
+    tmp_path, capsys, raw_header, saved_units, saved_cs, token
+):
+    from swanagent.refstudy import main as ref_main
+
+    pkg, digest, observed = _build_legacy_variant(
+        tmp_path,
+        raw_header=raw_header,
+        saved_units=saved_units,
+        saved_coord_system=saved_cs,
+        extra_case=True,
+    )
+
+    # Fails both without external digest and with matching recomputed digest
+    for outer in (None, digest):
+        ver = verify_study_package(pkg, expected_sha256=outer)
+        assert ver["ok"] is False, ver
+        err = " ".join(ver["errors"]).lower()
+        assert "flat" in err and "pts.tab" in err and token in err, err
+
+    # Zero solver calls even for the first valid case ("alpha_ok")
+    calls: list[str] = []
+
+    def spy_runner(wd: Path, name: str):
+        calls.append(name)
+        (wd / "pts.tab").write_bytes(observed)
+        return {"ok": True, "returncode": 0}
+
+    with pytest.raises(RuntimeError, match="(?i)pts[.]tab"):
+        rehearse_reference_study(pkg, tmp_path / "run", runner=spy_runner, expected_sha256=digest)
+    assert calls == []
+
+    # CLI verify & rehearse both exit nonzero without traceback
+    capsys.readouterr()
+    rc_v = ref_main(["verify", str(pkg), "--sha256", digest])
+    out_v = capsys.readouterr()
+    assert rc_v != 0 and json.loads(out_v.out)["ok"] is False
+    assert "pts.tab" in out_v.out and "Traceback" not in out_v.err
+
+    rc_r = ref_main(["rehearse", str(pkg), "--sha256", digest, "--dest", str(tmp_path / "cli_run")])
+    out_r = capsys.readouterr()
+    assert rc_r != 0 and "pts.tab" in out_r.err and "Traceback" not in out_r.err
+    assert not (tmp_path / "cli_run" / "rehearsal_report.json").exists()
+    assert hashlib.sha256(pkg.read_bytes()).hexdigest() == digest
