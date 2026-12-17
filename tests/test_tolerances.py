@@ -162,7 +162,12 @@ def test_live_swan_compare_tables_and_cli_nonzero_on_perturbation(tmp_path):
     tab1 = next(d1.glob("*.tab"))
     before_sha = hashlib.sha256(tab1.read_bytes()).hexdigest()
 
-    prof = {"profile_id": "local-omp1", "swan_exe_sha256": "x" * 64, "omp_threads": 1, "mpi": 1}
+    prof = {
+        "profile_id": "local-omp1",
+        "swan_exe_sha256": hashlib.sha256(Path(swan_exe()).read_bytes()).hexdigest(),
+        "omp_threads": 1,
+        "mpi": 1,
+    }
     prof_path = tmp_path / "prof.json"
     prof_path.write_text(json.dumps(prof), encoding="utf-8")
 
@@ -198,3 +203,210 @@ def test_live_swan_compare_tables_and_cli_nonzero_on_perturbation(tmp_path):
     assert rc_fail != 0
     assert hashlib.sha256(tab1.read_bytes()).hexdigest() == before_sha
 
+
+
+# ---------------------------------------------------------------------------
+# Permanent regression tests for R05-01, R05-02, R05-03
+# ---------------------------------------------------------------------------
+
+_VALID_PROFILE = {
+    "profile_id": "fixture-omp1-mpi1",
+    "swan_exe_sha256": "a" * 64,
+    "omp_threads": 1,
+    "mpi": 1,
+}
+
+_MULTI_COL_HEADER = (
+    "%\n%\n% Run:A1    Table:PTS               SWAN version:41.51AB\n%\n"
+    "%       Xp            Yp            Depth         Hsig          TPsmoo        RTpeak        Tm01          Dir           PkDir         Dspr          Qb\n"
+    "%       [m]           [m]           [m]           [m]           [sec]         [sec]         [sec]         [degr]        [degr]        [degr]        [ ]\n"
+    "%\n"
+)
+
+
+def _write_deck(root: Path, *, rows: str | None = None, header: str | None = None, extra_table: bool = False) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    swn = (
+        "PROJ 'flat' 'A1'\n"
+        "COORD CARTESIAN\n"
+        "POINTS 'PTS' 2000. 2000.\n"
+        "TABLE 'PTS' HEAD 'pts.tab' XP YP DEP HS TPS DIR\n"
+    )
+    if extra_table:
+        swn += "POINTS 'PTS2' 2500. 2000.\nTABLE 'PTS2' HEAD 'pts2.tab' XP YP DEP HS TPS DIR\n"
+    swn += "COMPUTE\nSTOP\n"
+    (root / "flat.swn").write_text(swn, encoding="utf-8")
+    (root / "PTS.names").write_text("C\n", encoding="utf-8")
+    if rows is not None:
+        hdr = header or (
+            "%\n%\n% Run:A1 Table:PTS SWAN version:41.51AB\n%\n"
+            "% Xp Yp Depth Hsig TPsmoo Dir\n"
+            "% [m] [m] [m] [m] [sec] [degr]\n%\n"
+        )
+        (root / "pts.tab").write_text(hdr + rows, encoding="utf-8")
+    return root
+
+
+def test_r05_01_empty_records_and_missing_tables(tmp_path):
+    from swanagent.tolerances import main as tol_main
+
+    # Raw record API: both empty, one empty, wet with zero comparable values
+    r_both = compare_records([], [], expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert r_both["ok"] is False and r_both["status"] == "INCOMPLETE" and r_both["compared_keys"] == 0
+    assert any(f["reason"] == "empty_records" for f in r_both["failures"])
+
+    valid_rec = [{"key": "flat:C", "hs": 1.0, "period": 8.0, "direction": 270.0, "wet": True, "units": {"hs": "m", "period": "s", "direction": "deg"}}]
+    r_exp_empty = compare_records([], valid_rec, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert r_exp_empty["ok"] is False and r_exp_empty["status"] == "FAIL" or r_exp_empty["status"] == "INCOMPLETE"
+
+    r_obs_empty = compare_records(valid_rec, [], expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert r_obs_empty["ok"] is False and r_obs_empty["status"] == "INCOMPLETE"
+
+    wet_no_vals = [{"key": "flat:C", "wet": True, "units": {}}]
+    r_noval = compare_records(wet_no_vals, wet_no_vals, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert r_noval["ok"] is False and r_noval["status"] == "INCOMPLETE"
+    assert any(f["reason"] == "no_comparable_quantities" for f in r_noval["failures"])
+
+    # Valid dry-mask control still passes
+    dry_rec = [{"key": "dry:P1", "wet": False, "hs": None, "period": None, "direction": None, "units": {}}]
+    r_dry = compare_records(dry_rec, dry_rec, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert r_dry["ok"] is True and r_dry["status"] == "PASS"
+
+    # Both tables missing
+    a_miss = _write_deck(tmp_path / "a_miss", rows=None)
+    b_miss = _write_deck(tmp_path / "b_miss", rows=None)
+    res_miss = compare_tables(a_miss, b_miss, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert res_miss["ok"] is False and res_miss["status"] == "INCOMPLETE" and res_miss["compared_keys"] == 0
+    assert any(f["reason"] == "missing_table" for f in res_miss["failures"])
+
+    # Missing data still fails with allow_cross_profile=True
+    res_override = compare_tables(a_miss, b_miss, allow_cross_profile=True)
+    assert res_override["ok"] is False and res_override["status"] == "INCOMPLETE"
+
+    # Header-only tables
+    a_hdr = _write_deck(tmp_path / "a_hdr", rows="")
+    b_hdr = _write_deck(tmp_path / "b_hdr", rows="")
+    res_hdr = compare_tables(a_hdr, b_hdr, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert res_hdr["ok"] is False and res_hdr["status"] == "INCOMPLETE"
+    assert any(f["reason"] == "empty_table" for f in res_hdr["failures"])
+
+    # Missing second declared table while first table is populated
+    row = "2000.0000 2000.0000 50.0000 1.00284 7.9580 270.000\n"
+    a_part = _write_deck(tmp_path / "a_part", rows=row, extra_table=True)
+    b_part = _write_deck(tmp_path / "b_part", rows=row, extra_table=True)
+    res_part = compare_tables(a_part, b_part, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert res_part["ok"] is False and res_part["status"] == "INCOMPLETE"
+    assert any(f["reason"] == "missing_table" and f["table"] == "pts2.tab" for f in res_part["failures"])
+
+    # CLI with valid profile JSONs and --json-out outside inputs
+    prof_path = tmp_path / "prof.json"
+    prof_path.write_text(json.dumps(_VALID_PROFILE), encoding="utf-8")
+    out_json = tmp_path / "cli_out.json"
+    rc = tol_main([str(a_miss), str(b_miss), "--expected-profile", str(prof_path), "--observed-profile", str(prof_path), "--json-out", str(out_json)])
+    assert rc != 0
+    cli_data = json.loads(out_json.read_text(encoding="utf-8"))
+    assert cli_data["ok"] is False and cli_data["status"] == "INCOMPLETE"
+
+
+@pytest.mark.parametrize("field", ["profile_id", "swan_exe_sha256", "omp_threads", "mpi"])
+def test_r05_02_missing_required_profile_field(field):
+    p_missing = {k: v for k, v in _VALID_PROFILE.items() if k != field}
+    r_both = check_profile_compatibility(p_missing, p_missing)
+    assert r_both["compatible"] is False and r_both["status"] == "UNKNOWN_PROFILE"
+    r_one = check_profile_compatibility(_VALID_PROFILE, p_missing)
+    assert r_one["compatible"] is False and r_one["status"] == "UNKNOWN_PROFILE"
+
+
+@pytest.mark.parametrize(
+    "bad_profile",
+    [
+        {"note": 1},
+        {**_VALID_PROFILE, "profile_id": "   "},
+        {**_VALID_PROFILE, "profile_id": None},
+        {**_VALID_PROFILE, "swan_exe_sha256": "not-a-hex-digest"},
+        {**_VALID_PROFILE, "swan_exe_sha256": "z" * 64},
+        {**_VALID_PROFILE, "omp_threads": 0},
+        {**_VALID_PROFILE, "omp_threads": True},
+        {**_VALID_PROFILE, "mpi": False},
+        {**_VALID_PROFILE, "mpi": -1},
+    ],
+)
+def test_r05_02_malformed_profiles_never_return_exact(bad_profile):
+    rec = [{"key": "flat:C", "hs": 1.0, "period": 8.0, "direction": 270.0, "wet": True, "units": {"hs": "m", "period": "s", "direction": "deg"}}]
+    chk = check_profile_compatibility(bad_profile, bad_profile)
+    assert chk["compatible"] is False and chk["status"] == "UNKNOWN_PROFILE"
+    res = compare_records(rec, rec, expected_profile=bad_profile, observed_profile=bad_profile)
+    assert res["ok"] is False and res["status"] == "INCOMPATIBLE_PROFILE"
+    assert res["profile_compatibility"]["status"] == "UNKNOWN_PROFILE"
+
+    # Explicit override retains UNKNOWN_PROFILE label and does not promote policy
+    diag = compare_records(rec, rec, expected_profile=bad_profile, observed_profile=bad_profile, allow_cross_profile=True)
+    assert diag["ok"] is True
+    assert diag["profile_compatibility"]["status"] == "UNKNOWN_PROFILE"
+    assert diag["review_status"] == "candidate"
+    assert "UNKNOWN_PROFILE" in format_comparison_report(diag)
+
+
+def test_r05_02_changed_hash_under_same_label_fails():
+    rec = [{"key": "flat:C", "hs": 1.0, "period": 8.0, "direction": 270.0, "wet": True, "units": {"hs": "m", "period": "s", "direction": "deg"}}]
+    p2 = {**_VALID_PROFILE, "swan_exe_sha256": "b" * 64}
+    res = compare_records(rec, rec, expected_profile=_VALID_PROFILE, observed_profile=p2)
+    assert res["ok"] is False and res["status"] == "INCOMPATIBLE_PROFILE"
+    assert any(m["field"] == "swan_exe_sha256" for m in res["profile_compatibility"]["mismatches"])
+
+
+def test_r05_03_coordinates_units_multicol_header_and_cli(tmp_path):
+    from swanagent.tolerances import main as tol_main
+
+    # Multi-column real SWAN header including [ ] blank for Qb passes when identical
+    row_multi = "        2000.         2000.       50.0000       1.00284        7.9580        8.0444        6.6732       270.000       275.000       10.0625      0.000000\n"
+    a_mc = _write_deck(tmp_path / "a_mc", rows=row_multi, header=_MULTI_COL_HEADER)
+    b_mc = _write_deck(tmp_path / "b_mc", rows=row_multi, header=_MULTI_COL_HEADER)
+    res_mc = compare_tables(a_mc, b_mc, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+    assert res_mc["ok"] is True and res_mc["compared_keys"] == 1
+
+    # X-only shift, Y-only shift, Hsig in [ft], Period in [min], missing Hsig unit [ ]
+    base_row = "2000.0000 2000.0000 50.0000 1.00284 7.9580 270.000\n"
+    a = _write_deck(tmp_path / "a", rows=base_row)
+    a_before = hashlib.sha256((a / "pts.tab").read_bytes()).hexdigest()
+
+    cases = [
+        ("x_shift", "2000.0000 2000.0000", "3000.0000 2000.0000", "location_mismatch"),
+        ("y_shift", "2000.0000 2000.0000", "2000.0000 2500.0000", "location_mismatch"),
+        ("hs_ft", "[m] [sec]", "[ft] [sec]", "unit_mismatch"),
+        ("per_min", "[sec] [degr]", "[min] [degr]", "unit_mismatch"),
+        ("hs_missing_unit", "[m] [sec]", "[ ] [sec]", "missing_unit"),
+    ]
+    prof_path = tmp_path / "prof.json"
+    prof_path.write_text(json.dumps(_VALID_PROFILE), encoding="utf-8")
+
+    for name, old, new, expected_reason in cases:
+        b = _write_deck(tmp_path / f"b_{name}", rows=base_row)
+        tab = b / "pts.tab"
+        txt = tab.read_text(encoding="utf-8")
+        assert old in txt
+        tab.write_text(txt.replace(old, new, 1), encoding="utf-8")
+        b_before = hashlib.sha256(tab.read_bytes()).hexdigest()
+
+        res = compare_tables(a, b, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)
+        assert res["ok"] is False, (name, res)
+        assert any(f["reason"] == expected_reason for f in res["failures"]), (name, res["failures"])
+
+        rc = tol_main([str(a), str(b), "--expected-profile", str(prof_path), "--observed-profile", str(prof_path)])
+        assert rc != 0
+        assert hashlib.sha256((a / "pts.tab").read_bytes()).hexdigest() == a_before
+        assert hashlib.sha256(tab.read_bytes()).hexdigest() == b_before
+
+    # Record-level missing coordinate and nonfinite coordinate
+    r_base = [{"key": "p:1", "x": 2000.0, "y": 2000.0, "hs": 1.0, "period": 8.0, "direction": 270.0, "wet": True, "units": {"hs": "m", "period": "s", "direction": "deg"}}]
+    r_no_y = [{**r_base[0], "y": None}]
+    assert any(f["reason"] == "missing_coordinate" for f in compare_records(r_base, r_no_y, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)["failures"])
+    r_nan_x = [{**r_base[0], "x": float("nan")}]
+    assert any(f["reason"] == "nonfinite_coordinate" for f in compare_records(r_base, r_nan_x, expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)["failures"])
+
+    # Two-point unambiguous reorder control still passes
+    r_two = [
+        {"key": "p:A", "x": 1000.0, "y": 500.0, "hs": 1.0, "period": 8.0, "direction": 270.0, "wet": True, "units": {"hs": "m", "period": "s", "direction": "deg"}},
+        {"key": "p:B", "x": 2000.0, "y": 500.0, "hs": 0.8, "period": 8.2, "direction": 268.0, "wet": True, "units": {"hs": "m", "period": "s", "direction": "deg"}},
+    ]
+    assert compare_records(r_two, [r_two[1], r_two[0]], expected_profile=_VALID_PROFILE, observed_profile=_VALID_PROFILE)["ok"] is True

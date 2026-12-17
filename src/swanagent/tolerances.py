@@ -8,13 +8,17 @@ Provides:
 - ``angular_diff_deg``: shortest circular arc difference in degrees in [0, 180].
 - ``scalar_within_tolerance``: symmetric scalar rule
   ``|a - b| <= atol + rtol * max(|a|, |b|)``.
-- ``check_profile_compatibility``: solver profile compatibility check (hook for
-  RUN-08 solver identity; unknown or mismatched profiles fail by default).
-- ``compare_records``: structural-first comparison (missing/duplicate keys,
-  wet/dry mask, NaN/Inf/sentinel, unit mismatch, unambiguous key reordering
-  without interpolation, negligible-Hs direction handling, and residual checks).
-- ``compare_tables``: read-only comparison of two SWAN run directories (never
-  mutates the baseline).
+- ``check_profile_compatibility``: validates each solver profile individually
+  (nonblank ``profile_id``, 64-hex ``swan_exe_sha256``, positive integer
+  ``omp_threads`` and ``mpi`` excluding booleans) before comparing equality.
+- ``compare_records``: structural-first comparison (nonempty evidence,
+  missing/duplicate keys, coordinate convention and finite X/Y alignment within
+  ``COORD_ATOL``, wet/dry mask, NaN/Inf/sentinel, unit presence/compatibility,
+  unambiguous key reordering without interpolation, negligible-Hs direction
+  handling, and residual checks).
+- ``compare_tables``: read-only comparison of two SWAN run directories (validates
+  declared point-table inventory, parses actual header units and coordinates,
+  and never mutates either directory).
 - ``policy_digest``, ``format_comparison_report``, and CLI (``python -m
   swanagent.tolerances``).
 """
@@ -24,15 +28,75 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import sys
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 POLICY_VERSION = "0.3.0-candidate.1"
 NEGLIGIBLE_HS_M = 0.01
+COORD_ATOL = 1e-4  # native coordinate units (m for Cartesian, deg for Spherical)
+
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_BRACKET_RE = re.compile(r"\[([^\]]*)\]")
 
 # SWAN sentinel values commonly written to .tab files for dry/missing points
 _SENTINEL_ABS = 999.0
+
+# Canonical unit aliases for strictly identical SI/SWAN units only (never guess conversions)
+_UNIT_ALIASES: dict[str, str] = {
+    "m": "m",
+    "meter": "m",
+    "meters": "m",
+    "metre": "m",
+    "metres": "m",
+    "s": "s",
+    "sec": "s",
+    "secs": "s",
+    "second": "s",
+    "seconds": "s",
+    "deg": "deg",
+    "degr": "deg",
+    "degree": "deg",
+    "degrees": "deg",
+}
+
+# SWAN .tab header column name -> canonical variable name
+_HEADER_COL_TO_VAR: dict[str, str] = {
+    "hsig": "hs",
+    "hs": "hs",
+    "tpsmoo": "period",
+    "tps": "period",
+    "rtpeak": "period",
+    "rtp": "period",
+    "tm01": "period",
+    "tm02": "period",
+    "per": "period",
+    "rper": "period",
+    "tmm10": "period",
+    "dir": "direction",
+    "pkdir": "direction",
+    "pdir": "direction",
+    "depth": "depth",
+    "dep": "depth",
+    "botlev": "depth",
+}
+
+# SWAN period/dir short names -> matching .tab header aliases (lowercase)
+_PERIOD_COL_ALIASES: dict[str, set[str]] = {
+    "TPS": {"tpsmoo", "tps"},
+    "RTP": {"rtpeak", "rtp"},
+    "TM01": {"tm01"},
+    "TM02": {"tm02"},
+    "PER": {"per"},
+    "RPER": {"rper"},
+    "TMM10": {"tmm10"},
+}
+
+_DIR_COL_ALIASES: dict[str, set[str]] = {
+    "DIR": {"dir"},
+    "PDIR": {"pkdir", "pdir"},
+}
 
 CANDIDATE_POLICY: dict[str, Any] = {
     "policy_version": POLICY_VERSION,
@@ -56,6 +120,7 @@ CANDIDATE_POLICY: dict[str, Any] = {
         "holdout_result": "PASS (0.0 max abs diff across all 2 holdout trials)",
     },
     "negligible_hs_m": NEGLIGIBLE_HS_M,
+    "coord_atol": COORD_ATOL,
     "variables": {
         "hs": {
             "kind": "scalar",
@@ -138,9 +203,37 @@ def scalar_within_tolerance(
     b = float(observed)
     residual = abs(a - b)
     limit = float(atol) + float(rtol) * max(abs(a), abs(b))
-    # Tiny float-representation slack (1e-15) only for exact decimal boundary like 1.001 - 1.0
     passed = residual <= limit + 1e-15 * max(1.0, abs(a), abs(b))
     return passed, residual, limit
+
+
+def _validate_profile(profile: Mapping[str, Any] | None, side: str) -> list[dict[str, Any]]:
+    """Validate one solver execution profile individually (R05-02)."""
+    if not isinstance(profile, Mapping) or not profile:
+        return [{"side": side, "field": "profile", "issue": "missing", "value": None}]
+
+    errors: list[dict[str, Any]] = []
+
+    pid = profile.get("profile_id")
+    if pid is None:
+        errors.append({"side": side, "field": "profile_id", "issue": "missing", "value": None})
+    elif not isinstance(pid, str) or not pid.strip():
+        errors.append({"side": side, "field": "profile_id", "issue": "invalid", "value": pid})
+
+    sha = profile.get("swan_exe_sha256")
+    if sha is None:
+        errors.append({"side": side, "field": "swan_exe_sha256", "issue": "missing", "value": None})
+    elif not isinstance(sha, str) or not _SHA256_RE.match(sha.strip()):
+        errors.append({"side": side, "field": "swan_exe_sha256", "issue": "invalid", "value": sha})
+
+    for int_field in ("omp_threads", "mpi"):
+        val = profile.get(int_field)
+        if val is None:
+            errors.append({"side": side, "field": int_field, "issue": "missing", "value": None})
+        elif isinstance(val, bool) or not isinstance(val, int) or val < 1:
+            errors.append({"side": side, "field": int_field, "issue": "invalid", "value": val})
+
+    return errors
 
 
 def check_profile_compatibility(
@@ -149,31 +242,41 @@ def check_profile_compatibility(
 ) -> dict[str, Any]:
     """Verify solver execution profile compatibility (RUN-08 hook).
 
-    Unknown/missing profiles or mismatched binary/parallelism profiles fail by
-    default so cross-profile differences cannot silently pass under a
-    same-profile policy.
+    Validates each profile individually before checking equality so missing,
+    unrelated, or malformed profile dicts never return ``EXACT_PROFILE``.
     """
-    if not expected_profile or not observed_profile:
+    invalid_fields = _validate_profile(expected_profile, "expected") + _validate_profile(
+        observed_profile, "observed"
+    )
+    if invalid_fields:
         return {
             "compatible": False,
             "status": "UNKNOWN_PROFILE",
-            "reason": "expected_profile and observed_profile are both required for profile verification",
+            "reason": "Incomplete or malformed solver profile evidence",
+            "invalid_fields": invalid_fields,
             "mismatches": [],
         }
 
+    assert expected_profile is not None and observed_profile is not None
     mismatches: list[dict[str, Any]] = []
     for field in ("profile_id", "swan_exe_sha256", "omp_threads", "mpi"):
-        ev = expected_profile.get(field)
-        ov = observed_profile.get(field)
-        if ev is not None or ov is not None:
-            if ev != ov:
-                mismatches.append({"field": field, "expected": ev, "observed": ov})
+        ev = expected_profile[field]
+        ov = observed_profile[field]
+        if field == "swan_exe_sha256":
+            ev_cmp, ov_cmp = ev.strip().lower(), ov.strip().lower()
+        elif field == "profile_id":
+            ev_cmp, ov_cmp = ev.strip(), ov.strip()
+        else:
+            ev_cmp, ov_cmp = ev, ov
+        if ev_cmp != ov_cmp:
+            mismatches.append({"field": field, "expected": ev, "observed": ov})
 
     if mismatches:
         return {
             "compatible": False,
             "status": "INCOMPATIBLE_PROFILE",
             "reason": "Solver profile differs between baseline and observed run",
+            "invalid_fields": [],
             "mismatches": mismatches,
         }
 
@@ -181,13 +284,25 @@ def check_profile_compatibility(
         "compatible": True,
         "status": "EXACT_PROFILE",
         "reason": "Solver profiles match",
+        "invalid_fields": [],
         "mismatches": [],
     }
+
+
+def _norm_unit(unit: Any) -> str | None:
+    if unit is None:
+        return None
+    s = str(unit).strip().lower()
+    if not s:
+        return None
+    return _UNIT_ALIASES.get(s, s)
 
 
 def _is_nonfinite_or_sentinel(value: Any) -> bool:
     if value is None:
         return False
+    if isinstance(value, bool):
+        return True
     try:
         v = float(value)
     except (TypeError, ValueError):
@@ -197,6 +312,15 @@ def _is_nonfinite_or_sentinel(value: Any) -> bool:
     if abs(v) >= _SENTINEL_ABS and v in (-999.0, 999.0, -9999.0, 9999.0, -99.0):
         return True
     return False
+
+
+def _is_finite_number(value: Any) -> bool:
+    if value is None or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
 
 
 def _index_records(
@@ -235,19 +359,30 @@ def compare_records(
     expected_profile: Mapping[str, Any] | None = None,
     observed_profile: Mapping[str, Any] | None = None,
     allow_cross_profile: bool = False,
+    require_coordinates: bool = False,
+    require_units: bool = False,
 ) -> dict[str, Any]:
     """Compare expected vs observed point records with structural checks first.
 
     Never mutates ``expected`` or ``observed``.
+    - Profile compatibility is checked first; unknown or mismatched profiles fail
+      as top-level ``INCOMPATIBLE_PROFILE`` unless ``allow_cross_profile=True``
+      (which still preserves the nested ``UNKNOWN_PROFILE``/``INCOMPATIBLE_PROFILE``
+      diagnostic label).
+    - Empty record sets or wet records with zero comparable quantities return
+      ``ok=False, status="INCOMPLETE"`` (never a vacuous ``PASS``).
+    - Coordinate alignment (``x``, ``y``, ``coord_system``) and unit checks run
+      before numerical residuals; ``compare_tables`` enables both
+      ``require_coordinates=True`` and ``require_units=True``.
     """
     p_digest = policy_digest(policy)
     prof_check = check_profile_compatibility(expected_profile, observed_profile)
 
     if not prof_check["compatible"] and not allow_cross_profile:
-        status = "INCOMPATIBLE_PROFILE"
+        reason_code = "unknown_profile" if prof_check["status"] == "UNKNOWN_PROFILE" else "incompatible_profile"
         return {
             "ok": False,
-            "status": status,
+            "status": "INCOMPATIBLE_PROFILE",
             "policy_version": policy.get("policy_version", POLICY_VERSION),
             "policy_digest": p_digest,
             "review_status": policy.get("review_status", "candidate"),
@@ -256,8 +391,9 @@ def compare_records(
             "per_variable": {},
             "failures": [
                 {
-                    "reason": "incompatible_profile",
+                    "reason": reason_code,
                     "message": prof_check["reason"],
+                    "invalid_fields": prof_check["invalid_fields"],
                     "mismatches": prof_check["mismatches"],
                 }
             ],
@@ -269,6 +405,25 @@ def compare_records(
     failures: list[dict[str, Any]] = []
     failures.extend(exp_errs)
     failures.extend(obs_errs)
+
+    if not exp_map and not obs_map:
+        failures.append({
+            "reason": "empty_records",
+            "side": "both",
+            "message": "Both expected and observed record sets are empty; no usable data to compare",
+        })
+    elif not exp_map:
+        failures.append({
+            "reason": "empty_records",
+            "side": "expected",
+            "message": "Expected baseline record set is empty",
+        })
+    elif not obs_map:
+        failures.append({
+            "reason": "empty_records",
+            "side": "observed",
+            "message": "Observed record set is empty",
+        })
 
     exp_keys = set(exp_map)
     obs_keys = set(obs_map)
@@ -288,15 +443,81 @@ def compare_records(
 
     var_specs: Mapping[str, Mapping[str, Any]] = policy.get("variables", {})
     neg_hs = float(policy.get("negligible_hs_m", NEGLIGIBLE_HS_M))
+    coord_atol = float(policy.get("coord_atol", COORD_ATOL))
 
     per_variable: dict[str, dict[str, Any]] = {}
     common_keys = sorted(exp_keys & obs_keys)
+    evaluated_quantities = 0
+    valid_dry_points = 0
 
     for k in common_keys:
         er = exp_map[k]
         or_ = obs_map[k]
 
-        # Wet/dry mask check
+        # 1. Coordinate convention and X/Y location alignment (before residuals)
+        e_cs = er.get("coord_system")
+        o_cs = or_.get("coord_system")
+        if (e_cs is not None or o_cs is not None) and (
+            str(e_cs or "").strip().lower() != str(o_cs or "").strip().lower()
+        ):
+            failures.append({
+                "reason": "coord_system_mismatch",
+                "key": k,
+                "field": "coord_system",
+                "expected": e_cs,
+                "observed": o_cs,
+                "message": f"Coordinate convention mismatch at {k!r}: expected={e_cs!r}, observed={o_cs!r}",
+            })
+            continue
+
+        check_coords = require_coordinates or any(c in er or c in or_ for c in ("x", "y"))
+        if check_coords:
+            coord_failed = False
+            for axis in ("x", "y"):
+                ev_c = er.get(axis)
+                ov_c = or_.get(axis)
+                if ev_c is None or ov_c is None:
+                    coord_failed = True
+                    failures.append({
+                        "reason": "missing_coordinate",
+                        "key": k,
+                        "field": axis,
+                        "expected": ev_c,
+                        "observed": ov_c,
+                        "message": f"Missing coordinate {axis!r} at {k!r}: expected={ev_c}, observed={ov_c}",
+                    })
+                elif not (_is_finite_number(ev_c) and _is_finite_number(ov_c)):
+                    coord_failed = True
+                    failures.append({
+                        "reason": "nonfinite_coordinate",
+                        "key": k,
+                        "field": axis,
+                        "expected": None if (isinstance(ev_c, float) and not math.isfinite(ev_c)) else ev_c,
+                        "observed": None if (isinstance(ov_c, float) and not math.isfinite(ov_c)) else ov_c,
+                        "message": f"Non-finite coordinate {axis!r} at {k!r}",
+                    })
+                else:
+                    delta = abs(float(ev_c) - float(ov_c))
+                    if delta > coord_atol + 1e-12:
+                        coord_failed = True
+                        failures.append({
+                            "reason": "location_mismatch",
+                            "key": k,
+                            "field": axis,
+                            "expected": float(ev_c),
+                            "observed": float(ov_c),
+                            "delta": delta,
+                            "limit": coord_atol,
+                            "message": (
+                                f"Location mismatch for {axis} at {k!r}: "
+                                f"expected={float(ev_c):.6g}, observed={float(ov_c):.6g}, "
+                                f"delta={delta:.6g} > limit={coord_atol:.6g}"
+                            ),
+                        })
+            if coord_failed:
+                continue
+
+        # 2. Wet/dry mask check
         e_wet = er.get("wet")
         o_wet = or_.get("wet")
         if e_wet is not None or o_wet is not None:
@@ -310,25 +531,52 @@ def compare_records(
                 })
                 continue
             if e_wet is False and o_wet is False:
+                valid_dry_points += 1
                 continue
 
-        # Unit checks
+        # 3. Unit checks (before residuals)
         e_units = er.get("units") or {}
         o_units = or_.get("units") or {}
         unit_failed_vars: set[str] = set()
-        for vname in var_specs:
-            if vname in er or vname in or_:
-                eu = e_units.get(vname)
-                ou = o_units.get(vname)
-                if eu is not None and ou is not None and eu != ou:
+        for vname, spec in var_specs.items():
+            has_val = (er.get(vname) is not None) or (or_.get(vname) is not None)
+            if not has_val:
+                continue
+            eu_raw = e_units.get(vname)
+            ou_raw = o_units.get(vname)
+            eu = _norm_unit(eu_raw)
+            ou = _norm_unit(ou_raw)
+            if require_units and (eu is None or ou is None):
+                unit_failed_vars.add(vname)
+                failures.append({
+                    "reason": "missing_unit",
+                    "key": k,
+                    "variable": vname,
+                    "expected_unit": eu_raw,
+                    "observed_unit": ou_raw,
+                    "message": f"Missing required unit for {vname} at {k!r}: expected={eu_raw!r}, observed={ou_raw!r}",
+                })
+            elif eu is not None and ou is not None and eu != ou:
+                unit_failed_vars.add(vname)
+                failures.append({
+                    "reason": "unit_mismatch",
+                    "key": k,
+                    "variable": vname,
+                    "expected_unit": eu_raw,
+                    "observed_unit": ou_raw,
+                    "message": f"Unit mismatch for {vname} at {k!r}: expected {eu_raw!r}, observed {ou_raw!r}",
+                })
+            else:
+                pol_u = _norm_unit(spec.get("units"))
+                if pol_u is not None and eu is not None and eu != pol_u:
                     unit_failed_vars.add(vname)
                     failures.append({
-                        "reason": "unit_mismatch",
+                        "reason": "unsupported_unit",
                         "key": k,
                         "variable": vname,
-                        "expected_unit": eu,
-                        "observed_unit": ou,
-                        "message": f"Unit mismatch for {vname} at {k!r}: expected {eu!r}, observed {ou!r}",
+                        "expected_unit": spec.get("units"),
+                        "observed_unit": eu_raw,
+                        "message": f"Unsupported unit {eu_raw!r} for {vname} at {k!r} (policy expects {spec.get('units')!r})",
                     })
 
         # Determine Hs for negligible-Hs direction guard
@@ -342,6 +590,7 @@ def compare_records(
         )
         max_hs = max(abs(float(e_hs)), abs(float(o_hs))) if hs_pair_valid else None
 
+        # 4. Numerical residuals
         for vname, spec in var_specs.items():
             if vname in unit_failed_vars:
                 continue
@@ -375,7 +624,6 @@ def compare_records(
             kind = spec.get("kind", "scalar")
             if kind == "circular_deg":
                 if max_hs is not None and max_hs < neg_hs:
-                    # Wave direction is physically undefined when Hs is negligible
                     continue
                 residual = angular_diff_deg(float(ev), float(ov))
                 limit = float(spec["atol"])
@@ -388,6 +636,7 @@ def compare_records(
                     rtol=float(spec["rtol"]),
                 )
 
+            evaluated_quantities += 1
             vstat = per_variable.setdefault(
                 vname,
                 {"count": 0, "passed": 0, "failed": 0, "max_residual": 0.0, "max_limit": 0.0},
@@ -420,11 +669,23 @@ def compare_records(
                     ),
                 })
 
+    if not failures and evaluated_quantities == 0 and valid_dry_points == 0:
+        failures.append({
+            "reason": "no_comparable_quantities",
+            "message": "Matched wet records contained zero comparable numerical quantities",
+        })
+
+    _incomplete_reasons = {
+        "empty_records",
+        "missing_key",
+        "missing_value",
+        "no_comparable_quantities",
+        "missing_table",
+        "empty_table",
+    }
     if not failures:
         status = "PASS"
-    elif any(f["reason"] in ("missing_key", "missing_value") for f in failures) and not any(
-        f["reason"] == "tolerance_exceeded" for f in failures
-    ):
+    elif all(f["reason"] in _incomplete_reasons for f in failures):
         status = "INCOMPLETE"
     else:
         status = "FAIL"
@@ -442,17 +703,126 @@ def compare_records(
     }
 
 
-def extract_run_records(run_dir: str | Path, *, case_prefix: str = "") -> list[dict[str, Any]]:
-    """Extract normalized point records from a finished SWAN run directory (read-only)."""
+def _parse_tab_header_units(
+    tab_path: Path,
+    *,
+    period_name: str | None = None,
+    dir_name: str | None = None,
+) -> dict[str, str | None]:
+    """Parse actual column-to-unit associations from a SWAN ``.tab`` header (R05-03).
+
+    Handles bracketed blanks such as ``[ ]`` and SWAN aliases (``Hsig``,
+    ``TPsmoo``, ``Dir``, ``Depth``). Never assumes metres when units are absent.
+    """
+    comment_lines: list[str] = []
+    for raw in tab_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = raw.strip()
+        if s.startswith("%"):
+            comment_lines.append(s.lstrip("%").strip())
+        elif s:
+            break
+
+    col_names: list[str] = []
+    unit_tokens: list[str] = []
+    for i, ln in enumerate(comment_lines):
+        brackets = _BRACKET_RE.findall(ln)
+        if brackets and i > 0:
+            prev_tokens = comment_lines[i - 1].split()
+            if prev_tokens:
+                col_names = prev_tokens
+                unit_tokens = [b.strip() for b in brackets]
+                break
+
+    if not col_names or len(col_names) != len(unit_tokens):
+        return {}
+
+    period_aliases = _PERIOD_COL_ALIASES.get((period_name or "").upper(), set())
+    dir_aliases = _DIR_COL_ALIASES.get((dir_name or "").upper(), set())
+
+    units: dict[str, str | None] = {}
+    for col, utok in zip(col_names, unit_tokens):
+        cl = col.lower()
+        val = utok if utok else None
+        if cl in ("hsig", "hs"):
+            units["hs"] = val
+        elif cl in ("depth", "dep", "botlev"):
+            units["depth"] = val
+        elif period_aliases and cl in period_aliases:
+            units["period"] = val
+        elif dir_aliases and cl in dir_aliases:
+            units["direction"] = val
+        elif cl in _HEADER_COL_TO_VAR:
+            vname = _HEADER_COL_TO_VAR[cl]
+            units.setdefault(vname, val)
+
+    return units
+
+
+def _detect_coord_system(swn_path: Path) -> str:
+    """Detect COORD CARTESIAN vs SPHERICAL from a .swn deck (default cartesian)."""
+    for raw in swn_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.split("$", 1)[0].strip().upper()
+        if line.startswith("COORD"):
+            if "SPHE" in line:
+                return "spherical"
+            if "CART" in line:
+                return "cartesian"
+    return "cartesian"
+
+
+def _inspect_run_dir(
+    run_dir: str | Path,
+    *,
+    case_prefix: str = "",
+    side: str = "run",
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read a SWAN run directory without modifying it, returning (records, inventory_issues)."""
     from swanagent.summary import summarize
+    from swancheck import parsers as P
 
     rdir = Path(run_dir)
     swn_files = sorted(rdir.glob("*.swn"))
     if not swn_files:
         raise FileNotFoundError(f"No .swn file found in {rdir}")
-    tables = summarize(rdir, swn_files[0].name)
+    swn_path = swn_files[0]
+    swn = P.parse_swn(swn_path)
+    coord_system = _detect_coord_system(swn_path)
+
+    issues: list[dict[str, Any]] = []
+    declared_point_tables = [
+        t for t in swn.tables
+        if t.fname and swn.points.get(t.sname, {}).get("type", "") == "POIN"
+    ]
+    tables = summarize(rdir, swn_path.name)
+    by_file = {tbl.file: tbl for tbl in tables}
+
+    for dt in declared_point_tables:
+        tab_path = rdir / dt.fname
+        if not tab_path.is_file():
+            issues.append({
+                "reason": "missing_table",
+                "side": side,
+                "case": case_prefix or rdir.name,
+                "table": dt.fname,
+                "message": f"Declared point table {dt.fname!r} is missing on {side} side ({case_prefix or rdir.name})",
+            })
+        else:
+            tbl = by_file.get(dt.fname)
+            if tbl is None or not tbl.rows:
+                issues.append({
+                    "reason": "empty_table",
+                    "side": side,
+                    "case": case_prefix or rdir.name,
+                    "table": dt.fname,
+                    "message": f"Declared point table {dt.fname!r} has zero usable rows on {side} side ({case_prefix or rdir.name})",
+                })
+
     records: list[dict[str, Any]] = []
     for tbl in tables:
+        tab_path = rdir / tbl.file
+        parsed_units = _parse_tab_header_units(
+            tab_path, period_name=tbl.period_name, dir_name=tbl.dir_name
+        ) if tab_path.is_file() else {}
         for row in tbl.rows:
             key = f"{case_prefix}:{tbl.file}:{row.name}" if case_prefix else f"{tbl.file}:{row.name}"
             wet = row.hs is not None
@@ -460,17 +830,24 @@ def extract_run_records(run_dir: str | Path, *, case_prefix: str = "") -> list[d
                 "key": key,
                 "table": tbl.file,
                 "point": row.name,
+                "coord_system": coord_system,
                 "x": row.x,
                 "y": row.y,
                 "hs": row.hs,
                 "period": row.period,
                 "direction": row.direction,
                 "wet": wet,
-                "units": {"hs": "m", "period": "s", "direction": "deg", "depth": "m"},
+                "units": dict(parsed_units),
             }
             if row.extra and "DEP" in row.extra:
                 rec["depth"] = row.extra["DEP"]
             records.append(rec)
+    return records, issues
+
+
+def extract_run_records(run_dir: str | Path, *, case_prefix: str = "") -> list[dict[str, Any]]:
+    """Extract normalized point records from a finished SWAN run directory (read-only)."""
+    records, _ = _inspect_run_dir(run_dir, case_prefix=case_prefix)
     return records
 
 
@@ -485,8 +862,8 @@ def compare_tables(
     allow_cross_profile: bool = False,
 ) -> dict[str, Any]:
     """Compare point tables from two finished SWAN run directories without modifying either."""
-    exp_records = extract_run_records(expected_dir, case_prefix=case_prefix)
-    obs_records = extract_run_records(observed_dir, case_prefix=case_prefix)
+    exp_records, exp_issues = _inspect_run_dir(expected_dir, case_prefix=case_prefix, side="expected")
+    obs_records, obs_issues = _inspect_run_dir(observed_dir, case_prefix=case_prefix, side="observed")
     res = compare_records(
         exp_records,
         obs_records,
@@ -494,7 +871,26 @@ def compare_tables(
         expected_profile=expected_profile,
         observed_profile=observed_profile,
         allow_cross_profile=allow_cross_profile,
+        require_coordinates=True,
+        require_units=True,
     )
+    inv_issues = exp_issues + obs_issues
+    if inv_issues and res["status"] != "INCOMPATIBLE_PROFILE":
+        # Merge table-inventory diagnostics cleanly
+        res["failures"] = inv_issues + [
+            f for f in res["failures"] if f.get("reason") != "empty_records" or not inv_issues
+        ]
+        res["ok"] = False
+        _incomplete_reasons = {
+            "empty_records",
+            "missing_key",
+            "missing_value",
+            "no_comparable_quantities",
+            "missing_table",
+            "empty_table",
+        }
+        res["status"] = "INCOMPLETE" if all(f["reason"] in _incomplete_reasons for f in res["failures"]) else "FAIL"
+
     res["expected_dir"] = str(Path(expected_dir).name)
     res["observed_dir"] = str(Path(observed_dir).name)
     return res
@@ -502,10 +898,11 @@ def compare_tables(
 
 def format_comparison_report(result: Mapping[str, Any]) -> str:
     """Render a concise human-readable report for a comparison result."""
+    prof = result.get("profile_compatibility") or {}
     lines = [
         f"Status: {result.get('status')} (ok={result.get('ok')})",
         f"Policy: {result.get('policy_version')} [{result.get('review_status', 'candidate')}] digest={str(result.get('policy_digest', ''))[:12]}",
-        f"Profile: {result.get('profile_compatibility', {}).get('status', 'UNKNOWN')}",
+        f"Profile: {prof.get('status', 'UNKNOWN')} ({prof.get('reason', '')})",
     ]
     per_var = result.get("per_variable") or {}
     if per_var:
