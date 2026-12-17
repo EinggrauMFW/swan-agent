@@ -14,7 +14,9 @@ Builds a self-contained, offline synthetic SWAN reference study package
 Also provides ``rehearse_reference_study`` for clean-room **internal rehearsal**
 (explicitly marked ``rehearsal_mode: "INTERNAL_REHEARSAL"`` and
 ``independent_replication: False`` so a self-run is never mislabelled as an
-independent replication).
+independent replication). Each attempt runs in an exclusive attempt directory
+without deleting prior evidence, validates launch success explicitly, and
+verifies declared baseline SHA-256 digests before and after execution.
 """
 from __future__ import annotations
 
@@ -23,9 +25,11 @@ import hashlib
 import json
 import math
 import platform
+import re
 import shutil
 import sys
 import tempfile
+import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,6 +47,7 @@ from .bundle import (
 from .summary import summarize
 
 STUDY_SCHEMA_VERSION = "0.3.0-refstudy.1"
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 # Default candidate same-profile tolerances (mirrors RUN-05 CANDIDATE_POLICY;
 # delegates directly to swanagent.tolerances when present).
@@ -68,6 +73,70 @@ def _sha256_file(path: Path) -> str:
                 break
             h.update(chunk)
     return h.hexdigest()
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _evaluate_launch_result(launch_res: Any) -> dict[str, Any]:
+    """Normalize built-in and injected runner return contracts (R10-01).
+
+    Requires an affirmative success indicator and zero conflicting failure
+    signals. Rejects None, non-mappings, ok=False, nonzero returncode, and
+    non-passing status strings.
+    """
+    if not isinstance(launch_res, Mapping) or not launch_res:
+        return {
+            "ok": False,
+            "reason": f"Invalid or empty runner result: {launch_res!r}",
+            "raw": repr(launch_res),
+        }
+
+    raw_dict = dict(launch_res)
+    conflicts: list[str] = []
+    affirmatives: list[str] = []
+
+    if "ok" in raw_dict:
+        ok_val = raw_dict["ok"]
+        if ok_val is True:
+            affirmatives.append("ok=True")
+        else:
+            conflicts.append(f"ok={ok_val!r}")
+
+    if "returncode" in raw_dict and raw_dict["returncode"] is not None:
+        rc = raw_dict["returncode"]
+        if isinstance(rc, bool) or not isinstance(rc, int):
+            conflicts.append(f"invalid returncode={rc!r}")
+        elif rc == 0:
+            affirmatives.append("returncode=0")
+        else:
+            conflicts.append(f"returncode={rc}")
+
+    if "status" in raw_dict and raw_dict["status"] is not None:
+        st = str(raw_dict["status"]).strip().upper()
+        if st in ("PASS", "OK"):
+            affirmatives.append(f"status={st}")
+        else:
+            conflicts.append(f"status={raw_dict['status']!r}")
+
+    if conflicts:
+        return {
+            "ok": False,
+            "reason": "Launch reported failure: " + ", ".join(conflicts),
+            "raw": raw_dict,
+        }
+    if not affirmatives:
+        return {
+            "ok": False,
+            "reason": "Launch result contained no affirmative success indicator (ok/returncode/status)",
+            "raw": raw_dict,
+        }
+    return {
+        "ok": True,
+        "reason": "Launch succeeded (" + ", ".join(affirmatives) + ")",
+        "raw": raw_dict,
+    }
 
 
 def _extract_case_records(run_dir: Path, case_name: str) -> list[dict[str, Any]]:
@@ -371,13 +440,22 @@ def verify_study_package(
     *,
     expected_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Verify archive SHA-256 (if supplied or sidecar present) and internal study structure."""
+    """Verify archive SHA-256 (if supplied or sidecar present), structure, and declared baseline SHA-256s (R10-03)."""
     pkg = Path(package_zip).resolve()
     errors: list[str] = []
     if not pkg.is_file():
-        return {"ok": False, "errors": [f"Package not found: {pkg}"], "manifest": None}
+        return {
+            "ok": False,
+            "package_sha256": None,
+            "external_digest_checked": False,
+            "external_digest_ok": None,
+            "errors": [f"Package not found: {pkg}"],
+            "manifest": None,
+        }
 
     actual_sha = _sha256_file(pkg)
+    external_checked = False
+    external_ok: bool | None = None
     if expected_sha256 is None:
         sidecar = pkg.with_suffix(pkg.suffix + ".sha256")
         if sidecar.is_file():
@@ -385,23 +463,103 @@ def verify_study_package(
             if toks:
                 expected_sha256 = toks[0]
 
-    if expected_sha256 and actual_sha.lower() != expected_sha256.lower():
-        errors.append(f"Package SHA-256 mismatch: expected {expected_sha256}, got {actual_sha}")
+    if expected_sha256 is not None:
+        external_checked = True
+        if actual_sha.lower() != expected_sha256.strip().lower():
+            external_ok = False
+            errors.append(f"Package SHA-256 mismatch: expected {expected_sha256}, got {actual_sha}")
+        else:
+            external_ok = True
 
     manifest = None
     with zipfile.ZipFile(pkg, "r") as zf:
-        names = set(zf.namelist())
+        infolist = zf.infolist()
+        member_names = [i.filename for i in infolist]
+        seen_names: set[str] = set()
+        for m in member_names:
+            if m in seen_names:
+                errors.append(f"Duplicate ZIP member: {m}")
+            seen_names.add(m)
+
         for req in ("study_manifest.json", "README.md", "REPLICATION_REPORT_TEMPLATE.md"):
-            if req not in names:
+            if req not in seen_names:
                 errors.append(f"Missing required package file: {req}")
-        if "study_manifest.json" in names:
-            manifest = json.loads(zf.read("study_manifest.json").decode("utf-8"))
+
+        if "study_manifest.json" in seen_names:
+            try:
+                manifest = json.loads(zf.read("study_manifest.json").decode("utf-8"))
+            except Exception as exc:
+                errors.append(f"Invalid study_manifest.json: {exc}")
+                manifest = None
+
+        if isinstance(manifest, dict):
             if manifest.get("schema_version") != STUDY_SCHEMA_VERSION:
                 errors.append(f"Unsupported schema_version: {manifest.get('schema_version')}")
+
+            cases = manifest.get("cases")
+            if not isinstance(cases, dict) or not cases:
+                errors.append("Manifest has empty or missing 'cases' mapping")
+            else:
+                for cname, cmeta in sorted(cases.items()):
+                    if not isinstance(cmeta, dict):
+                        errors.append(f"Case {cname!r} metadata is not a mapping")
+                        continue
+                    exp_rel = cmeta.get("expected_relpath")
+                    bun_rel = cmeta.get("bundle_relpath")
+                    exp_hashes = cmeta.get("expected_files_sha256")
+                    exp_count = cmeta.get("expected_records_count")
+
+                    if not isinstance(exp_rel, str) or not exp_rel.strip():
+                        errors.append(f"Case {cname!r} missing expected_relpath")
+                        continue
+                    if not isinstance(bun_rel, str) or not bun_rel.strip():
+                        errors.append(f"Case {cname!r} missing bundle_relpath")
+                    if isinstance(exp_count, bool) or not isinstance(exp_count, int) or exp_count < 1:
+                        errors.append(f"Case {cname!r} has invalid expected_records_count: {exp_count!r}")
+                    if not isinstance(exp_hashes, dict) or not exp_hashes:
+                        errors.append(f"Case {cname!r} missing expected_files_sha256 inventory")
+                        continue
+                    if "expected_records.json" not in exp_hashes:
+                        errors.append(f"Case {cname!r} missing required expected_records.json digest")
+                    if not any(fname.lower().endswith(".tab") for fname in exp_hashes):
+                        errors.append(f"Case {cname!r} missing required .tab baseline file in expected_files_sha256")
+
+                    prefix = exp_rel.rstrip("/")
+                    for fname, declared_sha in sorted(exp_hashes.items()):
+                        member = f"{prefix}/{fname}"
+                        if not isinstance(declared_sha, str) or not _SHA256_RE.match(declared_sha.strip()):
+                            errors.append(
+                                f"Case {cname!r} member {member!r} has invalid SHA-256 digest: {declared_sha!r}"
+                            )
+                            continue
+                        if member not in seen_names:
+                            errors.append(f"Case {cname!r} declared baseline member missing from ZIP: {member}")
+                            continue
+                        raw_bytes = zf.read(member)
+                        actual_m_sha = _sha256_bytes(raw_bytes)
+                        if actual_m_sha.lower() != declared_sha.strip().lower():
+                            errors.append(
+                                f"Case {cname!r} baseline digest mismatch for {member}: "
+                                f"expected={declared_sha.strip().lower()}, actual={actual_m_sha}"
+                            )
+                        if fname == "expected_records.json":
+                            try:
+                                recs = json.loads(raw_bytes.decode("utf-8"))
+                                if not isinstance(recs, list) or len(recs) == 0:
+                                    errors.append(f"Case {cname!r} expected_records.json must be a non-empty list")
+                                elif isinstance(exp_count, int) and not isinstance(exp_count, bool) and len(recs) != exp_count:
+                                    errors.append(
+                                        f"Case {cname!r} expected_records_count mismatch: "
+                                        f"declared={exp_count}, actual={len(recs)}"
+                                    )
+                            except Exception as exc:
+                                errors.append(f"Case {cname!r} invalid expected_records.json: {exc}")
 
     return {
         "ok": len(errors) == 0,
         "package_sha256": actual_sha,
+        "external_digest_checked": external_checked,
+        "external_digest_ok": external_ok,
         "errors": errors,
         "manifest": manifest,
     }
@@ -417,10 +575,11 @@ def rehearse_reference_study(
     mpi: int = 1,
     post_restore_hook: Callable[[Path], None] | None = None,
 ) -> dict[str, Any]:
-    """Run a clean-room INTERNAL REHEARSAL of a reference study package into ``dest_dir``.
+    """Run a clean-room INTERNAL REHEARSAL of a reference study package into an exclusive attempt dir.
 
     Always labeled ``rehearsal_mode: "INTERNAL_REHEARSAL"`` and
-    ``independent_replication: False``. Never mutates the ``expected/`` snapshot.
+    ``independent_replication: False``. Never mutates prior evidence or the
+    ``expected/`` snapshot.
     """
     ver = verify_study_package(package_zip, expected_sha256=expected_sha256)
     if not ver["ok"]:
@@ -429,9 +588,13 @@ def rehearse_reference_study(
     manifest = ver["manifest"]
     dest = Path(dest_dir).resolve()
     dest.mkdir(parents=True, exist_ok=True)
-    unpack_dir = dest / "unpacked"
-    if unpack_dir.exists():
-        shutil.rmtree(unpack_dir)
+
+    # R10-02: exclusive attempt directory preserves all prior evidence under dest
+    attempt_id = f"attempt-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
+    attempt_dir = dest / "attempts" / attempt_id
+    attempt_dir.mkdir(parents=True, exist_ok=False)
+
+    unpack_dir = attempt_dir / "unpacked"
     with zipfile.ZipFile(package_zip, "r") as zf:
         zf.extractall(unpack_dir)
 
@@ -442,22 +605,27 @@ def rehearse_reference_study(
         bundle_dir = unpack_dir / cmeta["bundle_relpath"]
         expected_dir = unpack_dir / cmeta["expected_relpath"]
 
-        # Record expected/ hashes before execution to prove read-only baseline
-        exp_hashes_before = {
-            fname: _sha256_file(expected_dir / fname)
-            for fname in cmeta["expected_files_sha256"]
+        # R10-03: verify staged expected/ bytes against declared manifest SHA-256s BEFORE execution
+        declared_hashes: dict[str, str] = {
+            fname: sha.strip().lower() for fname, sha in cmeta["expected_files_sha256"].items()
         }
+        exp_hashes_before = {
+            fname: _sha256_file(expected_dir / fname) for fname in declared_hashes
+        }
+        if exp_hashes_before != declared_hashes:
+            raise RuntimeError(
+                f"Staged expected baseline for case {cname!r} does not match manifest SHA-256"
+            )
 
         bver = verify_bundle(bundle_dir)
         if not bver["ok"]:
             raise RuntimeError(f"Bundle verification failed for case {cname}: {bver}")
 
-        restored_dir = dest / "restored" / cname
+        restored_dir = attempt_dir / "restored" / cname
         rres = restore_bundle(bundle_dir, restored_dir, verify_first=True)
         if not rres["ok"]:
             raise RuntimeError(f"Bundle restore failed for case {cname}: {rres}")
 
-        # Find the directory containing the restored .swn entry point for optional test hooks
         swn_matches = sorted(restored_dir.rglob("*.swn"))
         if not swn_matches:
             raise FileNotFoundError(f"No restored .swn file found in {restored_dir}")
@@ -466,75 +634,108 @@ def rehearse_reference_study(
         if post_restore_hook is not None:
             post_restore_hook(restored_case_dir)
 
-        # Preflight check + launch into a disjoint solver workdir
-        # (launch_restored_bundle calls check_restored_inputs before invoking runner)
-        solver_workdir = dest / "workdir" / cname
-        solver_workdir.mkdir(parents=True, exist_ok=True)
+        # Fresh, exclusive solver workdir for this attempt (never inherits old .tab files)
+        solver_workdir = attempt_dir / "workdir" / cname
+        solver_workdir.mkdir(parents=True, exist_ok=False)
         entry_swn = swn_matches[0]
+        excluded_outputs = [p.name for p in restored_case_dir.glob("*.tab")] + ["norm_end"]
 
-        if runner is not None:
-            def _staged_runner(entry: Path):
-                for f in entry.parent.iterdir():
-                    if f.is_file() and f.suffix.lower() != ".tab" and f.name != "norm_end":
-                        shutil.copy2(f, solver_workdir / f.name)
-                return runner(solver_workdir, entry.name)
+        launch_eval: dict[str, Any]
+        try:
+            if runner is not None:
+                def _staged_runner(entry: Path):
+                    for f in entry.parent.iterdir():
+                        if f.is_file() and f.suffix.lower() != ".tab" and f.name != "norm_end":
+                            shutil.copy2(f, solver_workdir / f.name)
+                    return runner(solver_workdir, entry.name)
 
-            launch_res = launch_restored_bundle(
-                restored_dir,
-                entry_point=entry_swn,
-                runner=_staged_runner,
-                workdir=solver_workdir,
-            )
-        else:
-            def _default_swan_runner(entry: Path):
-                from . import pipeline
-
-                out = pipeline.run_spec(
-                    swn=entry,
+                raw_launch = launch_restored_bundle(
+                    restored_dir,
+                    entry_point=entry_swn,
+                    runner=_staged_runner,
                     workdir=solver_workdir,
-                    input_dir=entry.parent,
-                    omp_threads=omp_threads,
-                    mpi=mpi,
                 )
-                return {"ok": out.status == "PASS", "status": out.status, "version": (out.run or {}).get("version")}
+            else:
+                def _default_swan_runner(entry: Path):
+                    from . import pipeline
 
-            launch_res = launch_restored_bundle(
-                restored_dir,
-                entry_point=entry_swn,
-                runner=_default_swan_runner,
-                workdir=solver_workdir,
-            )
+                    out = pipeline.run_spec(
+                        swn=entry,
+                        workdir=solver_workdir,
+                        input_dir=entry.parent,
+                        exclude=excluded_outputs,
+                        omp_threads=omp_threads,
+                        mpi=mpi,
+                    )
+                    return {"ok": out.status == "PASS", "status": out.status, "version": (out.run or {}).get("version")}
 
-        if not list(solver_workdir.glob("*.swn")):
-            shutil.copy2(entry_swn, solver_workdir / entry_swn.name)
+                raw_launch = launch_restored_bundle(
+                    restored_dir,
+                    entry_point=entry_swn,
+                    runner=_default_swan_runner,
+                    workdir=solver_workdir,
+                )
+            launch_eval = _evaluate_launch_result(raw_launch)
+        except RestoredInputError:
+            raise
+        except Exception as exc:
+            launch_eval = {
+                "ok": False,
+                "reason": f"Runner raised {type(exc).__name__}: {exc}",
+                "raw": None,
+            }
 
-        # Compare observed outputs against read-only expected records
-        expected_records = json.loads((expected_dir / "expected_records.json").read_text(encoding="utf-8"))
-        obs_records = _extract_case_records(solver_workdir, cname)
-        cmp_res = compare_case_records(expected_records, obs_records, allow_cross_profile=True)
+        # R10-01: never let matching outputs mask a failed launch
+        if not launch_eval["ok"]:
+            cmp_res = {
+                "ok": False,
+                "status": "SKIPPED_LAUNCH_FAILED",
+                "compared_keys": 0,
+                "per_variable": {},
+                "failures": [
+                    {
+                        "reason": "launch_failed",
+                        "message": launch_eval["reason"],
+                    }
+                ],
+            }
+        else:
+            if not list(solver_workdir.glob("*.swn")):
+                shutil.copy2(entry_swn, solver_workdir / entry_swn.name)
+            expected_records = json.loads((expected_dir / "expected_records.json").read_text(encoding="utf-8"))
+            obs_records = _extract_case_records(solver_workdir, cname)
+            cmp_res = compare_case_records(expected_records, obs_records, allow_cross_profile=True)
 
+        # R10-03: re-verify expected/ files against manifest after execution
         exp_hashes_after = {
-            fname: _sha256_file(expected_dir / fname)
-            for fname in cmeta["expected_files_sha256"]
+            fname: _sha256_file(expected_dir / fname) for fname in declared_hashes
         }
-        expected_untouched = (exp_hashes_before == exp_hashes_after)
+        expected_untouched = (exp_hashes_after == declared_hashes)
 
-        case_ok = bool(cmp_res["ok"]) and expected_untouched
+        case_ok = bool(launch_eval["ok"]) and bool(cmp_res["ok"]) and expected_untouched
         if not case_ok:
             all_ok = False
 
         case_results[cname] = {
             "ok": case_ok,
+            "launch_ok": bool(launch_eval["ok"]),
             "expected_untouched": expected_untouched,
-            "launch": launch_res if isinstance(launch_res, dict) else {"result": str(launch_res)},
+            "launch": launch_eval,
             "comparison": cmp_res,
         }
+
+    if not case_results:
+        all_ok = False
 
     report: dict[str, Any] = {
         "ok": all_ok,
         "schema_version": STUDY_SCHEMA_VERSION,
         "study_id": manifest["study_id"],
+        "attempt_id": attempt_id,
+        "attempt_dir": str(attempt_dir),
         "package_sha256": ver["package_sha256"],
+        "external_digest_checked": ver["external_digest_checked"],
+        "external_digest_ok": ver["external_digest_ok"],
         "rehearsal_mode": "INTERNAL_REHEARSAL",
         "independent_replication": False,
         "observational_validation": "NOT_PERFORMED",
@@ -542,14 +743,16 @@ def rehearse_reference_study(
         "executed_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "cases": case_results,
     }
-    (dest / "rehearsal_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
+    rep_json = json.dumps(report, indent=2) + "\n"
     md_lines = [
         f"# Internal Rehearsal Report — `{manifest['study_id']}`",
         "",
+        f"- **Attempt ID:** `{attempt_id}`",
         "- **Mode:** `INTERNAL_REHEARSAL` (NOT an independent second-researcher replication)",
         f"- **Overall OK:** `{all_ok}`",
         f"- **Package SHA-256:** `{ver['package_sha256']}`",
+        f"- **External digest verified:** `{ver['external_digest_checked']}` (`{ver['external_digest_ok']}`)",
         "- **Observational validation:** `NOT_PERFORMED`",
         "- **Engineering qualification:** `NOT_ESTABLISHED`",
         "",
@@ -557,10 +760,16 @@ def rehearse_reference_study(
     ]
     for cname, cr in case_results.items():
         md_lines.append(
-            f"- `{cname}`: status=`{cr['comparison']['status']}`, ok=`{cr['ok']}`, "
-            f"expected_untouched=`{cr['expected_untouched']}`"
+            f"- `{cname}`: ok=`{cr['ok']}`, launch_ok=`{cr['launch_ok']}`, "
+            f"comparison=`{cr['comparison']['status']}`, expected_untouched=`{cr['expected_untouched']}`"
         )
-    (dest / "rehearsal_report.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+    rep_md = "\n".join(md_lines) + "\n"
+
+    # Write per-attempt reports (preserved across attempts) and latest summary at dest root
+    (attempt_dir / "rehearsal_report.json").write_text(rep_json, encoding="utf-8")
+    (attempt_dir / "rehearsal_report.md").write_text(rep_md, encoding="utf-8")
+    (dest / "rehearsal_report.json").write_text(rep_json, encoding="utf-8")
+    (dest / "rehearsal_report.md").write_text(rep_md, encoding="utf-8")
     return report
 
 
@@ -586,13 +795,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.write(json.dumps(res, indent=2) + "\n")
         return 0 if res["ok"] else 1
     if args.cmd == "rehearse":
-        res = rehearse_reference_study(
-            args.package_zip,
-            args.dest,
-            expected_sha256=args.sha256,
-            omp_threads=args.omp_threads,
-            mpi=args.mpi,
-        )
+        try:
+            res = rehearse_reference_study(
+                args.package_zip,
+                args.dest,
+                expected_sha256=args.sha256,
+                omp_threads=args.omp_threads,
+                mpi=args.mpi,
+            )
+        except Exception as exc:
+            sys.stderr.write(f"ERROR: {exc}\n")
+            return 1
         sys.stdout.write(json.dumps(res, indent=2) + "\n")
         return 0 if res["ok"] else 1
     return 2

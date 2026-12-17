@@ -225,3 +225,207 @@ def test_live_swan_flat_reference_study_internal_rehearsal(tmp_path):
     assert rep["rehearsal_mode"] == "INTERNAL_REHEARSAL"
     assert rep["cases"]["flat"]["comparison"]["status"] == "PASS"
     assert rep["cases"]["flat"]["expected_untouched"] is True
+
+
+# ---------------------------------------------------------------------------
+# Permanent regression tests for R10-01, R10-02, R10-03
+# ---------------------------------------------------------------------------
+
+import zipfile
+
+
+def _repack_zip(src_zip: Path, dst_zip: Path, mutator) -> Path:
+    with zipfile.ZipFile(src_zip, "r") as zin, zipfile.ZipFile(dst_zip, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        mutator(zin, zout)
+    return dst_zip
+
+
+@pytest.mark.parametrize(
+    "bad_result",
+    [
+        {"ok": False, "status": "FAIL", "returncode": 1},
+        {"ok": False, "returncode": 0},
+        {"ok": True, "returncode": 1},
+        {"ok": True, "status": "FAIL"},
+        {"status": "ERROR"},
+        {},
+        None,
+    ],
+)
+def test_r10_01_failed_or_conflicting_launch_never_masked_by_matching_table(tmp_path, bad_result):
+    src_flat = _make_fake_flat_case(tmp_path / "src" / "flat")
+    table_bytes = (src_flat / "pts.tab").read_bytes()
+    pkg = tmp_path / "study.zip"
+    build_reference_study({"flat": src_flat}, pkg, study_id="r10-01-test")
+
+    def bad_runner(wd: Path, _swn: str):
+        (wd / "pts.tab").write_bytes(table_bytes)
+        (wd / "norm_end").write_text("SWAN normal end\n", encoding="utf-8")
+        return bad_result
+
+    rep = rehearse_reference_study(pkg, tmp_path / "run", runner=bad_runner)
+    assert rep["ok"] is False
+    assert rep["cases"]["flat"]["ok"] is False
+    assert rep["cases"]["flat"]["launch_ok"] is False
+    assert rep["cases"]["flat"]["comparison"]["status"] == "SKIPPED_LAUNCH_FAILED"
+
+
+def test_r10_01_runner_exception_mixed_cases_and_cli_nonzero(tmp_path, monkeypatch):
+    from swanagent import pipeline
+    from swanagent.refstudy import main as ref_main
+
+    src_a = _make_fake_flat_case(tmp_path / "src" / "case_a")
+    src_b = _make_fake_flat_case(tmp_path / "src" / "case_b")
+    table_bytes = (src_a / "pts.tab").read_bytes()
+    pkg = tmp_path / "two_case.zip"
+    build_reference_study({"case_a": src_a, "case_b": src_b}, pkg, study_id="r10-01-two")
+
+    # Runner raises on case_b while case_a succeeds -> overall ok=False, no success report
+    def mixed_runner(wd: Path, _swn: str):
+        (wd / "pts.tab").write_bytes(table_bytes)
+        (wd / "norm_end").write_text("SWAN normal end\n", encoding="utf-8")
+        if wd.name == "case_b":
+            raise RuntimeError("solver crashed")
+        return {"ok": True, "returncode": 0}
+
+    rep = rehearse_reference_study(pkg, tmp_path / "mixed_run", runner=mixed_runner)
+    assert rep["ok"] is False
+    assert rep["cases"]["case_a"]["ok"] is True
+    assert rep["cases"]["case_b"]["ok"] is False
+    assert rep["cases"]["case_b"]["launch_ok"] is False
+
+    # Mocked default pipeline failure exits nonzero via CLI without needing SWAN
+    class _FakeOutcome:
+        status = "FAIL"
+        run = {"version": "41.51AB"}
+
+    monkeypatch.setattr(pipeline, "run_spec", lambda **kw: _FakeOutcome())
+    rc = ref_main(["rehearse", str(pkg), "--dest", str(tmp_path / "cli_fail")])
+    assert rc != 0
+
+
+def test_r10_02_stale_tables_isolated_and_prior_attempts_preserved(tmp_path):
+    src_flat = _make_fake_flat_case(tmp_path / "src" / "flat")
+    table_bytes = (src_flat / "pts.tab").read_bytes()
+    pkg = tmp_path / "study.zip"
+    build_reference_study({"flat": src_flat}, pkg, study_id="r10-02-test")
+
+    # Seed matching old table directly in dest/workdir/flat/pts.tab
+    dest = tmp_path / "rehearsal_root"
+    old_tab = dest / "workdir" / "flat" / "pts.tab"
+    old_tab.parent.mkdir(parents=True, exist_ok=True)
+    old_tab.write_bytes(table_bytes)
+    marker = dest / "unpacked" / "keep_me.txt"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("preserve-prior-evidence\n", encoding="utf-8")
+
+    def no_output(wd: Path, _swn: str):
+        return {"ok": True, "returncode": 0}
+
+    rep1 = rehearse_reference_study(pkg, dest, runner=no_output)
+    assert rep1["ok"] is False
+    assert rep1["cases"]["flat"]["comparison"]["status"] == "INCOMPLETE"
+    assert old_tab.read_bytes() == table_bytes
+    assert marker.read_text(encoding="utf-8") == "preserve-prior-evidence\n"
+    attempt1_dir = Path(rep1["attempt_dir"])
+    assert (attempt1_dir / "rehearsal_report.json").is_file()
+
+    # Now run a successful attempt into the same parent, then a third no-output attempt
+    def good_runner(wd: Path, _swn: str):
+        (wd / "pts.tab").write_bytes(table_bytes)
+        (wd / "norm_end").write_text("SWAN normal end\n", encoding="utf-8")
+        return {"ok": True, "returncode": 0}
+
+    rep2 = rehearse_reference_study(pkg, dest, runner=good_runner)
+    assert rep2["ok"] is True
+    attempt2_dir = Path(rep2["attempt_dir"])
+    assert attempt2_dir != attempt1_dir
+
+    rep3 = rehearse_reference_study(pkg, dest, runner=no_output)
+    assert rep3["ok"] is False
+    assert rep3["cases"]["flat"]["comparison"]["status"] == "INCOMPLETE"
+    # Prior successful attempt's report & outputs remain intact
+    assert json.loads((attempt2_dir / "rehearsal_report.json").read_text(encoding="utf-8"))["ok"] is True
+
+
+def test_r10_03_baseline_sha256_verified_and_tampering_rejected_before_launch(tmp_path):
+    from swanagent.refstudy import main as ref_main
+
+    src_flat = _make_fake_flat_case(tmp_path / "src" / "flat")
+    pkg = tmp_path / "original.zip"
+    info = build_reference_study({"flat": src_flat}, pkg, study_id="r10-03-test")
+
+    # Unmodified package passes with correct SHA, without sidecar, and fails with wrong external SHA
+    assert verify_study_package(pkg, expected_sha256=info["package_sha256"])["ok"] is True
+    assert verify_study_package(pkg, expected_sha256="0" * 64)["ok"] is False
+    no_sidecar = tmp_path / "copy_no_sidecar.zip"
+    shutil.copy2(pkg, no_sidecar)
+    v_ns = verify_study_package(no_sidecar)
+    assert v_ns["ok"] is True and v_ns["external_digest_checked"] is False
+
+    # 1. Trailing whitespace in expected_records.json (even with recomputed outer SHA)
+    ws_zip = _repack_zip(
+        pkg,
+        tmp_path / "ws_mutated.zip",
+        lambda zin, zout: [
+            zout.writestr(m.filename, zin.read(m) + (b" " if m.filename.endswith("expected_records.json") else b""))
+            for m in zin.infolist()
+        ],
+    )
+    recomputed_outer = hashlib.sha256(ws_zip.read_bytes()).hexdigest()
+    v_ws = verify_study_package(ws_zip, expected_sha256=recomputed_outer)
+    assert v_ws["ok"] is False and any("expected_records.json" in e for e in v_ws["errors"])
+    assert ref_main(["verify", str(ws_zip), "--sha256", recomputed_outer]) != 0
+
+    # Runner spy confirms 0 solver calls on tampered baseline
+    calls: list[Path] = []
+    with pytest.raises(RuntimeError):
+        rehearse_reference_study(ws_zip, tmp_path / "reh_ws", expected_sha256=recomputed_outer, runner=lambda wd, s: calls.append(wd))
+    assert len(calls) == 0
+
+    # 2. Mutated raw .tab baseline
+    tab_zip = _repack_zip(
+        pkg,
+        tmp_path / "tab_mutated.zip",
+        lambda zin, zout: [
+            zout.writestr(m.filename, zin.read(m) + (b"\n" if "/expected/" in m.filename and m.filename.endswith(".tab") else b""))
+            for m in zin.infolist()
+        ],
+    )
+    assert verify_study_package(tab_zip)["ok"] is False
+
+    # 3. Missing declared baseline member
+    miss_zip = _repack_zip(
+        pkg,
+        tmp_path / "miss_member.zip",
+        lambda zin, zout: [
+            zout.writestr(m.filename, zin.read(m))
+            for m in zin.infolist()
+            if not (m.filename.endswith("expected_records.json"))
+        ],
+    )
+    assert verify_study_package(miss_zip)["ok"] is False
+
+    # 4. Duplicate ZIP member
+    def _dup_mutator(zin, zout):
+        for m in zin.infolist():
+            data = zin.read(m)
+            zout.writestr(m.filename, data)
+            if m.filename.endswith("expected_records.json"):
+                zout.writestr(m.filename, data)
+
+    dup_zip = _repack_zip(pkg, tmp_path / "dup_member.zip", _dup_mutator)
+    assert verify_study_package(dup_zip)["ok"] is False
+
+    # 5. Mismatched expected_records_count in manifest
+    def _count_mutator(zin, zout):
+        for m in zin.infolist():
+            data = zin.read(m)
+            if m.filename == "study_manifest.json":
+                man = json.loads(data.decode("utf-8"))
+                man["cases"]["flat"]["expected_records_count"] = 99
+                data = json.dumps(man, indent=2).encode("utf-8")
+            zout.writestr(m.filename, data)
+
+    cnt_zip = _repack_zip(pkg, tmp_path / "bad_count.zip", _count_mutator)
+    assert verify_study_package(cnt_zip)["ok"] is False
