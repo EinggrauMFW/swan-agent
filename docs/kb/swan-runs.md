@@ -14,8 +14,6 @@ modules:
   - src/swangen/generator.py
   - src/swangen/keywords.py
   - src/swan_runner/__init__.py
-  - src/swancheck/checks.py
-  - src/swancheck/parsers.py
 scripts: []
 tests:
   - tests/test_swanagent.py
@@ -28,8 +26,8 @@ tests:
   - tests/test_sweep.py
   - tests/test_zones.py
   - tests/test_results.py
-related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation]
-verified: 2026-12-17 batch resume identity (v0.2.1)
+related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
+verified: 2026-12-17 QB/DISSURF outputs, datum key, run standards_meta
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -64,8 +62,8 @@ Entry points (full request schema in [`.agents/skills/swan-wave-model/references
 - `swanagent plot RUNDIR` -> `plots.plot_run()`; `swanagent summary RUNDIR` -> reprints stored report (does not re-run checks).
 
 Per-run outputs in `<workdir>` (and `<workdir>/<nest>/` for each nest):
-- `<name>.swn`, `spec.yaml`, `request.yaml` (top-level), `<name>.prt`, `norm_end`, `<name>_pts.tab`, `<name>_pts.spc`, `<name>_<transect>.tab`, `<name>_map.tab`.
-- `outcome.json`: machine-readable `RunOutcome` (`status` in `PASS|WARN|FAIL`, `stage`, `run`, `checks`, `summary`, `notes`, `nests`, `figures`).
+- `<name>.swn`, `spec.yaml`, `request.yaml` (top-level), `<name>.prt`, `norm_end`, `<name>_pts.tab`, `<name>_pts.spc`, `<name>_<transect>.tab`, `<name>_map.tab`. Point tables carry `QB` and map tables `QB` and `DISSURF` (for the near-dry and point checks, [`run-checks.md`](run-checks.md)).
+- `outcome.json`: machine-readable `RunOutcome` (`status` in `PASS|WARN|FAIL`, `stage`, `run`, `checks`, `summary`, `notes`, `nests`, `figures`, `standards_meta`). Request runs set `standards_meta` with `standards.swan_run_meta`: `defaulted_inputs` lists SWAN's default friction (JONSWAP 0.038) and breaking ($\gamma$ 0.73) when the request does not set them, and the vertical datum unless the request names it (`datum:`); `report.txt` prints them as `default:` lines. Reports citing `outcome.json` must disclose them (`numcheck`).
 - `report.txt`: human summary with `assumption:` lines, check results, and point/map wave tables.
 - `results.parquet` (pyarrow) or `results.csv`, plus `results_meta.json` (top folder; `results.write`, from `run_request` and `run`/`swn`): every TABLE of every grid, no spin-up, long form (`grid`, `kind`, `location`, `name`, `time` UTC, SWAN quantities lower-cased; exceptions empty). Meta: run, status, conventions, units, grids, zones. Never fails the run.
 - `zones.json` (grids with `zones:`): `summary.zone_stats` adds per-zone `n_cells`, `n_wet`, `hs_mean`, `hs_p90`, `hs_min`, `hs_max` and its position (time-varying: `run_hs_mean_max`, `run_hs_max` and times) to the map summary (`outcome.json` `summary[].zones`, `report.txt`). Equal cell weights; a zone with no cell inside says so.
@@ -99,7 +97,7 @@ The SWAN 41.51 defaults active under those bare keywords are:
 - **Nesting (`request.build_runs`):** Multi-level nests are checked to lie inside their parent (`_inside`) with cells no coarser than the parent (`_too_coarse`, tolerance 1%). Regular rectangular nests inside regular parents use `NGRID` + `NESTOUT`; curvilinear parents or non-rectangular nests use perimeter `POINTS` + `SPECOUT`. Children read `BOUNDNEST1 NEST '<file>' CLOSED` and inherit parent wind, water levels, currents, time, and default physics.
 - **Time-varying runs and Courant guard (`request._timing`, `_one_grid`):** Default `step = 10 min`, `output = 1 hr`, `map_output = max(output, 3 hr)`, `nest_output = output`, `spinup = True` (`COMPUTE STAT <start>` before `COMPUTE NONSTAT`). If the deep-water Courant number $C = c_{g,\text{deep}}\,\Delta t / \Delta x_{\min}$ (with $c_{g,\text{deep}} = g T_{p,\max} / 4\pi$) exceeds `10`, the builder sets `PROP BSBT` instead of SWAN's default higher-order Stelling–Leendertse (S&L) scheme.
 - **Initial conditions (`swangen.generator._initial`):** `swangen` specs support `INITIAL DEFAULT`, `ZERO`, `PAR`, and `HOTSTART [SINGLE|MULTIPLE] '<file>' [FREE|UNFORMATTED]`, plus `HOTFILE '<file>'` in `compute`.
-- **Sensitivity sweeps (`sweep.run_sweep`):** `--set PATH=V1,...` values (YAML) go into copies of the request (absolute paths); a path step is a key, index or item `name`, and a path missing at the top level goes to the one nest that has it. All combinations (or `--zip`) run via `batch.run_batch`; `sweep.collect` reads each `outcome.json` (nests, peak Hs, worst status) into `sweep.md/csv/json` with the change from the first variant.
+- **Sensitivity sweeps (`sweep.run_sweep`):** `--set PATH=V1,...` values (YAML) go into copies of the request (absolute paths); a path step is a key, index or item `name`, and a path missing at the top level goes to the one nest that has it. All combinations (or `--zip`) run via `batch.run_batch`; `sweep.collect` reads each `outcome.json` (nests, peak Hs, worst status) into `sweep.md/csv/json` with the change from the first variant, plus per point the wet count, depth range, highest `QB` and `dries`/`surf_zone`/`pumping` flags (`sweep.point_states`, for water-level sweeps).
 - **Execution (`swan_runner.run_swan`):** Copies `<name>.swn` to `INPUT`, sets `OMP_NUM_THREADS`, runs `swan.exe`, moves `PRINT` to `<name>.prt` and `Errfile` to `<name>.erf`, removes `INPUT`, and checks `norm_end`.
 - **MPI:** [guide](guides/parallel-runs.md).
 
@@ -123,13 +121,6 @@ The SWAN 41.51 defaults active under those bare keywords are:
 | Auto boundary side min wet depth (m) | 0.5 | - | this project | heuristic |
 | Courant switch threshold to `PROP BSBT` | 10 | - | `swanteam2024manual` | heuristic |
 | Exception-value match tolerance | 1e-6 | `swan_runner.EXCEPTION_ABS` | this project | heuristic |
-| Reference check $H_s$ relative tolerance | 0.05 | `swancheck.checks.Options.hs_rtol` | this project | heuristic |
-| Reference check $T_{m01}$ relative tolerance | 0.05 | `swancheck.checks.Options.tm01_rtol` | this project | heuristic |
-| Reference check absolute floor (m or s) | 0.02 | `swancheck.checks.Options.abs_floor` | this project | heuristic |
-| Spectra vs table $H_s$ relative tolerance (tail added) | 0.05 | `swancheck.checks.Options.spc_hs_rtol` | this project | heuristic |
-| Share of $m_0$ in SWAN's diagnostic tail before `resolution:` WARN | 0.25 | `swancheck.checks.Options.tail_share_max` | this project | heuristic |
-| High-frequency tail power `pwtail` (read from the `.swn`) | 4 (`GEN3` KOMEN/WESTH), 5 (`GEN1`, `GEN2`, `GEN3 JANSSEN`), or `SET PWTAIL` | `swancheck.parsers.SwnInput.pwtail` | `swanteam2024manual` (SET) | documented |
-| Nest boundary median $H_s$ WARN tolerance | 0.10 | - | this project | heuristic |
 
 ## Data sources and access
 
@@ -150,15 +141,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Checks and validation
 
-`swancheck.checks.check_run()` and `pipeline.run_spec()` run on every execution:
-- `norm_end`, `prt_errors`, `prt_warnings` (flags `SERIOUS_WARNINGS`: boundary file exhausted, outside comp./bottom grid, no boundary), `prt_stop`, `prt_nan`.
-- `accuracy`: checks every stationary computation block reaches required convergence (default 99.5%); nonstationary runs with `mxitns=1` (no convergence lines) instead need every `COMPUTE NONSTAT` time step in the .prt (else FAIL).
-- `output:<file>` and `consistency:<spc>` (integrates `.spc` plus SWAN's $f^{-p}$ tail above the top frequency, $E(f_h) f_h / (p-1)$ added to $m_0$, vs table `HS` within `spc_hs_rtol = 5%`).
-- `resolution:<spc>` (WARN when more than `tail_share_max = 25%` of a point's $m_0$ lies in that tail: SWAN does not propagate the tail, so the top frequency `fhigh` is too low for that point).
-- `nan_output` (FAIL on any NaN in tables) and `no_waves` (FAIL if all $H_s = 0$ at points and last map time).
-- `nest_boundary` (`checks.nest_consistency`): compares child outer-ring $H_s$ against bilinearly (regular/rotated) or barycentrically (curvilinear) interpolated parent $H_s$ at shared times where parent $H_s > 0.1\ \text{m}$ (`PASS` <= 10% median diff, `WARN` > 10%, `FAIL` >= 90%).
-- `swangen` regenerates 11 of 12 SWAN test-bench `.swn` files byte-exact (`ring` is command-identical via `swangen.compare.same_commands`).
-- Offline unit suites: `tests/test_swanagent.py`, `tests/test_swangen.py`, `tests/test_swangen_initial.py`, `tests/test_nonstat_nesting.py`, `tests/test_plots.py`, `tests/test_swn_inputs_folder.py`, `tests/test_request_currents.py`.
+Every run is checked by `swancheck.checks.check_run()`: convergence, outputs, spectra vs tables, top frequency, nest boundary, wet/dry-edge spikes ($H_s/d$, `DISSURF`) and output points that dry or pump in the surf zone; all listed with their tolerances in [`run-checks.md`](run-checks.md). `pipeline.run_spec()` adds `nan_output` (FAIL on any NaN in tables) and `no_waves` (FAIL if all $H_s = 0$ at points and last map time). `swangen` regenerates 11 of 12 SWAN test-bench `.swn` files byte-exact (`ring` is command-identical via `swangen.compare.same_commands`). Offline suites: `tests/test_swanagent.py`, `tests/test_swangen.py`, `tests/test_swangen_initial.py`, `tests/test_nonstat_nesting.py`, `tests/test_plots.py`, `tests/test_swn_inputs_folder.py`, `tests/test_request_currents.py`.
 
 ## Limitations and open issues
 
@@ -180,6 +163,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 
 ## Decisions
 
+- **2026-12-17 (Claude):** After Enric Günther's review (swanmodel-users): `QB`/`DISSURF` in request outputs, sweep point states, `datum:` key, and `standards_meta` on every request run so default friction, breaking and datum are disclosed. Checks moved to [`run-checks.md`](run-checks.md).
 - **2026-12-15 (Claude):** From a Claude Science session on the PPN port runs: spectra-vs-table check adds SWAN's tail plus a `resolution:` WARN; `fhigh` 2 Hz on cells <= 20 m and `msc` recomputed on overrides; `swanagent sweep` (item names in paths, as indices shift); `zones:` with mean/p90/max Hs per polygon; one tidy results file per run (Parquet with pyarrow, else CSV, so the core install stays numpy + PyYAML).
 - **2026-12-12 (Claude):** Checked against the SWAN 41.51 manuals (= https://delftwaves.github.io/swan-docs/), the 41.51 source (`swanmain.ftn`, `swanpre1.ftn`) and live 41.51AB runs. Confirmed defaults: `GEN3 WESTH` ($C_{ds} = 5.0 \times 10^{-5}$, $B_r = 1.75 \times 10^{-3}$), `DRAG WU`, DIA `iquad 2` ($\lambda = 0.25$, $C_{nl4} = 3 \times 10^7$), breaking $\alpha = 1.0$, $\gamma = 0.73$, `FRICTION JONSWAP` 0.038, `TRIAD` DCTA `trfac` 4.4, `STOPC` 99.5%. Default since 41.45 (change log; 41.01-41.41 used Komen, Zijlema drag, LTA); the 41.51 technical manual's Zijlema remark is stale. Corrected the Courant and `NUM STAT` quirks.
 - **2026-12-11 (Claude):** Corrected earlier project overview statements: SWAN 41.51's default `GEN3` is `WESTH` (Van der Westhuysen et al. whitecapping + Yan wind input), not Komen [@komen1984existence]; default triads are `DCTA` [@booij2009distributed], not LTA [@eldeberky1996nonlinear]. `GEN3 KOMEN` and `TRIAD LTA` are only used when written explicitly.

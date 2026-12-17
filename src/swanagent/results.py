@@ -37,7 +37,8 @@ UNITS = {"xp": "m or deg lon", "yp": "m or deg lat", "dist": "m or deg", "dep": 
          "setup": "m", "botlev": "m", "hs": "m", "hswe": "m", "hsig": "m", "tps": "s", "rtp": "s",
          "tm01": "s", "tm02": "s", "tmm10": "s", "per": "s", "rper": "s", "dir": "deg", "pdir": "deg",
          "tdir": "deg", "dspr": "deg", "wind_x": "m/s", "wind_y": "m/s", "vel_x": "m/s", "vel_y": "m/s",
-         "wlen": "m", "transp_x": "m3/s", "transp_y": "m3/s", "ubot": "m/s", "urms": "m/s", "steepness": "-"}
+         "wlen": "m", "transp_x": "m3/s", "transp_y": "m3/s", "ubot": "m/s", "urms": "m/s", "steepness": "-",
+         "qb": "-", "dissurf": "m2/s"}
 
 
 def _time_text(v) -> str:

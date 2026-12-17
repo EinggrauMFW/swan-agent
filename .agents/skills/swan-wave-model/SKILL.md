@@ -14,7 +14,8 @@ description: >-
 
 **Knowledge base.** Before running or changing this workflow, read `docs/kb/setup.md`,
 `docs/kb/swan-runs.md`, `docs/kb/forcing.md`, `docs/kb/water-levels.md`,
-`docs/kb/vegetation-mud-ice.md`, `docs/kb/coastal-structures.md`, and `docs/kb/meshing.md` (installed copies:
+`docs/kb/vegetation-mud-ice.md`, `docs/kb/coastal-structures.md`, `docs/kb/meshing.md` and
+`docs/kb/run-checks.md` (what each check means; installed copies:
 `kb/` next to this file). Take methods, defaults, limits and references from there. If
 the code and the page disagree, the code is right and the page needs a fix: say so to
 the user.
@@ -232,6 +233,16 @@ keys (and `examples/sloping_beach.yaml` as a starter):
    fixes to `FAIL` / `WARN` statuses (`prt_errors`, Windows DLL exit codes,
    `accuracy < 99.5%`, `nest_boundary`, `obstacle:<name>`, boundary file
    exhausted, dry points).
+   - `near_dry` / `surf_dissipation` WARN: $H_s/d$ or surf dissipation spikes at the
+     wet/dry edge (numerical, not waves). Never quote Hs, setup or run-up from the named
+     cells; keep points and zones off them.
+   - `points` WARN: a point is dry in some states (report it for its wet states only) or
+     its Hs follows the water level inside the breaker zone (`pumping`): say that its Hs is
+     set by local depth and datum, give QB, and suggest a point further offshore.
+   - `default:` lines (`standards_meta.defaulted_inputs`): SWAN's default friction and
+     breaking, and an unnamed vertical datum. Carry them into the reply; on rocky, reef or
+     volcanic coasts say that friction and datum can matter as much as bathymetry, and
+     ask for the datum (`datum:` in the request).
 
 ## 4. Inspect Figures and Report Results
 
@@ -301,7 +312,8 @@ When the user wants the same run with a few values of one input (crest 2/3/4 m, 
 10/15 m/s), do not hand-edit copies: run
 `python -m swanagent sweep REQUEST.yaml --set obstacles.<name>.crest=2,3,4 -o runs/sweep_<what>`
 (repeat `--set` for combinations, `--zip` to pair). Read `runs/sweep_<what>/sweep.md` and
-report the Hs change per point from the first variant; say which values were guessed. Long
+report the Hs change per point from the first variant; say which values were guessed. For
+water-level sweeps also report the wet count, QB and flags per point (table in `sweep.md`). Long
 sweeps go in the background like `batch` (same resume and stop rules).
 
 ### Data Fetchers

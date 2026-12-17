@@ -25,7 +25,7 @@ from swancheck import parsers as P
 
 PERIODS = ("TPS", "RTP", "TM01", "TM02", "PER", "RPER", "TMM10")   # first found = headline period
 DIRS = ("DIR", "PDIR")
-EXTRA = ("DEP", "TM01", "PDIR", "DSPR", "TM02", "WLEN", "SETUP")
+EXTRA = ("DEP", "TM01", "PDIR", "DSPR", "TM02", "WLEN", "SETUP", "QB")
 
 
 @dataclass
@@ -275,7 +275,7 @@ def to_text(summaries: list[TableSummary], convention: str | None = None,
         head = f"{s.file} ({s.kind} '{s.location}')" + (f", {s.note}" if s.note else "")
         lines.append(head)
         if s.kind == "points":
-            ex = [q for q in ("TM01", "PDIR", "DSPR", "DEP") if any(q in r.extra for r in s.rows)]
+            ex = [q for q in ("TM01", "PDIR", "DSPR", "DEP", "QB") if any(q in r.extra for r in s.rows)]
             lines.append(f"  {'point':<12}{xh:>11}{yh:>11}{'Hs m':>8}{(s.period_name or 'T') + ' s':>9}"
                          f"{(s.dir_name or 'Dir'):>8}" + "".join(f"{q:>8}" for q in ex))
             for r in s.rows:

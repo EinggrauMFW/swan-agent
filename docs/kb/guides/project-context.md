@@ -51,7 +51,8 @@ The template has one section per item. In short:
    periods, limits (overtopping, operational Hs, wind), acceptance errors for validation.
 5. **Data you have**: bathymetry surveys, coastline, structure drawings, sediment samples and
    beach profiles, wave buoy or ADCP records, tide gauge, local wind, currents, with dates,
-   datums and resolution.
+   datums and resolution. Say what the seabed is (sand, mud, rock, coral reef, volcanic) and
+   which vertical datum each survey, gauge and structure level uses.
 6. **Periods and conditions**: events, seasons or record lengths to model.
 7. **What you do not know**: say so; the agent will then mark those items as guessed and
    suggest how sensitive the result is to them.
@@ -68,7 +69,9 @@ nothing, and where to read more. "Guessed" and "default" below match what the ou
 | Bathymetry | Recent multibeam or single-beam survey near the coast, resolution at least as fine as the finest grid, known vertical datum; for the wider area a national grid (for example BATNAS in Indonesia) or GEBCO with its TID layer checked | GMRT (best about 61 m, coarser offshore) or GEBCO 15 arc-second (about 450 m); depth taken as relative to MSL | Global grids miss dredged basins, channels, bars and moles, and coastlines can be 100 to 200 m off at harbour scale. Interpolating them to a finer grid adds no seabed detail |
 | Coastline and land | Surveyed shoreline or recent high-resolution imagery traced by you | OpenStreetMap or Overture Maps land, cross-checked by eye | Wrong land edges shift breaking and sheltering |
 | Grid resolution | Chosen from wavelength and the features that matter (see `docs/high-resolution-checklist.md`) | Grid and nests the request gives; the agent suggests sizes from the domain | Too coarse a grid smooths shoals, structures and diffraction |
-| Spectral grid and physics | Calibrated or site-checked settings | 36 directions (10 deg), 0.03 to 1 Hz, about 10% steps; `coastal` preset with SWAN 41.51 defaults (Van der Westhuysen whitecapping, JONSWAP friction 0.038, depth-induced breaking, DCTA triads) | Defaults are reasonable for most coasts but not calibrated for your site |
+| Spectral grid and physics | Calibrated or site-checked settings | 36 directions (10 deg), 0.03 to 1 Hz, about 10% steps; `coastal` preset with SWAN 41.51 defaults (Van der Westhuysen whitecapping, JONSWAP friction 0.038, depth-induced breaking, DCTA triads) | Defaults are reasonable for sandy coasts but not calibrated for your site; every run lists them in `standards_meta.defaulted_inputs` |
+| Bottom friction and breaking on rocky, reef or volcanic coasts | Seabed type mapped; friction set for it (for example `MADSEN` with a roughness length, or a friction grid) and breaking checked against measured waves or a reef study | JONSWAP 0.038 (a sandy-shelf swell value) and Battjes-Janssen gamma 0.73 everywhere, both listed as defaulted | Rough rock and coral dissipate much more than sand, and breaking on steep reef faces differs from a beach: here friction and breaking errors can be as large as bathymetry errors, so run a friction sweep and say how much Hs moves |
+| Vertical datum | One datum for bathymetry, water levels and structure crests, named in the request (`datum:`, for example `MSL (BATNAS)`) and tied to a local benchmark or tide gauge | Depths and levels all taken as relative to the same MSL; `standards_meta` lists the datum as not stated | A datum offset of 0.5 m is a 0.5 m depth error everywhere; in water a few metres deep that changes breaking, Hs and run-up as much as a bathymetry error. Check it before trusting nearshore points |
 | Boundary sides | Sides you choose from the wave climate | Every side facing within 75 deg of the incoming direction and mostly wet | Unforced sides cast a shadow wedge into the domain |
 
 ### Boundaries and forcing ([forcing](../forcing.md))

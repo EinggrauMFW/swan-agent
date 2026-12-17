@@ -68,3 +68,43 @@ def ev_flags(results: dict, prefix: str = "") -> list[str]:
 def missing_disclosure(meta: dict) -> list[str]:
     """Disclosure keys a ``standards_meta`` block lacks (empty when it follows the rule)."""
     return [k for k in DISCLOSURE_KEYS if not isinstance(meta.get(k), list)]
+
+
+# SWAN 41.51 defaults the request builder leaves in place unless the request sets them
+SWAN_FRICTION_DEFAULT = ("bottom friction: SWAN default JONSWAP 0.038 m2/s3 (a sandy-shelf swell value, "
+                         "not calibrated for this site)")
+SWAN_BREAKING_DEFAULT = ("depth-induced breaking: SWAN default Battjes-Janssen, alpha 1, constant "
+                         "gamma 0.73 (not calibrated for this site)")
+SWAN_DATUM_DEFAULT = ("vertical datum: not stated (request key datum); depths and water levels are taken "
+                      "as relative to the same MSL")
+ROCKY_CAVEAT = ("On rocky, coral-reef or volcanic coasts the bed is much rougher than the default friction "
+                "assumes and breaking on steep reef faces differs from a sandy beach: there, friction, breaking "
+                "and vertical-datum errors can be as large as bathymetry errors (docs/kb/guides/project-context.md)")
+
+
+def swan_run_meta(spec: dict, request: dict | None = None) -> dict:
+    """``standards_meta`` of one SWAN run built from a request: which physics settings are
+    SWAN defaults rather than site values (bottom friction, breaking), and the vertical datum.
+
+    ``spec`` is the run's swangen spec (``physics`` and ``inputs``), ``request`` the top-level
+    request (its optional ``datum`` names the vertical datum of depths and levels)."""
+    request = request or {}
+    ph = spec.get("physics") if isinstance(spec.get("physics"), dict) else {}
+    defaulted, caveats = [], []
+    friction_grid = any(isinstance(i, dict) and str(i.get("quantity", "")).lower().startswith("fric")
+                        for i in spec.get("inputs") or [])
+    fr = ph.get("friction")
+    if fr and not friction_grid:
+        frd = fr if isinstance(fr, dict) else {}
+        if not frd.get("type") or (str(frd.get("type")).upper() == "JONSWAP" and "cfjon" not in frd):
+            defaulted.append(SWAN_FRICTION_DEFAULT)
+    br = ph.get("breaking")
+    if br and not (isinstance(br, dict) and ("alpha" in br or "gamma" in br)):
+        defaulted.append(SWAN_BREAKING_DEFAULT)
+    datum = request.get("datum")
+    if not datum:
+        defaulted.append(SWAN_DATUM_DEFAULT)
+    if defaulted:
+        caveats.append(ROCKY_CAVEAT)
+    return standards_meta(workflow="swan_run", standards=[], datum=str(datum) if datum else None,
+                          defaulted_inputs=defaulted, caveats=caveats)

@@ -17,6 +17,7 @@ name: beach1
 domain: {origin: [0, 0], length: [4000, 2000], resolution: 50, angle: 0}
 bathymetry: {slope: {start: 20, end: -2, axis: x}}   # or {depth: 15}, {file: {...}}, {esri: grid.asc}, {gebco: gebco.nc}
 water_level: 0.3                                      # optional, m above datum
+datum: MSL (BATNAS)                                   # optional: vertical datum of depths/levels (else disclosed as not stated)
 waves: {hs: 2.0, tp: 10, dir: 250, spread: 25, gamma: 3.3, sides: auto}
 wind: {speed: 12, dir: 260}                           # optional
 physics: coastal                                      # coastal | ocean | swell | propagation | swangen dict

@@ -6,7 +6,7 @@ modules: [src/swanagent/standards.py, src/swanagent/numcheck.py, src/swanagent/r
 scripts: [scripts/render_report.py]
 tests: [tests/test_report.py, tests/test_numcheck.py, tests/test_refcheck.py, tests/test_disclosure.py, tests/test_bundle.py]
 related: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, figures]
-verified: 2026-12-15 PR 78
+verified: 2026-12-17 swan_run_meta
 ---
 
 # Formal site report
@@ -44,7 +44,7 @@ Questions it does **not** answer:
 **Outputs:** `<outdir>/<stem>.html` (self-contained HTML5 with embedded figures and A4 print CSS) and `<outdir>/<stem>.pdf` (when Chrome, Chromium, or Edge is found; HTML-only otherwise). For `export`: `manifest.json`, `README.md`, `checksums.sha256`, optional `commands.txt` and `project-context.md`, and `artifacts/<source>/...` (or a single `.zip`).
 
 **`standards_meta` (`src/swanagent/standards.py`):**
-Every analysis workflow attaches a uniform `standards_meta` dict to its JSON output via `standards_meta(workflow=..., standards=..., datum=..., iec_class=..., guessed_inputs=..., not_assessed=..., caveats=...)`. Fields `guessed_inputs` and `not_assessed` are deduplicated and sorted; `datum` defaults to `"unspecified"`; `iec_class` is included only when provided.
+Every analysis workflow attaches a uniform `standards_meta` dict to its JSON output via `standards_meta(workflow=..., standards=..., datum=..., iec_class=..., guessed_inputs=..., not_assessed=..., caveats=...)`. Fields `guessed_inputs` and `not_assessed` are deduplicated and sorted; `datum` defaults to `"unspecified"`; `iec_class` is included only when provided. Every SWAN request run also carries one in `outcome.json` (`standards.swan_run_meta`, workflow `swan_run`): `defaulted_inputs` lists SWAN's default bottom friction (JONSWAP 0.038) and depth-induced breaking (Battjes-Janssen, $\gamma$ 0.73) when the request does not set them, and the vertical datum unless the request names it (`datum:`); `caveats` then adds the rocky/reef/volcanic-coast warning. A report citing a run's `outcome.json` must disclose these next to the numbers (`numcheck`).
 
 | Workflow JSON | Emitter | Feeds report sections |
 |---|---|---|

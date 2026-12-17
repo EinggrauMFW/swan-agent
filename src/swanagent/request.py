@@ -65,7 +65,7 @@ PRESETS = {
 }
 REQUEST_KEYS = {"name", "title", "coordinates", "domain", "bathymetry", "water_level", "currents", "waves",
                 "wind", "physics", "points", "transects", "map", "spectrum", "spectra", "numerics", "time", "nests",
-                "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "energy", "zones"}
+                "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "energy", "zones", "datum"}
 NEST_KEYS = {"name", "domain", "bathymetry", "physics", "points", "transects", "map", "numerics", "spectrum", "spectra",
              "obstacles", "setup", "diffraction", "vegetation", "mud", "ice", "nests", "energy", "zones"}
 OBSTACLE_KEYS = {"name", "line", "transmission", "crest", "slope", "width", "alpha", "beta", "reflection",
@@ -1812,7 +1812,7 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
                 bx0, by0, bx1, by1 = g.bbox()
                 raise RequestError(f"point {p.get('name')} ({x}, {y}) lies outside its grid "
                                    f"({bx0}..{bx1}, {by0}..{by1})")
-        q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else []) + cq + eq
+        q = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "RTP", "TM01", "DIR", "PDIR", "DSPR"] + (["WIND"] if has_wind else []) + cq + ["QB"] + eq
         outs.append({"points": {"name": "PTS", "xy": xy},
                      "requests": [{"table": {"header": True, "file": f"{stem}_pts.tab", "quantities": q,
                                              **_out_times(tm, "output")}},
@@ -1825,7 +1825,7 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
                                              "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq + eq,
                                              **_out_times(tm, "output")}}]})
     if req.get("map", True):
-        mq = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq + eq
+        mq = tq + ["XP", "YP", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq + ["QB", "DISSURF"] + eq
         mreq = [{"table": {"header": True, "file": f"{stem}_map.tab", "quantities": mq,
                            **_out_times(tm, "map_output")}}]
         if getattr(g, "is_curvilinear", False) or getattr(g, "is_unstructured", False):
