@@ -27,12 +27,17 @@ _PROVIDER_BATHY = {"gebco", "gmrt", "batnas", "emodnet", "etopo", "srtm", "coper
 _PROVIDER_FORCING = {"era5", "era5_spectra", "ww3", "cfsr", "cmems", "gtsm", "tpxo", "fes", "stofs", "noaa"}
 
 
+_LOCAL_FORMAT_KEYS = ("esri", "geotiff", "netcdf", "bot", "tpar", "spectrum")
+_GENERIC_FILE_KEYS = ("file", "path", "files")
+
+
 def provenance_entry(
     source: str,
     *,
     value: object = None,
     detail: str | None = None,
     verified: bool = False,
+    **extra,
 ) -> dict:
     """Build one validated structured-provenance entry.
 
@@ -43,22 +48,28 @@ def provenance_entry(
     src = str(source).strip().lower()
     if src not in PROVENANCE_SOURCES:
         raise ValueError(f"provenance source must be one of {PROVENANCE_SOURCES}, got {source!r}")
-    return {
+    out = {
         "source": src,
         "value": value,
         "detail": str(detail) if detail else None,
         "verified": bool(verified),
     }
+    for k, v in extra.items():
+        if v is not None:
+            out[str(k)] = v
+    return out
 
 
 def _normalize_provenance_entry(entry: dict) -> dict:
     if not isinstance(entry, dict) or "source" not in entry:
         raise ValueError(f"provenance entry must be a dict with 'source', got {entry!r}")
+    extra = {k: v for k, v in entry.items() if k not in ("source", "value", "detail", "verified")}
     return provenance_entry(
         entry["source"],
         value=entry.get("value"),
         detail=entry.get("detail"),
         verified=bool(entry.get("verified", False)),
+        **extra,
     )
 
 
@@ -82,6 +93,129 @@ def summarize_provenance(meta: dict) -> dict[str, list[str]]:
     return out
 
 
+def _normalize_conversion(conv: dict) -> dict:
+    if not isinstance(conv, dict):
+        raise ValueError(f"datum conversion must be a dict, got {conv!r}")
+    return {
+        "from_datum": str(conv.get("from_datum") or "").strip(),
+        "to_datum": str(conv.get("to_datum") or "").strip(),
+        "method": str(conv.get("method") or "").strip() or None,
+        "offset": conv.get("offset"),
+        "units": str(conv.get("units") or "").strip() or None,
+        "direction": str(conv.get("direction") or "").strip() or None,
+        "evidence": str(conv.get("evidence") or "").strip() or None,
+        "applied": bool(conv.get("applied", False)),
+    }
+
+
+def _conversion_resolves_pair(a: str, b: str, conversions: list[dict]) -> bool:
+    pair = {a.strip().lower(), b.strip().lower()}
+    for c in conversions:
+        if not c.get("applied"):
+            continue
+        if not c.get("evidence"):
+            continue
+        has_spec = bool(c.get("method")) or (
+            c.get("offset") is not None and bool(c.get("units")) and bool(c.get("direction"))
+        )
+        if not has_spec:
+            continue
+        cpair = {str(c.get("from_datum") or "").strip().lower(), str(c.get("to_datum") or "").strip().lower()}
+        if cpair == pair:
+            return True
+    return False
+
+
+def _build_datum_alignment(
+    datum_str: str,
+    prov: dict[str, dict],
+    datums: dict[str, dict] | None,
+    datum_conversions: list[dict] | None,
+) -> dict:
+    """Build machine-readable vertical datum alignment record shared with RUN-03."""
+    conversions = [_normalize_conversion(c) for c in (datum_conversions or [])]
+    refs: dict[str, dict] = {}
+    if datum_str != "n/a" and "datum" in prov:
+        d = prov["datum"]
+        refs["datum"] = {
+            "value": d.get("value"),
+            "source": d.get("source"),
+            "verified": bool(d.get("verified", False)),
+        }
+    for k, v in (datums or {}).items():
+        comp = str(k)[:-6] if str(k).endswith("_datum") else str(k)
+        key = str(k) if str(k).endswith("_datum") else f"{k}_datum"
+        d = prov[key]
+        refs[comp] = {
+            "value": d.get("value"),
+            "source": d.get("source"),
+            "verified": bool(d.get("verified", False)),
+        }
+
+    if not refs:
+        return {
+            "status": "not_applicable",
+            "all_verified": False,
+            "references": {},
+            "conflicts": [],
+            "conversions": conversions,
+            "missing_components": [],
+        }
+
+    missing: list[str] = []
+    present: list[tuple[str, str]] = []
+    for comp, info in refs.items():
+        if info["source"] == "unknown" or _is_omitted_datum(info["value"]):
+            missing.append(comp)
+        else:
+            present.append((comp, str(info["value"]).strip()))
+
+    # Group by normalized label so every distinct label pair is checked
+    by_label: dict[str, tuple[str, list[str]]] = {}
+    for comp, val in present:
+        norm = val.lower()
+        if norm not in by_label:
+            by_label[norm] = (val, [comp])
+        else:
+            by_label[norm][1].append(comp)
+
+    conflicts: list[dict] = []
+    keys = list(by_label.keys())
+    for i in range(len(keys)):
+        for j in range(i + 1, len(keys)):
+            la, comps_a = by_label[keys[i]]
+            lb, comps_b = by_label[keys[j]]
+            resolved = _conversion_resolves_pair(la, lb, conversions)
+            conflicts.append(
+                {
+                    "components": comps_a + comps_b,
+                    "labels": [la, lb],
+                    "resolved": resolved,
+                    "reason": (
+                        "resolved by applied datum conversion"
+                        if resolved
+                        else "conflicting vertical references without applied conversion evidence"
+                    ),
+                }
+            )
+
+    unresolved_conflicts = [c for c in conflicts if not c["resolved"]]
+    status = "unresolved" if (missing or unresolved_conflicts) else "aligned"
+    all_verified = (
+        status == "aligned"
+        and bool(refs)
+        and all(bool(info["verified"]) for info in refs.values())
+    )
+    return {
+        "status": status,
+        "all_verified": all_verified,
+        "references": refs,
+        "conflicts": conflicts,
+        "conversions": conversions,
+        "missing_components": missing,
+    }
+
+
 def standards_meta(
     *,
     workflow: str,
@@ -90,6 +224,7 @@ def standards_meta(
     datum_source: str | None = None,
     datum_verified: bool = False,
     datums: dict[str, dict] | None = None,
+    datum_conversions: list[dict] | None = None,
     provenance: dict[str, dict] | None = None,
     iec_class: str | None = None,
     guessed_inputs: list[str] | None = None,
@@ -130,23 +265,24 @@ def standards_meta(
         )
 
     if datums:
-        distinct_vals: set[str] = set()
-        any_unknown = False
-        all_verified = True
         for k, v in datums.items():
             norm = _normalize_provenance_entry(v)
             key = str(k) if str(k).endswith("_datum") else f"{k}_datum"
             prov[key] = norm
-            if norm["source"] == "unknown" or _is_omitted_datum(norm["value"]):
-                any_unknown = True
-                all_verified = False
-            else:
-                distinct_vals.add(str(norm["value"]))
-                if not norm["verified"]:
-                    all_verified = False
-        if any_unknown or (len(distinct_vals) > 1 and not all_verified):
-            msg = ("Independent vertical datums (bathymetry, water level, structure) include "
-                   "unknown or unverified offsets; do not treat assumed common MSL as a surveyed transformation.")
+
+    alignment = _build_datum_alignment(datum_str, prov, datums, datum_conversions)
+    if alignment["status"] == "unresolved":
+        unresolved_conflicts = [c for c in alignment["conflicts"] if not c["resolved"]]
+        if unresolved_conflicts:
+            labels = ", ".join(f"{c['labels'][0]} vs {c['labels'][1]}" for c in unresolved_conflicts)
+            msg = (f"Unresolved vertical datum conflict ({labels}): verified labels alone do not "
+                   "prove offset conversion was applied.")
+            if msg not in caveat_list:
+                caveat_list.append(msg)
+        elif datums and alignment["missing_components"]:
+            miss = ", ".join(alignment["missing_components"])
+            msg = (f"Independent vertical datums include unknown component(s) ({miss}); "
+                   "do not treat assumed common MSL as a surveyed transformation.")
             if msg not in caveat_list:
                 caveat_list.append(msg)
 
@@ -160,6 +296,7 @@ def standards_meta(
         "not_assessed": sorted({str(x) for x in (not_assessed or []) if x}),
         "caveats": caveat_list,
         "provenance": prov,
+        "datum_alignment": alignment,
     }
     if iec_class is not None:
         meta["iec_class"] = iec_class
@@ -198,17 +335,65 @@ ROCKY_CAVEAT = ("On rocky, coral-reef or volcanic coasts the bed is much rougher
                 "and vertical-datum errors can be as large as bathymetry errors (docs/kb/guides/project-context.md)")
 
 
+def _extract_local_file(val: dict) -> tuple[str | None, str | None]:
+    """Return ``(local_file, fmt)`` for file/format keys without inferring upstream provider."""
+    for fk in _LOCAL_FORMAT_KEYS:
+        if fk in val and val[fk]:
+            return str(val[fk]), fk
+    for gk in _GENERIC_FILE_KEYS:
+        if gk in val and val[gk]:
+            v = val[gk]
+            return (str(v[0]) if isinstance(v, list) and v else str(v)), None
+    return None, None
+
+
 def _classify_request_input(val, provider_names: set[str], kind: str) -> dict:
-    """Classify a request input section (bathymetry, waves, wind, water_level) into provenance."""
+    """Classify a request input section (bathymetry, waves, wind, water_level) into provenance.
+
+    Checks explicit provider keys before generic file fields, preserves declared provider and
+    local file path separately, and never infers upstream origin from filename substrings.
+    """
     if val is None:
         return provenance_entry("unknown", value=None, detail=f"{kind} not specified in request")
     if isinstance(val, dict):
-        src = str(val.get("source") or val.get("provider") or "").strip().lower()
-        if src and (src in provider_names or any(p in src for p in provider_names)):
-            return provenance_entry("provider", value=val.get("source") or val.get("provider"), detail=f"provider-derived {kind}")
-        if any(k in val for k in ("file", "path", "files", "tpar", "spectrum")):
-            fval = val.get("file") or val.get("path") or val.get("tpar") or val.get("spectrum")
-            return provenance_entry("user", value=str(fval) if fval else "local file", detail=f"user-supplied {kind} file")
+        local_file, fmt = _extract_local_file(val)
+        # 1. Explicit source/provider field (exact provider token match, never filename substring)
+        src_raw = val.get("source") or val.get("provider")
+        if src_raw is not None:
+            src_tok = str(src_raw).strip().lower()
+            if src_tok in provider_names:
+                return provenance_entry(
+                    "provider",
+                    value=str(src_raw),
+                    detail=f"provider-derived {kind}",
+                    provider=src_tok,
+                    local_file=local_file,
+                )
+        # 2. Explicit provider-named key (e.g. waves: {era5: file.nc}, water_level: {stofs: htp, file: ...})
+        for k, v in val.items():
+            kl = str(k).strip().lower()
+            if kl in provider_names and v is not None:
+                p_file = local_file
+                if p_file is None and isinstance(v, str) and ("/" in v or "\\" in v or "." in v):
+                    p_file = v
+                return provenance_entry(
+                    "provider",
+                    value=kl,
+                    detail=f"provider-derived {kind} ({kl})",
+                    provider=kl,
+                    local_file=p_file,
+                )
+        # 3. Local file / format key (never infer upstream origin from filename substrings)
+        if local_file is not None or fmt is not None:
+            return provenance_entry(
+                "user",
+                value=local_file or "local file",
+                detail=f"user-supplied {kind} file" + (f" ({fmt})" if fmt else ""),
+                format=fmt,
+                local_file=local_file,
+                upstream_origin="unknown",
+            )
+        # 4. User-supplied analytical/parametric values
         if any(k in val for k in ("hs", "tp", "speed", "u10", "slope", "depth", "constant", "level", "levels", "synthetic")):
             return provenance_entry("user", value=kind, detail=f"user-supplied {kind} parameters")
         return provenance_entry("unknown", value=None, detail=f"{kind} source not identifiable")
@@ -216,9 +401,9 @@ def _classify_request_input(val, provider_names: set[str], kind: str) -> dict:
         return provenance_entry("user", value=float(val), detail=f"user-supplied constant {kind}")
     if isinstance(val, str):
         low = val.strip().lower()
-        if low in provider_names or any(p in low for p in provider_names):
-            return provenance_entry("provider", value=val, detail=f"provider-derived {kind}")
-        return provenance_entry("user", value=val, detail=f"user-supplied {kind}")
+        if low in provider_names:
+            return provenance_entry("provider", value=val, detail=f"provider-derived {kind}", provider=low)
+        return provenance_entry("user", value=val, detail=f"user-supplied {kind}", upstream_origin="unknown")
     return provenance_entry("unknown", value=None, detail=f"{kind} source not identifiable")
 
 

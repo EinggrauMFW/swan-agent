@@ -187,3 +187,151 @@ def test_numcheck_flags_report_presenting_unknown_datum_as_surveyed(tmp_path):
     res = numcheck.check_report(bad, [tmp_path])
     assert not res["ok"]
     assert res["undisclosed"] and res["undisclosed"][0]["tag"] == "S1"
+
+
+def test_conflicting_datums_unresolved_even_when_verified():
+    for verified in (False, True):
+        datums = {
+            "bathymetry": provenance_entry("user", value="MSL", verified=verified),
+            "water_level": provenance_entry("user", value="LAT", verified=verified),
+        }
+        meta = standards_meta(workflow="test", standards=[], datum="MSL", datums=datums)
+        # Round-trip through JSON to verify structured evidence survives serialization
+        meta = json.loads(json.dumps(meta))
+        da = meta["datum_alignment"]
+        assert da["status"] == "unresolved"
+        assert da["conflicts"] and da["conflicts"][0]["resolved"] is False
+        assert any("datum" in c.lower() or "vertical" in c.lower() for c in meta["caveats"])
+
+
+def test_top_level_vs_component_datum_conflict_and_missing_component():
+    # Top-level datum conflicts with single component datum
+    meta_top = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datums={"water_level": provenance_entry("provider", value="LAT", verified=True)},
+    )
+    assert meta_top["datum_alignment"]["status"] == "unresolved"
+    assert meta_top["datum_alignment"]["conflicts"]
+
+    # Missing component datum
+    meta_miss = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datums={
+            "bathymetry": provenance_entry("user", value="MSL", verified=True),
+            "structure": provenance_entry("unknown", value=None, detail="omitted"),
+        },
+    )
+    assert meta_miss["datum_alignment"]["status"] == "unresolved"
+    assert "structure" in meta_miss["datum_alignment"]["missing_components"]
+
+
+def test_consistent_verified_datum_and_resolved_conversion():
+    # Positive aligned case: consistent verified references
+    meta_ok = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datum_verified=True,
+        datums={
+            "bathymetry": provenance_entry("user", value="MSL", verified=True),
+            "water_level": provenance_entry("user", value="MSL", verified=True),
+        },
+    )
+    assert meta_ok["datum_alignment"]["status"] == "aligned"
+    assert meta_ok["datum_alignment"]["all_verified"] is True
+    assert meta_ok["datum_alignment"]["conflicts"] == []
+    assert meta_ok["caveats"] == []
+
+    # Resolved conflict with explicit applied conversion evidence
+    meta_conv = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datum_verified=True,
+        datums={
+            "bathymetry": provenance_entry("user", value="MSL", verified=True),
+            "water_level": provenance_entry("user", value="LAT", verified=True),
+        },
+        datum_conversions=[
+            {
+                "from_datum": "LAT",
+                "to_datum": "MSL",
+                "method": "tidal benchmark offset",
+                "offset": -0.45,
+                "units": "m",
+                "direction": "add_to_source",
+                "evidence": "BIG benchmark BM-01",
+                "applied": True,
+            }
+        ],
+    )
+    assert meta_conv["datum_alignment"]["status"] == "aligned"
+    assert meta_conv["datum_alignment"]["conversions"][0]["applied"] is True
+
+    # Conversion with applied=False must remain unresolved
+    meta_unapplied = standards_meta(
+        workflow="test",
+        standards=[],
+        datum="MSL",
+        datums={
+            "bathymetry": provenance_entry("user", value="MSL", verified=True),
+            "water_level": provenance_entry("user", value="LAT", verified=True),
+        },
+        datum_conversions=[
+            {
+                "from_datum": "LAT",
+                "to_datum": "MSL",
+                "method": "tidal benchmark offset",
+                "offset": -0.45,
+                "units": "m",
+                "direction": "add_to_source",
+                "evidence": "BIG benchmark BM-01",
+                "applied": False,
+            }
+        ],
+    )
+    assert meta_unapplied["datum_alignment"]["status"] == "unresolved"
+
+
+def test_demak_yaml_and_provider_vs_local_file_classification():
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    req = yaml.safe_load((root / "examples" / "demak_mangrove.yaml").read_text(encoding="utf-8"))
+    p = swan_run_meta({}, req)["provenance"]
+
+    # bathymetry: {esri: ../data/gmrt_demak.asc} -> user local file + format, upstream origin NOT inferred from "gmrt" substring
+    assert p["bathymetry"]["source"] == "user"
+    assert p["bathymetry"]["format"] == "esri"
+    assert p["bathymetry"]["local_file"] == "../data/gmrt_demak.asc"
+    assert p["bathymetry"]["upstream_origin"] == "unknown"
+
+    # waves/wind: {era5: ../data/era5_demak_202501.nc} -> explicit provider key + local file separately
+    assert p["waves"]["source"] == "provider"
+    assert p["waves"]["provider"] == "era5"
+    assert p["waves"]["local_file"] == "../data/era5_demak_202501.nc"
+    assert p["wind"]["source"] == "provider"
+    assert p["wind"]["provider"] == "era5"
+    assert p["wind"]["local_file"] == "../data/era5_demak_202501.nc"
+
+    # water_level: {stofs: htp, file: ../data/stofs_htp_demak_202501.nc} -> provider key wins over generic file
+    assert p["water_level"]["source"] == "provider"
+    assert p["water_level"]["provider"] == "stofs"
+    assert p["water_level"]["local_file"] == "../data/stofs_htp_demak_202501.nc"
+
+    # Misleading filename alone must NOT be classified as provider
+    p_mislead = swan_run_meta(
+        {},
+        {
+            "bathymetry": {"file": "../data/era5_gmrt_fake.bot"},
+            "waves": {"unsupported_key": 123},
+        },
+    )["provenance"]
+    assert p_mislead["bathymetry"]["source"] == "user"
+    assert p_mislead["bathymetry"].get("upstream_origin") == "unknown"
+    assert p_mislead["waves"]["source"] == "unknown"
+
