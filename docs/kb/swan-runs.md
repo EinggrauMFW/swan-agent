@@ -5,6 +5,7 @@ skills: [swan-wave-model]
 modules:
   - src/swanagent/request.py
   - src/swanagent/pipeline.py
+  - src/swanagent/quality.py
   - src/swanagent/batch.py
   - src/swanagent/sweep.py
   - src/swanagent/summary.py
@@ -26,8 +27,9 @@ tests:
   - tests/test_sweep.py
   - tests/test_zones.py
   - tests/test_results.py
+  - tests/test_quality.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
-verified: 2026-12-17 QB/DISSURF outputs, datum key, run standards_meta
+verified: 2026-12-17 RUN-03 split quality record
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
