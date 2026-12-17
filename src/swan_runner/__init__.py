@@ -465,6 +465,10 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         res.errors, res.warnings = info["errors"], info["warnings"]
         res.accuracy, res.version = info["accuracy"], info["version"]
         res.iterations = info["iterations"]
+        for rp in ranks:   # errors raised on another process only show in its print file
+            ri = parse_prt(rp)
+            res.errors += [f"[{rp.name}] {e}" for e in ri["errors"] if e not in res.errors]
+            res.warnings += [w for w in ri["warnings"] if w not in res.warnings]
     launcher = Path(cmd[0]) if nproc > 1 else None
     res.solver = _identity.capture(
         exe, mpi_requested=mpi_requested, mpi_effective=nproc, omp_requested=omp_threads,
@@ -476,10 +480,6 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         res.errors.append(f"swan-agent: the SWAN executable {exe} changed during the run "
                           f"(SHA-256 {exe_sha_before[:12]} before, {str(res.solver['exe']['sha256'])[:12]} after); "
                           "this result cannot be attributed to one solver")
-        for rp in ranks:   # errors raised on another process only show in its print file
-            ri = parse_prt(rp)
-            res.errors += [f"[{rp.name}] {e}" for e in ri["errors"] if e not in res.errors]
-            res.warnings += [w for w in ri["warnings"] if w not in res.warnings]
     if serial_why:
         res.warnings.insert(0, f"swan-agent: ran as 1 process instead of MPI: {serial_why}")
     if nproc > 1 and prt is not None and not ranks and (workdir / f"{name}.prt").exists() \
