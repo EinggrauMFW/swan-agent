@@ -11,6 +11,9 @@ hashed as a sorted manifest of its files. Inputs the request does not name (prov
 selection, the generated deck, a parent grid's boundary file) come in through `extra` from the
 code that chose them; PR 3 adds those hooks in the pipeline. An extra binding without a path
 is `unresolved`. All inputs found this way are required unless `extra` says otherwise.
+Two request paths that give the same id (a literal key `bathymetry.esri.path` next to the
+nested one) raise ValueError, like an `extra` id that repeats one: the caller must not reuse
+anything then (PR 3: a resolution error blocks reuse, never falls back to an old inventory).
 
 Hashing streams the bytes in 1 MiB blocks through SHA-256, full length, no size or mtime
 shortcut. File metadata is only used to see instability: if size, mtime or file id change
@@ -106,7 +109,9 @@ def _locator(p: Path, base: Path, iid: str) -> str:
 
 
 def find_bindings(spec: dict, base) -> list[dict]:
-    """Bindings named by a path-resolved request, in request order (nests included)."""
+    """Bindings named by a path-resolved request, in request order (nests included).
+    Two different request paths that join to the same id (a literal dotted key next to the
+    nested one) raise ValueError: picking either would hide the other file."""
     out, seen = [], set()
     for path, s in _walk({k: v for k, v in spec.items() if k not in PRESENTATION}):
         p = Path(s) if Path(s).is_absolute() else Path(base) / s   # keys resolve_paths does not know
@@ -117,8 +122,8 @@ def find_bindings(spec: dict, base) -> list[dict]:
         if not exists and not _looks_like_file(s):
             continue
         iid = ".".join(path)
-        if iid in seen:
-            continue
+        if iid in seen:              # e.g. key "bathymetry.esri.path" next to the nested one
+            raise ValueError(f"ambiguous input id {iid[:200]!r}: two request paths collide")
         seen.add(iid)
         key = next((k for k in path if k != "nests" and not k.isdigit()), "")
         out.append({"id": iid, "role": ROLE_OF.get(key, "other"), "origin": "user", "path": p,

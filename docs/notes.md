@@ -98,6 +98,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   Not called by `batch.py` yet (PR 3). Rules in `docs/kb/run-checks.md`; examples in `tests/fixtures/runcompat/`.
 - 2026-12-17 Claude: PR 109 review fix (R01B-01/02): `runcompat.decide` rejects duplicate or invalid
   current input ids as `record_corrupt` before indexing, and FAIL/not-complete never reuses even if `accept` lists it.
+- 2026-12-18 Claude: PR 109 review fix (R01B-03/04): a required current row with an unknown state or a
+  resolved row without a valid SHA-256 is `record_corrupt`; `runinputs.resolve` raises on colliding generated ids
+  (literal dotted key beside the nested path) instead of silently dropping one file.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a

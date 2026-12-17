@@ -12,7 +12,9 @@ Rules, in this order (any blocker means rerun; reasons keep this order, inputs b
                                      (`accept` can only narrow ACCEPT: FAIL never reuses)
   force                                                          -> forced
   physics digest differs                                         -> physics_changed
-  current inputs not a list of objects with unique nonempty string ids -> record_corrupt
+  current inputs not a list of objects with unique nonempty string ids, non-boolean
+  `required`, or a required row with an unknown state or a resolved row without a valid
+  SHA-256                                                        -> record_corrupt
                                      (side new; the inventory is then not compared)
   required input added, removed, role or digest changed, made optional -> input_changed
   required input missing now                                     -> input_missing
@@ -45,8 +47,10 @@ def _record_reason(problems):
 
 
 def _current_ids(new):
-    """First problem with the current inventory's ids (PR 1 semantics), else None. Runs before
-    any lookup table, so a duplicate can never be hidden by a dict or a required filter."""
+    """First problem with the current inventory, else None. Runs before any lookup table, so a
+    duplicate can never be hidden by a dict or a required filter (PR 1 id semantics). A required
+    row must also carry a known state, and a resolved one a valid SHA-256: anything else is
+    malformed evidence (record_corrupt), not a known unresolved dependency (input_unresolved)."""
     if not isinstance(new, list):
         return _r("record_corrupt", "inputs", "not a list", "new")
     seen = set()
@@ -59,6 +63,17 @@ def _current_ids(new):
         if iid in seen:
             return _r("record_corrupt", f"inputs[{i}].id", "duplicate input id", "new")
         seen.add(iid)
+        req = e.get("required")
+        if not isinstance(req, bool):
+            return _r("record_corrupt", f"inputs[{i}].required", "not a boolean", "new")
+        if not req:
+            continue
+        state = e.get("state")
+        if not (isinstance(state, str) and state in RR.INPUT_STATES):
+            return _r("record_corrupt", f"inputs[{i}].state", "unknown input state", "new")
+        sha = e.get("sha256")
+        if state == "resolved" and not (isinstance(sha, str) and RR._HEX.fullmatch(sha)):
+            return _r("record_corrupt", f"inputs[{i}].sha256", "resolved without a sha256 digest", "new")
     return None
 
 

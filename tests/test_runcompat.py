@@ -400,6 +400,99 @@ def test_r01b01_current_inputs_not_a_list_and_unique_reorder():
     assert [(r["code"], r["field"]) for r in RC.decide(prior, cur)["reasons"]] == [("record_corrupt", "inputs")]
 
 
+@pytest.mark.parametrize("change,field,detail", [
+    ({"state": "unknown", "sha256": None, "bytes": None}, "state", "unknown input state"),
+    ({"state": "unknown"}, "state", "unknown input state"),                       # matching digest kept
+    ({"state": "unknown", "sha256": "f" * 64}, "state", "unknown input state"),
+    ({"state": None}, "state", "unknown input state"), ({"state": ""}, "state", "unknown input state"),
+    ({"state": []}, "state", "unknown input state"), ({"state": {}}, "state", "unknown input state"),
+    ({"state": "RESOLVED"}, "state", "unknown input state"), ("del state", "state", "unknown input state"),
+    ({"sha256": None}, "sha256", "resolved without a sha256 digest"),
+    ({"sha256": "F" * 64}, "sha256", "resolved without a sha256 digest"),
+    ({"sha256": []}, "sha256", "resolved without a sha256 digest"),
+    ("del sha256", "sha256", "resolved without a sha256 digest"),
+    ({"required": "yes"}, "required", "not a boolean"), ("del required", "required", "not a boolean"),
+])
+def test_r01b03_malformed_required_evidence_fails_closed(change, field, detail):
+    """PR 109 review R01B-03: an unknown state or a resolved row without a digest never matches."""
+    prior, cur = fixture_pair()
+    row = cur["inputs"][0]
+    if isinstance(change, str):
+        del row[change.split()[1]]
+    else:
+        row.update(change)
+    before = copy.deepcopy((prior, cur))
+    d = RC.decide(prior, cur)
+    assert d == RC.decide(prior, cur) and (prior, cur) == before
+    assert d["reasons"] == [{"code": "record_corrupt", "field": f"inputs[0].{field}", "side": "new", "detail": detail}]
+    check_valid(d, prior)
+
+
+def test_r01b03_known_states_keep_their_reasons_and_blockers_keep_order():
+    prior, cur = fixture_pair()
+    for state, code in (("missing", "input_missing"), ("unresolved", "input_unresolved"),
+                        ("mismatched", "input_changed")):
+        c = copy.deepcopy(cur)
+        c["inputs"][0].update(state=state, sha256=None, bytes=None)
+        assert codes(RC.decide(prior, c)) == [code]
+    c = copy.deepcopy(cur)
+    c["inputs"][0]["sha256"] = "e" * 64
+    assert codes(RC.decide(prior, c)) == ["input_changed"]
+    c = copy.deepcopy(cur)
+    c["inputs"].reverse()
+    assert codes(RC.decide(prior, c)) == ["identical"]
+    opt = copy.deepcopy(cur)
+    opt["inputs"].append({"id": "logo", "role": "other", "required": False, "state": "whatever"})
+    assert RC.decide(prior, opt)["decision"] == "reuse"                       # optional rows never decide
+    c["inputs"][0]["state"] = "unknown"
+    p = copy.deepcopy(prior)
+    p["completion"]["status"] = "FAIL"
+    assert codes(RC.decide(p, c, force=True)) == ["status_fail", "forced", "record_corrupt"]
+
+
+def _grids(tmp_path):
+    grid = "ncols 2\nnrows 2\nxllcorner 0\nyllcorner 0\ncellsize 1\nNODATA_value -9999\n"
+    (tmp_path / "other.asc").write_text(grid + "-1 -1\n-1 -1\n")
+    (tmp_path / "depth.asc").write_text(grid + "-2 -2\n-2 -2\n")
+    return grid
+
+
+@pytest.mark.parametrize("req", [
+    {"bathymetry.esri.path": "other.asc", "bathymetry": {"esri": {"path": "depth.asc"}}},
+    {"bathymetry": {"esri": {"path": "depth.asc"}}, "bathymetry.esri.path": "other.asc"},
+    {"bathymetry.esri.path": "depth.asc", "bathymetry": {"esri": {"path": "depth.asc"}}},
+    {"bathymetry": {"esri.path": "other.asc", "esri": {"path": "depth.asc"}}},
+    {"nests.0.waves.file": "other.asc", "nests": [{"waves": {"file": "depth.asc"}}]},
+], ids=["dotted_first", "nested_first", "same_file", "inner_dot", "nest_list"])
+def test_r01b04_colliding_binding_ids_rejected(tmp_path, req):
+    """PR 109 review R01B-04: never silently drop one of two files that join to the same id."""
+    _grids(tmp_path)
+    with pytest.raises(ValueError, match="ambiguous input id") as e:
+        RI.resolve(copy.deepcopy(req), tmp_path)
+    assert str(tmp_path) not in str(e.value)
+
+
+def test_r01b04_valid_dotted_and_nested_controls(tmp_path):
+    grid = _grids(tmp_path)
+    req = {"name": "A", "bathymetry": {"esri": {"path": "depth.asc"}}}
+    a = current(tmp_path, req)
+    assert [(e["id"], e["locator"]) for e in a["inputs"]] == [("bathymetry.esri.path", "depth.asc")]
+    (tmp_path / "depth.asc").write_text(grid + "-3 -3\n-3 -3\n")
+    b = current(tmp_path, req)
+    assert a["inputs"][0]["sha256"] != b["inputs"][0]["sha256"]
+    assert codes(RC.decide(record(a), b)) == ["input_changed"]
+    one = RI.resolve({"bathymetry.esri.path": "other.asc"}, tmp_path)["inputs"]
+    assert [e["id"] for e in one] == ["bathymetry.esri.path"]
+    extra = [{"id": i, "role": r, "origin": o, "path": None, "locator": loc} for i, r, o, loc in (
+        ("altimetry.JASON-3.008S-106E", "other", "cache", "provider:imos/JASON-3/008S-106E-DM00.nc"),
+        ("forcing.era5.2024", "forcing", "provider", "provider:arco-era5/full_37-1h-0p25deg/2024"),
+        ("bathymetry.gmrt", "bathymetry", "provider", "provider:gmrt/gridserver/v4"))]
+    ids = [e["id"] for e in RI.resolve(req, tmp_path, extra=extra)["inputs"]]
+    assert ids == ["bathymetry.esri.path", "altimetry.JASON-3.008S-106E", "forcing.era5.2024", "bathymetry.gmrt"]
+    with pytest.raises(ValueError, match="duplicate input binding"):
+        RI.resolve(req, tmp_path, extra=[{"id": "bathymetry.esri.path", "path": tmp_path / "other.asc"}])
+
+
 @pytest.mark.parametrize("state,status,accept,ok", [
     ("complete", "FAIL", ("PASS", "WARN", "FAIL"), False), ("complete", "FAIL", ("FAIL",), False),
     ("complete", "FAIL", None, False), ("complete", "WARN", None, True), ("complete", "WARN", ("PASS",), False),

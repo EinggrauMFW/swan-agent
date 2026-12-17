@@ -14,7 +14,7 @@ tests:
   - tests/test_nonstat_nesting.py
   - tests/test_runcompat.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-17 RUN-01 PR 2 review fix, unique current ids, FAIL never reused
+verified: 2026-12-18 RUN-01 PR 2 review fix, malformed current evidence and colliding ids rejected
 ---
 
 # Run checks (swancheck)
@@ -98,7 +98,13 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
 - `accept` can only narrow PASS/WARN: FAIL or a not-complete attempt is `status_fail` whatever
   the caller passes. Current inputs that are not a list of objects with unique nonempty string
   ids are `record_corrupt` (side `new`, position named) before any comparison, so a duplicate id
-  can never pick one row.
+  can never pick one row. A required current row with an unknown state, a non-boolean `required`,
+  or `resolved` without a valid SHA-256 is also `record_corrupt` (malformed evidence), unlike
+  a known `unresolved` dependency (`input_unresolved`).
+- Two request paths that join to one id (a literal key `bathymetry.esri.path` beside the nested
+  one, or `nests.0.waves.file` beside `nests: [...]`) make `resolve` raise `ValueError`
+  (ambiguous input id), even for the same file. A single dotted key is fine. PR 3 must treat a
+  resolution error as no reuse, never fall back to an older inventory.
 - A reuse decision alone does not skip work: `batch.py` still uses its v2 fingerprint until
   RUN-01 PR 3, and output checks stay with RUN-07. Examples: `tests/fixtures/runcompat/`.
 
