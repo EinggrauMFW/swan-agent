@@ -304,15 +304,53 @@ def _render_bundle_readme(manifest: dict) -> str:
         "",
         f"- **Copied files:** {len(copied)} (verified via `checksums.sha256`)",
         f"- **Hashed-only files (large data / skipped):** {len(hashed_only)} (SHA-256 recorded in `manifest.json`)",
+    ])
+    if hashed_only:
+        lines.extend([
+            "",
+            "## Recovery instructions for hashed-only / restricted files",
+            "",
+            "These files were not copied into the bundle. Restore them with exact SHA-256 verification "
+            "via `--data-dir`; never silently substitute a newer or modified dataset.",
+            "",
+        ])
+        for f in hashed_only:
+            rel = f.get("source_rel") or f.get("original_path") or "unknown"
+            sha = (f.get("sha256") or "")[:16]
+            rec = f.get("recovery") or "Supply the exact original file matching the recorded SHA-256."
+            lines.append(f"- `{rel}` (`sha256:{sha}...`, {f.get('size_bytes', 0)} bytes): {rec}")
+    lines.extend([
         "",
-        "Verify this bundle on any machine with:",
+        "Verify or restore this bundle on any machine with:",
         "",
         "```bash",
         "swanagent export --verify <bundle-dir-or-zip>",
+        "swanagent export --restore <bundle-dir-or-zip> -o <dest-dir> [--data-dir <local-data-dir>]",
         "```",
         "",
     ])
     return "\n".join(lines)
+
+
+def _default_recovery_note(source_rel: str, digest: str) -> str:
+    return (
+        f"Provide the original file for '{source_rel}' matching exact SHA-256 {digest}; "
+        "do not silently replace it with a newer dataset."
+    )
+
+
+def _lookup_recovery_note(
+    recovery_notes: dict[str, str] | None,
+    source_rel: str,
+    rel_p: str,
+    fname: str,
+    digest: str,
+) -> str:
+    if recovery_notes:
+        for key in (source_rel, rel_p, fname):
+            if key in recovery_notes and recovery_notes[key]:
+                return str(recovery_notes[key])
+    return _default_recovery_note(source_rel, digest)
 
 
 def export_bundle(
@@ -327,6 +365,7 @@ def export_bundle(
     max_copy_mb: float = 25.0,
     include_figures: bool = True,
     notes: str | None = None,
+    recovery_notes: dict[str, str] | None = None,
 ) -> dict:
     """Export one or more swan-agent runs/outputs into a reproducibility bundle.
 
@@ -498,7 +537,7 @@ def export_bundle(
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(abs_p, dst)
 
-                file_entries.append({
+                entry_obj = {
                     "bundle_path": bundle_rel if copy_it else None,
                     "source_rel": f"{label}/{rel_p}",
                     "original_path": str(abs_p),
@@ -506,7 +545,12 @@ def export_bundle(
                     "size_bytes": size_bytes,
                     "sha256": digest,
                     "copied": copy_it,
-                })
+                }
+                if not copy_it:
+                    entry_obj["recovery"] = _lookup_recovery_note(
+                        recovery_notes, f"{label}/{rel_p}", rel_p, abs_p.name, digest
+                    )
+                file_entries.append(entry_obj)
 
         # Write commands.txt if we have any
         if cmd_list:
@@ -725,4 +769,234 @@ def verify_bundle(bundle_path: str | Path) -> dict:
         "missing": missing,
         "mismatched": mismatched,
         "errors": errors,
+    }
+
+
+def _safe_dest_path(root: Path, rel: str) -> Path:
+    """Resolve ``rel`` under ``root`` while rejecting path traversal outside ``root``."""
+    target = (root / rel).resolve()
+    root_res = root.resolve()
+    if root_res != target and root_res not in target.parents:
+        raise ValueError(f"Unsafe path in bundle manifest: {rel!r}")
+    return target
+
+
+def _find_external_candidates(source_rel: str, data_dirs: list[Path]) -> list[Path]:
+    rel_path = Path(source_rel)
+    without_label = Path(*rel_path.parts[1:]) if len(rel_path.parts) > 1 else rel_path
+    cands: list[Path] = []
+    seen: set[Path] = set()
+    for d in data_dirs:
+        for sub in (Path("artifacts") / rel_path, rel_path, without_label, Path(rel_path.name)):
+            p = (d / sub).resolve()
+            if p not in seen and p.is_file():
+                seen.add(p)
+                cands.append(p)
+    return cands
+
+
+def restore_bundle(
+    bundle_path: str | Path,
+    dest: str | Path,
+    *,
+    data_dirs: Iterable[str | Path] | None = None,
+    verify_first: bool = True,
+) -> dict:
+    """Restore a reproducibility bundle (folder or ``.zip``) into ``dest`` outside its original dir.
+
+    Verifies bundle integrity first, extracts/copies all packaged files into ``dest``, and resolves
+    any hashed-only (large/restricted) inputs strictly by exact SHA-256 from ``data_dirs``.
+    Never silently swaps in a newer or modified dataset: any missing or mismatched input is named
+    explicitly and sets ``ok = False`` / ``ready_to_run = False`` before SWAN starts.
+    """
+    bp = Path(bundle_path).resolve()
+    dest_path = Path(dest).resolve()
+    search_dirs = [Path(d).resolve() for d in (data_dirs or [])]
+
+    errors: list[str] = []
+    missing_inputs: list[dict] = []
+    mismatched_inputs: list[dict] = []
+    restored_external: list[dict] = []
+
+    if verify_first:
+        ver = verify_bundle(bp)
+        if not ver["ok"]:
+            return {
+                "ok": False,
+                "ready_to_run": False,
+                "bundle_path": str(bp),
+                "dest": str(dest_path),
+                "restored_copied": 0,
+                "restored_external": [],
+                "missing_inputs": [],
+                "mismatched_inputs": [],
+                "errors": list(ver.get("errors") or [])
+                + [f"missing in bundle: {m}" for m in ver.get("missing") or []]
+                + [f"mismatched in bundle: {m}" for m in ver.get("mismatched") or []],
+            }
+
+    is_zip = bp.is_file() and bp.suffix.lower() == ".zip"
+    if not is_zip and not bp.is_dir():
+        return {
+            "ok": False,
+            "ready_to_run": False,
+            "bundle_path": str(bp),
+            "dest": str(dest_path),
+            "restored_copied": 0,
+            "restored_external": [],
+            "missing_inputs": [],
+            "mismatched_inputs": [],
+            "errors": [f"Bundle must be a directory or .zip file: {bp}"],
+        }
+
+    dest_path.mkdir(parents=True, exist_ok=True)
+
+    # Extract/copy bundle contents
+    if is_zip:
+        with zipfile.ZipFile(bp, "r") as zf:
+            manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                target = _safe_dest_path(dest_path, info.filename)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, "r") as src_f, target.open("wb") as dst_f:
+                    shutil.copyfileobj(src_f, dst_f)
+    else:
+        manifest = json.loads((bp / "manifest.json").read_text(encoding="utf-8"))
+        for root, dirs, files in os.walk(bp):
+            dirs.sort()
+            for fname in sorted(files):
+                src_p = Path(root) / fname
+                rel = src_p.relative_to(bp).as_posix()
+                target = _safe_dest_path(dest_path, rel)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_p, target)
+
+    restored_copied = 0
+    for entry in manifest.get("files") or []:
+        if entry.get("copied"):
+            restored_copied += 1
+            continue
+        source_rel = entry.get("source_rel") or ""
+        expected = entry.get("sha256") or ""
+        recovery = entry.get("recovery") or _default_recovery_note(source_rel, expected)
+        target = _safe_dest_path(dest_path, f"artifacts/{source_rel}")
+
+        # Already present in dest with exact SHA-256?
+        if target.is_file() and _sha256_file(target) == expected:
+            restored_external.append({
+                "source_rel": source_rel,
+                "from_path": str(target),
+                "dest_path": str(target),
+                "sha256": expected,
+            })
+            continue
+
+        cands = _find_external_candidates(source_rel, search_dirs)
+        matched = None
+        mismatched_cand = None
+        for cand in cands:
+            actual = _sha256_file(cand)
+            if actual == expected:
+                matched = cand
+                break
+            if mismatched_cand is None:
+                mismatched_cand = (cand, actual)
+
+        if matched is not None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(matched, target)
+            restored_external.append({
+                "source_rel": source_rel,
+                "from_path": str(matched),
+                "dest_path": str(target),
+                "sha256": expected,
+            })
+        elif mismatched_cand is not None:
+            cand, actual = mismatched_cand
+            mismatched_inputs.append({
+                "source_rel": source_rel,
+                "candidate_path": str(cand),
+                "expected_sha256": expected,
+                "actual_sha256": actual,
+                "reason": "SHA-256 mismatch (refused to silently replace dataset with a different/newer copy)",
+                "recovery": recovery,
+            })
+        else:
+            missing_inputs.append({
+                "source_rel": source_rel,
+                "expected_sha256": expected,
+                "size_bytes": entry.get("size_bytes"),
+                "recovery": recovery,
+            })
+
+    ok = not errors and not missing_inputs and not mismatched_inputs
+    return {
+        "ok": ok,
+        "ready_to_run": ok,
+        "bundle_path": str(bp),
+        "bundle_version": manifest.get("bundle_version"),
+        "name": manifest.get("name"),
+        "dest": str(dest_path),
+        "restored_copied": restored_copied,
+        "restored_external": restored_external,
+        "missing_inputs": missing_inputs,
+        "mismatched_inputs": mismatched_inputs,
+        "errors": errors,
+    }
+
+
+def check_restored_inputs(restored_dir: str | Path) -> dict:
+    """Pre-flight check on a restored bundle directory before starting SWAN.
+
+    Verifies every file recorded in ``manifest.json`` (both copied and hashed-only) exists
+    at its restored location and matches its exact SHA-256 digest.
+    """
+    rd = Path(restored_dir).resolve()
+    mp = rd / "manifest.json"
+    if not mp.is_file():
+        return {
+            "ok": False,
+            "restored_dir": str(rd),
+            "checked": 0,
+            "missing": [],
+            "mismatched": [],
+            "errors": [f"manifest.json not found in {rd}"],
+        }
+    manifest = json.loads(mp.read_text(encoding="utf-8"))
+    checked = 0
+    missing: list[dict] = []
+    mismatched: list[dict] = []
+    for entry in manifest.get("files") or []:
+        expected = entry.get("sha256") or ""
+        rel = entry.get("bundle_path") or f"artifacts/{entry.get('source_rel', '')}"
+        source_rel = entry.get("source_rel") or rel
+        target = _safe_dest_path(rd, rel)
+        if not target.is_file():
+            missing.append({
+                "source_rel": source_rel,
+                "expected_path": str(target),
+                "expected_sha256": expected,
+                "recovery": entry.get("recovery") or _default_recovery_note(source_rel, expected),
+            })
+            continue
+        actual = _sha256_file(target)
+        if actual != expected:
+            mismatched.append({
+                "source_rel": source_rel,
+                "path": str(target),
+                "expected_sha256": expected,
+                "actual_sha256": actual,
+                "reason": "SHA-256 mismatch (file altered or replaced with a different copy)",
+            })
+            continue
+        checked += 1
+    return {
+        "ok": not missing and not mismatched,
+        "restored_dir": str(rd),
+        "checked": checked,
+        "missing": missing,
+        "mismatched": mismatched,
+        "errors": [],
     }

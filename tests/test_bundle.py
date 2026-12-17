@@ -172,3 +172,96 @@ def test_bundle_skips_credentials_and_hides_home(tmp_path):
     assert BN._home_relative(str(Path.home() / "a" / "b")).startswith("~")
     meta = res["manifest"]["standards_meta"]
     assert all(k in meta for k in ("guessed_inputs", "defaulted_inputs", "extrapolated"))
+
+
+def test_restore_bundle_outside_original_dir_and_missing_inputs(tmp_path: Path):
+    import shutil
+
+    orig_root = tmp_path / "orig"
+    orig_root.mkdir()
+    run = _make_sample_analysis(orig_root)
+    bathy_bytes = (run / "bathy.nc").read_bytes()
+
+    zpath = tmp_path / "portable.zip"
+    res = BN.export_bundle(
+        [run],
+        zpath,
+        recovery_notes={"bathy.nc": "Obtain GEBCO 2024 tile for [106, -8, 107, -7]"},
+    )
+    assert res["ok"]
+    # Recovery instruction recorded in manifest and README
+    bathy_entry = [e for e in res["manifest"]["files"] if e["source_rel"].endswith("bathy.nc")][0]
+    assert "GEBCO 2024" in bathy_entry["recovery"]
+
+    # Delete original directory completely: restore must work outside original dir
+    shutil.rmtree(orig_root)
+
+    # 1. Restore without supplying data_dir -> missing_inputs named before SWAN starts
+    dest_missing = tmp_path / "restored_missing"
+    r1 = BN.restore_bundle(zpath, dest_missing)
+    assert not r1["ok"]
+    assert not r1["ready_to_run"]
+    assert len(r1["missing_inputs"]) == 1
+    assert r1["missing_inputs"][0]["source_rel"] == "site_run/bathy.nc"
+    assert r1["missing_inputs"][0]["expected_sha256"] == bathy_entry["sha256"]
+    assert "GEBCO 2024" in r1["missing_inputs"][0]["recovery"]
+    # Copied files were still restored
+    assert (dest_missing / "artifacts" / "site_run" / "demo.swn").exists()
+
+    # 2. Supply a newer/different dataset with the same filename -> MUST NOT silently swap in
+    newer_dir = tmp_path / "newer_data"
+    newer_dir.mkdir()
+    (newer_dir / "bathy.nc").write_bytes(b"NEWER_DIFFERENT_NETCDF_DATASET")
+    dest_mismatch = tmp_path / "restored_mismatch"
+    r2 = BN.restore_bundle(zpath, dest_mismatch, data_dirs=[newer_dir])
+    assert not r2["ok"]
+    assert not r2["ready_to_run"]
+    assert len(r2["mismatched_inputs"]) == 1
+    assert r2["mismatched_inputs"][0]["source_rel"] == "site_run/bathy.nc"
+    assert not (dest_mismatch / "artifacts" / "site_run" / "bathy.nc").exists()
+
+    # 3. Supply the exact original dataset -> restore succeeds and pre-flight check passes
+    exact_dir = tmp_path / "exact_data"
+    exact_dir.mkdir()
+    (exact_dir / "bathy.nc").write_bytes(bathy_bytes)
+    dest_ok = tmp_path / "restored_ok"
+    r3 = BN.restore_bundle(zpath, dest_ok, data_dirs=[exact_dir])
+    assert r3["ok"]
+    assert r3["ready_to_run"]
+    assert len(r3["restored_external"]) == 1
+    assert (dest_ok / "artifacts" / "site_run" / "bathy.nc").read_bytes() == bathy_bytes
+
+    chk = BN.check_restored_inputs(dest_ok)
+    assert chk["ok"]
+    assert not chk["missing"]
+    assert not chk["mismatched"]
+
+    # 4. Mutate restored bathy.nc before SWAN starts -> pre-flight check catches it
+    (dest_ok / "artifacts" / "site_run" / "bathy.nc").write_bytes(b"SILENTLY_SWAPPED")
+    chk_bad = BN.check_restored_inputs(dest_ok)
+    assert not chk_bad["ok"]
+    assert any("bathy.nc" in m["source_rel"] for m in chk_bad["mismatched"])
+
+
+def test_cli_restore_bundle(tmp_path: Path, capsys):
+    run = _make_sample_analysis(tmp_path / "src")
+    bathy_bytes = (run / "bathy.nc").read_bytes()
+    zpath = tmp_path / "b.zip"
+    assert CLI.main(["export", str(run), "-o", str(zpath), "--zip"]) == 0
+    capsys.readouterr()
+
+    # Missing bathy.nc -> exit 1
+    rc_miss = CLI.main(["export", "--restore", str(zpath), "-o", str(tmp_path / "out1"), "--json"])
+    assert rc_miss == 1
+    d1 = json.loads(capsys.readouterr().out)
+    assert not d1["ok"] and d1["missing_inputs"]
+
+    # With exact data dir -> exit 0
+    ddir = tmp_path / "data"
+    ddir.mkdir()
+    (ddir / "bathy.nc").write_bytes(bathy_bytes)
+    rc_ok = CLI.main(["export", "--restore", str(zpath), "-o", str(tmp_path / "out2"), "--data-dir", str(ddir), "--json"])
+    assert rc_ok == 0
+    d2 = json.loads(capsys.readouterr().out)
+    assert d2["ok"] and d2["ready_to_run"]
+
