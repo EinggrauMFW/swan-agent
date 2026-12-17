@@ -82,6 +82,10 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   reports citing `outcome.json` must disclose them. KB: new page `docs/kb/run-checks.md` owns
   `swancheck/checks.py` + `parsers.py` (moved out of `swan-runs.md`, which was at 24 KB).
   Skills `swan-wave-model` and `swan-validate` read it.
+- **2026-12-17 (Claude, release v0.2.1, branch `release/v0.2.1`)**: version 0.2.1 in
+  `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`. Ships PRs 94-97 (Sumba guards,
+  nonstationary accuracy check, batch resume identity, near-dry/surf-zone checks). Tag `v0.2.1`
+  after merge; Zenodo makes the version DOI from the GitHub release.
 - **2026-12-17 (Claude, v0.2.1 FIX-01..05, branch `fix/batch-resume-identity`)**: `batch`
   rejects two requests with the same stem before writing anything; `batch_done.json` v2
   (`marker_version: 2`) is written atomically after `outcome.json` exists and records the
