@@ -1,0 +1,88 @@
+"""RUN-01 PR 3: batch reuse bound to resolved inputs and completed attempts (C01-C26)."""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from swanagent import batch as B
+
+HERE = Path(__file__).parent
+
+
+def cache_runner(req, rundir, threads, timeout, plot, theme=None):
+    """Offline stand-in for an automatic provider: the bathymetry it consumes is chosen from
+    $SWANAGENT_CACHE/<stem>.asc, never named in the request. Every dispatch is appended to
+    $SWANAGENT_TEST_DISPATCH_LOG (outside the case folders, so _previous moves keep it)."""
+    stem = Path(req).stem
+    picked = Path(os.environ["SWANAGENT_CACHE"]) / f"{stem}.asc"
+    data = picked.read_bytes()
+    with open(os.environ["SWANAGENT_TEST_DISPATCH_LOG"], "a", encoding="utf-8") as f:
+        f.write(json.dumps({"case": stem, "consumed": picked.name,
+                            "sha256": hashlib.sha256(data).hexdigest()}) + "\n")
+    rd = Path(rundir)
+    rd.mkdir(parents=True, exist_ok=True)
+    (rd / "outcome.json").write_text(json.dumps({"status": "PASS"}))
+    return "PASS"
+
+
+def setup_cases(tmp_path, monkeypatch):
+    cache, reqs = tmp_path / "cache", tmp_path / "reqs"
+    cache.mkdir()
+    reqs.mkdir()
+    paths = []
+    for c in "AB":
+        (cache / f"{c}.asc").write_bytes(f"ncols 2\nnrows 2\n{c} 10 10\n".encode() * 50)
+        p = reqs / f"{c}.yaml"
+        p.write_text(f"name: {c}\ndomain: {{length: [4000, 4000], resolution: 100}}\n"
+                     "waves: {hs: 1.0, tp: 8, dir: 270}\n")
+        paths.append(str(p))
+    log = tmp_path / "dispatch.jsonl"
+    monkeypatch.setenv("SWANAGENT_CACHE", str(cache))
+    monkeypatch.setenv("SWANAGENT_TEST_DISPATCH_LOG", str(log))
+    return paths, cache, log
+
+
+def dispatches(log):
+    rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+    return {c: sum(r["case"] == c for r in rows) for c in "AB"}, rows
+
+
+def batch(paths, out, evidence, n):
+    led = B.run_batch(paths, out, runner=cache_runner, threads=1, plot=False, log=lambda *a, **k: None)
+    (evidence / f"summary_{n}.json").write_bytes((out / "batch_summary.json").read_bytes())
+    return led
+
+
+def test_c01_auto_selected_cache_change_reruns_only_that_case(tmp_path, monkeypatch):
+    paths, cache, log = setup_cases(tmp_path, monkeypatch)
+    out, ev = tmp_path / "out", tmp_path / "evidence"
+    ev.mkdir()
+    first = batch(paths, out, ev, 1)
+    assert {c: first[c]["action"] for c in "AB"} == {"A": "ran", "B": "ran"}
+    second = batch(paths, out, ev, 2)
+    assert {c: second[c]["action"] for c in "AB"} == {"A": "reused", "B": "reused"}
+    # replace only A's selected bytes: same length, original nanosecond mtime
+    a = cache / "A.asc"
+    st, old = a.stat(), a.read_bytes()
+    a.write_bytes(old.replace(b"A 10 10", b"A 11 11"))
+    os.utime(a, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert a.stat().st_size == st.st_size and a.stat().st_mtime_ns == st.st_mtime_ns
+    assert hashlib.sha256(a.read_bytes()).hexdigest() != hashlib.sha256(old).hexdigest()
+    # third invocation in a fresh process
+    code = ("import json,sys; sys.path.insert(0, sys.argv[3]); import test_batch_runrecord as T;"
+            "from swanagent import batch as B;"
+            "led = B.run_batch(json.loads(sys.argv[1]), sys.argv[2], runner=T.cache_runner, threads=1,"
+            " plot=False, log=lambda *a, **k: None);"
+            "print(json.dumps({c: led[c]['action'] for c in 'AB'}))")
+    r = subprocess.run([sys.executable, "-c", code, json.dumps(paths), str(out), str(HERE)],
+                       capture_output=True, text=True, env=os.environ.copy())
+    assert r.returncode == 0, r.stderr[-2000:]
+    third = json.loads(r.stdout.strip().splitlines()[-1])
+    counts, rows = dispatches(log)
+    assert third == {"A": "ran", "B": "reused"}, (third, counts)
+    assert counts == {"A": 2, "B": 1}
+    assert rows[-1]["consumed"] == "A.asc" and rows[-1]["sha256"] == hashlib.sha256(a.read_bytes()).hexdigest()
+    assert list((out / B.PREVIOUS / "A").iterdir()), "earlier A attempt preserved"
+    assert (out / "A" / "run_record.json").is_file()
