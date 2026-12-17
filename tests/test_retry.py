@@ -40,7 +40,8 @@ def test_is_recoverable_classification():
         assert is_recoverable(_http_err(code)) is True
     for code in (400, 401, 403, 404, 422):
         assert is_recoverable(_http_err(code)) is False
-    assert is_recoverable(urllib.error.URLError("dns failure")) is True
+    assert is_recoverable(urllib.error.URLError("temporary failure in name resolution")) is True
+    assert is_recoverable(urllib.error.URLError("dns failure")) is False
     assert is_recoverable(TimeoutError("timed out")) is True
     assert is_recoverable(ConnectionResetError("reset")) is True
     assert is_recoverable(ValueError("bad parameter")) is False
@@ -287,4 +288,102 @@ def test_provider_callers_record_sanitized_history_and_cache_hits(tmp_path, monk
     write_attempt_history(hist_file, recs)
     reloaded = read_attempt_history(hist_file)
     assert reloaded == recs
+
+
+def test_error_text_never_leaks_url_tokens_or_credentials(tmp_path):
+    from urllib.error import URLError
+    import swanagent.retry as R
+
+    R.clear_provider_history()
+
+    def fake(url, timeout):
+        raise URLError("failed " + url)
+
+    caller_hist: list[dict] = []
+    with pytest.raises(RetryError) as ei:
+        urlopen_with_retry(
+            "https://user:CANARY_PW@example.test/data?token=FAKE_MARKER&sig=CANARY_SIG",
+            provider="test",
+            opener=fake,
+            max_attempts=1,
+            history=caller_hist,
+        )
+
+    out_path = tmp_path / "mock.json"
+    R.write_attempt_history(out_path)
+    raw = out_path.read_text(encoding="utf-8")
+    for secret in ("FAKE_MARKER", "CANARY_PW", "CANARY_SIG"):
+        assert secret not in raw
+        assert secret not in str(caller_hist)
+        assert secret not in str(ei.value.attempts)
+
+
+def test_gaierror_eai_noname_permanent_vs_eai_again_transient():
+    import socket
+    from urllib.error import URLError
+
+    noname = socket.gaierror(socket.EAI_NONAME, "not found")
+    again = socket.gaierror(socket.EAI_AGAIN, "temporary")
+
+    assert is_recoverable(noname) is False
+    assert is_recoverable(URLError(noname)) is False
+    assert is_recoverable(again) is True
+    assert is_recoverable(URLError(again)) is True
+
+    # Permanent EAI_NONAME: 1 attempt, 0 sleeps
+    delays: list[float] = []
+    with pytest.raises(RetryError) as ei:
+        retry_call(lambda: (_ for _ in ()).throw(URLError(noname)), max_attempts=3, sleep=delays.append)
+    assert len(ei.value.attempts) == 1
+    assert delays == []
+
+    # Temporary EAI_AGAIN: retries and recovers within budget
+    n = {"c": 0}
+    delays2: list[float] = []
+
+    def flaky_dns():
+        n["c"] += 1
+        if n["c"] == 1:
+            raise URLError(again)
+        return b"ok"
+
+    assert retry_call(flaky_dns, max_attempts=3, base_delay=0.25, sleep=delays2.append) == b"ok"
+    assert n["c"] == 2 and delays2 == [0.25]
+
+
+def test_interleaved_runs_isolated_and_auto_persisted(tmp_path, monkeypatch):
+    from swanagent.retry import provider_history_scope, read_attempt_history
+
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda req, timeout=120: _FakeResp(b"netcdf-bytes"),
+    )
+
+    p_a = tmp_path / "run_a_history.json"
+    p_b = tmp_path / "run_b_history.json"
+
+    scope_a = provider_history_scope("run-A", persist_path=p_a)
+    scope_b = provider_history_scope("run-B", persist_path=p_b)
+
+    # Interleave: enter A, do call A1; enter B, do call B1, exit B (finishes first); do call A2, exit A
+    with scope_a:
+        validate._download("https://example.test/a1.nc?tok=MARK_A", tmp_path / "a1.nc")
+        with scope_b:
+            validate._download("https://example.test/b1.nc?tok=MARK_B", tmp_path / "b1.nc")
+        validate._download("https://example.test/a2.nc?tok=MARK_A", tmp_path / "a2.nc")
+
+    assert p_a.exists() and p_b.exists()
+    raw_a = p_a.read_text(encoding="utf-8")
+    raw_b = p_b.read_text(encoding="utf-8")
+    assert "MARK_A" not in raw_a and "MARK_B" not in raw_a
+    assert "MARK_A" not in raw_b and "MARK_B" not in raw_b
+
+    recs_a = read_attempt_history(p_a)
+    recs_b = read_attempt_history(p_b)
+    assert len(recs_a) == 2 and all(r["run_id"] == "run-A" for r in recs_a)
+    assert len(recs_b) == 1 and all(r["run_id"] == "run-B" for r in recs_b)
+    assert all("b1.nc" not in r["target"] for r in recs_a)
+    assert all("a1.nc" not in r["target"] and "a2.nc" not in r["target"] for r in recs_b)
+
 
