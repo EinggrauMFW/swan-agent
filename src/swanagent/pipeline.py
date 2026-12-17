@@ -408,8 +408,9 @@ def nest_consistency(parent_tab: Path, child_tab: Path, tol: float = 0.10) -> di
 def plan_bindings(request) -> list[dict]:
     """RUN-01: what ``run_request`` would hand SWAN, without running it. ``request.build_runs``
     runs in a scratch folder (provider and cache picks happen there, as in a real run); every
-    staged file and each generated command file (scratch path replaced by ``<STAGED>``) becomes
-    a ``runinputs`` binding. The caller hashes them and then removes ``binding["scratch"]``.
+    staged file and each generated command file becomes a ``runinputs`` binding whose locator
+    is ``generated/<path of the consumed copy in the run folder>``, so the batch can check
+    afterwards that SWAN was given exactly these bytes. The caller hashes them and then removes ``binding["scratch"]``.
     Raises on a request the builder rejects."""
     import tempfile
     from . import request as RQ
@@ -422,20 +423,24 @@ def plan_bindings(request) -> list[dict]:
         plan = RQ.build_runs(req, tmp / "build")
         decks = tmp / "decks"
         decks.mkdir()
-        for run in plan:
+        for k, run in enumerate(plan):
             folder = Path(run.folder)
-            for f in sorted(x for x in folder.rglob("*") if x.is_file()):
-                rel = f.relative_to(folder).as_posix()
-                out.append({"id": f"plan.{run.name}.files.{rel}", "role": "other", "origin": "generated",
-                            "path": f, "locator": f"generated/{run.name}/{rel}", "scratch": str(tmp)})
-            for tag, spec in (("deck", run.spec), ("spinup_deck", run.spinup)):
-                if spec is None:
-                    continue
+            # where run_request places this run's copies: main in the run folder, nests in
+            # <staged folder name>/, a spin-up in spinup/ -> the locator names that consumed copy
+            stages = [("", run.spec, run.name)] if k == 0 else [(f"{folder.name}/", run.spec, run.name)]
+            if run.spinup is not None:
+                stages.append(("spinup/", run.spinup, f"{run.name}_spin"))
+            for where, spec, stem in stages:
+                tag = "spinup" if where == "spinup/" else "run"
+                for f in sorted(x for x in folder.rglob("*") if x.is_file()):
+                    rel = f.relative_to(folder).as_posix()
+                    out.append({"id": f"plan.{run.name}.{tag}.files.{rel}", "role": "other", "origin": "generated",
+                                "path": f, "locator": f"generated/{where}{rel}", "scratch": str(tmp)})
                 text, _ = generate(spec)
                 d = decks / f"{run.name}.{tag}.swn"
-                d.write_text(text.replace(str(folder), "<STAGED>").replace(str(tmp), "<STAGED>"), encoding="utf-8")
-                out.append({"id": f"plan.{run.name}.{tag}", "role": "deck", "origin": "generated",
-                            "path": d, "locator": f"generated/{run.name}/{tag}.swn", "scratch": str(tmp)})
+                d.write_text(text)          # exactly as run_spec writes it (platform newlines)
+                out.append({"id": f"plan.{run.name}.{tag}.deck", "role": "deck", "origin": "generated",
+                            "path": d, "locator": f"generated/{where}{stem}.swn", "scratch": str(tmp)})
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise

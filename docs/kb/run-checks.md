@@ -16,7 +16,7 @@ tests:
   - tests/test_runcompat.py
   - tests/test_batch_runrecord.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 3 batch reuse bound to run record
+verified: 2026-12-18 RUN-01 PR 3 R01C-01/02, consumed bytes checked, corrupt markers isolated
 ---
 
 # Run checks (swancheck)
@@ -117,8 +117,16 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
 - A runner must report inputs it picks itself (`runner.bindings(req)`); a runner without it
   always reruns. The default pipeline uses `pipeline.plan_bindings`: `request.build_runs` in a
   scratch folder (provider/cache picks happen there, as in a real run), then every staged file
-  and each generated deck (scratch path replaced by `<STAGED>`) is a required input. So a
-  changed cache tile, converted grid or deck generator reruns. Planned solver: serial only;
+  and each generated deck is a required input whose locator names the copy SWAN reads
+  (`generated/<path in the run folder>`, `spinup/` and nest folders included). After the run
+  `batchrecord.check_consumed` hashes those copies: any difference from the plan (request
+  edited mid-run, provider file swapped, deck changed, copy missing) is a case `error` with
+  nothing published, so no record pairs a plan with a run that used other bytes (R01C-01).
+  Nest boundary files made by the parent run are not yet hashed as consumed inputs.
+- A v3 marker is checked before use: case, attempt, digest, a valid status and `outputs` as a
+  non-empty list of safe relative paths. Anything else, or JSON too deep to parse, is
+  `record_corrupt` for that case only; it reruns, the damaged folder goes to `_previous/`,
+  other cases are unaffected (R01C-02). Planned solver: serial only;
   MPI launchers are picked at run time, so MPI cases rerun. Output checks stay with RUN-07.
 
 ## Limitations and open issues

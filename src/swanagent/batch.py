@@ -201,6 +201,7 @@ def _case(runner, req: str, rundir: str, threads, timeout, plot, theme=None, key
     missing = [f for f in REQUIRED if not Path(rundir, f).is_file()]
     if missing:
         raise RuntimeError(f"run ended without {', '.join(missing)}")
+    BR.check_consumed(rundir, cur)
     after = BR.current(req, runner, threads, mpi, key)
     digest = lambda c: sorted((e["id"], e["state"], e["sha256"]) for e in c["inputs"])  # noqa: E731
     if digest(after) != digest(cur) or after["request"] != cur["request"]:
@@ -273,19 +274,18 @@ def run_batch(paths, out_root, jobs: int = 1, threads: int | None = None, timeou
                                             f"{str(e)[:300]}); not run")
             note(f"  {key}: {c['reason']}")
             continue
-        ok, reason, compat = BR.decide(rd, key, cur, accept, redo)
+        ok, reason, compat, m = BR.decide(rd, key, cur, accept, redo)
         if redo:
             reason = "--redo"
         c["reason"] = reason
         c["reasons"] = [r_["code"] for r_ in compat["reasons"]]
         if ok:
-            m = read_marker(rd)
             c.update(action="reused", status=m["status"], attempt=m["attempt"])
         else:
             first = reason == "new"
             todo.append((r, cur, None if first else compat))
             why[key] = reason
-    nreuse = len(reqs) - len(todo)
+    nreuse = sum(c["action"] == "reused" for c in ledger.values())
     note(f"batch: {len(reqs)} requests" + (f" (shard {sh[0]}/{sh[1]})" if sh else "")
          + f", {nreuse} already done, {len(todo)} to run "
          f"({jobs} at a time, " + (f"{mpi} MPI processes each)" if mpi > 1

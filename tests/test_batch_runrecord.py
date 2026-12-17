@@ -160,3 +160,161 @@ def test_c26_real_swan_batch_run_reuse_then_rerun(tmp_path, monkeypatch):
     assert r3["request"]["physics_sha256"] != r1["request"]["physics_sha256"]
     prev = list((out / B.PREVIOUS / "flat").iterdir())
     assert len(prev) == 1 and (prev[0] / "run_record.json").read_bytes() == rec1
+
+
+# ------------------------------------------------------------------ R01C-01 consumed bytes
+class _GenRunner:
+    """Plans `data.bin` (content b"plan") plus a spin-up deck; the run hands the case `actual`
+    (rel path -> bytes) in its run folder. The planned files never change on disk."""
+
+    def __init__(self, tmp, actual):
+        self.plan, self.actual = Path(tmp) / "plan", actual
+        self.plan.mkdir(exist_ok=True)
+        (self.plan / "data.bin").write_bytes(b"plan")
+        (self.plan / "spin.swn").write_bytes(b"spin plan")
+
+    def __call__(self, req, rundir, threads, timeout, plot, theme=None):
+        rd = Path(rundir)
+        rd.mkdir(parents=True, exist_ok=True)
+        for rel, data in self.actual.items():
+            (rd / rel).parent.mkdir(parents=True, exist_ok=True)
+            (rd / rel).write_bytes(data)
+        (rd / "outcome.json").write_text('{"status": "PASS"}')
+        return "PASS"
+
+    def bindings(self, req):
+        return [{"id": "plan.x.run.files.data.bin", "role": "other", "origin": "generated",
+                 "path": self.plan / "data.bin", "locator": "generated/data.bin"},
+                {"id": "plan.x.spinup.deck", "role": "deck", "origin": "generated",
+                 "path": self.plan / "spin.swn", "locator": "generated/spinup/x_spin.swn"}]
+
+    def solver(self, threads, mpi):
+        return fixture_solver(threads, mpi)
+
+
+_gen_runner = _GenRunner
+
+
+def _one(tmp_path, runner):
+    req = tmp_path / "x.yaml"
+    if not req.exists():
+        req.write_text("name: x\n")
+    return B.run_batch([str(req)], tmp_path / "out", runner=runner, plot=False, log=lambda *a, **k: None)["x"]
+
+
+import pytest as _pt  # noqa: E402
+
+
+@_pt.mark.parametrize("actual", [{"data.bin": b"SWAPPED", "spinup/x_spin.swn": b"spin plan"},
+                                 {"data.bin": b"plan", "spinup/x_spin.swn": b"spin CHANGED"},
+                                 {"spinup/x_spin.swn": b"spin plan"}],
+                      ids=["provider_swap", "spinup_deck_changed", "consumed_copy_missing"])
+def test_r01c01_consumed_bytes_differ_from_plan_never_reusable(tmp_path, actual):
+    first = _one(tmp_path, _gen_runner(tmp_path, actual))
+    assert first["action"] == "error" and "not recorded as reusable" in first["error"], first
+    rd = tmp_path / "out" / "x"
+    assert not (rd / "batch_done.json").exists() and not (rd / "run_record.json").exists()
+    assert (tmp_path / "plan" / "data.bin").read_bytes() == b"plan"          # plan untouched
+    honest = _gen_runner(tmp_path, {"data.bin": b"plan", "spinup/x_spin.swn": b"spin plan"})
+    assert _one(tmp_path, honest)["action"] == "ran"
+    assert _one(tmp_path, honest)["action"] == "reused"
+
+
+def test_r01c01_clean_control_reuses(tmp_path):
+    honest = _gen_runner(tmp_path, {"data.bin": b"plan", "spinup/x_spin.swn": b"spin plan"})
+    assert _one(tmp_path, honest)["action"] == "ran"
+    again = _one(tmp_path, honest)
+    assert again["action"] == "reused", again
+
+
+def switch(r, *a):
+    """Real pipeline; the request reads Hs 1.5 only while the pipeline runs."""
+    old = Path(r).read_bytes()
+    try:
+        Path(r).write_bytes(old.replace(b"hs: 1.0", b"hs: 1.5"))
+        return B._run_pipeline(r, *a)
+    finally:
+        Path(r).write_bytes(old)
+
+
+switch.bindings = B._plan_bindings
+
+
+@pytest.mark.skipif(os.environ.get("SWANAGENT_SKIP_SWAN") == "1" or not _have_swan(), reason="no SWAN executable")
+def test_r01c01_real_swan_transient_request_change(tmp_path):
+    """Request is Hs 1.0 before and after the run, 1.5 while the pipeline read it."""
+    req = tmp_path / "flat.yaml"
+    req.write_text("name: flat\ndomain: {length: [4000, 4000], resolution: 100}\nbathymetry: {depth: 50}\n"
+                   "waves: {hs: 1.0, tp: 8, dir: 270, spread: 10}\nphysics: propagation\n"
+                   "points: [{name: C, x: 2000, y: 2000}]\nmap: false\n")
+
+    out = tmp_path / "out"
+    run = lambda rn=None: B.run_batch([str(req)], out, runner=rn, threads=1, plot=False,  # noqa: E731
+                                      log=lambda *a, **k: None)["flat"]
+    first = run(switch)
+    deck = (out / "flat" / "flat.swn").read_text()
+    assert any("BOUN" in s and "1.5" in s for s in deck.splitlines())          # altered run happened
+    assert first["action"] == "error" and "other bytes than planned" in first["error"], first
+    assert not (out / "flat" / "batch_done.json").exists()
+    again = run()
+    assert again["action"] == "ran" and again["status"] in ("PASS", "WARN"), again
+    assert any("BOUN" in s and "PAR 1. " in s for s in (out / "flat" / "flat.swn").read_text().splitlines())
+    rec = json.loads((out / "flat" / "run_record.json").read_bytes())
+    deck_sha = [e["sha256"] for e in rec["inputs"] if e["role"] == "deck"]
+    assert deck_sha == [hashlib.sha256((out / "flat" / "flat.swn").read_bytes()).hexdigest()]
+    assert run()["action"] == "reused"
+
+
+# ------------------------------------------------------------------ R01C-02 malformed marker isolated
+def _ok_runner(req, rundir, threads, timeout, plot, theme=None):
+    Path(rundir).mkdir(parents=True, exist_ok=True)
+    (Path(rundir) / "outcome.json").write_text('{"status": "PASS"}')
+    return "PASS"
+
+
+_ok_runner.bindings = lambda req: []
+_ok_runner.solver = fixture_solver
+_MISSING = object()
+
+
+@_pt.mark.parametrize("outputs", [_MISSING, None, True, 1, 1.5, "outcome.json", {"a": 1}, [], [1], [None],
+                                  ["/etc/passwd"], ["../x"], ["C:/x"], ["a\\..\\b"], ["con:"]],
+                      ids=lambda v: "missing" if v is _MISSING else repr(v))
+def test_r01c02_malformed_marker_outputs_isolated(tmp_path, outputs):
+    reqs = []
+    for n in ("flat", "other"):
+        (tmp_path / f"{n}.yaml").write_text(f"name: {n}\n")
+        reqs.append(str(tmp_path / f"{n}.yaml"))
+    out = tmp_path / "out"
+    go = lambda: B.run_batch(reqs, out, runner=_ok_runner, jobs=2, plot=False, log=lambda *a, **k: None)  # noqa: E731
+    assert {k: v["action"] for k, v in go().items()} == {"flat": "ran", "other": "ran"}
+    marker = out / "flat" / "batch_done.json"
+    m = json.loads(marker.read_bytes())
+    if outputs is _MISSING:
+        del m["outputs"]
+    else:
+        m["outputs"] = outputs
+    marker.write_text(json.dumps(m))
+    damaged = marker.read_bytes()
+    res = go()
+    assert res["flat"]["action"] == "ran" and "record_corrupt" in res["flat"]["reasons"], res["flat"]
+    assert res["other"]["action"] == "reused"
+    assert res["flat"]["attempt"] != m["attempt"]
+    assert (Path(res["flat"]["previous"]) / marker.name).read_bytes() == damaged
+    s = json.loads((out / "batch_summary.json").read_bytes())
+    assert s["counts"]["ran"] == s["counts"]["reused"] == 1
+    for v in ("passwd", "con:"):
+        assert v not in res["flat"].get("reason", "")
+
+
+def test_r01c02_deeply_nested_marker_and_outcome(tmp_path):
+    (tmp_path / "flat.yaml").write_text("name: flat\n")
+    out = tmp_path / "out"
+    go = lambda: B.run_batch([str(tmp_path / "flat.yaml")], out, runner=_ok_runner, plot=False,  # noqa: E731
+                             log=lambda *a, **k: None)["flat"]
+    go()
+    (out / "flat" / "batch_done.json").write_text("[" * 100000 + "]" * 100000)
+    assert go()["action"] == "ran"
+    (out / "flat" / "outcome.json").write_text("[" * 100000 + "]" * 100000)
+    r = go()
+    assert r["action"] == "ran" and "record_corrupt" in r["reasons"], r

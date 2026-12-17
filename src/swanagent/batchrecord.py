@@ -103,9 +103,13 @@ def prior(rundir, key: str) -> tuple[dict | None, list, dict | None, str]:
             return m, RR.validate(m) or [{"code": "legacy_marker", "field": "", "detail": "legacy"}], m, \
                 "completion record from before v0.3 has no run record (legacy marker): rerun once to migrate"
         return bad("completion record has an unknown version")
-    att, sha, st = m.get("attempt"), m.get("run_record_sha256"), m.get("status")
+    att, sha, st, outs = m.get("attempt"), m.get("run_record_sha256"), m.get("status"), m.get("outputs")
     if m.get("case") != key or not isinstance(att, str) or not (isinstance(sha, str) and _HEX.fullmatch(sha)):
         return bad("completion record does not name this case, an attempt and a run record digest")
+    if st not in RR.STATUSES:
+        return bad("completion record has no valid status")
+    if not (isinstance(outs, list) and outs and all(isinstance(f, str) and RR._rel_ok(f) for f in outs)):
+        return bad("completion record outputs are not a list of safe relative paths")
     try:
         raw = (rundir / RR.NAME).read_bytes()
     except OSError:
@@ -123,32 +127,50 @@ def prior(rundir, key: str) -> tuple[dict | None, list, dict | None, str]:
         return bad("run record belongs to another case or attempt")
     if (rec.get("completion") or {}).get("status") != st:
         return bad("run record and completion record disagree on the status")
-    for f in m.get("outputs") or REQUIRED:
-        if not isinstance(f, str) or not RR._rel_ok(f) or not (rundir / f).is_file():
-            return bad(f"output {f} missing")
-    for f in REQUIRED:
+    for f in [*outs, *REQUIRED]:
         if not (rundir / f).is_file():
             return bad(f"output {f} missing")
     try:
         oc = json.loads((rundir / "outcome.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return bad("outcome.json unreadable")
     if not isinstance(oc, dict) or oc.get("status") != st:
-        return bad(f"outcome.json says {oc.get('status') if isinstance(oc, dict) else '?'}, record says {st}")
+        return bad(f"outcome.json status differs from the record ({st})")
     return rec, [], m, f"previous {st}"
 
 
-def decide(rundir, key, cur, accept, force) -> tuple[bool, str, dict]:
-    """(reuse?, human reason, compat). Never reuses an unverifiable current case."""
+def decide(rundir, key, cur, accept, force) -> tuple[bool, str, dict, dict | None]:
+    """(reuse?, human reason, compat, validated marker). Never reuses an unverifiable case."""
     rec, problems, m, why = prior(rundir, key)
     compat = RC.decide(rec, cur, prior_problems=problems, accept=accept, force=force)
     if problems:
-        return False, why, compat
+        return False, why, compat, None
     if not cur.get("verifiable"):
-        return False, "runner does not report the inputs it selects itself; cannot verify reuse", compat
+        return False, "runner does not report the inputs it selects itself; cannot verify reuse", compat, m
     if compat["decision"] == "reuse":
-        return True, f"unchanged {m['status']}", compat
-    return False, _human(compat["reasons"], m, cur), compat
+        return True, f"unchanged {m['status']}", compat, m
+    return False, _human(compat["reasons"], m, cur), compat, m
+
+
+def check_consumed(rundir, cur) -> None:
+    """R01C-01: the planned bytes must be the bytes the run was given. Every generated input
+    names its consumed copy (`generated/<path in the run folder>`); hash that copy now and
+    compare. Raises RuntimeError (bounded text) on a missing or different copy, so no reusable
+    record pairs a plan with a run that used something else."""
+    rundir = Path(rundir)
+    for e in cur["inputs"]:
+        loc = e.get("locator") or ""
+        if e.get("origin") != "generated" or not loc.startswith("generated/"):
+            continue
+        f = rundir / loc[len("generated/"):]
+        try:
+            got = RI.hash_file(f)[0]
+        except OSError:
+            raise RuntimeError(f"consumed copy of {e['id'][:120]} missing or unreadable; result not "
+                               "recorded as reusable") from None
+        if got != e.get("sha256"):
+            raise RuntimeError(f"SWAN was given {e['id'][:120]} with other bytes than planned "
+                               f"({got[:12]} vs {str(e.get('sha256'))[:12]}); result not recorded as reusable")
 
 
 def _human(reasons, m, cur) -> str:
