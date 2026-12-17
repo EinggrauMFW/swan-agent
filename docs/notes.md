@@ -93,6 +93,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   tokenizes exe/launcher locators, reason-code registry, non-finite JSON rejected, writer-owned temp files.
   Sign-off fix: decoder recursion and huge/odd marker versions give bounded diagnostics; provider ids
   reject `.`/`..`/empty segments; integers beyond 1024 bits are `record_corrupt` so valid records always encode.
+- 2026-12-17 Claude: RUN-01 PR 2, `swanagent.runinputs` (input inventory, streaming SHA-256,
+  physics digest) and `swanagent.runcompat.decide` (pure reuse decision, policy `swanagent.compat/1`).
+  Not called by `batch.py` yet (PR 3). Rules in `docs/kb/run-checks.md`; examples in `tests/fixtures/runcompat/`.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a
