@@ -107,6 +107,37 @@ site request (YAML) --swanagent.request--> swangen spec --swangen--> .swn --swan
 
 Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmarks)).
 
+## Roadmap 🗺️
+
+```mermaid
+flowchart LR
+    A["v0.2.0<br/>workflows, skills,<br/>flexible mesh, MPI"]:::done
+    B["v0.2.1<br/>safe batch resume"]:::done
+    C["v0.3.0<br/>reproducible scientific<br/>execution"]:::now
+    D["v0.4<br/>field validation"]:::later
+    E["v0.5 to v0.9<br/>review modes, datums,<br/>refactor, pilot"]:::later
+    F["v1.0"]:::later
+    A --> B --> C --> D --> E --> F
+    classDef done fill:#2e7d32,stroke:#1b5e20,color:#fff
+    classDef now fill:#ef6c00,stroke:#e65100,color:#fff
+    classDef later fill:#eceff1,stroke:#90a4ae,color:#37474f
+```
+
+Green is released, orange is in progress, gray is planned. Work on v0.3.0 so far:
+
+| Item | What it adds | State |
+|---|---|---|
+| RUN-02 | Required solver CI job (real SWAN runs) | Merged |
+| RUN-03 | Quality record split from the legacy status | Merged |
+| RUN-04 | Bundle restore with SHA-256 pre-flight check | Merged |
+| RUN-05 | Same-profile tolerances and comparator | Merged |
+| RUN-06 | Bounded provider retries with attempt history | Merged |
+| RUN-09 | Structured provenance in `standards_meta` | Merged |
+| RUN-10 | Offline synthetic reference study | Merged |
+| RUN-08 | Record the solver that actually ran, reuse policy | In review |
+| RUN-01 | Run manifest | To do |
+| RUN-07 | Output integrity checks | To do |
+
 ## Frequently asked questions ❓
 
 **What is swan-agent?**
