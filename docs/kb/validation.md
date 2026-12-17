@@ -2,11 +2,11 @@
 workflow: validation
 title: Validation and benchmarks
 skills: [swan-validate]
-modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swanagent/tolerances.py, src/swancheck/cases.py, src/swancheck/spectra.py, src/swancheck/cli.py]
+modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swanagent/tolerances.py, src/swanagent/refstudy.py, src/swancheck/cases.py, src/swancheck/spectra.py, src/swancheck/cli.py]
 scripts: [scripts/verify_refrac.py]
-tests: [tests/test_validate.py, tests/test_swancheck.py, tests/test_tolerances.py]
+tests: [tests/test_validate.py, tests/test_swancheck.py, tests/test_tolerances.py, tests/test_refstudy.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-17 RUN-05 candidate same-profile tolerances and comparator
+verified: 2026-12-17 RUN-05 candidate tolerances + RUN-10 portable offline synthetic reference study
 ---
 
 # Validation and benchmarks
@@ -135,6 +135,7 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 - **2026-12 (Project):** Satellite altimetry validation defaults to QC flag 1 only, $\ge 15\text{ km}$ from the coast, and 12 h spin-up exclusion (QC flags 1–2 degraded SI from 0.14 to 0.26).
 - `2026-12-15 (Antigravity, PR 77)`: `validate_run` also draws `qq_hs.png` (`plot_qq`, P1-P99.9 quantiles); `plot_validation_timeseries` draws observations, model and error with bias, RMSE, SI, r and HH. Gallery in `docs/kb/figures.md`.
 - `2026-12-17 (Antigravity, RUN-05)`: Added `src/swanagent/tolerances.py` with `CANDIDATE_POLICY` (`review_status: "candidate"`, grounded in 1 warm-up + 5 measured + 2 holdout repeat SWAN 41.51AB trials on `flat`, `beach`, and `a21` at `omp_threads=1, mpi=1` where observed spread was `0.0` and `.tab` SHA-256 hashes were identical), symmetric scalar checks, circular direction checks with negligible-$H_s$ guard, structural-first guards (nonempty declared point-table inventory, individual solver profile validation before equality, coordinate convention & X/Y coordinate unit validation against Cartesian `[m]` / Spherical `[deg]`, numeric coordinate alignment within `COORD_ATOL = 1e-4`, and `.tab` header unit parsing via public `read_run_tables` without assuming metres), read-only baseline comparison, and profile-compatibility enforcement (pending RUN-08 solver identity schema and peer review).
+- `2026-12-17 (Antigravity, RUN-10)`: Added `src/swanagent/refstudy.py` to package portable offline synthetic reference studies (`.zip` + external `.sha256`, `README.md` runbook, `REPLICATION_REPORT_TEMPLATE.md`, bundle + read-only `expected/`) and execute clean-room internal rehearsals (`rehearsal_mode: "INTERNAL_REHEARSAL"`, `independent_replication: False`, explicitly separating synthetic reproducibility from field validation and engineering qualification).
 
 ## References
 
