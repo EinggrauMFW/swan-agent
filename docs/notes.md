@@ -101,6 +101,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
 - 2026-12-18 Claude: PR 109 review fix (R01B-03/04): a required current row with an unknown state or a
   resolved row without a valid SHA-256 is `record_corrupt`; `runinputs.resolve` raises on colliding generated ids
   (literal dotted key beside the nested path) instead of silently dropping one file.
+- 2026-12-18 Claude: RUN-01 PR 3 (in progress): `batch` reuse now goes through `swanagent.batchrecord`
+  (marker v3 bound to `run_record.json`, `runcompat.decide`). Default pipeline cases always rerun until a
+  pipeline capture hook reports self-picked inputs (owner to agree on the board).
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a

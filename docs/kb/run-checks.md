@@ -7,14 +7,16 @@ modules:
   - src/swancheck/parsers.py
   - src/swanagent/runinputs.py
   - src/swanagent/runcompat.py
+  - src/swanagent/batchrecord.py
 scripts: []
 tests:
   - tests/test_near_dry.py
   - tests/test_swancheck.py
   - tests/test_nonstat_nesting.py
   - tests/test_runcompat.py
+  - tests/test_batch_runrecord.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 2 review fix, malformed current evidence and colliding ids rejected
+verified: 2026-12-18 RUN-01 PR 3 batch reuse bound to run record
 ---
 
 # Run checks (swancheck)
@@ -105,8 +107,16 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   one, or `nests.0.waves.file` beside `nests: [...]`) make `resolve` raise `ValueError`
   (ambiguous input id), even for the same file. A single dotted key is fine. PR 3 must treat a
   resolution error as no reuse, never fall back to an older inventory.
-- A reuse decision alone does not skip work: `batch.py` still uses its v2 fingerprint until
-  RUN-01 PR 3, and output checks stay with RUN-07. Examples: `tests/fixtures/runcompat/`.
+- Batch (RUN-01 PR 3, `swanagent.batchrecord`): per case, resolve today's request, inputs and
+  planned solver first (a resolution error is a ledger `error`, not run, old folder kept); then
+  read `batch_done.json` v3 (`case`, `attempt`, `run_record_sha256`), hash the exact
+  `run_record.json` bytes, check case/attempt/status and `outcome.json`, and call `decide`.
+  v1/v2 markers are `legacy_marker`: rerun once, old folder kept under `_previous/`. After a run
+  the inputs are resolved again; if they changed nothing reusable is published. Record first,
+  marker last. The v2 fingerprint no longer decides anything.
+- A runner must report inputs it picks itself (`runner.bindings(req)`) and its solver identity;
+  the default pipeline has no such hook yet, so its cases always rerun (safe, slower) until the
+  pipeline capture lands. Output checks stay with RUN-07. Examples: `tests/fixtures/runcompat/`.
 
 ## Limitations and open issues
 

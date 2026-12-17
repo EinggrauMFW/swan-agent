@@ -7,13 +7,15 @@ Each request goes to OUT/<file stem>. Two requests with the same stem (two `stor
 different folders) would share a folder, so the batch stops before running anything and
 names both files.
 
-Resume. When a run (nested grids included) has finished, OUT/<stem>/batch_done.json records
-its status, a fingerprint of the request file and of every data file it names, and the outputs
-it wrote. On the next call a case is reused only if that record is complete, the status is
-PASS (or WARN, unless `--rerun-warn`), outcome.json is there with the same status, and the
-request and its data files are unchanged. Anything else (FAIL, edited request, replaced data
-file, missing output, truncated record, a record written before v0.2.1) is run again, and the
-reason is logged. Before a case reruns, its old folder is moved to OUT/_previous/<stem>/<time>/,
+Resume. When a run (nested grids included) has finished, OUT/<stem>/run_record.json holds
+what it used (request physics digest, every input by full SHA-256, the solver identity) and
+OUT/<stem>/batch_done.json (marker v3) points at that record by attempt id and SHA-256. On the
+next call a case is reused only if marker, record and outcome.json agree, the status is PASS
+(or WARN, unless `--rerun-warn`), and `runcompat.decide` finds today's request, inputs (also
+the ones the runner picks itself) and solver identical (see `batchrecord`). Anything else
+(FAIL, edited physics, changed input, unknown solver mode, missing output, truncated record, a
+v1/v2 marker) is run again, and the reason is logged. A request whose inputs cannot be
+resolved (e.g. two keys giving one input id) is an error and is not run. Before a case reruns, its old folder is moved to OUT/_previous/<stem>/<time>/,
 so a rerun that is stopped half way never destroys the last result. Nothing is deleted.
 
 One line per run is printed and appended to OUT/batch.log; OUT/batch_summary.json lists every
@@ -51,11 +53,13 @@ def read_list(paths) -> list[Path]:
     return out
 
 
-DONE = "batch_done.json"      # written after the whole request (nested grids included) has finished
-MARKER_VERSION = 2            # v1 (before 0.2.1): {"status", "minutes"} only, no input identity
+from . import batchrecord as BR
+
+DONE = BR.DONE                # written last, after run_record.json (nested grids included)
+MARKER_VERSION = BR.MARKER_VERSION   # v1/v2 (before 0.3): no run record; rerun once to migrate
 PREVIOUS = "_previous"        # OUT/_previous/<stem>/<time>/: earlier attempts, kept
-REQUIRED = ("outcome.json",)  # outputs a finished case must hold besides the marker
-FULL_HASH_MAX = 512 * 2**20   # data files above this are fingerprinted by size + mtime only
+REQUIRED = BR.REQUIRED        # outputs a finished case must hold besides the marker
+FULL_HASH_MAX = 512 * 2**20   # legacy v2 fingerprint only (size + mtime above this); no longer decides reuse
 ACCEPT = ("PASS", "WARN")
 
 
@@ -105,7 +109,8 @@ def _strings(x):
 
 
 def fingerprint(req: Path) -> dict | None:
-    """What a case's result depends on that the batch can see: the request file's bytes and the
+    """Legacy v2 marker identity, kept for reading old folders; it never authorises reuse
+    (it misses inputs the pipeline picks itself and large same-size files). What it saw: the request file's bytes and the
     contents of every existing data file it names (relative paths as the pipeline resolves them,
     against the request's folder). None if the request cannot be read; it then always runs."""
     try:
@@ -141,55 +146,12 @@ def read_marker(rundir: Path) -> dict | None:
     return m if isinstance(m, dict) else None
 
 
-def write_marker(rundir: Path, data: dict) -> None:
-    """Atomic: a reader sees either no marker or the whole one, never half a file."""
-    rundir = Path(rundir)
-    tmp = rundir / (DONE + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, rundir / DONE)
+write_marker = BR.write_marker
 
 
 def is_done(rundir: Path) -> bool:
     """A completion record exists (any version, any status). Use reuse_check to decide reuse."""
     return (Path(rundir) / DONE).is_file()
-
-
-def reuse_check(rundir: Path, fp: dict | None, accept=ACCEPT) -> tuple[bool, str]:
-    """(reuse?, reason). Reuse only an intact, accepted, unchanged result."""
-    rundir = Path(rundir)
-    if not rundir.exists():
-        return False, "new"
-    if not (rundir / DONE).exists():
-        return False, "no completion record (never finished or stopped mid-run)"
-    m = read_marker(rundir)
-    if m is None:
-        return False, "completion record unreadable (truncated?)"
-    if m.get("marker_version") != MARKER_VERSION or "fingerprint" not in m:
-        return False, "completion record from before v0.2.1 has no input identity"
-    st = m.get("status")
-    if st not in accept:
-        return False, f"previous status {st}"
-    for f in m.get("outputs") or REQUIRED:
-        if not (rundir / f).is_file():
-            return False, f"output {f} missing"
-    try:
-        oc = json.loads((rundir / "outcome.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False, "outcome.json unreadable"
-    if oc.get("status") != st:
-        return False, f"outcome.json says {oc.get('status')}, record says {st}"
-    if fp is None:
-        return False, "request could not be read to check it"
-    if m["fingerprint"] != fp["fingerprint"]:
-        if m.get("request_sha256") != fp["request_sha256"]:
-            return False, "request file changed"
-        old, new = m.get("inputs") or {}, fp["inputs"]
-        changed = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
-        return False, "data file changed: " + ", ".join(Path(k).name for k in changed[:3])
-    return True, f"unchanged {st}"
 
 
 def _set_aside(rundir: Path, out_root: Path) -> Path | None:
@@ -207,33 +169,35 @@ def _set_aside(rundir: Path, out_root: Path) -> Path | None:
 
 
 # ------------------------------------------------------------------ one case (worker)
-def _run_pipeline(req: str, rundir: str, threads, timeout, plot, theme=None) -> str:
-    """The real run: request -> SWAN -> checks (-> figures). Returns PASS | WARN | FAIL."""
+def _run_pipeline(req: str, rundir: str, threads, timeout, plot, theme=None) -> dict:
+    """The real run: request -> SWAN -> checks (-> figures). Status PASS | WARN | FAIL and the
+    solver identity that was dispatched."""
     from . import pipeline as PL
     out = PL.run_request(req, rundir, omp_threads=threads, timeout=timeout)
     if plot:
         PL.make_figures(out, animate=False, three_d=False, theme=theme)
-    return out.status
+    run = getattr(out, "run", None) or {}
+    return {"status": out.status, "solver": run.get("solver") if isinstance(run, dict) else None}
 
 
-def _case(runner, req: str, rundir: str, threads, timeout, plot, theme=None, fp=None) -> tuple[str, float]:
-    """Run one case, then (only if its outputs exist) write the completion record atomically."""
-    from . import __version__
+def _case(runner, req: str, rundir: str, threads, timeout, plot, theme=None, key=None, attempt=None,
+          cur=None, compat=None, mpi=1) -> tuple[str, float]:
+    """Run one case; only if its outputs exist and its inputs did not change while it ran,
+    publish run_record.json and then the v3 completion marker."""
     t0 = time.time()
-    status = runner(req, rundir, threads, timeout, plot, theme)
+    res = runner(req, rundir, threads, timeout, plot, theme)
     dt = time.time() - t0
+    status, solver = (res.get("status"), res.get("solver")) if isinstance(res, dict) else (res, None)
+    if solver is None and getattr(runner, "solver", None):
+        solver = runner.solver(threads, mpi)
     missing = [f for f in REQUIRED if not Path(rundir, f).is_file()]
     if missing:
         raise RuntimeError(f"run ended without {', '.join(missing)}")
-    marker = {"marker_version": MARKER_VERSION, "status": status, "minutes": round(dt / 60, 2),
-              "request": str(Path(req).resolve()), "outputs": list(REQUIRED),
-              "swanagent_version": __version__,
-              "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-    if fp:
-        marker.update(fp)
-    else:
-        marker["fingerprint"] = None         # never matches: such a case always reruns
-    write_marker(Path(rundir), marker)
+    after = BR.current(req, runner, threads, mpi, key)
+    digest = lambda c: sorted((e["id"], e["state"], e["sha256"]) for e in c["inputs"])  # noqa: E731
+    if digest(after) != digest(cur) or after["request"] != cur["request"]:
+        raise RuntimeError("inputs changed while the case ran; result not recorded as reusable")
+    BR.publish(rundir, key, attempt, cur, compat, status, solver, round(dt / 60, 2), req)
     return status, dt
 
 
@@ -290,33 +254,42 @@ def run_batch(paths, out_root, jobs: int = 1, threads: int | None = None, timeou
     ledger: dict[str, dict] = {}
     todo, why = [], {}
     for r in reqs:
-        rd = out_root / case_key(r)
-        fp = fingerprint(r)
+        key = case_key(r)
+        rd = out_root / key
         c = {"request": str(r), "folder": str(rd), "action": "unresolved", "status": None}
+        ledger[key] = c
+        try:
+            cur = BR.current(r, runner, threads, mpi, key)
+        except (ValueError, OSError) as e:          # e.g. ambiguous input ids: never run or reuse
+            c.update(action="error", reason=f"inputs could not be resolved ({type(e).__name__}: "
+                                            f"{str(e)[:300]}); not run")
+            note(f"  {key}: {c['reason']}")
+            continue
+        ok, reason, compat = BR.decide(rd, key, cur, accept, redo)
         if redo:
-            ok, reason = False, "--redo"
-        else:
-            ok, reason = reuse_check(rd, fp, accept)
+            reason = "--redo"
         c["reason"] = reason
+        c["reasons"] = [r_["code"] for r_ in compat["reasons"]]
         if ok:
-            c.update(action="reused", status=read_marker(rd)["status"])
+            m = read_marker(rd)
+            c.update(action="reused", status=m["status"], attempt=m["attempt"])
         else:
-            todo.append((r, fp))
-            why[case_key(r)] = reason
-        ledger[case_key(r)] = c
+            first = reason == "new"
+            todo.append((r, cur, None if first else compat))
+            why[key] = reason
     nreuse = len(reqs) - len(todo)
     note(f"batch: {len(reqs)} requests" + (f" (shard {sh[0]}/{sh[1]})" if sh else "")
          + f", {nreuse} already done, {len(todo)} to run "
          f"({jobs} at a time, " + (f"{mpi} MPI processes each)" if mpi > 1
                                    else f"{threads or 'all'} threads each)"))
-    for r, _ in todo:
+    for r, *_ in todo:
         if why[case_key(r)] != "new":
             note(f"  rerun {case_key(r)}: {why[case_key(r)]}")
     summary_file = out_root / f"{tag}_summary.json"
     try:
         with ProcessPoolExecutor(max_workers=max(1, jobs)) as ex:
             fut = {}
-            for r, fp in todo:
+            for r, cur, compat in todo:
                 rd = out_root / case_key(r)
                 c = ledger[case_key(r)]
                 try:
@@ -328,7 +301,10 @@ def run_batch(paths, out_root, jobs: int = 1, threads: int | None = None, timeou
                     continue
                 if prev:
                     c["previous"] = str(prev)
-                fut[ex.submit(_case, runner, str(r), str(rd), threads, timeout, plot, theme, fp)] = r
+                attempt = BR.new_attempt()
+                c["attempt"] = attempt
+                fut[ex.submit(_case, runner, str(r), str(rd), threads, timeout, plot, theme,
+                              case_key(r), attempt, cur, compat, mpi)] = r
             for k, f in enumerate(as_completed(fut), 1):
                 r = fut[f]
                 c = ledger[case_key(r)]

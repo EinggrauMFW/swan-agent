@@ -33,7 +33,7 @@ tests:
   - tests/test_solver_identity.py
   - tests/test_runrecord.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
-verified: 2026-12-17 RUN-01 run record sign-off fix
+verified: 2026-12-18 RUN-01 PR 3 batch reuse via run record
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -63,7 +63,7 @@ Entry points (full request schema in [`.agents/skills/swan-wave-model/references
 - `swanagent spec REQUEST.yaml -o OUTDIR` -> dry-run `request.build_runs()` without executing SWAN.
 - `swanagent run SPEC.yaml -o RUNDIR --inputs DIR` -> `pipeline.run_spec()` from a `swangen` spec.
 - `swanagent swn FILE.swn -o RUNDIR --inputs DIR [--timeout 21600]` -> `pipeline.run_spec(swn=...)` on a raw `.swn`.
-- `swanagent batch LIST.txt -o OUTROOT [--jobs J] [--redo] [--rerun-warn]` -> `batch.run_batch()`: same-stem requests rejected; reuses only unchanged PASS/WARN (`batch_done.json` v2 fingerprints request + data files); reruns move the old folder to `_previous/`; `batch_summary.json` + exit 1 unless all PASS/WARN.
+- `swanagent batch LIST.txt -o OUTROOT [--jobs J] [--redo] [--rerun-warn]` -> `batch.run_batch()`: same-stem requests rejected; reuse needs marker v3 + `run_record.json` + `runcompat.decide` (see run-checks); reruns move the old folder to `_previous/`; `batch_summary.json` + exit 1 unless all PASS/WARN.
 - `swanagent results RUNDIR [--format csv|parquet]` -> `results.write()`; `results.load(RUNDIR)` returns a pandas DataFrame.
 - `swanagent plot RUNDIR` -> `plots.plot_run()`; `swanagent summary RUNDIR` -> reprints stored report (does not re-run checks).
 

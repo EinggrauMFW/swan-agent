@@ -16,7 +16,7 @@ def cache_runner(req, rundir, threads, timeout, plot, theme=None):
     $SWANAGENT_CACHE/<stem>.asc, never named in the request. Every dispatch is appended to
     $SWANAGENT_TEST_DISPATCH_LOG (outside the case folders, so _previous moves keep it)."""
     stem = Path(req).stem
-    picked = Path(os.environ["SWANAGENT_CACHE"]) / f"{stem}.asc"
+    picked = _picked(req)
     data = picked.read_bytes()
     with open(os.environ["SWANAGENT_TEST_DISPATCH_LOG"], "a", encoding="utf-8") as f:
         f.write(json.dumps({"case": stem, "consumed": picked.name,
@@ -25,6 +25,24 @@ def cache_runner(req, rundir, threads, timeout, plot, theme=None):
     rd.mkdir(parents=True, exist_ok=True)
     (rd / "outcome.json").write_text(json.dumps({"status": "PASS"}))
     return "PASS"
+
+
+def _picked(req):
+    return Path(os.environ["SWANAGENT_CACHE"]) / f"{Path(req).stem}.asc"
+
+
+def _bindings(req):
+    """What the stand-in provider would pick for this request, reported before dispatch."""
+    return [{"id": "bathymetry.cache", "role": "bathymetry", "origin": "cache", "path": _picked(req),
+             "locator": f"provider:testcache/{Path(req).stem}"}]
+
+
+def fixture_solver(threads, mpi):
+    return json.loads((HERE / "fixtures" / "solver_identity" / "serial_reference.json").read_text())
+
+
+cache_runner.bindings = _bindings
+cache_runner.solver = fixture_solver
 
 
 def setup_cases(tmp_path, monkeypatch):
