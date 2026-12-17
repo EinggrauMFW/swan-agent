@@ -11,7 +11,8 @@ malformed or unstable critical evidence means rerun, with a reason naming side a
   exe.sha256 not 64 hex, state not present -> solver_unknown
   exe or launcher hash changed during run  -> solver_unstable / launcher_unstable
   mode.effective.mpi not an integer >= 1   -> mode_unknown
-  mode.effective.omp_threads unknown (null, runtime default) or not a positive integer
+  mode.effective.omp_threads unknown (null, runtime default), or not a positive int / ASCII
+    decimal string (<= MAX_RAW chars, ASCII whitespace stripped) in 1..MAX_COUNT
                                            -> threads_unknown (unknown on both sides is still
                                               not evidence of equal threading)
   MPI > 1 without a hashed launcher        -> launcher_unknown
@@ -85,10 +86,35 @@ def _posint(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
+MAX_COUNT = 2**31 - 1   # storage-policy bound on a saved MPI or thread count (not a SWAN limit)
+MAX_RAW = 32            # longest saved thread string looked at; longer is invalid unparsed
+_DIGITS = frozenset("0123456789")
+_ASCII_WS = " \t\r\n\f\v"
+
+
 def _threads_ok(v) -> bool:
+    """Positive int (not bool) or ASCII-decimal string, 1..MAX_COUNT; anything else invalid."""
     if _posint(v):
-        return True
-    return isinstance(v, str) and v.strip().isdigit() and int(v) >= 1
+        return v <= MAX_COUNT
+    if not isinstance(v, str) or len(v) > MAX_RAW:
+        return False
+    t = v.strip(_ASCII_WS)
+    return bool(t) and set(t) <= _DIGITS and 1 <= int(t) <= MAX_COUNT   # t <= 32 ASCII digits
+
+
+def _show(v) -> str:
+    """Bounded description of a saved value: never echoes a malformed or huge one."""
+    if (_posint(v) and v <= MAX_COUNT) or (isinstance(v, str) and _threads_ok(v)):
+        return repr(v)
+    if v is None:
+        return "null"
+    return f"invalid {type(v).__name__}" + (f" ({len(v)} chars)" if isinstance(v, str) else "")
+
+
+def _mode_text(eff) -> str:
+    if not isinstance(eff, dict):
+        return "missing"
+    return f"mpi {_show(eff.get('mpi'))}, threads {_show(eff.get('omp_threads'))}"
 
 
 def _file_problems(f, name, side, unknown, unstable) -> list:
@@ -112,13 +138,14 @@ def validate(rec, side: str = "") -> list:
     out = _file_problems(rec.get("exe"), "exe", side, "solver_unknown", "solver_unstable")
     mode = rec.get("mode")
     eff = mode.get("effective") if isinstance(mode, dict) else None
-    if not isinstance(eff, dict) or not _posint(eff.get("mpi")):
+    if not isinstance(eff, dict) or not _posint(eff.get("mpi")) or eff["mpi"] > MAX_COUNT:
         out.append({"code": "mode_unknown", "field": "mode.effective.mpi", "side": side,
                     "detail": "effective MPI processes not a positive integer"})
         return out
     if not _threads_ok(eff.get("omp_threads")):
         out.append({"code": "threads_unknown", "field": "mode.effective.omp_threads", "side": side,
-                    "detail": f"{eff.get('omp_threads')!r} (unknown runtime default is not evidence)"})
+                    "detail": f"{_show(eff.get('omp_threads'))} (need 1..{MAX_COUNT}; an unknown "
+                              "runtime default is not evidence)"})
     if eff["mpi"] > 1:
         out += _file_problems(rec.get("launcher"), "launcher", side, "launcher_unknown", "launcher_unstable")
     return out
@@ -145,7 +172,8 @@ def compare(old, new) -> dict:
                           "detail": "MPI launcher differs"})
         eo, en = _get(old, "mode", "effective"), _get(new, "mode", "effective")
         if eo != en:
-            rerun.append({"code": "mode_changed", "field": "mode.effective", "side": "both", "detail": f"{eo} -> {en}"})
+            rerun.append({"code": "mode_changed", "field": "mode.effective", "side": "both",
+                          "detail": f"{_mode_text(eo)} -> {_mode_text(en)}"})
         if _get(old, "exe", "locator") != _get(new, "exe", "locator"):
             info.append({"code": "info_exe_locator", "field": "exe.locator", "side": "both", "detail": "other path"})
         for k in ("platform", "python", "version"):

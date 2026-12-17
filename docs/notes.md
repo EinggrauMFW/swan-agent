@@ -82,6 +82,8 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   (64-hex digests, positive integer MPI, known threads, hashed launcher when MPI > 1);
   unknown threads on both sides now means rerun, so a batch must pass explicit threads to
   be reusable. The MPI launcher is hashed before launch and checked after, like the exe.
+  R08-01B: thread counts must be a positive int or <= 32-char ASCII decimal string, at most
+  2**31-1; reason details never echo malformed values.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a

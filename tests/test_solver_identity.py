@@ -379,3 +379,58 @@ def test_serial_fallback_does_not_touch_launcher(mocked_mpi, monkeypatch):
     assert res.ok, res.errors
     assert res.solver["launcher"] is None and res.solver["mode"]["effective"]["mpi"] == 1
     assert res.solver["mode"]["fallback_reason"]
+
+
+# ------------------------------------------------------------------ R08-01B: thread count bounds
+class _Huge:
+    """Wraps 10**5000 so the test id never renders it."""
+    def __repr__(self):
+        return "huge-int"
+
+
+THREADS_BAD = {
+    "superscript-two": "²", "arabic-indic-two": "٢", "fullwidth-two": "２",
+    "mixed-ascii-unicode": "1٢", "5000-digits": "1" * 5000, "5000-padded-one": "0" * 4999 + "1",
+    "1000-digits": "1" * 1000, "zero": "0", "blank": "   ", "empty": "", "negative": "-2",
+    "decimal": "1.5", "bool": True, "null": None, "zero-int": 0, "over-max-str": str(ID.MAX_COUNT + 1),
+    "over-max-int": ID.MAX_COUNT + 1, "raw-length-33": " " * 32 + "1", "unicode-space": " 2",
+    "list": [1], "dict": {"n": 1}, "float": 2.0, "nan": float("nan"), "inf": float("inf"),
+    "huge-native-int": _Huge,
+}
+
+
+@pytest.mark.parametrize("name", sorted(THREADS_BAD))
+def test_bad_thread_counts_rerun_with_bounded_detail(name):
+    v = THREADS_BAD[name]
+    v = 10 ** 5000 if v is _Huge else v
+    bad = _mut(SERIAL, ["mode", "effective", "omp_threads"], v)
+    good = _mut(SERIAL, ["mode", "effective", "omp_threads"], "1")
+    assert [r["code"] for r in ID.validate(bad)] == ["threads_unknown"]
+    for a, b, sides in ((bad, copy.deepcopy(bad), {"old", "new"}), (bad, good, {"old"}), (good, bad, {"new"})):
+        before = copy.deepcopy((a, b))
+        d = ID.compare(a, b)
+        assert (a, b) == before and d["decision"] == "rerun" and d["policy"] == ID.POLICY
+        hit = [r for r in d["reasons"] if r["code"] == "threads_unknown" and r["field"] == "mode.effective.omp_threads"]
+        assert {r["side"] for r in hit} == sides, (name, d)
+        assert all(len(r["detail"]) < 200 for r in d["reasons"]), name
+
+
+@pytest.mark.parametrize("v", [1, "1", "8", " 2 ", "\t3\n", ID.MAX_COUNT, str(ID.MAX_COUNT),
+                               " " * 22 + str(ID.MAX_COUNT)])
+def test_good_thread_counts_reuse(v):
+    r = _mut(SERIAL, ["mode", "effective", "omp_threads"], v)
+    assert ID.validate(r) == [] and ID.compare(r, copy.deepcopy(r))["decision"] == "reuse"
+
+
+def test_thread_change_reason_names_both_values():
+    a = _mut(SERIAL, ["mode", "effective", "omp_threads"], "1")
+    b = _mut(SERIAL, ["mode", "effective", "omp_threads"], "2")
+    r = [x for x in ID.compare(a, b)["reasons"] if x["code"] == "mode_changed"][0]
+    assert r["detail"] == "mpi 1, threads '1' -> mpi 1, threads '2'"
+
+
+def test_huge_mpi_count_is_mode_unknown_not_formatted():
+    bad = _mut(SERIAL, ["mode", "effective", "mpi"], 10 ** 5000)
+    d = ID.compare(bad, SERIAL)
+    assert d["decision"] == "rerun" and d["reasons"][0]["code"] == "mode_unknown"
+    assert all(len(r["detail"]) < 200 for r in d["reasons"])

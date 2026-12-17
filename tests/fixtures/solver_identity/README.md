@@ -12,3 +12,9 @@ Policy 2 (R08-01/R08-02 review): each side is validated first (64-hex digests, p
 state, positive integer MPI, known positive thread count, hashed launcher when MPI > 1, no
 change between launch and exit). Any problem means rerun with `side` and `field`; unknown
 threads on both sides is not evidence of equal threading.
+
+Thread counts (R08-01B): `mode.effective.omp_threads` is valid only as a positive int (not
+bool) or a string of at most `MAX_RAW` = 32 characters that is ASCII decimal digits after
+stripping ASCII whitespace, in both cases 1..`MAX_COUNT` = 2,147,483,647 (a storage-policy
+bound, not a SWAN limit). Unicode digits, longer strings, floats, containers and larger
+values are `threads_unknown`. Diagnostics never echo a malformed or huge value.
