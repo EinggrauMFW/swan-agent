@@ -6,7 +6,7 @@ modules: [src/swanagent/standards.py, src/swanagent/numcheck.py, src/swanagent/r
 scripts: [scripts/render_report.py]
 tests: [tests/test_report.py, tests/test_numcheck.py, tests/test_refcheck.py, tests/test_disclosure.py, tests/test_provenance.py, tests/test_bundle.py]
 related: [swan-runs, forcing, water-levels, coastal-structures, validation, design-waves, wave-energy, coastal-impact, figures]
-verified: 2026-12-17 run-09-structured-provenance
+verified: 2026-12-17 run-09-structured-provenance, run-04-bundle-restore
 ---
 
 # Formal site report
@@ -146,6 +146,7 @@ and reports how many wrong values still pass (39% on the Pelabuhan Ratu report o
 
 ## Decisions
 
+- `2026-12-17 (Antigravity, RUN-04)`: extended `bundle.py` with `recovery_notes`, shared manifest validation (`SUPPORTED_BUNDLE_VERSIONS`, 64-hex SHA-256, non-empty file list, validated runnable `.swn` / request YAML / spec YAML entry point rejecting unrelated YAMLs and ambiguous multi-entry bundles), `restore_bundle` (`archive_ok` vs `ready_to_run`, `omitted_optional` for excluded figures, exact SHA-256 recovery across `--data-dir`s), `check_restored_inputs`, `launch_restored_bundle` (dispatches `.swn` decks via `pipeline.run_spec(swn=..., input_dir=...)` into a disjoint workdir with pre-flight `RestoredInputError` gate), and CLI `swanagent export --restore`. Covered by `tests/test_bundle.py` including a live SWAN restored-deck round-trip.
 - `2026-12-17 (Antigravity, RUN-09)`: extended `standards_meta` with structured `provenance` (`provenance_entry`, `summarize_provenance`, canonical sources `user` / `provider` / `default` / `unknown`), machine-readable `datum_alignment` (`status`: `aligned` / `unresolved` / `not_applicable`, `conflicts`, `conversions`, `missing_components`; verified labels alone never resolve a vertical datum conflict without applied conversion evidence), and explicit provider-key vs local-file classification in `swan_run_meta` (without inferring upstream origin from filename substrings). Omitted datums stay `"unspecified"` (`source: "unknown"`), and `numcheck` flags reports citing `unknown` provenance without disclosure. Covered by `tests/test_provenance.py`.
 - `2026-12-17 (Claude)`: the CLIs call `swanagent.console.safe_console()` first, so a Windows cp1252 console cannot crash them (see `setup.md`). No change to methods or outputs.
 - 2026-12-15 (Claude, review of PR 78): bundles never copy `.cdsapirc`, `.env`, `.netrc` or `credentials.json`; Python and SWAN paths are stored with the home folder as `~`; the git commit is the swan-agent checkout's, not the working folder's; the aggregated `standards_meta` is built with `standards_meta()`.

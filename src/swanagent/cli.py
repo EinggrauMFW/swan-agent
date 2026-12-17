@@ -203,6 +203,10 @@ def main(argv=None) -> int:
     p.add_argument("--notes", default=None, help="short note to record in manifest.json and README.md")
     p.add_argument("--verify", metavar="BUNDLE", default=None,
                    help="verify SHA-256 checksums of an existing bundle folder or .zip")
+    p.add_argument("--restore", metavar="BUNDLE", default=None,
+                   help="restore a bundle folder or .zip into -o DEST with exact SHA-256 input checks")
+    p.add_argument("--data-dir", action="append", default=None, metavar="DIR",
+                   help="directory to search for hashed-only/large inputs during --restore (repeatable)")
     p.add_argument("--json", action="store_true", help="print JSON output")
 
     a = ap.parse_args(argv)
@@ -235,8 +239,27 @@ def main(argv=None) -> int:
                 for e in res["errors"]:
                     print(f"  ERROR:    {e}")
             return 0 if res["ok"] else 1
+        if a.restore:
+            if not a.out:
+                print("export --restore requires -o/--out DEST", file=sys.stderr)
+                return 2
+            res = BN.restore_bundle(a.restore, a.out, data_dirs=a.data_dir)
+            if a.json:
+                print(json.dumps(res, indent=2))
+            else:
+                status = "READY" if res["ok"] else "INCOMPLETE"
+                print(f"bundle restore ({res.get('name') or a.restore}) -> {res['dest']}: {status} "
+                      f"({res['restored_copied']} copied, {len(res['restored_external'])} external matched, "
+                      f"{len(res['missing_inputs'])} missing, {len(res['mismatched_inputs'])} mismatched)")
+                for m in res["missing_inputs"]:
+                    print(f"  MISSING:  {m['source_rel']} (sha256:{m['expected_sha256'][:16]}...) -- {m['recovery']}")
+                for m in res["mismatched_inputs"]:
+                    print(f"  MISMATCH: {m['source_rel']} ({m['candidate_path']}): {m['reason']}")
+                for e in res["errors"]:
+                    print(f"  ERROR:    {e}")
+            return 0 if res["ok"] else 1
         if not a.sources:
-            print("export requires one or more SOURCE paths (or --verify BUNDLE)", file=sys.stderr)
+            print("export requires one or more SOURCE paths (or --verify/--restore BUNDLE)", file=sys.stderr)
             return 2
         if not a.out:
             print("export requires -o/--out DEST", file=sys.stderr)

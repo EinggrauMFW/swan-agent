@@ -172,3 +172,337 @@ def test_bundle_skips_credentials_and_hides_home(tmp_path):
     assert BN._home_relative(str(Path.home() / "a" / "b")).startswith("~")
     meta = res["manifest"]["standards_meta"]
     assert all(k in meta for k in ("guessed_inputs", "defaulted_inputs", "extrapolated"))
+
+
+def test_restore_bundle_outside_original_dir_and_missing_inputs(tmp_path: Path):
+    import shutil
+
+    orig_root = tmp_path / "orig"
+    orig_root.mkdir()
+    run = _make_sample_analysis(orig_root)
+    bathy_bytes = (run / "bathy.nc").read_bytes()
+
+    zpath = tmp_path / "portable.zip"
+    res = BN.export_bundle(
+        [run],
+        zpath,
+        recovery_notes={"bathy.nc": "Obtain GEBCO 2024 tile for [106, -8, 107, -7]"},
+    )
+    assert res["ok"]
+    # Recovery instruction recorded in manifest and README
+    bathy_entry = [e for e in res["manifest"]["files"] if e["source_rel"].endswith("bathy.nc")][0]
+    assert "GEBCO 2024" in bathy_entry["recovery"]
+
+    # Delete original directory completely: restore must work outside original dir
+    shutil.rmtree(orig_root)
+
+    # 1. Restore without supplying data_dir -> missing_inputs named before SWAN starts
+    dest_missing = tmp_path / "restored_missing"
+    r1 = BN.restore_bundle(zpath, dest_missing)
+    assert not r1["ok"]
+    assert not r1["ready_to_run"]
+    assert len(r1["missing_inputs"]) == 1
+    assert r1["missing_inputs"][0]["source_rel"] == "site_run/bathy.nc"
+    assert r1["missing_inputs"][0]["expected_sha256"] == bathy_entry["sha256"]
+    assert "GEBCO 2024" in r1["missing_inputs"][0]["recovery"]
+    # Copied files were still restored
+    assert (dest_missing / "artifacts" / "site_run" / "demo.swn").exists()
+
+    # 2. Supply a newer/different dataset with the same filename -> MUST NOT silently swap in
+    newer_dir = tmp_path / "newer_data"
+    newer_dir.mkdir()
+    (newer_dir / "bathy.nc").write_bytes(b"NEWER_DIFFERENT_NETCDF_DATASET")
+    dest_mismatch = tmp_path / "restored_mismatch"
+    r2 = BN.restore_bundle(zpath, dest_mismatch, data_dirs=[newer_dir])
+    assert not r2["ok"]
+    assert not r2["ready_to_run"]
+    assert len(r2["mismatched_inputs"]) == 1
+    assert r2["mismatched_inputs"][0]["source_rel"] == "site_run/bathy.nc"
+    assert not (dest_mismatch / "artifacts" / "site_run" / "bathy.nc").exists()
+
+    # 3. Supply the exact original dataset -> restore succeeds and pre-flight check passes
+    exact_dir = tmp_path / "exact_data"
+    exact_dir.mkdir()
+    (exact_dir / "bathy.nc").write_bytes(bathy_bytes)
+    dest_ok = tmp_path / "restored_ok"
+    r3 = BN.restore_bundle(zpath, dest_ok, data_dirs=[exact_dir])
+    assert r3["ok"]
+    assert r3["ready_to_run"]
+    assert len(r3["restored_external"]) == 1
+    assert (dest_ok / "artifacts" / "site_run" / "bathy.nc").read_bytes() == bathy_bytes
+
+    chk = BN.check_restored_inputs(dest_ok)
+    assert chk["ok"]
+    assert not chk["missing"]
+    assert not chk["mismatched"]
+
+    # 4. Mutate restored bathy.nc before SWAN starts -> pre-flight check catches it
+    (dest_ok / "artifacts" / "site_run" / "bathy.nc").write_bytes(b"SILENTLY_SWAPPED")
+    chk_bad = BN.check_restored_inputs(dest_ok)
+    assert not chk_bad["ok"]
+    assert any("bathy.nc" in m["source_rel"] for m in chk_bad["mismatched"])
+
+
+def test_cli_restore_bundle(tmp_path: Path, capsys):
+    run = _make_sample_analysis(tmp_path / "src")
+    bathy_bytes = (run / "bathy.nc").read_bytes()
+    zpath = tmp_path / "b.zip"
+    assert CLI.main(["export", str(run), "-o", str(zpath), "--zip"]) == 0
+    capsys.readouterr()
+
+    # Missing bathy.nc -> exit 1
+    rc_miss = CLI.main(["export", "--restore", str(zpath), "-o", str(tmp_path / "out1"), "--json"])
+    assert rc_miss == 1
+    d1 = json.loads(capsys.readouterr().out)
+    assert not d1["ok"] and d1["missing_inputs"]
+
+    # With exact data dir -> exit 0
+    ddir = tmp_path / "data"
+    ddir.mkdir()
+    (ddir / "bathy.nc").write_bytes(bathy_bytes)
+    rc_ok = CLI.main(["export", "--restore", str(zpath), "-o", str(tmp_path / "out2"), "--data-dir", str(ddir), "--json"])
+    assert rc_ok == 0
+    d2 = json.loads(capsys.readouterr().out)
+    assert d2["ok"] and d2["ready_to_run"]
+
+
+def test_empty_and_malformed_manifests_rejected_for_folder_and_zip(tmp_path: Path):
+    for label, payload in (
+        ("empty_obj", "{}"),
+        ("empty_files", '{"files": []}'),
+        ("supported_empty", '{"bundle_version": "1.0", "files": []}'),
+        ("bad_sha", '{"bundle_version": "1.0", "files": [{"source_rel": "a/x.swn", "bundle_path": "artifacts/a/x.swn", "role": "swn", "copied": true, "sha256": "not-a-sha"}]}'),
+        ("unsupported_ver", '{"bundle_version": "9.9", "files": []}'),
+    ):
+        # Folder
+        fdir = tmp_path / f"folder_{label}"
+        fdir.mkdir()
+        (fdir / "manifest.json").write_text(payload, encoding="utf-8")
+        r = BN.restore_bundle(fdir, tmp_path / f"dest_f_{label}")
+        assert not r["ok"] and not r["ready_to_run"] and r["errors"], label
+        chk = BN.check_restored_inputs(fdir)
+        assert not chk["ok"] and not chk["ready_to_run"] and chk["errors"], label
+
+        # ZIP
+        zpath = tmp_path / f"zip_{label}.zip"
+        with zipfile.ZipFile(zpath, "w") as zf:
+            zf.writestr("manifest.json", payload)
+        rz = BN.restore_bundle(zpath, tmp_path / f"dest_z_{label}")
+        assert not rz["ok"] and not rz["ready_to_run"] and rz["errors"], label
+
+
+def test_excluded_figure_is_optional_and_report_only_not_ready_to_run(tmp_path: Path):
+    # 1. Case with .swn + excluded PNG -> ready_to_run=True, plot.png in omitted_optional (not missing_inputs)
+    src = tmp_path / "case"
+    src.mkdir()
+    (src / "case.swn").write_text("PROJECT 'c' '1'\nSTOP\n", encoding="utf-8")
+    (src / "plot.png").write_bytes(b"\x89PNG\r\n\x1a\nplot")
+    pack = tmp_path / "pack"
+    BN.export_bundle([src], pack, include_figures=False)
+
+    dest = tmp_path / "dest"
+    r = BN.restore_bundle(pack, dest)
+    assert r["ok"] and r["ready_to_run"]
+    assert r["missing_inputs"] == []
+    assert any("plot.png" in o["source_rel"] for o in r["omitted_optional"])
+
+    chk = BN.check_restored_inputs(dest)
+    assert chk["ok"] and chk["ready_to_run"]
+    assert chk["missing"] == []
+    assert any("plot.png" in o["source_rel"] for o in chk["omitted_optional"])
+
+    # 2. Report-only archive -> archive_ok=True, ready_to_run=False
+    rep_src = tmp_path / "report_only"
+    rep_src.mkdir()
+    (rep_src / "report.md").write_text("# Report\n", encoding="utf-8")
+    rep_pack = tmp_path / "rep_pack"
+    BN.export_bundle([rep_src], rep_pack)
+    assert BN.verify_bundle(rep_pack)["ok"]
+    r_rep = BN.restore_bundle(rep_pack, tmp_path / "rep_dest")
+    assert r_rep["archive_ok"] is True
+    assert r_rep["ready_to_run"] is False
+    assert r_rep["ok"] is False
+
+
+def test_later_data_dir_match_and_preflight_launch_gate_spy(tmp_path: Path):
+    import shutil
+
+    orig = tmp_path / "orig"
+    orig.mkdir()
+    run = _make_sample_analysis(orig)
+    bathy_bytes = (run / "bathy.nc").read_bytes()
+    zpath = tmp_path / "study.zip"
+    BN.export_bundle([run], zpath)
+    shutil.rmtree(orig)
+
+    # Wrong dir first, exact match in later dir -> must find exact match in later dir
+    wrong_dir = tmp_path / "wrong"
+    wrong_dir.mkdir()
+    (wrong_dir / "bathy.nc").write_bytes(b"NEWER_WRONG_BYTES")
+    exact_dir = tmp_path / "exact"
+    exact_dir.mkdir()
+    (exact_dir / "bathy.nc").write_bytes(bathy_bytes)
+
+    dest = tmp_path / "restored"
+    r = BN.restore_bundle(zpath, dest, data_dirs=[wrong_dir, exact_dir])
+    assert r["ok"] and r["ready_to_run"]
+
+    # Mutate restored input -> launch gate must block with zero solver calls
+    spy_calls: list[Path] = []
+
+    def spy_runner(entry_path: Path):
+        spy_calls.append(entry_path)
+        return {"status": "PASS"}
+
+    bathy_dst = dest / "artifacts" / "site_run" / "bathy.nc"
+    bathy_dst.write_bytes(b"MUTATED_BEFORE_LAUNCH")
+    with pytest.raises(BN.RestoredInputError):
+        BN.launch_restored_bundle(dest, runner=spy_runner)
+    assert spy_calls == []
+
+    # Restore exact bytes -> spy runner reached exactly once
+    bathy_dst.write_bytes(bathy_bytes)
+    res = BN.launch_restored_bundle(dest, runner=spy_runner)
+    assert res == {"status": "PASS"}
+    assert len(spy_calls) == 1
+
+
+def test_unrelated_yaml_rejected_and_ambiguous_entries_explicit(tmp_path: Path):
+    # 1. Unrelated YAML must NOT be accepted as a runnable entry
+    unrel = tmp_path / "unrel"
+    unrel.mkdir()
+    (unrel / "notes.yaml").write_text("author: someone\nnote: not a swan request\n", encoding="utf-8")
+    pack1 = tmp_path / "pack1"
+    BN.export_bundle([unrel], pack1)
+    r1 = BN.restore_bundle(pack1, tmp_path / "dest1")
+    assert r1["archive_ok"] is True
+    assert r1["ready_to_run"] is False
+    assert r1["ok"] is False
+
+    # 2. Ambiguous runnable decks require explicit entry_point
+    amb = tmp_path / "amb"
+    amb.mkdir()
+    (amb / "a.swn").write_text("PROJECT 'a' '1'\nSTOP\n", encoding="utf-8")
+    (amb / "b.swn").write_text("PROJECT 'b' '1'\nSTOP\n", encoding="utf-8")
+    pack2 = tmp_path / "pack2"
+    BN.export_bundle([amb], pack2)
+    dest2 = tmp_path / "dest2"
+    r2 = BN.restore_bundle(pack2, dest2)
+    assert r2["ok"] and r2["ready_to_run"]
+    with pytest.raises(BN.RestoredInputError, match="[Aa]mbiguous"):
+        BN.launch_restored_bundle(dest2, runner=lambda p: p)
+    picked = BN.launch_restored_bundle(dest2, entry_point="b.swn", runner=lambda p: p)
+    assert picked.name == "b.swn"
+
+
+def test_default_launcher_uses_pipeline_run_spec_with_disjoint_workdir(tmp_path: Path, monkeypatch):
+    src = tmp_path / "deck"
+    src.mkdir()
+    (src / "case.swn").write_text("PROJECT 'c' '1'\nSTOP\n", encoding="utf-8")
+    BN.export_bundle([src], tmp_path / "arch")
+    dest = tmp_path / "dest"
+    assert BN.restore_bundle(tmp_path / "arch", dest)["ready_to_run"]
+
+    seen: list[dict] = []
+
+    def fake_run_spec(spec=None, workdir=".", **kw):
+        seen.append({"spec": spec, "workdir": Path(workdir), **kw})
+        return {"status": "PASS"}
+
+    import swanagent.pipeline as PL
+
+    monkeypatch.setattr(PL, "run_spec", fake_run_spec)
+    out = BN.launch_restored_bundle(dest)
+    assert out == {"status": "PASS"}
+    assert len(seen) == 1
+    assert seen[0]["swn"].name == "case.swn"
+    assert seen[0]["input_dir"] == seen[0]["swn"].parent
+    # Default workdir must NOT live inside input_dir (pipeline cleans workdir!)
+    assert seen[0]["input_dir"] not in seen[0]["workdir"].parents
+    assert seen[0]["workdir"] != seen[0]["input_dir"]
+
+
+def _have_swan() -> bool:
+    import os
+    if os.environ.get("SWANAGENT_SKIP_SWAN") == "1":
+        return False
+    try:
+        from swanagent.paths import swan_exe
+        return swan_exe() is not None
+    except Exception:
+        return False
+
+
+@pytest.mark.skipif(not _have_swan(), reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_restored_deck_real_swan_round_trip(tmp_path: Path, monkeypatch):
+    import shutil
+    from swanagent.request import build_runs
+    from swangen import generate
+    import swan_runner as SR
+
+    # Generate flat constant-depth case (deck + bottom grid only; NO request/spec YAML)
+    req = {
+        "name": "flat",
+        "domain": {"length": [4000, 4000], "resolution": 100},
+        "bathymetry": {"depth": 50},
+        "waves": {"hs": 1.0, "tp": 8, "dir": 270, "spread": 10},
+        "physics": "propagation",
+        "points": [{"name": "C", "x": 2000, "y": 2000}],
+        "map": False,
+    }
+    gen_dir = tmp_path / "gen"
+    plan = build_runs(req, gen_dir)
+    main_run = plan[0]
+    swn_text, _ = generate(main_run.spec)
+
+    deck_src = tmp_path / "deck_only"
+    deck_src.mkdir()
+    (deck_src / "flat.swn").write_text(swn_text, encoding="utf-8")
+    for f in main_run.folder.iterdir():
+        if f.is_file() and f.suffix.lower() not in (".yaml", ".yml"):
+            shutil.copy2(f, deck_src / f.name)
+
+    # Export bundle (any .bot / large files are hashed-only); preserve recovery copy separately
+    recovery_dir = tmp_path / "recovery_data"
+    recovery_dir.mkdir()
+    for f in deck_src.iterdir():
+        if f.is_file() and f.suffix.lower() in BN.LARGE_DATA_EXTS:
+            shutil.copy2(f, recovery_dir / f.name)
+
+    archive = tmp_path / "flat_bundle"
+    BN.export_bundle([deck_src], archive)
+
+    # Make original source path unavailable while preserving its contents elsewhere
+    archived_orig = tmp_path / "preserved_orig_elsewhere"
+    deck_src.rename(archived_orig)
+
+    restored = tmp_path / "restored_flat"
+    r = BN.restore_bundle(archive, restored, data_dirs=[recovery_dir])
+    assert r["ok"] and r["ready_to_run"], r
+
+    # 1. Mutate one required restored input -> preflight error + zero calls at solver boundary
+    solver_calls = []
+    orig_run_swan = SR.run_swan
+
+    def spy_run_swan(*args, **kwargs):
+        solver_calls.append(args)
+        return orig_run_swan(*args, **kwargs)
+
+    monkeypatch.setattr(SR, "run_swan", spy_run_swan)
+    restored_swn = Path(r["entry_points"][0])
+    orig_swn_bytes = restored_swn.read_bytes()
+    restored_swn.write_bytes(orig_swn_bytes + b"\n! mutated\n")
+    with pytest.raises(BN.RestoredInputError):
+        BN.launch_restored_bundle(restored, workdir=tmp_path / "bad_rerun")
+    assert solver_calls == []
+
+    # 2. Restore exact bytes -> production default launcher runs real SWAN and matches bounds
+    restored_swn.write_bytes(orig_swn_bytes)
+    out = BN.launch_restored_bundle(restored, workdir=tmp_path / "good_rerun")
+    assert len(solver_calls) == 1
+    assert out.status == "PASS", out.report_text()
+    row = out.summary[0].rows[0]
+    assert abs(row.hs - 1.0) < 0.02 and abs(row.direction - 270) < 1 and 7.5 < row.period < 8.5
+
+
+
