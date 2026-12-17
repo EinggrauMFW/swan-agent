@@ -22,7 +22,7 @@ BASE = load("complete")
 
 @pytest.mark.parametrize("name", VALID)
 def test_published_fixtures_are_valid_and_canonical(name):
-    raw = (FIX / f"{name}.json").read_bytes()
+    raw = (FIX / f"{name}.json").read_bytes().replace(b"\r\n", b"\n")   # autocrlf checkouts
     rec = json.loads(raw)
     assert RR.validate(rec) == []
     assert RR.dumps(rec).encode("ascii") == raw          # fixtures are stored canonically
