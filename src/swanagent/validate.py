@@ -732,10 +732,17 @@ def validate_insitu(
                 w.writerow([str(ti), f"{oi:.4f}", f"{mi:.4f}"])
         if plots and t_c.size >= 3:
             try:
-                f_qq = plot_qq(mh_c, oh_c, out / "insitu_qq.png", title=title or f"In-situ Q-Q ({res['source']})", theme=theme)
-                f_ts = plot_validation_timeseries(t_c, mh_c, oh_c, out / "insitu_timeseries.png",
-                                                  obs_label=res["source"], title=title or f"In-situ validation ({res['source']})", theme=theme)
-                res["figures"] = [str(f_qq), str(f_ts)]
+                f_ts = plot_validation_timeseries(
+                    t_c, oh_c, mh_c, out / "insitu_timeseries.png",
+                    title=title or f"In-situ validation ({res['source']})", theme=theme,
+                )
+                res["figures"] = [str(f_ts)]
+                if t_c.size >= 5:
+                    f_qq = plot_qq(
+                        oh_c, mh_c, out / "insitu_qq.png",
+                        title=title or f"In-situ Q-Q ({res['source']})", theme=theme,
+                    )
+                    res["figures"].insert(0, str(f_qq))
             except ImportError:
                 pass
         md_lines = [

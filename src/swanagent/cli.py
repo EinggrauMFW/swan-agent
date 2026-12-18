@@ -397,7 +397,7 @@ def main(argv=None) -> int:
                 return 1
             out = Path(a.out) if a.out else Path(a.rundirs[0]) / "validation_insitu"
             res = validate_insitu(
-                pt.time, pt.var["HS"].ravel(), a.insitu,
+                pt.times, pt.var["HS"].ravel(), a.insitu,
                 model_tp=pt.var.get("TP").ravel() if "TP" in pt.var else None,
                 model_dir=pt.var.get("DIR").ravel() if "DIR" in pt.var else None,
                 outdir=out, max_dt_min=a.max_dt_min, spinup_h=a.spinup,
