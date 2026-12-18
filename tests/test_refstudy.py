@@ -224,6 +224,9 @@ def test_live_swan_flat_reference_study_internal_rehearsal(tmp_path):
     assert rep["ok"] is True, json.dumps(rep, indent=2)
     assert rep["rehearsal_mode"] == "INTERNAL_REHEARSAL"
     assert rep["cases"]["flat"]["comparison"]["status"] == "PASS"
+    assert rep["cases"]["flat"]["comparison"]["profile_compatibility"]["status"] == "EXACT_PROFILE"
+    assert rep["cases"]["flat"]["expected_profile"] is not None
+    assert rep["cases"]["flat"]["observed_profile"] is not None
     assert rep["cases"]["flat"]["expected_untouched"] is True
 
 
@@ -677,3 +680,112 @@ def test_r10_04b_legacy_semantic_conflicts_rejected_before_launch(
     assert rc_r != 0 and "pts.tab" in out_r.err and "Traceback" not in out_r.err
     assert not (tmp_path / "cli_run" / "rehearsal_report.json").exists()
     assert hashlib.sha256(pkg.read_bytes()).hexdigest() == digest
+
+
+def test_profile_from_solver_identity_and_rehearsal_profile_compatibility(tmp_path):
+    from swanagent.refstudy import profile_from_solver_identity
+
+    sha_win = "a" * 64
+    sha_lin = "b" * 64
+    win_solver = {
+        "schema": "swan_runner.solver_identity/1",
+        "exe": {
+            "locator": str(Path.home() / "secret_dir" / "swan.exe"),
+            "sha256": sha_win,
+            "sha256_after": sha_win,
+            "state": "present",
+        },
+        "version": {"reported": "41.51AB", "source": "PRINT"},
+        "build": "omp",
+        "mode": {
+            "requested": {"mpi": 1, "omp_threads": 1},
+            "effective": {"mpi": 1, "omp_threads": "1"},
+        },
+        "platform": "windows-amd64",
+        "python": "3.13",
+    }
+    prof_win = profile_from_solver_identity(win_solver)
+    assert prof_win is not None
+    assert prof_win["profile_id"] == f"windows-amd64-swan41.51AB-omp1-mpi1-{sha_win[:12]}"
+    assert prof_win["omp_threads"] == 1 and isinstance(prof_win["omp_threads"], int)
+    assert prof_win["mpi"] == 1
+    assert "locator" not in prof_win
+    assert "secret_dir" not in json.dumps(prof_win)
+
+    # Unstable exe hash or invalid threads rejected
+    bad_solver = json.loads(json.dumps(win_solver))
+    bad_solver["exe"]["sha256_after"] = sha_lin
+    assert profile_from_solver_identity(bad_solver) is None
+
+    bad_threads = json.loads(json.dumps(win_solver))
+    bad_threads["mode"]["effective"]["omp_threads"] = True
+    assert profile_from_solver_identity(bad_threads) is None
+
+    # Build study with outcome.json -> baseline_profile captured in manifest without local paths
+    src_flat = _make_fake_flat_case(tmp_path / "src" / "flat")
+    (src_flat / "outcome.json").write_text(
+        json.dumps({"run": {"solver": win_solver}}, indent=2),
+        encoding="utf-8",
+    )
+    pkg_zip = tmp_path / "pkg" / "study_profiles.zip"
+    info = build_reference_study({"flat": src_flat}, pkg_zip, study_id="run10-profiles-test")
+    ver = verify_study_package(info["package_zip"], expected_sha256=info["package_sha256"])
+    assert ver["ok"] is True
+    assert ver["manifest"]["cases"]["flat"]["baseline_profile"] == prof_win
+
+    tab_body = (src_flat / "pts.tab").read_text(encoding="utf-8")
+
+    # 1. Exact matching observed profile -> EXACT_PROFILE
+    def same_profile_runner(workdir: Path, swn_name: str, **_kw):
+        (workdir / "pts.tab").write_text(tab_body, encoding="utf-8")
+        (workdir / "norm_end").write_text("SWAN normal end\n", encoding="utf-8")
+        return {"ok": True, "returncode": 0, "solver_profile": prof_win}
+
+    rep_same = rehearse_reference_study(
+        info["package_zip"],
+        tmp_path / "reh_same",
+        expected_sha256=info["package_sha256"],
+        runner=same_profile_runner,
+        allow_cross_profile=False,
+    )
+    assert rep_same["ok"] is True
+    case_same = rep_same["cases"]["flat"]
+    assert case_same["expected_profile"] == prof_win
+    assert case_same["observed_profile"] == prof_win
+    assert case_same["comparison"]["profile_compatibility"]["status"] == "EXACT_PROFILE"
+
+    # 2. Cross-platform profile (Linux binary) with default allow_cross_profile=True:
+    #    residuals still computed and PASS, while profile_compatibility records INCOMPATIBLE_PROFILE
+    prof_lin = dict(prof_win)
+    prof_lin["profile_id"] = f"linux-x86_64-swan41.51AB-omp1-mpi1-{sha_lin[:12]}"
+    prof_lin["swan_exe_sha256"] = sha_lin
+    prof_lin["platform"] = "linux-x86_64"
+
+    def cross_profile_runner(workdir: Path, swn_name: str, **_kw):
+        (workdir / "pts.tab").write_text(tab_body, encoding="utf-8")
+        (workdir / "norm_end").write_text("SWAN normal end\n", encoding="utf-8")
+        return {"ok": True, "returncode": 0, "solver_profile": prof_lin}
+
+    rep_cross = rehearse_reference_study(
+        info["package_zip"],
+        tmp_path / "reh_cross",
+        expected_sha256=info["package_sha256"],
+        runner=cross_profile_runner,
+    )
+    assert rep_cross["ok"] is True
+    case_cross = rep_cross["cases"]["flat"]
+    assert case_cross["comparison"]["compared_keys"] == 1
+    assert case_cross["comparison"]["profile_compatibility"]["status"] == "INCOMPATIBLE_PROFILE"
+    assert case_cross["expected_profile"]["profile_id"] == prof_win["profile_id"]
+    assert case_cross["observed_profile"]["profile_id"] == prof_lin["profile_id"]
+
+    # 3. Cross-platform profile with strict allow_cross_profile=False -> fails INCOMPATIBLE_PROFILE
+    rep_strict = rehearse_reference_study(
+        info["package_zip"],
+        tmp_path / "reh_strict",
+        expected_sha256=info["package_sha256"],
+        runner=cross_profile_runner,
+        allow_cross_profile=False,
+    )
+    assert rep_strict["ok"] is False
+    assert rep_strict["cases"]["flat"]["comparison"]["status"] == "INCOMPATIBLE_PROFILE"

@@ -141,6 +141,101 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _parse_pos_int(value: Any) -> int | None:
+    """Parse a positive integer (excluding booleans) or ASCII decimal string."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value >= 1 else None
+    if isinstance(value, str):
+        s = value.strip()
+        if s.isdigit():
+            iv = int(s)
+            return iv if iv >= 1 else None
+    return None
+
+
+def profile_from_solver_identity(solver: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Derive a path-free RUN-05 solver profile dict from a RUN-08 ``run.solver`` record.
+
+    Returns ``None`` if critical identity fields (64-hex ``exe.sha256``,
+    positive integer ``omp_threads`` and ``mpi``, or stable executable hash)
+    are missing or invalid. Never includes local filesystem paths.
+    """
+    if not isinstance(solver, Mapping):
+        return None
+
+    exe = solver.get("exe")
+    if not isinstance(exe, Mapping):
+        return None
+    if exe.get("state") != "present":
+        return None
+    sha_raw = exe.get("sha256")
+    if not isinstance(sha_raw, str) or not _SHA256_RE.match(sha_raw.strip()):
+        return None
+    sha = sha_raw.strip().lower()
+    if "sha256_after" in exe and exe.get("sha256_after") is not None:
+        if str(exe.get("sha256_after")).strip().lower() != sha:
+            return None
+
+    mode = solver.get("mode")
+    eff = mode.get("effective") if isinstance(mode, Mapping) else None
+    if not isinstance(eff, Mapping):
+        return None
+    mpi_int = _parse_pos_int(eff.get("mpi"))
+    omp_int = _parse_pos_int(eff.get("omp_threads"))
+    if mpi_int is None or omp_int is None:
+        return None
+
+    plat_raw = solver.get("platform")
+    plat = str(plat_raw).strip().lower() if isinstance(plat_raw, str) and plat_raw.strip() else "unknown"
+    ver_obj = solver.get("version")
+    ver_raw = ver_obj.get("reported") if isinstance(ver_obj, Mapping) else ver_obj
+    ver_str = str(ver_raw).strip() if isinstance(ver_raw, str) and ver_raw.strip() else "unknown"
+    ver_slug = re.sub(r"[^0-9A-Za-z._-]+", "", ver_str) or "unknown"
+
+    profile_id = f"{plat}-swan{ver_slug}-omp{omp_int}-mpi{mpi_int}-{sha[:12]}"
+    profile: dict[str, Any] = {
+        "profile_id": profile_id,
+        "swan_exe_sha256": sha,
+        "omp_threads": omp_int,
+        "mpi": mpi_int,
+        "swan_version": None if ver_str == "unknown" else ver_str,
+        "platform": plat,
+    }
+    if solver.get("build") is not None:
+        profile["build"] = solver.get("build")
+    if solver.get("python") is not None:
+        profile["python"] = solver.get("python")
+    return profile
+
+
+def _extract_profile_from_outcome(outcome_path: Path) -> dict[str, Any] | None:
+    if not outcome_path.is_file():
+        return None
+    try:
+        data = json.loads(outcome_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, Mapping):
+        return None
+    run_info = data.get("run")
+    if not isinstance(run_info, Mapping):
+        return None
+    return profile_from_solver_identity(run_info.get("solver"))
+
+
+def _extract_profile_from_dir(case_dir: Path) -> dict[str, Any] | None:
+    direct = case_dir / "outcome.json"
+    if direct.is_file():
+        return _extract_profile_from_outcome(direct)
+    for candidate in sorted(case_dir.rglob("outcome.json")):
+        prof = _extract_profile_from_outcome(candidate)
+        if prof is not None:
+            return prof
+    return None
+
+
 def _norm_unit(unit: Any) -> str | None:
     if unit is None:
         return None
@@ -763,11 +858,14 @@ def build_reference_study(
                     shutil.copy2(src_tab, dst_tab)
                     expected_files[fname] = _sha256_file(dst_tab)
 
+            baseline_profile = _extract_profile_from_dir(src_dir)
+
             manifest_cases[cname] = {
                 "bundle_relpath": f"cases/{cname}/bundle",
                 "expected_relpath": f"cases/{cname}/expected",
                 "expected_records_count": len(expected_records),
                 "expected_files_sha256": expected_files,
+                "baseline_profile": baseline_profile,
             }
 
         manifest: dict[str, Any] = {
@@ -1138,6 +1236,7 @@ def rehearse_reference_study(
     runner: Callable[..., Any] | None = None,
     omp_threads: int = 1,
     mpi: int = 1,
+    allow_cross_profile: bool = True,
     post_restore_hook: Callable[[Path], None] | None = None,
 ) -> dict[str, Any]:
     """Run a clean-room INTERNAL REHEARSAL of a reference study package into an exclusive attempt dir.
@@ -1229,7 +1328,12 @@ def rehearse_reference_study(
                         omp_threads=omp_threads,
                         mpi=mpi,
                     )
-                    return {"ok": out.status == "PASS", "status": out.status, "version": (out.run or {}).get("version")}
+                    return {
+                        "ok": out.status == "PASS",
+                        "status": out.status,
+                        "version": (out.run or {}).get("version"),
+                        "solver_profile": profile_from_solver_identity((out.run or {}).get("solver")),
+                    }
 
                 raw_launch = launch_restored_bundle(
                     restored_dir,
@@ -1246,6 +1350,19 @@ def rehearse_reference_study(
                 "reason": f"Runner raised {type(exc).__name__}: {exc}",
                 "raw": None,
             }
+
+        expected_profile = cmeta.get("baseline_profile")
+        if not isinstance(expected_profile, Mapping):
+            expected_profile = _extract_profile_from_dir(restored_dir)
+        else:
+            expected_profile = dict(expected_profile)
+
+        observed_profile: dict[str, Any] | None = None
+        raw_launch_dict = launch_eval.get("raw")
+        if isinstance(raw_launch_dict, Mapping) and isinstance(raw_launch_dict.get("solver_profile"), Mapping):
+            observed_profile = dict(raw_launch_dict["solver_profile"])
+        if observed_profile is None:
+            observed_profile = _extract_profile_from_dir(solver_workdir)
 
         reader_used = None
         if not launch_eval["ok"]:
@@ -1268,7 +1385,13 @@ def rehearse_reference_study(
             expected_records = _enrich_legacy_expected_records(raw_expected, expected_dir, entry_swn)
             obs_read = _read_case_tables(solver_workdir, cname, side="observed")
             reader_used = obs_read.get("reader")
-            cmp_res = compare_case_records(expected_records, obs_read["records"], allow_cross_profile=True)
+            cmp_res = compare_case_records(
+                expected_records,
+                obs_read["records"],
+                expected_profile=expected_profile,
+                observed_profile=observed_profile,
+                allow_cross_profile=allow_cross_profile,
+            )
             if obs_read["issues"]:
                 cmp_res["failures"] = obs_read["issues"] + list(cmp_res.get("failures") or [])
                 cmp_res["ok"] = False
@@ -1289,6 +1412,8 @@ def rehearse_reference_study(
             "launch_ok": bool(launch_eval["ok"]),
             "expected_untouched": expected_untouched,
             "reader": reader_used,
+            "expected_profile": expected_profile,
+            "observed_profile": observed_profile,
             "launch": launch_eval,
             "comparison": cmp_res,
         }
@@ -1328,10 +1453,16 @@ def rehearse_reference_study(
         "## Cases",
     ]
     for cname, cr in case_results.items():
+        pc = (cr["comparison"].get("profile_compatibility") or {}).get("status", "UNKNOWN_PROFILE")
+        ep_id = (cr.get("expected_profile") or {}).get("profile_id")
+        op_id = (cr.get("observed_profile") or {}).get("profile_id")
         md_lines.append(
             f"- `{cname}`: ok=`{cr['ok']}`, launch_ok=`{cr['launch_ok']}`, "
-            f"comparison=`{cr['comparison']['status']}`, expected_untouched=`{cr['expected_untouched']}`"
+            f"comparison=`{cr['comparison']['status']}`, profile=`{pc}`, "
+            f"expected_untouched=`{cr['expected_untouched']}`"
         )
+        if ep_id or op_id:
+            md_lines.append(f"  - baseline profile: `{ep_id}` | observed profile: `{op_id}`")
         for f in cr["comparison"].get("failures") or []:
             md_lines.append(f"  - [{f.get('reason')}] {f.get('message', f)}")
     rep_md = "\n".join(md_lines) + "\n"
@@ -1358,6 +1489,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_reh.add_argument("--sha256", default=None)
     p_reh.add_argument("--omp-threads", type=int, default=1)
     p_reh.add_argument("--mpi", type=int, default=1)
+    p_reh.add_argument(
+        "--strict-profile",
+        action="store_true",
+        help="Fail comparison if baseline and observed solver profiles do not match exactly",
+    )
 
     args = ap.parse_args(argv)
     if args.cmd == "verify":
@@ -1372,6 +1508,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 expected_sha256=args.sha256,
                 omp_threads=args.omp_threads,
                 mpi=args.mpi,
+                allow_cross_profile=not args.strict_profile,
             )
         except Exception as exc:
             sys.stderr.write(f"ERROR: {exc}\n")
