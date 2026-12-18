@@ -383,3 +383,34 @@ def test_c20_mesh_plan_is_deterministic_without_diagnostic_figures():
             shutil.rmtree(b[0]["scratch"], ignore_errors=True)
     assert hashes[0] == hashes[1] and not any("/figures/" in k for k in hashes[0])
     assert {"generated/flexible_bay.node", "generated/flexible_bay.ele"} <= set(hashes[0])
+
+
+# C24 ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("as_zip", [False, True], ids=["folder", "zip"])
+def test_c24_bundle_keeps_record_digest_drops_tmp_and_restored_input_change_blocks(tmp_path, as_zip):
+    import hashlib
+    from swanagent.bundle import export_bundle, restore_bundle
+    (tmp_path / "bathy.dep").write_text("1 2 3\n")
+    r = req(tmp_path, "a", fake="PASS", domain="{file: bathy.dep}")
+    out = tmp_path / "out"
+    go([r], out)
+    rd = out / "a"
+    digest = json.loads((rd / B.DONE).read_bytes())["run_record_sha256"]
+    (rd / ".run_record.json.dead01.tmp").write_text("{partial")          # abandoned writer temp
+    bundle = tmp_path / ("b.zip" if as_zip else "b")
+    export_bundle([rd], bundle, zip_archive=as_zip, include_large_data=True)
+    dest = tmp_path / "restored"
+    res = restore_bundle(bundle, dest, verify_first=True)
+    assert res["archive_ok"] is True and not res["mismatched_inputs"]   # fake run has no .swn entry
+    recs = list(dest.rglob(RR.NAME))
+    assert len(recs) == 1 and hashlib.sha256(recs[0].read_bytes()).hexdigest() == digest
+    assert list(dest.rglob(".run_record.json.*.tmp")) == []
+    # the restored record still says what it was made from: a changed input blocks reuse
+    rec = json.loads(recs[0].read_bytes())
+    cur = BR.current(r, fake_runner, None, 1, "a")
+    from swanagent import runcompat as RC
+    assert RC.decide(rec, cur)["decision"] == "reuse"
+    (tmp_path / "bathy.dep").write_text("9 9 9\n")
+    cur2 = BR.current(r, fake_runner, None, 1, "a")
+    d = RC.decide(rec, cur2)
+    assert d["decision"] != "reuse" and any(x["code"] == "input_changed" for x in d["reasons"])
