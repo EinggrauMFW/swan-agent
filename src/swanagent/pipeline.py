@@ -434,6 +434,8 @@ def plan_bindings(request) -> list[dict]:
                 tag = "spinup" if where == "spinup/" else "run"
                 for f in sorted(x for x in folder.rglob("*") if x.is_file()):
                     rel = f.relative_to(folder).as_posix()
+                    if rel.startswith("figures/"):      # builder diagnostics, never read by SWAN
+                        continue
                     out.append({"id": f"plan.{run.name}.{tag}.files.{rel}", "role": "other", "origin": "generated",
                                 "path": f, "locator": f"generated/{where}{rel}", "scratch": str(tmp)})
                 text, _ = generate(spec)

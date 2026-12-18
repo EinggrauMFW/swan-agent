@@ -274,6 +274,13 @@ def run_batch(paths, out_root, jobs: int = 1, threads: int | None = None, timeou
                                             f"{str(e)[:300]}); not run")
             note(f"  {key}: {c['reason']}")
             continue
+        gone = [Path(str(e.get("locator") or e["id"])).name[:80] for e in cur["inputs"]
+                if e.get("required", True) and e.get("state") in ("missing", "unresolved")]
+        if gone:                                    # C06/C07: block before SWAN, keep old folder
+            c.update(action="error", reasons=["input_missing"],
+                     reason=f"required input missing or unreadable: {', '.join(gone[:5])}; not run")
+            note(f"  {key}: {c['reason']}")
+            continue
         ok, reason, compat, m = BR.decide(rd, key, cur, accept, redo)
         if redo:
             reason = "--redo"

@@ -16,8 +16,9 @@ tests:
   - tests/test_nonstat_nesting.py
   - tests/test_runcompat.py
   - tests/test_batch_runrecord.py
+  - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 3 R01C-01C, INPUT guarded from check to solver exit
+verified: 2026-12-18 RUN-01 PR 3 C02-C25 matrix, missing inputs blocked before SWAN
 ---
 
 # Run checks (swancheck)
@@ -136,6 +137,10 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   Not a defence against code with full control of the Python process. MPI ranks read the
   same guarded `INPUT`; MPI under the guard is not yet exercised on every platform. Nest boundary files made by the parent
   run are not yet hashed as consumed inputs.
+- A required input that is missing or unreadable when the batch plans the case (a file the
+  request names, a picked cache tile) is a ledger `error` before SWAN, old folder untouched.
+  `.dep` counts as a data file. Builder diagnostics under `figures/` are not inputs (they
+  are not read by SWAN and are not byte-stable). Regression matrix: `tests/test_batch_matrix.py`.
 - A v3 marker is checked before use: case, attempt, digest, a valid status and `outputs` as a
   non-empty list of safe relative paths. Anything else, or JSON too deep to parse, is
   `record_corrupt` for that case only; it reruns, the damaged folder goes to `_previous/`,
