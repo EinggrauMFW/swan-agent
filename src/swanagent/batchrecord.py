@@ -60,7 +60,13 @@ def _role(rel: str) -> str:
 
 
 PRODUCED = "swanagent.produced/1"
-OUT_SCHEMA_PRODUCER = "swanagent.outputs/2"     # R07-01B: inventory checked against producer evidence
+OUT_SCHEMA_PRODUCER = "swanagent.outputs/3"     # R07-01C: inventory checked against producer evidence
+OUT_SCHEMA_FALLBACK = "swanagent.outputs/2"     # 8038fb3 only: a late scan could stand in for solver evidence
+
+
+def out_rel(name) -> str:
+    """A declared output name as the case-relative key evidence uses."""
+    return posixpath.normpath(str(name).replace("\\", "/"))
 
 
 def produced(rundir, names) -> dict:
@@ -70,7 +76,7 @@ def produced(rundir, names) -> dict:
     rundir = Path(rundir)
     files = {}
     for f in names:
-        rel = posixpath.normpath(str(f).replace("\\", "/"))
+        rel = out_rel(f)
         if not (RR._rel_ok(rel) and _contained(rundir, rel)):
             continue
         try:
@@ -89,12 +95,19 @@ def _check_produced(rundir, inv, ev, inputs) -> None:
     table must hold a data row. Raises RuntimeError (the case is not published)."""
     tail = "; result not recorded as reusable"
     files = ev.get("files") if isinstance(ev, dict) and ev.get("schema") == PRODUCED else None
-    if not isinstance(files, dict):
+    late = ev.get("late", {}) if isinstance(files, dict) else None
+    if not (isinstance(files, dict) and isinstance(late, dict)):
         raise RuntimeError(f"the run returned no producer evidence for its outputs{tail}")
+    declared = set(expected_outputs(rundir, inputs) or ())
     for e in inv["files"]:
         if e["role"] != "required":
             continue
-        p = files.get(e["path"])
+        if e["path"] in files and files[e["path"]] is None:
+            raise RuntimeError(f"output_missing at capture: {e['path'][:120]} was not a plain file "
+                               f"when its SWAN run ended{tail}")
+        # R07-01C: a file the deck names needs the solver-time capture; late evidence is only
+        # for files written after it (outcome.json, results files)
+        p = files.get(e["path"]) if e["path"] in declared else files.get(e["path"], late.get(e["path"]))
         if not (isinstance(p, dict) and type(p.get("size")) is int and isinstance(p.get("sha256"), str)):
             raise RuntimeError(f"producer evidence does not cover {e['path'][:120]}{tail}")
         if (p["size"], p["sha256"]) != (e["size"], e["sha256"]):
@@ -131,7 +144,7 @@ def expected_outputs(rundir, inputs, cmds=None) -> list | None:
         base = posixpath.dirname(rel)
         text = raw.decode("utf-8", "replace")
         for f in (SR.declared_outputs(text, cmds) if cmds else SR.declared_outputs(text)):
-            p = posixpath.normpath(posixpath.join(base, f.replace("\\", "/")))
+            p = posixpath.normpath(posixpath.join(base, out_rel(f)))
             if not RR._rel_ok(p):
                 raise ValueError(f"deck {rel[:120]} names an output outside the case folder")
             out.add(p)
@@ -188,7 +201,7 @@ def check_outputs(rundir, inv, marker_outputs, inputs=None) -> list:
         return [P("outputs_unrecorded", "outputs", "run record written before output inventories")]
     files = inv.get("files") if isinstance(inv, dict) else None
     if not (isinstance(inv, dict) and set(inv) == {"schema", "files", "complete"}
-            and inv["schema"] in (OUT_SCHEMA, OUT_SCHEMA_PRODUCER) and inv["complete"] is True
+            and inv["schema"] in (OUT_SCHEMA, OUT_SCHEMA_FALLBACK, OUT_SCHEMA_PRODUCER) and inv["complete"] is True
             and isinstance(files, list)):
         return [P("outputs_corrupt", "outputs", "not a complete swanagent.outputs/1 inventory")]
     for i, e in enumerate(files):
@@ -216,7 +229,7 @@ def check_outputs(rundir, inv, marker_outputs, inputs=None) -> list:
         return [P("outputs_corrupt", "outputs", f"inventory does not cover declared output {lost[0][:120]}")]
     if expected is not None and inv["schema"] != OUT_SCHEMA_PRODUCER:      # R07-01B
         return [P("outputs_unverified", "outputs.schema",
-                  "inventory was not checked against what the run produced (written before R07-01B)")]
+                  "inventory was not checked against what the run produced (written before R07-01C)")]
     out = []
     for i, e in enumerate(files):
         if e["role"] != "required":

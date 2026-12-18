@@ -31,9 +31,10 @@ def _solver(threads, mpi):
 class DeckRunner:
     """Module-level class so ProcessPool workers can pickle it."""
 
-    def __init__(self, deck=DECK, drop=(), as_dir=(), status="PASS", damage=None, evidence=True, body="% table\n1.0\n"):
+    def __init__(self, deck=DECK, drop=(), as_dir=(), status="PASS", damage=None, evidence=True,
+                 body="% table\n1.0\n", gap=None):
         self.deck, self.drop, self.as_dir, self.status = deck, set(drop), set(as_dir), status
-        self.damage, self.evidence, self.body = damage, evidence, body
+        self.damage, self.evidence, self.body, self.gap = damage, evidence, body, gap
 
     def bindings(self, req):
         d = Path(req).parent / "_plan" / "flat.swn"
@@ -60,6 +61,11 @@ class DeckRunner:
         (rd / "outcome.json").write_text(json.dumps({"status": self.status}))
         names = ["outcome.json", *SR.declared_outputs(self.deck)]
         ev = BR.produced(rd, names)
+        if self.gap == "none":                   # R07-01C: capture missed the table (None)
+            ev["files"]["flat_pts.tab"] = None
+            ev["late"] = BR.produced(rd, ["flat_pts.tab"])["files"]
+        elif self.gap == "late_only":            # table only in late evidence
+            ev["late"] = {"flat_pts.tab": ev["files"].pop("flat_pts.tab")}
         if self.damage is not None:              # R07-01B: changed after the producer vouched
             (rd / "flat_pts.tab").write_bytes(self.damage)
         return {"status": self.status, "produced": ev} if self.evidence else self.status
@@ -220,8 +226,35 @@ def test_record_without_producer_check_reruns_once(tmp_path):
     assert _go(tmp_path, DeckRunner())["status"] == "PASS"
     rd = tmp_path / "out" / "flat"
     rec = json.loads((rd / RR.NAME).read_text())
-    assert rec["outputs"]["schema"] == "swanagent.outputs/2"
+    assert rec["outputs"]["schema"] == "swanagent.outputs/3"
     rec["outputs"]["schema"] = "swanagent.outputs/1"
+    raw = (json.dumps(rec, indent=1) + "\n").encode()
+    (rd / RR.NAME).write_bytes(raw)
+    m = json.loads((rd / BR.DONE).read_text())
+    m["run_record_sha256"] = hashlib.sha256(raw).hexdigest()
+    BR.write_marker(rd, m)
+    r = _go(tmp_path, DeckRunner())
+    assert r["action"] == "ran" and "outputs_unverified" in r["reasons"], r
+    assert _go(tmp_path, DeckRunner())["action"] == "reused"
+
+
+# ---------------------------------------------------------------- R07-01C capture gap
+@pytest.mark.parametrize("gap, why", [("none", "output_missing at capture"),
+                                      ("late_only", "producer evidence does not cover flat_pts.tab")])
+def test_late_evidence_never_covers_a_declared_output(tmp_path, gap, why):
+    bad = _go(tmp_path, DeckRunner(gap=gap))
+    assert bad["action"] == "error" and why in bad["error"], bad
+    assert not (tmp_path / "out" / "flat" / BR.DONE).exists()
+    assert _go(tmp_path, DeckRunner())["action"] == "ran"
+    assert _go(tmp_path, DeckRunner())["action"] == "reused"
+
+
+def test_fallback_era_inventory_reruns_once(tmp_path):
+    """outputs/2 (8038fb3, late scan could stand in for solver evidence) is outputs_unverified."""
+    assert _go(tmp_path, DeckRunner())["status"] == "PASS"
+    rd = tmp_path / "out" / "flat"
+    rec = json.loads((rd / RR.NAME).read_text())
+    rec["outputs"]["schema"] = "swanagent.outputs/2"
     raw = (json.dumps(rec, indent=1) + "\n").encode()
     (rd / RR.NAME).write_bytes(raw)
     m = json.loads((rd / BR.DONE).read_text())

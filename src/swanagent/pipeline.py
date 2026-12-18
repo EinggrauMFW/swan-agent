@@ -237,7 +237,10 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
         return out
     out.run = res.summary()
     from . import batchrecord as BR      # R07-01B: hash the solver's files while this run owns them
-    out._produced = {str(workdir / k): v for k, v in BR.produced(workdir, SR.declared_outputs(text))["files"].items()}
+    # R07-01C: a declared file not captured now stays None, so no later scan can stand in for it
+    names = SR.declared_outputs(text)
+    got = BR.produced(workdir, names)["files"]
+    out._produced = {str(workdir / BR.out_rel(f)): got.get(BR.out_rel(f)) for f in names}
     if not res.completed:
         out.error = (res.errors[:3] or [res.stderr.strip()[-500:] or f"exit code {res.returncode}"])
         out.error = " | ".join(out.error) if isinstance(out.error, list) else out.error

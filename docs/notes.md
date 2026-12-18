@@ -138,6 +138,10 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   files differ from it, lack it, or whose declared table has no data row. Migration: deck-planned records
   without a swanagent.outputs/2 inventory are outputs_unverified and rerun once. Custom runners with a
   deck plan must return `produced` (batchrecord.produced); runners with no deck are unchanged.
+- 2026-12-19 Claude: RUN-07 R07-01C. A declared output a stage could not capture is kept as None in
+  the evidence; batch._run_pipeline puts its post-run scan under `late`, which never covers a file a deck
+  names. Inventories are now swanagent.outputs/3; outputs/2 (PR head 8038fb3 only) is outputs_unverified
+  and reruns once.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a

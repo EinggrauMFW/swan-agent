@@ -18,7 +18,7 @@ tests:
   - tests/test_batch_runrecord.py
   - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-07 R07-01B, outputs checked against producer evidence before publication
+verified: 2026-12-19 RUN-07 R07-01C, solver outputs need the capture made when SWAN ended
 ---
 
 # Run checks (swancheck)
@@ -180,9 +180,12 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   and returns them as `produced`. A planned-deck PASS/WARN is published only if every required
   file still has the size and SHA-256 the producer reported and every declared TABLE has a data
   row, so a table emptied, cut or edited after the run is refused and the case reruns. Missing
-  evidence is refused too, never trusted from a new scan. Such inventories are
-  `swanagent.outputs/2`; a deck-planned record without it (any record before R07-01B) is
-  `outputs_unverified` and reruns once. A custom runner with a deck plan must return
+  evidence is refused too, never trusted from a new scan. A declared file the stage could not
+  capture stays missing (R07-01C): the late evidence covers only files written after SWAN,
+  such as `outcome.json`, and never a file the deck names. Such inventories are
+  `swanagent.outputs/3`; a deck-planned record without it (before R07-01C, including
+  `outputs/2` from the PR head that let a late scan fill a gap) is `outputs_unverified` and
+  reruns once. A custom runner with a deck plan must return
   `produced` (build it with `batchrecord.produced`); one with no deck keeps outputs/1.
 
 ## Limitations and open issues
