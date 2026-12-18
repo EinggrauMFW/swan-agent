@@ -71,6 +71,8 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-18 (OpenAI Codex)**: separated sediment/shoreline methods from run-up/overtopping and added a synthetic in-situ buoy validation walkthrough. The walkthrough exposed a point timestamp typo and incorrect in-situ plot calls; added offline CLI and plot regressions. No solver behavior changed.
+
 - **2026-12-17 (Claude, branch `v03/run-08-solver-identity`)**: RUN-08. New
   `swan_runner.identity` (`capture`, `compare`, `sha256_file`); `run_swan` stores
   `SwanResult.solver` (-> `outcome.json` `run.solver`) for the binary that actually ran, and
