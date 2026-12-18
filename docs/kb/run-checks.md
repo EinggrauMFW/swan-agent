@@ -8,6 +8,7 @@ modules:
   - src/swanagent/runinputs.py
   - src/swanagent/runcompat.py
   - src/swanagent/batchrecord.py
+  - src/swan_runner/inputguard.py
 scripts: []
 tests:
   - tests/test_near_dry.py
@@ -16,7 +17,7 @@ tests:
   - tests/test_runcompat.py
   - tests/test_batch_runrecord.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 3 R01C-01B, staged INPUT checked before launch
+verified: 2026-12-18 RUN-01 PR 3 R01C-01C, INPUT guarded from check to solver exit
 ---
 
 # Run checks (swancheck)
@@ -124,7 +125,16 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   nothing published, so no record pairs a plan with a run that used other bytes (R01C-01).
   The planned deck is `<name>.swn`; SWAN reads the staged copy `INPUT`, which `run_swan`
   checks against `<name>.swn` before launch and before removal (R01C-01B). A failed check is
-  FAIL: not reusable, the next batch call reruns it. Nest boundary files made by the parent
+  FAIL: not reusable, the next batch call reruns it. From check to solver exit
+  `swan_runner.inputguard` protects `INPUT` (R01C-01C). Windows: a handle opened with
+  share mode read-only, so any write, rename or delete fails (OS-enforced, all processes);
+  SWAN still reads it. POSIX: no mandatory lock exists; `INPUT` is made 0o444 (ordinary
+  writes fail) and its inode and ctime are compared after the run, so a change that was
+  restored, even with the old mtime, is still caught. Root, or a write followed by a ctime
+  reset, is not covered. No guard (error opening it) means SWAN is not launched. A denied or
+  detected change makes the run FAIL; a denied write the solver never saw leaves a valid run.
+  Not a defence against code with full control of the Python process. MPI ranks read the
+  same guarded `INPUT`; MPI under the guard is not yet exercised on every platform. Nest boundary files made by the parent
   run are not yet hashed as consumed inputs.
 - A v3 marker is checked before use: case, attempt, digest, a valid status and `outputs` as a
   non-empty list of safe relative paths. Anything else, or JSON too deep to parse, is

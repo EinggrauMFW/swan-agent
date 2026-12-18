@@ -414,10 +414,17 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         (workdir / f"{name}.erf").unlink(missing_ok=True)
     # R01C-01B: SWAN reads INPUT, not <name>.swn. Hash the command file once, stage it, and
     # refuse to launch unless INPUT holds exactly those bytes; re-checked before INPUT is
-    # removed. Residual limit: a change and restore between the two reads is not seen.
+    # removed. R01C-01C: between the two, an OS guard (inputguard) keeps INPUT from being
+    # written, renamed or deleted (Windows) or detects any change even if restored (POSIX).
     import hashlib
+    from . import inputguard as _guard
     deck_sha = hashlib.sha256((workdir / swn.name).read_bytes()).hexdigest()
     shutil.copy2(workdir / swn.name, workdir / "INPUT")
+    guard, guard_err = None, None
+    try:
+        guard = _guard.InputGuard(workdir / "INPUT")
+    except (OSError, _guard.GuardError) as e:
+        guard_err = f"INPUT could not be guarded ({type(e).__name__}); SWAN not launched"
 
     def _input_sha():
         try:
@@ -441,7 +448,9 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
     before = {p: p.stat().st_mtime for p in workdir.iterdir() if p.is_file()}
     t0 = time.time()
     try:
-        if staged_sha != deck_sha:
+        if guard is None:
+            rc, out, err = -1, "", guard_err
+        elif staged_sha != deck_sha:
             rc, out = -1, ""
             err = (f"staged INPUT is not the command file {swn.name} (INPUT "
                    f"{(staged_sha or 'missing')[:12]}, deck {deck_sha[:12]}); SWAN not launched")
@@ -453,6 +462,8 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         rc = -9
         out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
         err = f"timeout after {timeout}s"
+    except OSError as e:                     # launch failed (or a write hit the INPUT guard)
+        rc, out, err = -1, "", f"launch failed: {type(e).__name__}"
     elapsed = time.time() - t0
 
     prt, ranks = None, []
@@ -476,7 +487,10 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         shutil.move(workdir / "ERRPTS", workdir / f"{name}.erp")
     for p in sorted(workdir.glob("ERRPTS-*")):
         shutil.move(p, workdir / f"{name}.erp-{p.name.split('-', 1)[1]}")
+    guard_ok = guard is not None and guard.intact()
     input_after = _input_sha()
+    if guard is not None:
+        guard.release()
     (workdir / "INPUT").unlink(missing_ok=True)
 
     res = SwanResult(name=name, workdir=workdir, returncode=rc, elapsed_s=elapsed,
@@ -491,7 +505,12 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
             ri = parse_prt(rp)
             res.errors += [f"[{rp.name}] {e}" for e in ri["errors"] if e not in res.errors]
             res.warnings += [w for w in ri["warnings"] if w not in res.warnings]
-    if staged_sha != deck_sha:
+    if guard is None or staged_sha != deck_sha:
+        res.errors.append("swan-agent: " + err)
+    elif not guard_ok:
+        res.errors.append("swan-agent: INPUT guard lost or INPUT written/replaced during the run "
+                          "(even if restored); result not trusted")
+    elif rc == -1 and err.startswith("launch failed"):
         res.errors.append("swan-agent: " + err)
     elif input_after != deck_sha:
         res.errors.append(f"swan-agent: INPUT changed or disappeared during the run (deck {deck_sha[:12]}, "

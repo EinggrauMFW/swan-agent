@@ -366,7 +366,8 @@ _same_size = lambda p: p.write_bytes(p.read_bytes().replace(b"PAR 1.", b"PAR 2."
 def test_r01c01b_staged_input_differs_never_launched(tmp_path, monkeypatch, on_copy):
     res, launched, deck = _fake_run_swan(tmp_path, monkeypatch, on_copy=on_copy)
     assert launched == [] and not res.ok
-    assert any("staged INPUT is not the command file" in e for e in res.errors), res.errors
+    assert any("staged INPUT is not the command file" in e or "could not be guarded" in e
+               for e in res.errors), res.errors
     assert b"PAR 1. " in deck.read_bytes() and not (deck.parent / "INPUT").exists()
 
 
@@ -374,7 +375,9 @@ def test_r01c01b_staged_input_differs_never_launched(tmp_path, monkeypatch, on_c
 def test_r01c01b_input_changed_during_run_not_trusted(tmp_path, monkeypatch, during):
     res, launched, _ = _fake_run_swan(tmp_path, monkeypatch, during=during)
     assert len(launched) == 1 and b"PAR 1. " in launched[0]
-    assert not res.ok and any("INPUT changed or disappeared during the run" in e for e in res.errors)
+    # since R01C-01C the OS guard refuses the write/delete (launch fails) or the change is flagged
+    assert not res.ok and any(k in e for e in res.errors for k in (
+        "INPUT changed or disappeared during the run", "guard lost or INPUT written", "launch failed")), res.errors
 
 
 def test_r01c01b_clean_input_launches_once(tmp_path, monkeypatch):
@@ -423,3 +426,149 @@ def test_r01c01b_real_swan_altered_input_rejected_then_recovered(tmp_path):
     tab = next(rd.glob("*.tab")).read_text().split()
     assert "1.5" not in " ".join(tab[-12:])
     assert run()["action"] == "reused"
+
+
+# ------------------------------------------------------------------ R01C-01C transient write + restore
+import stat as _stat  # noqa: E402
+
+
+def _write_restore(p, log):
+    """Change INPUT, then put the original bytes (and mtime) back; record what happened."""
+    before, st = p.read_bytes(), p.stat()
+    try:
+        p.write_bytes(before.replace(b"PAR 1.", b"PAR 2."))      # same size
+        log.append("written")
+        p.write_bytes(before)
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+    except PermissionError:
+        log.append("denied")
+
+
+def _chmod_write_restore(p, log):
+    before, st = p.read_bytes(), p.stat()
+    try:
+        os.chmod(p, _stat.S_IRUSR | _stat.S_IWUSR)
+        p.write_bytes(before.replace(b"PAR 1.", b"PAR 2."))
+        log.append("written")
+        p.write_bytes(before)
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.chmod(p, _stat.S_IMODE(st.st_mode))
+    except PermissionError:
+        log.append("denied")
+
+
+def _rename_restore(p, log):
+    before = p.read_bytes()
+    other = p.with_name("INPUT.other")
+    other.write_bytes(before.replace(b"PAR 1.", b"PAR 2."))
+    keep = p.with_name("INPUT.keep")
+    try:
+        os.replace(p, keep)
+        os.replace(other, p)
+        log.append("written")
+        os.replace(keep, p)                  # original file object back on the path
+    except PermissionError:
+        log.append("denied")
+
+
+@_pt.mark.parametrize("attack", [_write_restore, _chmod_write_restore, _rename_restore],
+                      ids=["write_restore_same_size_mtime", "chmod_write_restore", "rename_restore"])
+@_pt.mark.parametrize("when", ["before_launch", "before_return"])
+def test_r01c01c_transient_change_denied_or_detected(tmp_path, monkeypatch, attack, when):
+    log, seen = [], []
+
+    def during(p):
+        if when == "before_launch":
+            attack(p, log)
+            seen.append(p.read_bytes())          # what the 'solver' reads
+        else:
+            seen.append(p.read_bytes())
+            attack(p, log)
+    res, launched, deck = _fake_run_swan(tmp_path, monkeypatch, during=during)
+    assert log in (["denied"], ["written"])
+    if log == ["denied"]:                            # OS refused the write (Windows handle, POSIX 0o444)
+        assert seen == [deck.read_bytes()]          # solver read only the authorised bytes
+    else:                                            # change happened: must be flagged, never ok
+        assert not res.ok and any("guard lost or INPUT written" in e for e in res.errors), res.errors
+    assert not (deck.parent / "INPUT").exists()      # guard released, INPUT cleaned up
+
+
+def test_r01c01c_guard_released_on_timeout_and_launch_error(tmp_path, monkeypatch):
+    def boom(p):
+        raise _sp.TimeoutExpired("swan", 1)
+    res, _, deck = _fake_run_swan(tmp_path, monkeypatch, during=boom)
+    assert res.returncode == -9 and not (deck.parent / "INPUT").exists()
+    t2 = tmp_path / "b"
+    t2.mkdir()
+
+    def gone(p):
+        raise FileNotFoundError("no solver")
+    res, _, deck = _fake_run_swan(t2, monkeypatch, during=gone)
+    assert not res.ok and any("launch failed" in e for e in res.errors)
+    assert not (deck.parent / "INPUT").exists()
+
+
+def test_r01c01c_guard_unavailable_fails_closed(tmp_path, monkeypatch):
+    from swan_runner import inputguard as G
+
+    def no(self, p):
+        raise G.GuardError("unsupported")
+    monkeypatch.setattr(G.InputGuard, "__init__", no)
+    res, launched, _ = _fake_run_swan(tmp_path, monkeypatch)
+    assert launched == [] and not res.ok and any("could not be guarded" in e for e in res.errors)
+
+
+def transient_input(req, rd, *args):
+    """Real pipeline; at dispatch, try to put Hs 1.5 into INPUT and restore it after the solver."""
+    real = _sp.run
+
+    def run(cmd, *a, **kw):
+        inp = Path(kw.get("cwd") or ".") / "INPUT"
+        if Path(kw.get("cwd") or ".").resolve() != Path(rd).resolve() or not inp.is_file():
+            return real(cmd, *a, **kw)
+        before = inp.read_bytes()
+        try:
+            inp.write_bytes(before.replace(b"CON PAR 1. ", b"CON PAR 1.5 "))
+            (inp.parent / "probe.txt").write_text("written")
+        except PermissionError:
+            (inp.parent / "probe.txt").write_text("denied")
+            return real(cmd, *a, **kw)               # solver gets the authorised bytes
+        try:
+            return real(cmd, *a, **kw)
+        finally:
+            inp.write_bytes(before)
+    _sp.run = run
+    try:
+        return B._run_pipeline(req, rd, *args)
+    finally:
+        _sp.run = real
+
+
+transient_input.bindings = B._plan_bindings
+
+
+def _hs(rd):
+    rows = [ln.split() for ln in next(Path(rd).glob("*.tab")).read_text().splitlines()
+            if ln.strip() and not ln.lstrip().startswith("%")]
+    return float(rows[-1][3])
+
+
+@pytest.mark.skipif(os.environ.get("SWANAGENT_SKIP_SWAN") == "1" or not _have_swan(), reason="no SWAN executable")
+def test_r01c01c_real_swan_transient_input_write(tmp_path):
+    req = tmp_path / "flat.yaml"
+    req.write_text("name: flat\ndomain: {length: [4000, 4000], resolution: 100}\nbathymetry: {depth: 50}\n"
+                   "waves: {hs: 1.0, tp: 8, dir: 270, spread: 10}\nphysics: propagation\n"
+                   "points: [{name: C, x: 2000, y: 2000}]\nmap: false\n")
+    out, rd = tmp_path / "out", tmp_path / "out" / "flat"
+    run = lambda rn=None: B.run_batch([str(req)], out, runner=rn, threads=1, plot=False,  # noqa: E731
+                                      log=lambda *a, **k: None)["flat"]
+    first = run(transient_input)
+    probe = (rd / "probe.txt").read_text()
+    if probe == "denied":
+        assert first["status"] in ("PASS", "WARN") and abs(_hs(rd) - 1.0) < 0.05, first
+        assert run()["action"] == "reused"           # same physics as the request: reuse is right
+    else:
+        assert first["status"] == "FAIL", first
+        second = run()
+        assert second["action"] == "ran" and abs(_hs(rd) - 1.0) < 0.05, second
+        assert run()["action"] == "reused"

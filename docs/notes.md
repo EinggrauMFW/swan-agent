@@ -108,6 +108,8 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   (mismatch = error, nothing published); malformed v3 markers are per-case `record_corrupt`.
 - 2026-12-18 Claude: R01C-01B: `run_swan` launches only if the staged `INPUT` matches the deck hash and
   re-checks it before removal; a mismatch is FAIL (never reusable).
+- 2026-12-18 Claude: R01C-01C: `swan_runner.inputguard` holds INPUT against writes (Windows share-mode handle;
+  POSIX 0o444 + inode/ctime) from check to solver exit; no guard = no launch.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a
