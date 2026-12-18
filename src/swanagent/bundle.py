@@ -224,10 +224,10 @@ def _safe_label(path: Path, used: set[str]) -> str:
 
 
 def _should_skip_file(fname: str) -> bool:
-    """Exclude credential files and unfinished atomic run_record temp files."""
+    """Exclude credential files and unfinished atomic run_record / batch marker temp files."""
     if fname in SKIP_FILE_NAMES:
         return True
-    return fname.startswith(".run_record.json.") and fname.endswith(".tmp")
+    return fname.startswith((".run_record.json.", ".batch_done.json.")) and fname.endswith(".tmp")
 
 
 def _iter_source_files(src: Path) -> list[tuple[Path, str]]:

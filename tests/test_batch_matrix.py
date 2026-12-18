@@ -397,6 +397,7 @@ def test_c24_bundle_keeps_record_digest_drops_tmp_and_restored_input_change_bloc
     rd = out / "a"
     digest = json.loads((rd / B.DONE).read_bytes())["run_record_sha256"]
     (rd / ".run_record.json.dead01.tmp").write_text("{partial")          # abandoned writer temp
+    (rd / ".batch_done.json.dead02.tmp").write_text("{partial")          # abandoned marker temp
     bundle = tmp_path / ("b.zip" if as_zip else "b")
     export_bundle([rd], bundle, zip_archive=as_zip, include_large_data=True)
     dest = tmp_path / "restored"
@@ -405,6 +406,7 @@ def test_c24_bundle_keeps_record_digest_drops_tmp_and_restored_input_change_bloc
     recs = list(dest.rglob(RR.NAME))
     assert len(recs) == 1 and hashlib.sha256(recs[0].read_bytes()).hexdigest() == digest
     assert list(dest.rglob(".run_record.json.*.tmp")) == []
+    assert list(dest.rglob(".batch_done.json.*.tmp")) == []
     # the restored record still says what it was made from: a changed input blocks reuse
     rec = json.loads(recs[0].read_bytes())
     cur = BR.current(r, fake_runner, None, 1, "a")
