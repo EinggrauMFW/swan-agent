@@ -220,23 +220,35 @@ def test_parse_shard():
             B.parse_shard(bad)
 
 
+def _done_runner(req, rundir, threads, timeout, plot, theme=None):
+    Path(rundir).mkdir(parents=True, exist_ok=True)
+    (Path(rundir) / "outcome.json").write_text('{"status": "PASS"}')
+    return "PASS"
+
+
+def _fixture_solver(threads, mpi):
+    import json
+    return json.loads((Path(__file__).parent / "fixtures" / "solver_identity" / "serial_reference.json").read_text())
+
+
+_done_runner.bindings = lambda req: []
+_done_runner.solver = _fixture_solver
+
+
 def test_batch_shard_picks_every_nth(tmp_path):
     out = tmp_path / "out"
     names = [f"r{i}" for i in range(1, 8)]
     lst = tmp_path / "requests.txt"
     lst.write_text("\n".join(str(tmp_path / f"{n}.yaml") for n in names))
-    for n in names:                                      # all finished: nothing runs
+    for n in names:
         (tmp_path / f"{n}.yaml").write_text(f"name: {n}\n")
-        (out / n).mkdir(parents=True)
-        (out / n / "outcome.json").write_text('{"status": "PASS"}')
-        B.write_marker(out / n, {"marker_version": B.MARKER_VERSION, "status": "PASS",
-                                 **B.fingerprint(tmp_path / f"{n}.yaml")})
+    B.run_batch([lst], out, runner=_done_runner, plot=False, log=lambda m, **k: None)   # all finished
     lines = []
-    B.run_batch([lst], out, shard="1/3", log=lambda m, **k: lines.append(m))
+    B.run_batch([lst], out, shard="1/3", runner=_done_runner, log=lambda m, **k: lines.append(m))
     assert "3 requests (shard 1/3), 3 already done, 0 to run" in lines[0]    # r1, r4, r7
     assert (out / "batch-1-of-3.log").exists() and (out / "batch-1-of-3.pid").exists()
     lines.clear()
-    B.run_batch([lst], out, shard="2/3", log=lambda m, **k: lines.append(m))
+    B.run_batch([lst], out, shard="2/3", runner=_done_runner, log=lambda m, **k: lines.append(m))
     assert "2 requests (shard 2/3)" in lines[0]                               # r2, r5
 
 

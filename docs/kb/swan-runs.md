@@ -33,7 +33,7 @@ tests:
   - tests/test_solver_identity.py
   - tests/test_runrecord.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
-verified: 2026-12-17 RUN-01 run record sign-off fix
+verified: 2026-12-18 R01C-01B INPUT check
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -63,7 +63,7 @@ Entry points (full request schema in [`.agents/skills/swan-wave-model/references
 - `swanagent spec REQUEST.yaml -o OUTDIR` -> dry-run `request.build_runs()` without executing SWAN.
 - `swanagent run SPEC.yaml -o RUNDIR --inputs DIR` -> `pipeline.run_spec()` from a `swangen` spec.
 - `swanagent swn FILE.swn -o RUNDIR --inputs DIR [--timeout 21600]` -> `pipeline.run_spec(swn=...)` on a raw `.swn`.
-- `swanagent batch LIST.txt -o OUTROOT [--jobs J] [--redo] [--rerun-warn]` -> `batch.run_batch()`: same-stem requests rejected; reuses only unchanged PASS/WARN (`batch_done.json` v2 fingerprints request + data files); reruns move the old folder to `_previous/`; `batch_summary.json` + exit 1 unless all PASS/WARN.
+- `swanagent batch LIST.txt -o OUTROOT [--jobs J] [--redo] [--rerun-warn]` -> `batch.run_batch()`: same-stem requests rejected; reuse needs marker v3 + `run_record.json` + `runcompat.decide` (see run-checks); reruns move the old folder to `_previous/`; `batch_summary.json` + exit 1 unless all PASS/WARN.
 - `swanagent results RUNDIR [--format csv|parquet]` -> `results.write()`; `results.load(RUNDIR)` returns a pandas DataFrame.
 - `swanagent plot RUNDIR` -> `plots.plot_run()`; `swanagent summary RUNDIR` -> reprints stored report (does not re-run checks).
 
@@ -106,7 +106,7 @@ The SWAN 41.51 defaults active under those bare keywords are:
 - **Time-varying runs and Courant guard (`request._timing`, `_one_grid`):** Default `step = 10 min`, `output = 1 hr`, `map_output = max(output, 3 hr)`, `nest_output = output`, `spinup = True` (`COMPUTE STAT <start>` before `COMPUTE NONSTAT`). If the deep-water Courant number $C = c_{g,\text{deep}}\,\Delta t / \Delta x_{\min}$ (with $c_{g,\text{deep}} = g T_{p,\max} / 4\pi$) exceeds `10`, the builder sets `PROP BSBT` instead of SWAN's default higher-order Stelling–Leendertse (S&L) scheme.
 - **Initial conditions (`swangen.generator._initial`):** `swangen` specs support `INITIAL DEFAULT`, `ZERO`, `PAR`, and `HOTSTART [SINGLE|MULTIPLE] '<file>' [FREE|UNFORMATTED]`, plus `HOTFILE '<file>'` in `compute`.
 - **Sensitivity sweeps (`sweep.run_sweep`):** `--set PATH=V1,...` values (YAML) go into copies of the request (absolute paths); a path step is a key, index or item `name`, and a path missing at the top level goes to the one nest that has it. All combinations (or `--zip`) run via `batch.run_batch`; `sweep.collect` reads each `outcome.json` (nests, peak Hs, worst status) into `sweep.md/csv/json` with the change from the first variant, plus per point the wet count, depth range, highest `QB` and `dries`/`surf_zone`/`pumping` flags (`sweep.point_states`, for water-level sweeps).
-- **Execution (`swan_runner.run_swan`):** Copies `<name>.swn` to `INPUT`, sets `OMP_NUM_THREADS`, runs `swan.exe`, moves `PRINT` to `<name>.prt` and `Errfile` to `<name>.erf`, removes `INPUT`, and checks `norm_end`.
+- **Execution (`swan_runner.run_swan`):** Copies `<name>.swn` to `INPUT` (hash-checked; run-checks), sets `OMP_NUM_THREADS`, runs `swan.exe`, moves `PRINT` to `<name>.prt` and `Errfile` to `<name>.erf`, removes `INPUT`, and checks `norm_end`.
 - **MPI:** [guide](guides/parallel-runs.md).
 
 ## Parameters and defaults

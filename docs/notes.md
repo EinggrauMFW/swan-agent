@@ -103,6 +103,26 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
 - 2026-12-18 Claude: PR 109 review fix (R01B-03/04): a required current row with an unknown state or a
   resolved row without a valid SHA-256 is `record_corrupt`; `runinputs.resolve` raises on colliding generated ids
   (literal dotted key beside the nested path) instead of silently dropping one file.
+- 2026-12-18 Claude: RUN-01 PR 3 (in progress): `batch` reuse now goes through `swanagent.batchrecord`
+  (marker v3 bound to `run_record.json`, `runcompat.decide`). Default pipeline reports staged files + generated decks via
+  `pipeline.plan_bindings`; MPI cases rerun.
+- 2026-12-18 Claude: R01C-01/02 fix: batch hashes the copies SWAN read against the plan after each run
+  (mismatch = error, nothing published); malformed v3 markers are per-case `record_corrupt`.
+- 2026-12-18 Claude: R01C-01B: `run_swan` launches only if the staged `INPUT` matches the deck hash and
+  re-checks it before removal; a mismatch is FAIL (never reusable).
+- 2026-12-18 Claude: R01C-01C: `swan_runner.inputguard` holds INPUT against writes (Windows share-mode handle;
+  POSIX 0o444 + inode/ctime) from check to solver exit; no guard = no launch.
+- 2026-12-18 Claude: RUN-01 PR 3 matrix (tests/test_batch_matrix.py): missing required inputs block before
+  SWAN; `.dep` is a data suffix; mesh builder figures no longer break reuse. C24 waits for #110.
+- 2026-12-18 Claude: PR 119 Codex round 1 (R01C-03..07): run_swan checks decks and data copies against
+  the batch plan and guards data copies; bad requests are per-case errors; the request title is no
+  longer written into the deck (PROJ titles empty); guards released on Ctrl+C; strict marker v3.
+- 2026-12-18 Claude: PR 119 Codex round 2: run_swan takes each stage's input set from the batch plan
+  (missing planned file = no launch, R01C-03B); declared_inputs expands Triangle/EasyMesh stems to
+  their companion files and ADCIRC to fort.14 (R01C-03C).
+- 2026-12-18 Claude: PR 119 Codex round 3: run_swan guards every planned stage file without a
+  second is_file filter and trusts a run only with full guard coverage (R01C-03D); declared_inputs
+  reads mesh keywords outside quoted names and accepts double quotes (R01C-03E).
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a
