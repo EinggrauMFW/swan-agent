@@ -11,8 +11,10 @@ description: >-
 
 # SWAN Coastal Impact
 
-**Knowledge base.** Before running or changing this workflow, read `docs/kb/coastal-impact.md`
-and `docs/kb/water-levels.md` (installed copies: `kb/` next to this file). Take methods,
+**Knowledge base.** Before running or changing this workflow, read `docs/kb/coastal-impact.md` for
+transport and shoreline change, or `docs/kb/runup-overtopping.md` for run-up, overtopping
+and coastal flooding. See also `docs/kb/water-levels.md` (installed copies: `kb/` next to
+this file). Take methods,
 defaults, limits and references from there. If the code and the page disagree, the code is
 right and the page needs a fix: say so to the user.
 If a run fails or a result looks wrong, read `docs/kb/guides/troubleshooting.md` before

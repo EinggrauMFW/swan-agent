@@ -14,7 +14,7 @@ common way to get a plausible but wrong answer.
 | STOFS-2D-Global tide and water level | Relative to model MSL, assumed equal to the bathymetry MSL | `tide.py` | [water-levels](../water-levels.md#method) |
 | GTSM reanalysis | Relative to 1986-2005 MSL | `gtsm.py` | [water-levels](../water-levels.md#method) |
 | Tidal planes (HAT, MHWS, MHWN, MSL, MLWN, MLWS, LAT) | From a 19-year hourly harmonic prediction shifted by `msl`: HAT and LAT are its maximum and minimum, spring and neap planes use M2 and S2 amplitudes | `waterlevel.tide_levels` | [water-levels](../water-levels.md#method) |
-| Structure crest and still-water levels | Metres above the datum named in the structures file (`datum:`); default text is the bathymetry MSL | `overtopping.py` | [coastal-impact](../coastal-impact.md#inputs-and-outputs) |
+| Structure crest and still-water levels | Metres above the datum named in the structures file (`datum:`); default text is the bathymetry MSL | `overtopping.py` | [run-up and overtopping](../runup-overtopping.md#inputs-and-outputs) |
 
 Check before you mix sources:
 

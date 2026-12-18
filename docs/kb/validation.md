@@ -6,7 +6,7 @@ modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swanagent/toler
 scripts: [scripts/verify_refrac.py]
 tests: [tests/test_validate.py, tests/test_swancheck.py, tests/test_tolerances.py, tests/test_refstudy.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-18 RUN-10 solver-profile identity wiring in refstudy rehearsal (Issue #111)
+verified: 2026-12-18 RUN-10 solver-profile identity wiring (Issue #111); offline in-situ CLI example and regression
 ---
 
 # Validation and benchmarks
@@ -28,6 +28,9 @@ This workflow measures wave-model accuracy and verifies the SWAN pipeline throug
 
 ## Inputs and outputs
 
+For a runnable CSV example with no SWAN executable or downloads, see the
+[buoy validation walkthrough](guides/buoy-validation.md).
+
 See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 
 **Altimetry validation (`swanagent validate` / `swanagent.validate.validate_run`):**
@@ -41,7 +44,7 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 
 **In-situ buoy / ADCP / AWAC validation (`swanagent validate RUNDIR --insitu FILE [--point NAME] [-o OUTDIR]` / `swanagent.validate.validate_insitu`):**
 - **Inputs:** User observation file in generic CSV (`time`, `hs`/`hm0`/`swh`, optional `tp`, `dir`), NDBC standard meteorological `.txt` (`WVHT`, `DPD`, `MWD`, filtering `99.00`/`999`/`MM`), or CMEMS In-Situ TAC NetCDF (`TIME`, `VHM0`, `VTPK`, `VMDR`, `VHM0_QC`).
-- **Outputs:** `insitu_stats.json`, `insitu.md`, `insitu_colocated.csv`, `insitu_qq.png` (G2), and `insitu_timeseries.png` (G3), including `bias`, `mae`, `rmse`, `si`, Hanna–Heinold `hh` [@mentaschi2013problems], Willmott `willmott_d`, Q-Q tail bias/ratios (P90/P95/P99), storm peak & timing errors (`peak_timing_stats`), and circular directional metrics (`dir_stats`).
+- **Outputs:** `insitu_stats.json`, `insitu.md`, `insitu_colocated.csv`, `insitu_qq.png` (G2), and `insitu_timeseries.png` (G3; at least three pairs, Q-Q requires five), including `bias`, `mae`, `rmse`, `si`, Hanna–Heinold `hh` [@mentaschi2013problems], Willmott `willmott_d`, Q-Q tail bias/ratios (P90/P95/P99), storm peak & timing errors (`peak_timing_stats`), and circular directional metrics (`dir_stats`).
 
 **SWAN test bench (`swanagent bench`, `python -m swancheck`, `scripts/verify_refrac.py`):**
 - **Inputs:** `SWAN_REPO` (or `--ref-root`) holding the six test-case tarballs (`refrac`, `shoal`, `slancur`, `ring`, `haringvliet`, `f32harin`) and a working SWAN executable. `swancheck` subcommands: `check`, `all`, `selftest`, `parse` (`--hs-rtol`, `--tm01-rtol`, `--min-accuracy`, `--allow-missing-norm-end`, `--fail-on-measured`, `--strict-reference`, `--json`). `scripts/verify_refrac.py` takes a `refrac.tar.gz` tarball and `--exe`.
@@ -119,7 +122,7 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 
 - **Heuristic thresholds:** `PASS_GAP_S = 600` s, `min_coast_km = 15.0` km, `spinup_h = 12.0` h, `qc_ok = (1,)`, `max_hs = 20.0` m, ERA5 nearest-cell radius `0.3` deg, `max_panels = 12`, and all `swancheck` tolerances (`hs_rtol`, `tm01_rtol`, `abs_floor`, `spc_hs_rtol`, `AnalyticSpec` and `MeasuredSpec` defaults) are project heuristics rather than standard-mandated constants.
 - **Along-track correlation and sample size:** 1 Hz altimeter points (~6–7 km apart) on one pass are strongly correlated; 15 points from 2 passes behave closer to 2 samples than 15. A 1° domain sees roughly 1 usable pass every 2–4 days, so 1-week runs are indicative only and a month or more is needed for stable scores. No confidence intervals are computed on validation metrics.
-- **No nearshore or buoy validation workflow:** Altimeter waveforms are land-contaminated within 10–20 km of the coast, so nearshore and harbour skill is not measured by `swanagent validate`. In-situ buoy and tide-gauge validation for arbitrary sites is not implemented.
+- **Altimetry does not measure nearshore or harbour skill:** Altimeter waveforms are land-contaminated within 10–20 km of the coast. For wave heights at a nearshore output point, supply a colocated series with `--insitu`; this does not validate tide-gauge water levels.
 - **Non-centred SI:** `validate.stats` computes $\text{SI} = \text{RMSE}/\bar{o}$; bias-removed centred SI [@mentaschi2013problems] is not reported.
 - **Spherical runs only:** `validate_run` raises `ValueError` for Cartesian runs; stationary runs require `--obs` explicitly.
 - **Delayed-mode latency:** IMOS DM00 lags real time by several months, so very recent runs may return zero passes.

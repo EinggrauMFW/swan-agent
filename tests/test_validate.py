@@ -247,3 +247,73 @@ def test_unstructured_grid_sampling_and_node_coords(tmp_path):
     nx, ny = V._mesh_node_coords(tmp_path, "mesh", _StubMap())
     assert nx[0] == pytest.approx(116.123456)
     assert ny[0] == pytest.approx(-9.5)
+
+
+def test_insitu_cli_uses_point_table_times(tmp_path, capsys):
+    """Load a real point table and match its timestamps to the buoy CSV."""
+    from swanagent.cli import main
+
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "demo.swn").write_text(
+        "PROJECT 'demo' 'A1'\n"
+        "POINTS 'BUOY' 100. 100.\n"
+        "TABLE 'BUOY' NOHEAD 'buoy.tab' TIME XP YP HS OUTPUT 20240308.000000 1. HR\n",
+        encoding="utf-8",
+    )
+    (run / "buoy.tab").write_text(
+        "20240308.000000 100 100 1.1\n20240308.010000 100 100 1.4\n",
+        encoding="utf-8",
+    )
+    observations = tmp_path / "buoy.csv"
+    observations.write_text(
+        "time,hs\n2024-03-08T00:00,1.0\n2024-03-08T01:10,1.3\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "validation"
+    assert main([
+        "validate", str(run), "--insitu", str(observations),
+        "--point", "BUOY", "--spinup", "0", "--max-dt-min", "15",
+        "--no-plot", "-o", str(out),
+    ]) == 0
+    assert "Matched points: **2**" in capsys.readouterr().out
+    assert (out / "insitu_colocated.csv").read_text(encoding="utf-8").splitlines() == [
+        "time,obs_hs,model_hs",
+        "2024-03-08T00:00,1.0000,1.1000",
+        "2024-03-08T01:10,1.3000,1.4000",
+    ]
+
+
+@pytest.mark.parametrize("count", [4, 6])
+def test_insitu_plot_outputs_use_observations_first(tmp_path, monkeypatch, count):
+    pytest.importorskip("matplotlib")
+    times = np.datetime64("2024-03-08T00", "h") + np.arange(count) * np.timedelta64(1, "h")
+    observed = np.linspace(1.0, 1.5, count)
+    modeled = observed + 0.1
+    buoy = tmp_path / "buoy.csv"
+    buoy.write_text(
+        "time,hs\n" + "".join(f"{time}:00,{hs:.1f}\n" for time, hs in zip(times, observed)),
+        encoding="utf-8",
+    )
+    observed = np.round(observed, 1)
+    plot_ts, plot_qq = V.plot_validation_timeseries, V.plot_qq
+
+    def timeseries(t, obs, model, out, **kwargs):
+        np.testing.assert_allclose(obs, observed)
+        np.testing.assert_allclose(model, modeled)
+        return plot_ts(t, obs, model, out, **kwargs)
+
+    def qq(obs, model, out, **kwargs):
+        np.testing.assert_allclose(obs, observed)
+        np.testing.assert_allclose(model, modeled)
+        return plot_qq(obs, model, out, **kwargs)
+
+    monkeypatch.setattr(V, "plot_validation_timeseries", timeseries)
+    monkeypatch.setattr(V, "plot_qq", qq)
+    out = tmp_path / "validation"
+    result = V.validate_insitu(times, modeled, buoy, outdir=out, spinup_h=0)
+    kinds = [Path(path).name for path in result["figures"]]
+    assert "insitu_timeseries.png" in kinds
+    assert ("insitu_qq.png" in kinds) == (count >= 5)
+    for kind in kinds:
+        assert (out / kind).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
