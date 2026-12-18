@@ -69,7 +69,7 @@ REASONS = ("identical", "input_changed", "input_missing", "input_unresolved", "p
            "record_corrupt", "schema_unknown", "legacy_marker", "status_fail", "forced",
            # RUN-07 output inventory (swanagent.outputs/1, checked in batchrecord)
            "output_missing", "output_changed", "output_unreadable", "output_unsafe_path",
-           "outputs_corrupt", "outputs_unrecorded")
+           "outputs_corrupt", "outputs_unrecorded", "outputs_unverified")
 # RUN-08 swan_runner.identity.compare codes (policy swan_runner.solver_compat/2).
 SOLVER_REASONS = ("solver_unknown", "solver_unstable", "solver_changed", "mode_unknown",
                   "threads_unknown", "launcher_unknown", "launcher_unstable", "launcher_changed",

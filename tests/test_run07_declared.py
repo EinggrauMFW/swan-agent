@@ -31,8 +31,9 @@ def _solver(threads, mpi):
 class DeckRunner:
     """Module-level class so ProcessPool workers can pickle it."""
 
-    def __init__(self, deck=DECK, drop=(), as_dir=(), status="PASS"):
+    def __init__(self, deck=DECK, drop=(), as_dir=(), status="PASS", damage=None, evidence=True, body="% table\n1.0\n"):
         self.deck, self.drop, self.as_dir, self.status = deck, set(drop), set(as_dir), status
+        self.damage, self.evidence, self.body = damage, evidence, body
 
     def bindings(self, req):
         d = Path(req).parent / "_plan" / "flat.swn"
@@ -55,9 +56,13 @@ class DeckRunner:
                 (rd / f).mkdir(parents=True)
             elif f not in self.drop:
                 (rd / f).parent.mkdir(parents=True, exist_ok=True)
-                (rd / f).write_text("% table\n1.0\n")
+                (rd / f).write_text(self.body)
         (rd / "outcome.json").write_text(json.dumps({"status": self.status}))
-        return self.status
+        names = ["outcome.json", *SR.declared_outputs(self.deck)]
+        ev = BR.produced(rd, names)
+        if self.damage is not None:              # R07-01B: changed after the producer vouched
+            (rd / "flat_pts.tab").write_bytes(self.damage)
+        return {"status": self.status, "produced": ev} if self.evidence else self.status
 
 
 def _go(tmp_path, runner):
@@ -155,8 +160,9 @@ def test_loss_after_record_before_marker_fails_closed(tmp_path, monkeypatch):
     monkeypatch.setattr(RR, "write", write_then_lose)
     req = tmp_path / "flat.yaml"
     cur = BR.current(req, DeckRunner(), None, 1, "flat")
+    ev = BR.produced(rd, ["outcome.json", "flat_pts.tab", "flat_pts.spc"])
     with pytest.raises(RuntimeError, match="output_missing"):
-        BR.publish(rd, "flat", "a1", cur, rec["compat"], "PASS", _solver(None, 1), 0, req)
+        BR.publish(rd, "flat", "a1", cur, rec["compat"], "PASS", _solver(None, 1), 0, req, produced=ev)
     assert not (rd / BR.DONE).exists()
     monkeypatch.undo()
     assert _go(tmp_path, DeckRunner())["action"] == "ran"
@@ -170,3 +176,57 @@ def test_changed_deck_in_folder_blocks_reuse(tmp_path):
     (rd / "flat.swn").write_text(DECK + "$ edited\n")
     r = _go(tmp_path, DeckRunner())
     assert r["action"] == "ran" and "outputs_corrupt" in r["reasons"], r
+
+
+# ---------------------------------------------------------------- R07-01B producer evidence
+@pytest.mark.parametrize("damage", [b"", b"% table\n", b"% table\n2.0\n"])
+def test_damage_after_producer_is_not_published(tmp_path, damage):
+    """Empty, header-only and same-size edits after the producer hashed the table."""
+    bad = _go(tmp_path, DeckRunner(damage=damage))
+    assert bad["action"] == "error" and "output_changed before publication" in bad["error"], bad
+    assert not (tmp_path / "out" / "flat" / BR.DONE).exists()
+    assert _go(tmp_path, DeckRunner())["action"] == "ran"
+    assert (tmp_path / "out" / "flat" / "flat_pts.tab").read_text() == "% table\n1.0\n"
+    assert _go(tmp_path, DeckRunner())["action"] == "reused"
+    assert _launches(tmp_path) == 2
+
+
+def test_missing_producer_evidence_is_not_published(tmp_path):
+    bad = _go(tmp_path, DeckRunner(evidence=False))
+    assert bad["action"] == "error" and "no producer evidence" in bad["error"], bad
+
+
+def test_table_without_data_rows_is_not_published(tmp_path):
+    bad = _go(tmp_path, DeckRunner(body="% header only\n"))
+    assert bad["action"] == "error" and "no data rows" in bad["error"], bad
+
+
+class Plain(DeckRunner):
+    """A custom runner with no generated deck in its plan."""
+
+    def bindings(self, req):
+        return []
+
+
+def test_custom_runner_without_deck_keeps_suffix_rule(tmp_path):
+    assert _go(tmp_path, Plain(evidence=False))["status"] == "PASS"
+    rec = json.loads((tmp_path / "out" / "flat" / RR.NAME).read_text())
+    assert rec["outputs"]["schema"] == "swanagent.outputs/1"
+    assert _go(tmp_path, Plain(evidence=False))["action"] == "reused"
+
+
+def test_record_without_producer_check_reruns_once(tmp_path):
+    """Migration: a deck-planned PASS pinned before R07-01B (outputs/1) is outputs_unverified."""
+    assert _go(tmp_path, DeckRunner())["status"] == "PASS"
+    rd = tmp_path / "out" / "flat"
+    rec = json.loads((rd / RR.NAME).read_text())
+    assert rec["outputs"]["schema"] == "swanagent.outputs/2"
+    rec["outputs"]["schema"] = "swanagent.outputs/1"
+    raw = (json.dumps(rec, indent=1) + "\n").encode()
+    (rd / RR.NAME).write_bytes(raw)
+    m = json.loads((rd / BR.DONE).read_text())
+    m["run_record_sha256"] = hashlib.sha256(raw).hexdigest()
+    BR.write_marker(rd, m)
+    r = _go(tmp_path, DeckRunner())
+    assert r["action"] == "ran" and "outputs_unverified" in r["reasons"], r
+    assert _go(tmp_path, DeckRunner())["action"] == "reused"

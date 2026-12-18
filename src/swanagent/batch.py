@@ -179,7 +179,21 @@ def _run_pipeline(req: str, rundir: str, threads, timeout, plot, theme=None) -> 
     if plot:
         PL.make_figures(out, animate=False, three_d=False, theme=theme)
     run = getattr(out, "run", None) or {}
-    return {"status": out.status, "solver": run.get("solver") if isinstance(run, dict) else None}
+    # R07-01B producer evidence: the solver tables as hashed when each stage's SWAN run ended,
+    # plus the files written after it (outcome.json at its final write, results files)
+    root = Path(rundir).resolve()
+    try:
+        late = [e["path"] for e in BR.inventory(root)["files"] if e["role"] == "required"]
+    except RuntimeError:
+        late = []
+    files = BR.produced(root, late)["files"]
+    for k, v in (getattr(out, "_produced", None) or {}).items():
+        try:
+            files[Path(k).relative_to(root).as_posix()] = v
+        except ValueError:
+            pass
+    return {"status": out.status, "solver": run.get("solver") if isinstance(run, dict) else None,
+            "produced": {"schema": BR.PRODUCED, "files": files}}
 
 
 def _plan_bindings(req):
@@ -211,7 +225,8 @@ def _case(runner, req: str, rundir: str, threads, timeout, plot, theme=None, key
     digest = lambda c: sorted((e["id"], e["state"], e["sha256"]) for e in c["inputs"])  # noqa: E731
     if digest(after) != digest(cur) or after["request"] != cur["request"]:
         raise RuntimeError("inputs changed while the case ran; result not recorded as reusable")
-    BR.publish(rundir, key, attempt, cur, compat, status, solver, round(dt / 60, 2), req)
+    BR.publish(rundir, key, attempt, cur, compat, status, solver, round(dt / 60, 2), req,
+               produced=res.get("produced") if isinstance(res, dict) else None)
     return status, dt
 
 

@@ -361,9 +361,11 @@ class NestRunner(Runner):
             if b["role"] == "deck":                 # RUN-07: a PASS has the files its deck names
                 import swan_runner as SR
                 for f in SR.declared_outputs(Path(b["path"]).read_text()):
-                    (dst.parent / f).write_text("% fake table\n")
+                    (dst.parent / f).write_text("% fake table\n1.0\n")
         (rd / "outcome.json").write_text('{"status": "PASS"}')
-        return "PASS"
+        from swanagent import batchrecord as BR     # R07-01B: the producer vouches for its files
+        return {"status": "PASS", "produced": BR.produced(rd, [str(p.relative_to(rd).as_posix())
+                                                               for p in rd.rglob("*") if p.is_file()])}
 
 
 def test_c19_changed_child_stage_input_never_reusable(tmp_path):

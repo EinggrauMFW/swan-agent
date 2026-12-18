@@ -18,7 +18,7 @@ tests:
   - tests/test_batch_runrecord.py
   - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-07 R07-01, outputs declared by the deck required before publication
+verified: 2026-12-18 RUN-07 R07-01B, outputs checked against producer evidence before publication
 ---
 
 # Run checks (swancheck)
@@ -175,6 +175,15 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   reuse, an inventory that does not cover a declared output, or a deck that is missing or
   changed, is `outputs_corrupt`. A FAIL is recorded without its declared outputs. A custom
   runner with no generated deck in its plan falls back to `outcome.json` plus the suffix rule.
+- Producer evidence (R07-01B): each SWAN stage hashes the files its deck names as soon as SWAN
+  ends; the batch runner adds `outcome.json` and the other required files at its last write
+  and returns them as `produced`. A planned-deck PASS/WARN is published only if every required
+  file still has the size and SHA-256 the producer reported and every declared TABLE has a data
+  row, so a table emptied, cut or edited after the run is refused and the case reruns. Missing
+  evidence is refused too, never trusted from a new scan. Such inventories are
+  `swanagent.outputs/2`; a deck-planned record without it (any record before R07-01B) is
+  `outputs_unverified` and reruns once. A custom runner with a deck plan must return
+  `produced` (build it with `batchrecord.produced`); one with no deck keeps outputs/1.
 
 ## Limitations and open issues
 

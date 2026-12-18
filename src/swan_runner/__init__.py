@@ -105,12 +105,13 @@ def _command_lines(swn_text: str):
         yield buf.strip()
 
 
-def declared_outputs(swn_text: str) -> list[str]:
-    """File names named in TABLE / SPEC / BLOCK / NEST output requests."""
+def declared_outputs(swn_text: str, cmds=_OUTPUT_CMDS) -> list[str]:
+    """File names named in TABLE / SPEC / BLOCK / NEST output requests (``cmds`` narrows it,
+    e.g. ("TAB",) for tables only)."""
     files = []
     for line in _command_lines(swn_text):
         key = line.split()[0].upper() if line.split() else ""
-        if key.startswith(_OUTPUT_CMDS):
+        if key.startswith(tuple(cmds)):
             q = [a or b for a, b in _STRING.findall(line)]      # single or double quotes
             # first quoted string is the point-set name, second the file name
             if len(q) >= 2 and q[1]:

@@ -180,7 +180,8 @@ class _GenRunner:
             (rd / rel).parent.mkdir(parents=True, exist_ok=True)
             (rd / rel).write_bytes(data)
         (rd / "outcome.json").write_text('{"status": "PASS"}')
-        return "PASS"
+        from swanagent import batchrecord as BR     # R07-01B: planned decks = producer evidence
+        return {"status": "PASS", "produced": BR.produced(rd, ["outcome.json"])}
 
     def bindings(self, req):
         return [{"id": "plan.x.run.files.data.bin", "role": "other", "origin": "generated",

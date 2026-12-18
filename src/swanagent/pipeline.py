@@ -236,6 +236,8 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
         _finish(out)
         return out
     out.run = res.summary()
+    from . import batchrecord as BR      # R07-01B: hash the solver's files while this run owns them
+    out._produced = {str(workdir / k): v for k, v in BR.produced(workdir, SR.declared_outputs(text))["files"].items()}
     if not res.completed:
         out.error = (res.errors[:3] or [res.stderr.strip()[-500:] or f"exit code {res.returncode}"])
         out.error = " | ".join(out.error) if isinstance(out.error, list) else out.error
@@ -508,6 +510,7 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
                 shutil.copytree(keep, workdir / "spinup")
             shutil.rmtree(keep.parent, ignore_errors=True)
             out.notes.append(f"stationary spin-up: {spin.status} ({workdir / 'spinup'})")
+        out._produced = {**(getattr(spin, "_produced", None) or {}), **(getattr(out, "_produced", None) or {})}
         out.notes = [f"assumption: {n}" for n in main.notes] + out.notes
         out.standards_meta = swan_run_meta(main.spec, req)
         done = {main.name: out}
@@ -538,6 +541,7 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
                     n.notes.append("nest boundary not compared with the coarse run (needs map: true on both grids)")
                 _finish(n)
             out.nests.append(n)
+            out._produced.update(getattr(n, "_produced", None) or {})
             done[p.name] = n
     (workdir / "request.yaml").write_text(yaml.safe_dump(req, sort_keys=False, default_flow_style=None))
     _finish(out)

@@ -59,7 +59,54 @@ def _role(rel: str) -> str:
     return "optional"
 
 
-def expected_outputs(rundir, inputs) -> list | None:
+PRODUCED = "swanagent.produced/1"
+OUT_SCHEMA_PRODUCER = "swanagent.outputs/2"     # R07-01B: inventory checked against producer evidence
+
+
+def produced(rundir, names) -> dict:
+    """R07-01B producer evidence: size and SHA-256 of each named case-relative file that is a
+    plain regular file now. The producer calls this while it still owns its results; anything
+    absent, unsafe or unreadable is left out (publication then refuses the case)."""
+    rundir = Path(rundir)
+    files = {}
+    for f in names:
+        rel = posixpath.normpath(str(f).replace("\\", "/"))
+        if not (RR._rel_ok(rel) and _contained(rundir, rel)):
+            continue
+        try:
+            st = os.lstat(rundir / rel)
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            sha, n = RI.hash_file(rundir / rel)
+        except (OSError, RI.Unstable):
+            continue
+        files[rel] = {"size": n, "sha256": sha}
+    return {"schema": PRODUCED, "files": files}
+
+
+def _check_produced(rundir, inv, ev, inputs) -> None:
+    """Every required file must be exactly what the producer reported, and every declared
+    table must hold a data row. Raises RuntimeError (the case is not published)."""
+    tail = "; result not recorded as reusable"
+    files = ev.get("files") if isinstance(ev, dict) and ev.get("schema") == PRODUCED else None
+    if not isinstance(files, dict):
+        raise RuntimeError(f"the run returned no producer evidence for its outputs{tail}")
+    for e in inv["files"]:
+        if e["role"] != "required":
+            continue
+        p = files.get(e["path"])
+        if not (isinstance(p, dict) and type(p.get("size")) is int and isinstance(p.get("sha256"), str)):
+            raise RuntimeError(f"producer evidence does not cover {e['path'][:120]}{tail}")
+        if (p["size"], p["sha256"]) != (e["size"], e["sha256"]):
+            raise RuntimeError(f"output_changed before publication: {e['path'][:120]} is not what "
+                               f"the run produced{tail}")
+    for f in expected_outputs(rundir, inputs, ("TAB",)) or ():
+        if not any(ln.strip() and not ln.lstrip().startswith(b"%")
+                   for ln in (Path(rundir) / f).read_bytes().splitlines()):
+            raise RuntimeError(f"output_unreadable before publication: table {f[:120]} has no data rows{tail}")
+
+
+def expected_outputs(rundir, inputs, cmds=None) -> list | None:
     """R07-01: the result files the run's planned decks name (TABLE / BLOCK / SPECOUT / NESTOUT
     with a file), as case-relative paths, read from the staged deck copies after checking each
     holds its planned bytes. None when the plan has no generated deck (a custom runner: then only
@@ -82,7 +129,8 @@ def expected_outputs(rundir, inputs) -> list | None:
         if hashlib.sha256(raw).hexdigest() != e.get("sha256"):
             raise ValueError(f"deck {rel[:120]} is not the planned deck")
         base = posixpath.dirname(rel)
-        for f in SR.declared_outputs(raw.decode("utf-8", "replace")):
+        text = raw.decode("utf-8", "replace")
+        for f in (SR.declared_outputs(text, cmds) if cmds else SR.declared_outputs(text)):
             p = posixpath.normpath(posixpath.join(base, f.replace("\\", "/")))
             if not RR._rel_ok(p):
                 raise ValueError(f"deck {rel[:120]} names an output outside the case folder")
@@ -140,7 +188,8 @@ def check_outputs(rundir, inv, marker_outputs, inputs=None) -> list:
         return [P("outputs_unrecorded", "outputs", "run record written before output inventories")]
     files = inv.get("files") if isinstance(inv, dict) else None
     if not (isinstance(inv, dict) and set(inv) == {"schema", "files", "complete"}
-            and inv["schema"] == OUT_SCHEMA and inv["complete"] is True and isinstance(files, list)):
+            and inv["schema"] in (OUT_SCHEMA, OUT_SCHEMA_PRODUCER) and inv["complete"] is True
+            and isinstance(files, list)):
         return [P("outputs_corrupt", "outputs", "not a complete swanagent.outputs/1 inventory")]
     for i, e in enumerate(files):
         if not (isinstance(e, dict) and set(e) == {"path", "role", "size", "sha256"}
@@ -165,6 +214,9 @@ def check_outputs(rundir, inv, marker_outputs, inputs=None) -> list:
     lost = [f for f in expected or () if f not in required]
     if lost:
         return [P("outputs_corrupt", "outputs", f"inventory does not cover declared output {lost[0][:120]}")]
+    if expected is not None and inv["schema"] != OUT_SCHEMA_PRODUCER:      # R07-01B
+        return [P("outputs_unverified", "outputs.schema",
+                  "inventory was not checked against what the run produced (written before R07-01B)")]
     out = []
     for i, e in enumerate(files):
         if e["role"] != "required":
@@ -347,7 +399,7 @@ def _human(reasons, m, cur) -> str:
     return f"{code}: {r['field']} ({r['detail'][:120]})"
 
 
-def publish(rundir, key, attempt, cur, compat, status, solver, minutes, req) -> str:
+def publish(rundir, key, attempt, cur, compat, status, solver, minutes, req, produced=None) -> str:
     """Write run_record.json (atomic), then the v3 marker last. Returns the record SHA-256."""
     from . import __version__
     rundir = Path(rundir)
@@ -356,6 +408,9 @@ def publish(rundir, key, attempt, cur, compat, status, solver, minutes, req) -> 
     except ValueError as x:
         raise RuntimeError(f"{x}; result not recorded as reusable") from None
     inv = inventory(rundir, expected)
+    if expected is not None:             # R07-01B: a planned deck = the producer must vouch for it
+        _check_produced(rundir, inv, produced, cur["inputs"])
+        inv["schema"] = OUT_SCHEMA_PRODUCER
     rec = {"schema": RR.SCHEMA, "producer": {"version": __version__, "commit": None},
            "case": {"key": key, "attempt": attempt, "parent": None, "state": "complete"},
            "request": cur["request"], "inputs": cur["inputs"],
