@@ -118,6 +118,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
 - 2026-12-18 Claude: PR 119 Codex round 2: run_swan takes each stage's input set from the batch plan
   (missing planned file = no launch, R01C-03B); declared_inputs expands Triangle/EasyMesh stems to
   their companion files and ADCIRC to fort.14 (R01C-03C).
+- 2026-12-18 Claude: PR 119 Codex round 3: run_swan guards every planned stage file without a
+  second is_file filter and trusts a run only with full guard coverage (R01C-03D); declared_inputs
+  reads mesh keywords outside quoted names and accepts double quotes (R01C-03E).
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a

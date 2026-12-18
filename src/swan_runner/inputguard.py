@@ -34,7 +34,10 @@ class InputGuard:
         if sys.platform == "win32":
             self._h = _win_open_deny_write(self.path)
         else:
-            self._mode = stat.S_IMODE(os.stat(self.path).st_mode)
+            st = os.lstat(self.path)
+            if not stat.S_ISREG(st.st_mode):         # R01C-03D: only a regular file is guardable
+                raise GuardError(f"{self.path.name} is not a regular file")
+            self._mode = stat.S_IMODE(st.st_mode)
             os.chmod(self.path, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
             self._sig = _sig(self.path)
 

@@ -78,6 +78,7 @@ def write_swn(path, commands, project: str | None = None, run_id: str = "1") -> 
 
 
 _QUOTED = re.compile(r"'([^']*)'")
+_STRING = re.compile(r"'([^']*)'|\"([^\"]*)\"")      # SWAN strings: single or double quotes
 _OUTPUT_CMDS = ("TAB", "SPEC", "BLOCK", "NEST")
 _INPUT_CMDS = ("READ", "BOUNDSPEC", "BOUN", "BOUNDNEST", "POINTS", "CURVE")
 
@@ -125,16 +126,16 @@ def declared_inputs(swn_text: str) -> list[str]:
         if not parts:
             continue
         key = parts[0].upper()
-        q = _QUOTED.findall(line)
-        up = line.upper()
-        if key.startswith("READ") and "UNSTRUC" in up:
+        q = [a or b for a, b in _STRING.findall(line)]
+        words = _STRING.sub(" ", line).upper().split()      # R01C-03E: keywords, never file names
+        if key.startswith("READ") and len(words) > 1 and words[1].startswith("UNSTRUC"):
             # R01C-03C: SWAN reads the mesh from companions of the stem it is given
-            fmt = next((f for f in ("TRIANGLE", "EASYMESH", "ADCIRC") if f in up), None)
-            if fmt == "TRIANGLE" and q:
+            fmt = words[2] if len(words) > 2 else ""
+            if fmt.startswith("TRIA") and q:
                 files += [q[0] + ".node", q[0] + ".ele"]
-            elif fmt == "EASYMESH" and q:
+            elif fmt.startswith("EASY") and q:
                 files += [q[0] + ".n", q[0] + ".e"]
-            elif fmt == "ADCIRC":
+            elif fmt.startswith("ADC"):
                 files.append(q[0] if q else "fort.14")
         elif key.startswith("READ") and q:
             files.extend(s for s in q if s and not s.startswith("("))  # skip '(fmt)'
@@ -489,8 +490,8 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         gone = [str(gp.relative_to(workdir)) for gp in data if not gp.is_file()]
         if gone:
             plan_err = f"planned input {gone[0]} missing or not a file; SWAN not launched"
-        try:
-            for gp in (workdir / "INPUT", *(d for d in data if d.is_file())):
+        try:                         # R01C-03D: every planned file is guarded, no second filter
+            for gp in (() if gone else (workdir / "INPUT", *data)):
                 guards.append(_guard.InputGuard(gp))
         except (OSError, _guard.GuardError) as e:
             guard_err = f"INPUT or a data file could not be guarded ({type(e).__name__}); SWAN not launched"
@@ -560,7 +561,8 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
             shutil.move(workdir / "ERRPTS", workdir / f"{name}.erp")
         for p in sorted(workdir.glob("ERRPTS-*")):
             shutil.move(p, workdir / f"{name}.erp-{p.name.split('-', 1)[1]}")
-        guard_ok = bool(guards) and not guard_err and all(g.intact() for g in guards)
+        guard_ok = (len(guards) == 1 + len(data) and not guard_err
+                    and all(g.intact() for g in guards))
         input_after = _sha(workdir / "INPUT")
         data_changed = [gp.name for gp in data if _sha(gp) != data_sha[gp]]
     finally:                         # R01C-06: release on every exit, also Ctrl+C / errors

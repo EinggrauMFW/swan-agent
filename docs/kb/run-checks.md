@@ -18,7 +18,7 @@ tests:
   - tests/test_batch_runrecord.py
   - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 3 Codex round 2, stage inputs taken from the plan
+verified: 2026-12-18 RUN-01 PR 3 Codex round 3, full guard coverage and keyword parsing
 ---
 
 # Run checks (swancheck)
@@ -145,7 +145,10 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   solver step: SWAN starts only if each copy still holds the planned bytes, and the data copies
   are guarded like INPUT until SWAN exits (R01C-03). The files checked for a stage come from
   the plan, so a planned file that is missing at launch blocks it (R01C-03B), and a Triangle or
-  EasyMesh stem counts as its `.node`/`.ele` (`.n`/`.e`) pair (R01C-03C). A request that cannot be read or parsed
+  EasyMesh stem counts as its `.node`/`.ele` (`.n`/`.e`) pair (R01C-03C). Every file in that
+  set is guarded with no second existence check, and the result is trusted only if all of them
+  stayed guarded (R01C-03D). Mesh keywords are read outside quoted names, so a data file such
+  as `'unstructured.bot'` is staged normally; double-quoted names count too (R01C-03E). A request that cannot be read or parsed
   is a per-case error; other cases still run (R01C-04). The request `title` is not written
   into the deck, so a title edit never reruns a case (R01C-05). The marker version must be the
   integer 3 and each output listed once (R01C-07).

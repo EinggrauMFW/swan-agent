@@ -823,3 +823,55 @@ def test_r01c03b_other_stage_files_not_required(tmp_path, monkeypatch):
         plan[str(w / n)] = hashlib.sha256(n.encode()).hexdigest()       # not there yet
     res, launched = _launch(monkeypatch, w, plan)
     assert launched == [1], res.errors
+
+
+# ------------------------------------------------------------------ PR 119 Codex round 3
+def test_r01c03d_existence_check_lying_still_blocks(tmp_path, monkeypatch):
+    """A planned file that passes the first is_file but is gone at guard time is never skipped."""
+    w, plan = _stage(tmp_path, _FLAT, {"flat.bot": "50.0\n"})
+    (w / "flat.bot").unlink()
+    real = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: True if self.name == "flat.bot" else real(self))
+    res, launched = _launch(monkeypatch, w, plan)
+    assert launched == [] and not res.ok and not (w / "INPUT").exists(), res.errors
+
+
+@_pt.mark.parametrize("name", [".node", ".ele"])
+def test_r01c03d_every_companion_guarded(tmp_path, monkeypatch, name):
+    from swan_runner import inputguard as G
+    w, plan = _stage(tmp_path, _TRI, {"mesh/bay.node": "3 2 0 0\n", "mesh/bay.ele": "1 3 0\n"})
+    seen = []
+    real = G.InputGuard.__init__
+    monkeypatch.setattr(G.InputGuard, "__init__", lambda self, p: (seen.append(Path(p).name), real(self, p))[1])
+    res, launched = _launch(monkeypatch, w, plan)
+    assert launched == [1] and "bay" + name in seen and "INPUT" in seen, (seen, res.errors)
+
+
+@_pt.mark.parametrize("line, want", [
+    ("READINP BOTTOM 1. 'unstructured.bot' 3 0 FREE", ["unstructured.bot"]),
+    ("READ BOT 1. 'Triangle_ADCIRC_easymesh.dep' 3 0 FREE", ["Triangle_ADCIRC_easymesh.dep"]),
+    ('READINP WIND 1. "unstruc wind.dat" 3 0 FREE', ["unstruc wind.dat"]),
+    ("READGRID UNSTRUCTURED TRIANGLE 'Mesh/Bay'", ["Mesh/Bay.node", "Mesh/Bay.ele"]),
+    ("readgrid unstruc tria 'm'", ["m.node", "m.ele"]),
+    ("READGRID UNSTRUC EASY 'em'", ["em.n", "em.e"]),
+    ("READGRID UNSTRUC ADCIRC", ["fort.14"]),
+    ("READGRID UNSTRUC ADCIRC 'grid.14'", ["grid.14"]),
+    ("$ READGRID UNSTRUC TRIANGLE 'commented'", []),
+])
+def test_r01c03e_declared_inputs_grammar(line, want):
+    assert _SR.declared_inputs(line + "\n") == want
+
+
+def test_r01c03e_ordinary_unstructured_name_is_staged(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "unstructured.bot").write_text("50.0\n")
+    (src / "flat.swn").write_text(_FLAT.replace("flat.bot", "unstructured.bot"))
+    out = tmp_path / "fresh-run"
+    monkeypatch.setattr(_SR.subprocess, "run",
+                        lambda cmd, cwd=None, **k: (Path(cwd, "norm_end").write_text(""),
+                                                    _sp.CompletedProcess(cmd, 0, "", ""))[1])
+    exe = tmp_path / "fake_swan.exe"
+    exe.write_bytes(b"x")
+    _SR.run_swan(src / "flat.swn", workdir=out, exe=exe, mpi=1)
+    assert (out / "unstructured.bot").read_bytes() == (src / "unstructured.bot").read_bytes()
