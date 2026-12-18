@@ -137,7 +137,8 @@ Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmark
 ### Roadmap & Help Wanted 🤝
 
 All items below are open volunteer requests with **no promised deadlines**—contributions of data,
-review, benchmarks, or documentation are just as welcome as code. Browse the
+review, benchmarks, or documentation are just as welcome as code (see
+[CONTRIBUTING.md](CONTRIBUTING.md) for setup, PR checks, and Zenodo/citation credit). Browse the
 [GitHub Issue Tracker](https://github.com/EinggrauMFW/swan-agent/issues), jump straight to
 [`help wanted`](https://github.com/EinggrauMFW/swan-agent/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
 or [`good first issue`](https://github.com/EinggrauMFW/swan-agent/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22),
