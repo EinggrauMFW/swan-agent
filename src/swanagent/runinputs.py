@@ -42,7 +42,7 @@ ROLE_OF = {"bathymetry": "bathymetry", "waves": "spectra", "spectra": "spectra",
            "wind": "forcing", "currents": "forcing", "water_level": "forcing", "domain": "mesh",
            "obstacles": "mask", "zones": "mask", "vegetation": "mask", "mud": "mask", "ice": "mask"}
 DATA_SUFFIXES = {".asc", ".nc", ".xyz", ".bot", ".bnd", ".sp1", ".sp2", ".grd", ".geojson", ".shp",
-                 ".csv", ".dat", ".tif", ".tiff", ".hot", ".txt", ".node", ".ele", ".msh", ".14", ".swn"}
+                 ".csv", ".dat", ".dep", ".tif", ".tiff", ".hot", ".txt", ".node", ".ele", ".msh", ".14", ".swn"}
 CHUNK = 2 ** 20
 _SAFE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._ -]*")
 

@@ -1844,8 +1844,9 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     """Spec for one computational grid. ``base`` is the top-level request (wind, waves, time,
     physics defaults); ``req`` is the grid's own part (the request itself, or one nest)."""
     coords = base.get("coordinates", "cartesian")
-    spec: dict = {"project": {"name": name, "nr": "A1",
-                              "titles": [str(base["title"])[:72]] if base.get("title") else []}}
+    # R01C-05: the request title is presentation only; it is kept out of the deck so a title edit
+    # never changes what SWAN runs (and never forces a rerun)
+    spec: dict = {"project": {"name": name, "nr": "A1", "titles": []}}
     st = {"convention": "nautical"}
     wl = base.get("water_level")
     wlp = None

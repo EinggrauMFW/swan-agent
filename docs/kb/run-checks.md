@@ -7,14 +7,18 @@ modules:
   - src/swancheck/parsers.py
   - src/swanagent/runinputs.py
   - src/swanagent/runcompat.py
+  - src/swanagent/batchrecord.py
+  - src/swan_runner/inputguard.py
 scripts: []
 tests:
   - tests/test_near_dry.py
   - tests/test_swancheck.py
   - tests/test_nonstat_nesting.py
   - tests/test_runcompat.py
+  - tests/test_batch_runrecord.py
+  - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 2 review fix, malformed current evidence and colliding ids rejected
+verified: 2026-12-18 RUN-01 PR 3 Codex round 3, full guard coverage and keyword parsing
 ---
 
 # Run checks (swancheck)
@@ -105,8 +109,54 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   one, or `nests.0.waves.file` beside `nests: [...]`) make `resolve` raise `ValueError`
   (ambiguous input id), even for the same file. A single dotted key is fine. PR 3 must treat a
   resolution error as no reuse, never fall back to an older inventory.
-- A reuse decision alone does not skip work: `batch.py` still uses its v2 fingerprint until
-  RUN-01 PR 3, and output checks stay with RUN-07. Examples: `tests/fixtures/runcompat/`.
+- Batch (RUN-01 PR 3, `swanagent.batchrecord`): per case, resolve today's request, inputs and
+  planned solver first (a resolution error is a ledger `error`, not run, old folder kept); then
+  read `batch_done.json` v3 (`case`, `attempt`, `run_record_sha256`), hash the exact
+  `run_record.json` bytes, check case/attempt/status and `outcome.json`, and call `decide`.
+  v1/v2 markers are `legacy_marker`: rerun once, old folder kept under `_previous/`. After a run
+  the inputs are resolved again; if they changed nothing reusable is published. Record first,
+  marker last. The v2 fingerprint no longer decides anything.
+- A runner must report inputs it picks itself (`runner.bindings(req)`); a runner without it
+  always reruns. The default pipeline uses `pipeline.plan_bindings`: `request.build_runs` in a
+  scratch folder (provider/cache picks happen there, as in a real run), then every staged file
+  and each generated deck is a required input whose locator names the copy SWAN reads
+  (`generated/<path in the run folder>`, `spinup/` and nest folders included). After the run
+  `batchrecord.check_consumed` hashes those copies: any difference from the plan (request
+  edited mid-run, provider file swapped, deck changed, copy missing) is a case `error` with
+  nothing published, so no record pairs a plan with a run that used other bytes (R01C-01).
+  The planned deck is `<name>.swn`; SWAN reads the staged copy `INPUT`, which `run_swan`
+  checks against `<name>.swn` before launch and before removal (R01C-01B). A failed check is
+  FAIL: not reusable, the next batch call reruns it. From check to solver exit
+  `swan_runner.inputguard` protects `INPUT` (R01C-01C). Windows: a handle opened with
+  share mode read-only, so any write, rename or delete fails (OS-enforced, all processes);
+  SWAN still reads it. POSIX: no mandatory lock exists; `INPUT` is made 0o444 (ordinary
+  writes fail) and its inode and ctime are compared after the run, so a change that was
+  restored, even with the old mtime, is still caught. Root, or a write followed by a ctime
+  reset, is not covered. No guard (error opening it) means SWAN is not launched. A denied or
+  detected change makes the run FAIL; a denied write the solver never saw leaves a valid run.
+  Not a defence against code with full control of the Python process. MPI ranks read the
+  same guarded `INPUT`; MPI under the guard is not yet exercised on every platform. Nest boundary files made by the parent
+  run are not yet hashed as consumed inputs.
+- A required input that is missing or unreadable when the batch plans the case (a file the
+  request names, a picked cache tile) is a ledger `error` before SWAN, old folder untouched.
+  `.dep` counts as a data file. Builder diagnostics under `figures/` are not inputs (they
+  are not read by SWAN and are not byte-stable). Regression matrix: `tests/test_batch_matrix.py`.
+- The batch hands its plan (SHA-256 of every generated deck and staged data copy) to the
+  solver step: SWAN starts only if each copy still holds the planned bytes, and the data copies
+  are guarded like INPUT until SWAN exits (R01C-03). The files checked for a stage come from
+  the plan, so a planned file that is missing at launch blocks it (R01C-03B), and a Triangle or
+  EasyMesh stem counts as its `.node`/`.ele` (`.n`/`.e`) pair (R01C-03C). Every file in that
+  set is guarded with no second existence check, and the result is trusted only if all of them
+  stayed guarded (R01C-03D). Mesh keywords are read outside quoted names, so a data file such
+  as `'unstructured.bot'` is staged normally; double-quoted names count too (R01C-03E). A request that cannot be read or parsed
+  is a per-case error; other cases still run (R01C-04). The request `title` is not written
+  into the deck, so a title edit never reruns a case (R01C-05). The marker version must be the
+  integer 3 and each output listed once (R01C-07).
+- A v3 marker is checked before use: case, attempt, digest, a valid status and `outputs` as a
+  non-empty list of safe relative paths. Anything else, or JSON too deep to parse, is
+  `record_corrupt` for that case only; it reruns, the damaged folder goes to `_previous/`,
+  other cases are unaffected (R01C-02). Planned solver: serial only;
+  MPI launchers are picked at run time, so MPI cases rerun. Output checks stay with RUN-07.
 
 ## Limitations and open issues
 

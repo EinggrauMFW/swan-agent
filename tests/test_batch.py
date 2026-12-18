@@ -31,6 +31,14 @@ def fake_runner(req, rundir, threads, timeout, plot, theme=None):
     return what
 
 
+
+def _fixture_solver(threads, mpi):
+    return json.loads((Path(__file__).parent / "fixtures" / "solver_identity" / "serial_reference.json").read_text())
+
+
+fake_runner.bindings = lambda req: []          # picks nothing itself: request-named inputs only
+fake_runner.solver = _fixture_solver
+
 def req(folder: Path, name: str, **kw) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     p = folder / f"{name}.yaml"
@@ -115,7 +123,8 @@ def test_replaced_data_file_is_rerun(tmp_path):
     r = req(tmp_path, "a", fake="PASS", domain="{file: bathy.dep}")
     out = tmp_path / "out"
     run([r], out)
-    assert any(k.endswith("bathy.dep") for k in B.read_marker(out / "a")["inputs"])
+    rec = json.loads((out / "a" / "run_record.json").read_text())
+    assert [e["locator"] for e in rec["inputs"]] == ["bathy.dep"]
     assert run([r], out)["a"]["action"] == "reused"
     (tmp_path / "bathy.dep").write_text("9 9 9\n")              # same path, new contents
     led = run([r], out)
@@ -164,7 +173,7 @@ def test_legacy_results_folder_is_rerun_not_deleted(tmp_path):
     (out / "a" / "outcome.json").write_text(json.dumps({"status": "PASS"}))
     (out / "a" / "storm.mat").write_text("old output")
     led = run([r], out)
-    assert led["a"]["action"] == "ran" and "before v0.2.1" in led["a"]["reason"]
+    assert led["a"]["action"] == "ran" and "legacy marker" in led["a"]["reason"]
     prev = Path(led["a"]["previous"])
     assert (prev / "storm.mat").read_text() == "old output"
     assert json.loads((prev / B.DONE).read_text())["minutes"] == 3.0
