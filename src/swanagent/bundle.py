@@ -449,13 +449,16 @@ def export_bundle(
             raise FileNotFoundError(f"Project context file not found: {ctx_src}")
 
     used_labels: set[str] = set()
-    selected_by_source: list[tuple[Path, str, list[tuple[Path, str]]]] = []
+    selected_by_source: list[tuple[Path, str, list[tuple[Path, str, str]]]] = []
+    has_qualifying_entry = False
     for sp in src_paths:
         label = _safe_label(sp, used_labels)
-        picked = _iter_source_files(sp)
+        picked = [(abs_p, rel_p, _classify_role(abs_p)) for abs_p, rel_p in _iter_source_files(sp)]
         if picked:
             selected_by_source.append((sp, label, picked))
-    if not selected_by_source:
+            if any(role != "context" for _, _, role in picked):
+                has_qualifying_entry = True
+    if not has_qualifying_entry:
         raise ValueError("No eligible files to export after filtering")
 
     # Stage into a directory (temp dir if building a zip, target dir otherwise)
@@ -493,9 +496,8 @@ def export_bundle(
 
         # Process pre-selected eligible files (single enumeration)
         for sp, label, picked in selected_by_source:
-            for abs_p, rel_p in picked:
+            for abs_p, rel_p, role in picked:
                 size_bytes = abs_p.stat().st_size
-                role = _classify_role(abs_p)
                 digest = _sha256_file(abs_p)
                 bundle_rel = f"artifacts/{label}/{rel_p}"
 

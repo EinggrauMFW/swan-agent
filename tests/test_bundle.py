@@ -698,3 +698,109 @@ def test_r04_110_01_mixed_order_generator_similar_names_hash_only_and_mutated_re
     big_out = tmp_path / "big_bundle"
     export_bundle([big_dir], big_out, include_large_data=False)
     assert verify_bundle(big_out)["ok"] is True
+
+
+def _snapshot_tree_full(p: Path) -> list[tuple[str, str]]:
+    """Snapshot all directories and file hashes so even empty dirs or overwritten targets are detected."""
+    import hashlib
+
+    if p.is_file():
+        return [(p.name, hashlib.sha256(p.read_bytes()).hexdigest())]
+    out: list[tuple[str, str]] = []
+    for item in sorted(p.rglob("*")):
+        rel = str(item.relative_to(p)).replace("\\", "/")
+        if item.is_dir():
+            out.append((rel + "/", "<dir>"))
+        else:
+            out.append((rel, hashlib.sha256(item.read_bytes()).hexdigest()))
+    return out
+
+
+@pytest.mark.parametrize("as_zip", [False, True], ids=["folder", "zip"])
+@pytest.mark.parametrize(
+    "variant",
+    ["discovered_hyphen", "discovered_underscore", "direct_context", "nested_context"],
+)
+def test_r04_110_01b_discovered_context_only_never_touches_destination(tmp_path, capsys, as_zip, variant):
+    """R04-110-01B: context-only sources (discovered, direct, nested) fail before creating or mutating destination."""
+    from swanagent.bundle import export_bundle
+    from swanagent.cli import main as cli_main
+
+    case = tmp_path / "case"
+    case.mkdir()
+    (case / ".run_record.json.a.tmp").write_bytes(b"{partial")
+
+    if variant == "discovered_hyphen":
+        (case / "project-context.md").write_text("context-only\n", encoding="utf-8")
+        src = case
+    elif variant == "discovered_underscore":
+        (case / "project_context.md").write_text("context-only\n", encoding="utf-8")
+        src = case
+    elif variant == "direct_context":
+        ctx = case / "project-context.md"
+        ctx.write_text("context-only\n", encoding="utf-8")
+        src = ctx
+    else:
+        sub = case / "sub"
+        sub.mkdir()
+        (sub / "project-context.md").write_text("context-only\n", encoding="utf-8")
+        src = case
+
+    # 1. Nonexistent destination must remain nonexistent
+    fresh_out = tmp_path / ("fresh.zip" if as_zip else "fresh_out")
+    with pytest.raises(ValueError, match=r"(?i)no eligible files"):
+        export_bundle([src], fresh_out, zip_archive=as_zip)
+    assert not fresh_out.exists()
+
+    # 2. Pre-existing folder with sentinel + pre-existing file at eventual artifact path must remain untouched
+    if not as_zip:
+        existing_out = tmp_path / "existing_out"
+        existing_out.mkdir()
+        (existing_out / "keep").write_text("unchanged\n", encoding="utf-8")
+        empty_sub = existing_out / "empty_sub"
+        empty_sub.mkdir()
+        would_be = existing_out / "artifacts" / "case" / "project-context.md"
+        would_be.parent.mkdir(parents=True)
+        would_be.write_text("original-protected-bytes\n", encoding="utf-8")
+        before = _snapshot_tree_full(existing_out)
+
+        with pytest.raises(ValueError, match=r"(?i)no eligible files"):
+            export_bundle([src], existing_out, zip_archive=False)
+        assert _snapshot_tree_full(existing_out) == before
+
+        # CLI returns exit 2 with concise stderr, no traceback, no 'wrote ', destination unchanged
+        capsys.readouterr()
+        rc = cli_main(["export", str(src), "-o", str(existing_out)])
+        cap = capsys.readouterr()
+        assert rc == 2 and "Traceback" not in cap.err and "wrote " not in cap.out
+        assert _snapshot_tree_full(existing_out) == before
+
+
+@pytest.mark.parametrize("as_zip", [False, True], ids=["folder", "zip"])
+@pytest.mark.parametrize("ctx_first", [True, False], ids=["ctx_first", "real_first"])
+def test_r04_110_01b_context_plus_real_source_succeeds_with_generator(tmp_path, as_zip, ctx_first):
+    """R04-110-01B: context-only source paired with a real source succeeds in either order via one-shot generator."""
+    from swanagent.bundle import export_bundle, restore_bundle, verify_bundle
+
+    ctx_dir = tmp_path / "ctx_only"
+    ctx_dir.mkdir()
+    (ctx_dir / "project-context.md").write_text("# Site context\n", encoding="utf-8")
+    (ctx_dir / ".run_record.json.z.tmp").write_bytes(b"{partial")
+
+    real_dir = tmp_path / "real_case"
+    real_dir.mkdir()
+    (real_dir / "run.swn").write_text("PROJ 't' '1'\nCOMPUTE\nSTOP\n", encoding="utf-8")
+
+    ordered = [ctx_dir, real_dir] if ctx_first else [real_dir, ctx_dir]
+    out = tmp_path / ("mixed.zip" if as_zip else "mixed_out")
+    export_bundle((p for p in ordered), out, zip_archive=as_zip)
+    assert verify_bundle(out)["ok"] is True
+
+    restored = tmp_path / "restored"
+    rres = restore_bundle(out, restored, verify_first=True)
+    assert rres["ok"] is True and rres["ready_to_run"] is True
+    man = json.loads((restored / "manifest.json").read_text(encoding="utf-8"))
+    rels = [e["source_rel"] for e in man["files"]]
+    assert any(r.endswith("project-context.md") for r in rels)
+    assert any(r.endswith("run.swn") for r in rels)
+    assert not any(".run_record.json." in r and r.endswith(".tmp") for r in rels)
