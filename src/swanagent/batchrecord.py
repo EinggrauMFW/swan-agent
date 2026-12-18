@@ -98,7 +98,7 @@ def prior(rundir, key: str) -> tuple[dict | None, list, dict | None, str]:
     if not isinstance(m, dict):
         return bad("completion record is not an object")
     v = m.get("marker_version")
-    if v != MARKER_VERSION:
+    if type(v) is not int or v != MARKER_VERSION:       # R01C-07: 3.0 / true are not version 3
         if v in (1, 2) or "fingerprint" in m or v is None:
             return m, RR.validate(m) or [{"code": "legacy_marker", "field": "", "detail": "legacy"}], m, \
                 "completion record from before v0.3 has no run record (legacy marker): rerun once to migrate"
@@ -110,6 +110,8 @@ def prior(rundir, key: str) -> tuple[dict | None, list, dict | None, str]:
         return bad("completion record has no valid status")
     if not (isinstance(outs, list) and outs and all(isinstance(f, str) and RR._rel_ok(f) for f in outs)):
         return bad("completion record outputs are not a list of safe relative paths")
+    if len({f.lower() for f in outs}) != len(outs):
+        return bad("completion record lists an output twice")
     try:
         raw = (rundir / RR.NAME).read_bytes()
     except OSError:

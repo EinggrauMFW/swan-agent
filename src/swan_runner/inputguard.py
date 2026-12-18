@@ -30,9 +30,11 @@ class InputGuard:
         self.path = Path(path)
         self._h = None
         self._sig = None
+        self._mode = None
         if sys.platform == "win32":
             self._h = _win_open_deny_write(self.path)
         else:
+            self._mode = stat.S_IMODE(os.stat(self.path).st_mode)
             os.chmod(self.path, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
             self._sig = _sig(self.path)
 
@@ -49,6 +51,12 @@ class InputGuard:
         h, self._h = getattr(self, "_h", None), None
         if h is not None:
             _win_close(h)
+        mode, self._mode = getattr(self, "_mode", None), None
+        if mode is not None:                     # POSIX: give a data copy its mode back
+            try:
+                os.chmod(self.path, mode)
+            except OSError:
+                pass
 
     __del__ = release
 

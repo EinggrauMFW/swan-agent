@@ -53,6 +53,8 @@ def read_list(paths) -> list[Path]:
     return out
 
 
+import swan_runner as SR
+
 from . import batchrecord as BR
 
 DONE = BR.DONE                # written last, after run_record.json (nested grids included)
@@ -193,7 +195,10 @@ def _case(runner, req: str, rundir: str, threads, timeout, plot, theme=None, key
     """Run one case; only if its outputs exist and its inputs did not change while it ran,
     publish run_record.json and then the v3 completion marker."""
     t0 = time.time()
-    res = runner(req, rundir, threads, timeout, plot, theme)
+    planned = {str(Path(rundir, e["locator"][len("generated/"):])): e["sha256"] for e in cur["inputs"]
+               if str(e.get("locator") or "").startswith("generated/") and e.get("sha256")} if cur else {}
+    with SR.expected_inputs(planned):            # R01C-03: run_swan launches only the planned bytes
+        res = runner(req, rundir, threads, timeout, plot, theme)
     dt = time.time() - t0
     status, solver = (res.get("status"), res.get("solver")) if isinstance(res, dict) else (res, None)
     if solver is None and getattr(runner, "solver", None):
@@ -269,7 +274,8 @@ def run_batch(paths, out_root, jobs: int = 1, threads: int | None = None, timeou
         ledger[key] = c
         try:
             cur = BR.current(r, runner, threads, mpi, key)
-        except (ValueError, OSError) as e:          # e.g. ambiguous input ids: never run or reuse
+        except Exception as e:                      # noqa: BLE001  ambiguous ids, YAML/schema errors
+            # R01C-04: one unreadable or malformed request is its own error; siblings go on
             c.update(action="error", reason=f"inputs could not be resolved ({type(e).__name__}: "
                                             f"{str(e)[:300]}); not run")
             note(f"  {key}: {c['reason']}")

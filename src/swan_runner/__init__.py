@@ -24,6 +24,8 @@ block output are gathered by SWAN itself into the usual files.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import contextvars
 import hashlib
 import json
 import os
@@ -341,6 +343,24 @@ class SwanResult:
         }
 
 
+_EXPECTED = contextvars.ContextVar("swan_runner_expected_inputs", default=None)
+
+
+def _key(p) -> str:
+    return os.path.normcase(os.path.abspath(p))
+
+
+@contextlib.contextmanager
+def expected_inputs(planned: dict):
+    """R01C-03: within this block, run_swan launches only if each staged command file and data
+    copy listed here ({path: sha256}) holds exactly those bytes."""
+    tok = _EXPECTED.set({_key(k): v for k, v in (planned or {}).items()})
+    try:
+        yield
+    finally:
+        _EXPECTED.reset(tok)
+
+
 def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = None,
              omp_threads: int | None = None, clean: bool = True, mpi: int | None = None,
              mpiexec=None, machinefile=None) -> SwanResult:
@@ -418,80 +438,96 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
     # written, renamed or deleted (Windows) or detects any change even if restored (POSIX).
     import hashlib
     from . import inputguard as _guard
-    deck_sha = hashlib.sha256((workdir / swn.name).read_bytes()).hexdigest()
-    shutil.copy2(workdir / swn.name, workdir / "INPUT")
-    guard, guard_err = None, None
-    try:
-        guard = _guard.InputGuard(workdir / "INPUT")
-    except (OSError, _guard.GuardError) as e:
-        guard_err = f"INPUT could not be guarded ({type(e).__name__}); SWAN not launched"
 
-    def _input_sha():
+    def _sha(p):
         try:
-            return hashlib.sha256((workdir / "INPUT").read_bytes()).hexdigest()
+            return hashlib.sha256(Path(p).read_bytes()).hexdigest()
         except OSError:
             return None
-    staged_sha = _input_sha()
-
-    env = os.environ.copy()
-    if omp_threads:
-        env["OMP_NUM_THREADS"] = str(omp_threads)
-    elif nproc > 1:
-        env["OMP_NUM_THREADS"] = "1"   # one thread per MPI process unless asked otherwise
-    machinefile = machinefile or os.environ.get("SWAN_MACHINEFILE") or None
-    cmd = mpi_launch_command(exe, nproc, mpiexec, machinefile, env) if nproc > 1 else [str(exe)]
-    # RUN-08: hash exactly what is dispatched, just before launch (no second PATH lookup)
-    launcher = Path(cmd[0]) if nproc > 1 else None
-    exe_sha_before = _identity.sha256_file(exe)          # unreadable -> OSError before launch
-    launcher_sha_before = _identity.sha256_file(launcher) if launcher else None
-    launcher_flavour = _mpi_flavour(launcher) if launcher else None
-    before = {p: p.stat().st_mtime for p in workdir.iterdir() if p.is_file()}
-    t0 = time.time()
+    deck_sha = _sha(workdir / swn.name)
+    shutil.copy2(workdir / swn.name, workdir / "INPUT")
+    # R01C-03: the data copies SWAN reads are guarded too, and a batch plan (expected_inputs)
+    # names the bytes each staged file must hold; any difference stops the launch.
+    data = [workdir / f for f in declared_inputs(text) if (workdir / f).is_file()]
+    guards, guard_err, plan_err = [], None, None
     try:
-        if guard is None:
-            rc, out, err = -1, "", guard_err
-        elif staged_sha != deck_sha:
-            rc, out = -1, ""
-            err = (f"staged INPUT is not the command file {swn.name} (INPUT "
-                   f"{(staged_sha or 'missing')[:12]}, deck {deck_sha[:12]}); SWAN not launched")
-        else:
-            proc = subprocess.run(cmd, cwd=workdir, env=env, capture_output=True,
-                                  text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-            rc, out, err = proc.returncode, proc.stdout, proc.stderr
-    except subprocess.TimeoutExpired as e:
-        rc = -9
-        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-        err = f"timeout after {timeout}s"
-    except OSError as e:                     # launch failed (or a write hit the INPUT guard)
-        rc, out, err = -1, "", f"launch failed: {type(e).__name__}"
-    elapsed = time.time() - t0
+        try:
+            for gp in (workdir / "INPUT", *data):
+                guards.append(_guard.InputGuard(gp))
+        except (OSError, _guard.GuardError) as e:
+            guard_err = f"INPUT or a data file could not be guarded ({type(e).__name__}); SWAN not launched"
+        staged_sha = _sha(workdir / "INPUT")
+        data_sha = {gp: _sha(gp) for gp in data}
+        plan = _EXPECTED.get() or {}
+        for gp, have in ((workdir / swn.name, deck_sha), *data_sha.items()):
+            want = plan.get(_key(gp))
+            if want and want != have:
+                plan_err = (f"{gp.name} is not the planned file (planned {want[:12]}, staged "
+                            f"{(have or 'missing')[:12]}); SWAN not launched")
+                break
+        env = os.environ.copy()
+        if omp_threads:
+            env["OMP_NUM_THREADS"] = str(omp_threads)
+        elif nproc > 1:
+            env["OMP_NUM_THREADS"] = "1"   # one thread per MPI process unless asked otherwise
+        machinefile = machinefile or os.environ.get("SWAN_MACHINEFILE") or None
+        cmd = mpi_launch_command(exe, nproc, mpiexec, machinefile, env) if nproc > 1 else [str(exe)]
+        # RUN-08: hash exactly what is dispatched, just before launch (no second PATH lookup)
+        launcher = Path(cmd[0]) if nproc > 1 else None
+        exe_sha_before = _identity.sha256_file(exe)          # unreadable -> OSError before launch
+        launcher_sha_before = _identity.sha256_file(launcher) if launcher else None
+        launcher_flavour = _mpi_flavour(launcher) if launcher else None
+        before = {p: p.stat().st_mtime for p in workdir.iterdir() if p.is_file()}
+        t0 = time.time()
+        try:
+            if guard_err:
+                rc, out, err = -1, "", guard_err
+            elif plan_err:
+                rc, out, err = -1, "", plan_err
+            elif staged_sha != deck_sha:
+                rc, out = -1, ""
+                err = (f"staged INPUT is not the command file {swn.name} (INPUT "
+                       f"{(staged_sha or 'missing')[:12]}, deck {deck_sha[:12]}); SWAN not launched")
+            else:
+                proc = subprocess.run(cmd, cwd=workdir, env=env, capture_output=True,
+                                      text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+                rc, out, err = proc.returncode, proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired as e:
+            rc = -9
+            out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+            err = f"timeout after {timeout}s"
+        except OSError as e:                     # launch failed (or a write hit the INPUT guard)
+            rc, out, err = -1, "", f"launch failed: {type(e).__name__}"
+        elapsed = time.time() - t0
 
-    prt, ranks = None, []
-    if (workdir / "PRINT").exists():
-        prt = workdir / f"{name}.prt"
-        shutil.move(workdir / "PRINT", prt)
-    elif (workdir / "PRINT-001").exists():
-        # MPI run: PRINT-001 (the master) -> <name>.prt, PRINT-00k -> <name>.prt-00k
-        prt = workdir / f"{name}.prt"
-        shutil.move(workdir / "PRINT-001", prt)
-        for p in sorted(workdir.glob("PRINT-*")):
-            dest = workdir / f"{name}.prt-{p.name.split('-', 1)[1]}"
-            shutil.move(p, dest)
-            ranks.append(dest)
-    for ef in ("Errfile", "ERRFILE"):
-        if (workdir / ef).exists():
-            shutil.move(workdir / ef, workdir / f"{name}.erf")
-    for p in sorted(workdir.glob("Errfile-*")):
-        shutil.move(p, workdir / f"{name}.erf-{p.name.split('-', 1)[1]}")
-    if (workdir / "ERRPTS").exists():
-        shutil.move(workdir / "ERRPTS", workdir / f"{name}.erp")
-    for p in sorted(workdir.glob("ERRPTS-*")):
-        shutil.move(p, workdir / f"{name}.erp-{p.name.split('-', 1)[1]}")
-    guard_ok = guard is not None and guard.intact()
-    input_after = _input_sha()
-    if guard is not None:
-        guard.release()
-    (workdir / "INPUT").unlink(missing_ok=True)
+        prt, ranks = None, []
+        if (workdir / "PRINT").exists():
+            prt = workdir / f"{name}.prt"
+            shutil.move(workdir / "PRINT", prt)
+        elif (workdir / "PRINT-001").exists():
+            # MPI run: PRINT-001 (the master) -> <name>.prt, PRINT-00k -> <name>.prt-00k
+            prt = workdir / f"{name}.prt"
+            shutil.move(workdir / "PRINT-001", prt)
+            for p in sorted(workdir.glob("PRINT-*")):
+                dest = workdir / f"{name}.prt-{p.name.split('-', 1)[1]}"
+                shutil.move(p, dest)
+                ranks.append(dest)
+        for ef in ("Errfile", "ERRFILE"):
+            if (workdir / ef).exists():
+                shutil.move(workdir / ef, workdir / f"{name}.erf")
+        for p in sorted(workdir.glob("Errfile-*")):
+            shutil.move(p, workdir / f"{name}.erf-{p.name.split('-', 1)[1]}")
+        if (workdir / "ERRPTS").exists():
+            shutil.move(workdir / "ERRPTS", workdir / f"{name}.erp")
+        for p in sorted(workdir.glob("ERRPTS-*")):
+            shutil.move(p, workdir / f"{name}.erp-{p.name.split('-', 1)[1]}")
+        guard_ok = bool(guards) and not guard_err and all(g.intact() for g in guards)
+        input_after = _sha(workdir / "INPUT")
+        data_changed = [gp.name for gp in data if _sha(gp) != data_sha[gp]]
+    finally:                         # R01C-06: release on every exit, also Ctrl+C / errors
+        for g in guards:
+            g.release()
+        (workdir / "INPUT").unlink(missing_ok=True)
 
     res = SwanResult(name=name, workdir=workdir, returncode=rc, elapsed_s=elapsed,
                      completed=(workdir / "norm_end").exists(), prt=prt,
@@ -505,7 +541,7 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
             ri = parse_prt(rp)
             res.errors += [f"[{rp.name}] {e}" for e in ri["errors"] if e not in res.errors]
             res.warnings += [w for w in ri["warnings"] if w not in res.warnings]
-    if guard is None or staged_sha != deck_sha:
+    if guard_err or plan_err or staged_sha != deck_sha:
         res.errors.append("swan-agent: " + err)
     elif not guard_ok:
         res.errors.append("swan-agent: INPUT guard lost or INPUT written/replaced during the run "
@@ -515,6 +551,9 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
     elif input_after != deck_sha:
         res.errors.append(f"swan-agent: INPUT changed or disappeared during the run (deck {deck_sha[:12]}, "
                           f"after {(input_after or 'missing')[:12]}); result not trusted")
+    elif data_changed:
+        res.errors.append(f"swan-agent: input file(s) changed during the run: {', '.join(data_changed[:5])}; "
+                          "result not trusted")
     try:
         build = mpi_build_kind(exe)
     except OSError:

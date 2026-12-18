@@ -572,3 +572,141 @@ def test_r01c01c_real_swan_transient_input_write(tmp_path):
         second = run()
         assert second["action"] == "ran" and abs(_hs(rd) - 1.0) < 0.05, second
         assert run()["action"] == "reused"
+
+
+# ------------------------------------------------------------------ PR 119 Codex round 1
+def _plan_run(tmp_path, monkeypatch, plan_edit=None, during=None, raise_in_run=None):
+    """run_swan inside expected_inputs with a deck that reads a bottom file."""
+    import hashlib
+    w = tmp_path / "w"
+    w.mkdir()
+    deck, bot = w / "flat.swn", w / "flat.bot"
+    deck.write_text("PROJ 'x' '1'\nREADINP BOTTOM 1. 'flat.bot' 3 0 FREE\nCOMPUTE\nSTOP\n")
+    bot.write_text("50.0 50.0\n")
+    plan = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (deck, bot)}
+    if plan_edit:
+        plan_edit(deck, bot)                 # changed after planning, before run_swan
+    launched = []
+
+    def run(cmd, cwd=None, **k):
+        if raise_in_run:
+            raise raise_in_run
+        launched.append(1)
+        if during:
+            during(bot)
+        Path(cwd, "norm_end").write_text("")
+        return _sp.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(_SR.subprocess, "run", run)
+    exe = tmp_path / "fake_swan.exe"
+    exe.write_bytes(b"not a solver")
+    with _SR.expected_inputs(plan):
+        res = _SR.run_swan(deck, workdir=w, exe=exe, mpi=1)
+    return res, launched, deck, bot
+
+
+@_pt.mark.parametrize("what", ["deck", "bottom"])
+def test_r01c03_changed_after_plan_never_launched(tmp_path, monkeypatch, what):
+    def edit(deck, bot):
+        p = deck if what == "deck" else bot
+        p.write_bytes(p.read_bytes().replace(b"50.0", b"20.0").replace(b"PROJ 'x'", b"PROJ 'y'"))
+    res, launched, *_ = _plan_run(tmp_path, monkeypatch, plan_edit=edit)
+    assert launched == [] and not res.ok
+    assert any("is not the planned file" in e for e in res.errors), res.errors
+
+
+def test_r01c03_data_copy_guarded_during_run(tmp_path, monkeypatch):
+    seen = {}
+
+    def write(bot):
+        try:
+            bot.write_text("20.0 20.0\n")
+            seen["written"] = True
+        except OSError:
+            seen["written"] = False
+    res, launched, _, bot = _plan_run(tmp_path, monkeypatch, during=write)
+    assert launched == [1]
+    assert seen["written"] is False or not res.ok, res.errors   # denied (Windows) or detected
+    assert bot.read_text() == "50.0 50.0\n" or not res.ok
+
+
+def test_r01c03_clean_plan_launches(tmp_path, monkeypatch):
+    res, launched, *_ = _plan_run(tmp_path, monkeypatch)
+    assert launched == [1] and not any("swan-agent" in e for e in res.errors), res.errors
+
+
+def test_r01c06_guards_released_on_keyboard_interrupt(tmp_path, monkeypatch):
+    with _pt.raises(KeyboardInterrupt):
+        _plan_run(tmp_path, monkeypatch, raise_in_run=KeyboardInterrupt())
+    w = tmp_path / "w"
+    assert not (w / "INPUT").exists()
+    (w / "flat.bot").write_text("ok\n")      # no handle left: the copy can be rewritten at once
+
+
+def test_r01c04_bad_request_does_not_stop_sibling(tmp_path):
+    from test_batch import QUIET, fake_runner, req
+    good = req(tmp_path, "good", fake="PASS")
+    bad1 = tmp_path / "bad1.yaml"
+    bad1.write_text("name: bad1\nwaves: [\n")
+    led = B.run_batch([str(bad1), str(good)], tmp_path / "out", runner=fake_runner, **QUIET)
+    assert led["good"]["action"] == "ran" and led["good"]["status"] == "PASS"
+    assert led["bad1"]["action"] == "error"     # domain: null is covered with the real planner below
+    assert not (tmp_path / "out" / "bad1").exists()
+
+
+def test_r01c05_title_only_edit_keeps_plan(tmp_path):
+    from swanagent import pipeline as PL
+    base = ("name: t\ndomain: {length: [4000, 4000], resolution: 100}\nbathymetry: {depth: 50}\n"
+            "waves: {hs: 1.0, tp: 8, dir: 270, spread: 10}\nphysics: propagation\n"
+            "points: [{name: C, x: 2000, y: 2000}]\nmap: false\n")
+    a, b = tmp_path / "a" / "t.yaml", tmp_path / "b" / "t.yaml"
+    for p, extra in ((a, ""), (b, "title: New title only\n")):
+        p.parent.mkdir()
+        p.write_text(base + extra)
+    sha = lambda r: sorted(hashlib.sha256(Path(e["path"]).read_bytes()).hexdigest()  # noqa: E731
+                           for e in PL.plan_bindings(r) if e["role"] == "deck")
+    assert sha(a) == sha(b)
+
+
+@_pt.mark.parametrize("change", ["version_float", "version_bool", "duplicate_output"])
+def test_r01c07_marker_must_be_canonical(tmp_path, change):
+    from test_batch import QUIET, fake_runner, req
+    r = req(tmp_path, "a", fake="PASS")
+    out = tmp_path / "out"
+    B.run_batch([str(r)], out, runner=fake_runner, **QUIET)
+    mp = out / "a" / B.DONE
+    m = json.loads(mp.read_bytes())
+    if change == "version_float":
+        m["marker_version"] = 3.0
+    elif change == "version_bool":
+        m["marker_version"] = True
+    else:
+        m["outputs"] = m["outputs"] + m["outputs"][:1]
+    mp.write_text(json.dumps(m))
+    led = B.run_batch([str(r)], out, runner=fake_runner, **QUIET)
+    assert led["a"]["action"] == "ran", led["a"]      # never reused (True is read as legacy v1)
+    assert {"record_corrupt", "legacy_marker"} & set(led["a"]["reasons"]), led["a"]
+
+
+def test_r01c04_schema_error_isolated_with_real_planner(tmp_path):
+    from test_batch import QUIET
+    good = tmp_path / "good.yaml"
+    good.write_text("name: good\ndomain: {length: [4000, 4000], resolution: 100}\nbathymetry: {depth: 50}\n"
+                    "waves: {hs: 1.0, tp: 8, dir: 270, spread: 10}\nphysics: propagation\n"
+                    "points: [{name: C, x: 2000, y: 2000}]\nmap: false\n")
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("name: bad\ndomain: null\n")
+    led = B.run_batch([str(bad), str(good)], tmp_path / "out", runner=_PlanRunner(), **QUIET)
+    assert led["bad"]["action"] == "error" and "could not be resolved" in led["bad"]["reason"]
+    assert "attempt" in led["good"], led["good"]      # planned and dispatched (no SWAN offline)
+    assert not (tmp_path / "out" / "bad").exists()
+
+
+class _PlanRunner:
+    """Picklable offline runner with the real planner (no SWAN)."""
+    def __call__(self, req, rundir, *a, **k):
+        Path(rundir).mkdir(parents=True, exist_ok=True)
+        Path(rundir, "outcome.json").write_text('{"status": "PASS"}')
+        return "PASS"
+
+    def bindings(self, req):
+        return B._plan_bindings(req)

@@ -18,7 +18,7 @@ tests:
   - tests/test_batch_runrecord.py
   - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 3 C02-C25 matrix, missing inputs blocked before SWAN
+verified: 2026-12-18 RUN-01 PR 3 Codex round 1, staged copies checked against the batch plan
 ---
 
 # Run checks (swancheck)
@@ -141,6 +141,12 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   request names, a picked cache tile) is a ledger `error` before SWAN, old folder untouched.
   `.dep` counts as a data file. Builder diagnostics under `figures/` are not inputs (they
   are not read by SWAN and are not byte-stable). Regression matrix: `tests/test_batch_matrix.py`.
+- The batch hands its plan (SHA-256 of every generated deck and staged data copy) to the
+  solver step: SWAN starts only if each copy still holds the planned bytes, and the data copies
+  are guarded like INPUT until SWAN exits (R01C-03). A request that cannot be read or parsed
+  is a per-case error; other cases still run (R01C-04). The request `title` is not written
+  into the deck, so a title edit never reruns a case (R01C-05). The marker version must be the
+  integer 3 and each output listed once (R01C-07).
 - A v3 marker is checked before use: case, attempt, digest, a valid status and `outputs` as a
   non-empty list of safe relative paths. Anything else, or JSON too deep to parse, is
   `record_corrupt` for that case only; it reruns, the damaged folder goes to `_previous/`,

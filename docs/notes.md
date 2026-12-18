@@ -112,6 +112,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   POSIX 0o444 + inode/ctime) from check to solver exit; no guard = no launch.
 - 2026-12-18 Claude: RUN-01 PR 3 matrix (tests/test_batch_matrix.py): missing required inputs block before
   SWAN; `.dep` is a data suffix; mesh builder figures no longer break reuse. C24 waits for #110.
+- 2026-12-18 Claude: PR 119 Codex round 1 (R01C-03..07): run_swan checks decks and data copies against
+  the batch plan and guards data copies; bad requests are per-case errors; the request title is no
+  longer written into the deck (PROJ titles empty); guards released on Ctrl+C; strict marker v3.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a
