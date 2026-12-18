@@ -107,7 +107,41 @@ site request (YAML) --swanagent.request--> swangen spec --swangen--> .swn --swan
 
 Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmarks)).
 
-## Roadmap 🗺️
+## Development Status & Help Wanted 🛠️
+
+> **Stability note (research & demonstration stage):** `swan-agent` is under active development
+> toward `v0.3.0` and is **not** production-qualified for engineering design. Core workflows run
+> real SWAN 41.51 simulations and pass 1,074+ automated tests plus required real-solver CI checks,
+> but known limitations remain: no real-site nearshore buoy or tide-gauge calibration has been
+> completed yet (only the SWAN test bench, Haringvliet 1982, and offshore satellite altimetry),
+> candidate cross-run tolerances and the offline synthetic reference study await independent
+> replication on other machines, vertical datum conversions are not automated, and OpenMP wave
+> set-up (`SETUP`) still requires checking against `--threads 1`. Any unspecified input falls
+> back to open global data or code defaults and is disclosed in `standards_meta`.
+
+### Working today vs. planned
+
+| Area | Working today (on `main`) | Planned (`v0.3.0` / `v0.4+`) |
+|---|---|---|
+| **SWAN execution** | Stationary & nonstationary runs; regular, rotated, curvilinear, nested, spherical, and flexible unstructured meshes (`domain.type: flexible`); OpenMP & MPI (`--mpi N`, `setup --mpi`, `batch --shard`) | Full batch run-record integration & OS `INPUT` guard *(in review)*; SHA-256 verification of required output files before batch reuse *(planned, `v0.3.0`)*; MPI land-mask (`EXCEPTION`) load balancing & OpenMP `SETUP` guard *(planned, `v0.5+`)* |
+| **Forcing & bathymetry** | GMRT, GEBCO, ESRI ASCII; ARCO-ERA5 parametric/wind; ERA5 2D spectra (CDS); WW3 2D spectra; STOFS-2D-Global & GTSM water levels; OSM/Overture coastlines & land cover; bounded provider retries with attempt history | Regional forcing/bathymetry providers and local tide-gauge connectors *(planned, `v0.4`)*; CMIP6 wave-climate projections *(planned, `v0.5+`)* |
+| **Studies & checks** | Design waves (GEV/GPD, IFORM/ISORM, transfer guards), IEC 62600-101 wave energy & WEC yield, port agitation/armour/crest/downtime, CERC/Kamphuis sediment, EurOtop 2018 overtopping, Stockdon run-up, TWL/SLR screening, weather windows, 13-section site reports, split quality record, structured provenance, portable SHA-256 restore bundles | Uncertainty propagation beyond extreme-value bootstrap *(planned, `v0.4+`)*; automated vertical datum transforms *(planned, `v0.5+`)*; formal engineering review modes *(planned, `v0.5+`)* |
+| **Validation & reproducibility** | SWAN test bench (12 runs), IMOS satellite altimetry (regular & unstructured grids), in-situ buoy/ADCP/AWAC parser & skill metrics (CSV/NDBC/CMEMS), solver identity capture, required real-SWAN CI, candidate cross-run tolerances & offline synthetic reference study | Independent cross-machine replication of the synthetic reference study to promote candidate tolerances *(planned, `v0.3.0`)*; nearshore in-situ buoy & tide-gauge field validation benchmarks and calibration workflows *(planned, `v0.4`)* |
+
+### Recent release momentum
+
+- **v0.2.0** — Full coastal & metocean workflow suite (design waves, wave energy, coastal impact, port design, operations, 13-section traceable site reports), flexible unstructured meshes, MPI support, and 7 cross-assistant AI skills.
+- **v0.2.1** — Safe resumable batch runs with atomic markers and case ledgers, near-dry / surf-zone `swancheck` diagnostics, nonstationary accuracy checks, and design-wave transfer extrapolation guards.
+- **v0.3.0 (in progress — Reproducible Scientific Execution)** — 8 of 10 items already merged on `main`: required real-SWAN solver CI, split quality record, SHA-256 restore bundles, candidate cross-run tolerances, bounded provider retries, solver identity & reuse policy, structured provenance, offline synthetic reference study, plus the resolved-input run-record schema & compatibility engine (final batch integration PR in review).
+
+### Roadmap & Help Wanted 🤝
+
+All items below are open volunteer requests with **no promised deadlines**—contributions of data,
+review, benchmarks, or documentation are just as welcome as code. Browse the
+[GitHub Issue Tracker](https://github.com/EinggrauMFW/swan-agent/issues), jump straight to
+[`help wanted`](https://github.com/EinggrauMFW/swan-agent/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
+or [`good first issue`](https://github.com/EinggrauMFW/swan-agent/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22),
+or file against the [`development`](https://github.com/EinggrauMFW/swan-agent/milestone/3) milestone if you are testing `main`.
 
 ```mermaid
 flowchart LR
@@ -123,20 +157,15 @@ flowchart LR
     classDef later fill:#eceff1,stroke:#90a4ae,color:#37474f
 ```
 
-Green is released, orange is in progress, gray is planned. Work on v0.3.0 so far:
-
-| Item | What it adds | State |
-|---|---|---|
-| RUN-02 | Required solver CI job (real SWAN runs) | Merged |
-| RUN-03 | Quality record split from the legacy status | Merged |
-| RUN-04 | Bundle restore with SHA-256 pre-flight check | Merged |
-| RUN-05 | Same-profile tolerances and comparator | Merged |
-| RUN-06 | Bounded provider retries with attempt history | Merged |
-| RUN-09 | Structured provenance in `standards_meta` | Merged |
-| RUN-10 | Offline synthetic reference study | Merged |
-| RUN-08 | Record the solver that actually ran, reuse policy | In review |
-| RUN-01 | Run manifest | To do |
-| RUN-07 | Output integrity checks | To do |
+| Milestone | Focus | State | Help Wanted (expertise needed) | Issue |
+|---|---|---|---|---|
+| **v0.3.0** | Independent cross-machine replication of the offline synthetic reference study (`RUN-05` / `RUN-10`) | Merged (rehearsal) | **Independent testers (Linux/macOS/Windows):** run the offline reference study on your own SWAN 41.51 build to help evaluate candidate tolerances. | [#111](https://github.com/EinggrauMFW/swan-agent/issues/111) |
+| **v0.3.0** | Resolved-input run record & batch integration (`RUN-01`) | PR 1–2 merged; PR 3 in review | Review of edge cases in nested, MPI, and provider-backed batch workflows. | — |
+| **v0.3.0** | Output-file SHA-256 verification before batch reuse (`RUN-07`) | Red tests drafted; impl pending | **SWAN power users:** review of required vs. optional output roles across SWAN deck types. | [#112](https://github.com/EinggrauMFW/swan-agent/issues/112) |
+| **v0.4** | Nearshore buoy & ADCP/AWAC field validation | Planned | **Coastal engineers & oceanographers:** openly shareable nearshore wave buoy / ADCP / AWAC datasets paired with local bathymetry. | [#113](https://github.com/EinggrauMFW/swan-agent/issues/113) |
+| **v0.4** | Tide-gauge benchmarks & vertical datum workflows | Planned | **Hydrographers & metocean engineers:** local tide-gauge validation cases and regional vertical datum offset conventions (MSL, LAT, Chart Datum, NAVD88). | [#114](https://github.com/EinggrauMFW/swan-agent/issues/114) |
+| **v0.4** | Regional forcing & bathymetry providers | Planned | **Regional modelers & Python devs:** loaders/fetchers for regional wave/wind hindcasts (e.g., CMEMS regional waves, NOAA NDBC/CO-OPS, national bathymetry portals). | [#115](https://github.com/EinggrauMFW/swan-agent/issues/115) |
+| **v0.4** | Documentation & worked tutorials | Planned | **Technical writers & first-time contributors:** split `docs/kb/coastal-impact.md` (at its 24 KB limit) and add a worked buoy-validation tutorial. | [#116](https://github.com/EinggrauMFW/swan-agent/issues/116) |
 
 ## Frequently asked questions ❓
 
