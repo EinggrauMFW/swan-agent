@@ -123,6 +123,10 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
 - 2026-12-18 Claude: PR 119 Codex round 3: run_swan guards every planned stage file without a
   second is_file filter and trusts a run only with full guard coverage (R01C-03D); declared_inputs
   reads mesh keywords outside quoted names and accepts double quotes (R01C-03E).
+- 2026-12-18 Claude (branch `v03/run-07-integrity`): RUN-07 slice 1. batchrecord.inventory() records
+  every case output in run_record.outputs (swanagent.outputs/1); check_outputs() verifies containment
+  (lstat only) and required files before reuse. New reason codes output_* / outputs_*. Antigravity's
+  tests/test_run07_outputs.py (4bd521d) imported unchanged.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a

@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import time
 import uuid
 from pathlib import Path
@@ -40,6 +41,112 @@ MARKER_VERSION = 3
 DONE = "batch_done.json"
 REQUIRED = ("outcome.json",)
 _HEX = RR._HEX
+# RUN-07 output inventory: run_record.outputs = {"schema", "files": [{path, role, size, sha256}],
+# "complete": true}, sorted by path. Role by rule: outcome.json and SWAN result files are
+# required (checked before reuse), hotfiles are restart (recorded only), the rest optional.
+OUT_SCHEMA = "swanagent.outputs/1"
+OUT_ROLES = ("required", "optional", "restart")
+RESULT_SUFFIXES = (".tab", ".mat", ".nc", ".spc", ".sp1", ".sp2", ".blk", ".csv")
+
+
+def _role(rel: str) -> str:
+    name = rel.rsplit("/", 1)[-1].lower()
+    if rel in REQUIRED or name.endswith(RESULT_SUFFIXES):
+        return "required"
+    if ".hot" in name or name.startswith("hotfile"):
+        return "restart"
+    return "optional"
+
+
+def inventory(rundir) -> dict:
+    """Every regular file the run left in its folder (not the record, marker, temp files or
+    symlinks), hashed now, right after the run. Raises RuntimeError without outcome.json."""
+    rundir = Path(rundir)
+    files = []
+    for p in rundir.rglob("*"):
+        rel = p.relative_to(rundir).as_posix()
+        if rel in (DONE, RR.NAME) or (p.name.startswith(".") and p.name.endswith(".tmp")):
+            continue
+        if p.is_symlink() or not p.is_file():
+            continue
+        sha, n = RI.hash_file(p)
+        files.append({"path": rel, "role": _role(rel), "size": n, "sha256": sha})
+    files.sort(key=lambda e: e["path"])
+    if not any(e["path"] == "outcome.json" for e in files):
+        raise RuntimeError("outcome.json missing; result not recorded as reusable")
+    return {"schema": OUT_SCHEMA, "files": files, "complete": True}
+
+
+def _contained(rundir: Path, rel: str) -> bool:
+    """Safe relative path whose every existing component is a plain directory or file in the
+    case folder (no symlink, no escape). Uses lstat only: nothing is opened."""
+    if not RR._rel_ok(rel):
+        return False
+    p = rundir
+    for part in rel.split("/"):
+        p = p / part
+        try:
+            if stat.S_ISLNK(os.lstat(p).st_mode):
+                return False
+        except FileNotFoundError:
+            return True                       # missing: reported as output_missing
+        except OSError:
+            return True                       # reported as output_unreadable
+    return True
+
+
+def check_outputs(rundir, inv, marker_outputs) -> list:
+    """Problems with the recorded inventory against the folder now (empty = intact)."""
+    rundir = Path(rundir)
+    P = lambda c, f, d: {"code": c, "field": f, "detail": d}  # noqa: E731
+    if inv is None:
+        return [P("outputs_unrecorded", "outputs", "run record written before output inventories")]
+    files = inv.get("files") if isinstance(inv, dict) else None
+    if not (isinstance(inv, dict) and set(inv) == {"schema", "files", "complete"}
+            and inv["schema"] == OUT_SCHEMA and inv["complete"] is True and isinstance(files, list)):
+        return [P("outputs_corrupt", "outputs", "not a complete swanagent.outputs/1 inventory")]
+    for i, e in enumerate(files):
+        if not (isinstance(e, dict) and set(e) == {"path", "role", "size", "sha256"}
+                and isinstance(e["path"], str) and e["path"] and e["role"] in OUT_ROLES
+                and type(e["size"]) is int and e["size"] >= 0
+                and isinstance(e["sha256"], str) and _HEX.fullmatch(e["sha256"])):
+            return [P("outputs_corrupt", f"outputs.files[{i}]", "malformed inventory entry")]
+    paths = [e["path"] for e in files]
+    if paths != sorted(paths) or len({x.lower() for x in paths}) != len(paths):
+        return [P("outputs_corrupt", "outputs.files", "inventory not sorted or lists a path twice")]
+    unsafe = [P("output_unsafe_path", f"outputs.files[{i}].path", "absolute, outside the case or a symlink")
+              for i, e in enumerate(files) if not _contained(rundir, e["path"])]
+    if unsafe:
+        return unsafe
+    required = [e["path"] for e in files if e["role"] == "required"]
+    if "outcome.json" not in required or marker_outputs != required:
+        return [P("outputs_corrupt", "outputs", "completion record and inventory disagree on required outputs")]
+    out = []
+    for i, e in enumerate(files):
+        if e["role"] != "required":
+            continue
+        f, p = f"outputs.files[{i}].path", rundir / e["path"]
+        try:
+            st = os.lstat(p)
+        except FileNotFoundError:
+            out.append(P("output_missing", f, "required output missing"))
+            continue
+        except OSError as x:
+            out.append(P("output_unreadable", f, type(x).__name__))
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            out.append(P("output_unreadable", f, "not a regular file"))
+        elif st.st_size != e["size"]:
+            out.append(P("output_changed", f, "size differs"))
+        else:
+            try:
+                sha = RI.hash_file(p)[0]
+            except (OSError, RI.Unstable) as x:
+                out.append(P("output_unreadable", f, type(x).__name__))
+                continue
+            if sha != e["sha256"]:
+                out.append(P("output_changed", f, "SHA-256 differs"))
+    return out
 
 
 def new_attempt() -> str:
@@ -129,9 +236,10 @@ def prior(rundir, key: str) -> tuple[dict | None, list, dict | None, str]:
         return bad("run record belongs to another case or attempt")
     if (rec.get("completion") or {}).get("status") != st:
         return bad("run record and completion record disagree on the status")
-    for f in [*outs, *REQUIRED]:
-        if not (rundir / f).is_file():
-            return bad(f"output {f} missing")
+    out_problems = check_outputs(rundir, rec.get("outputs"), outs)      # RUN-07
+    if out_problems:
+        p = out_problems[0]
+        return rec, out_problems, m, f"{p['code']}: {p['field']} ({p['detail']})"
     try:
         oc = json.loads((rundir / "outcome.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
@@ -198,11 +306,12 @@ def publish(rundir, key, attempt, cur, compat, status, solver, minutes, req) -> 
     """Write run_record.json (atomic), then the v3 marker last. Returns the record SHA-256."""
     from . import __version__
     rundir = Path(rundir)
+    inv = inventory(rundir)
     rec = {"schema": RR.SCHEMA, "producer": {"version": __version__, "commit": None},
            "case": {"key": key, "attempt": attempt, "parent": None, "state": "complete"},
            "request": cur["request"], "inputs": cur["inputs"],
            "solver": RR.portable_solver(solver) if solver else None,
-           "compat": compat, "outputs": None,
+           "compat": compat, "outputs": inv,
            "evidence": {"provenance": None, "provider_history": None, "quality": None},
            "completion": {"status": status, "codes": [], "text": ""}}
     sha = RR.write(rundir, rec)
@@ -210,7 +319,8 @@ def publish(rundir, key, attempt, cur, compat, status, solver, minutes, req) -> 
         raise RuntimeError("run_record.json changed while it was published")
     marker = {"marker_version": MARKER_VERSION, "case": key, "attempt": attempt, "run_record_sha256": sha,
               "status": status, "minutes": minutes, "request": str(Path(req).resolve()),
-              "outputs": list(REQUIRED), "swanagent_version": __version__,
+              "outputs": [e["path"] for e in inv["files"] if e["role"] == "required"],
+              "swanagent_version": __version__,
               "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     write_marker(rundir, marker)
     return sha

@@ -66,7 +66,10 @@ STATUSES = ("PASS", "WARN", "FAIL")
 DECISIONS = ("reuse", "rerun")
 # Stable reason codes for compat.reasons (PR 2 emits them; solver codes come from identity).
 REASONS = ("identical", "input_changed", "input_missing", "input_unresolved", "physics_changed",
-           "record_corrupt", "schema_unknown", "legacy_marker", "status_fail", "forced")
+           "record_corrupt", "schema_unknown", "legacy_marker", "status_fail", "forced",
+           # RUN-07 output inventory (swanagent.outputs/1, checked in batchrecord)
+           "output_missing", "output_changed", "output_unreadable", "output_unsafe_path",
+           "outputs_corrupt", "outputs_unrecorded")
 # RUN-08 swan_runner.identity.compare codes (policy swan_runner.solver_compat/2).
 SOLVER_REASONS = ("solver_unknown", "solver_unstable", "solver_changed", "mode_unknown",
                   "threads_unknown", "launcher_unknown", "launcher_unstable", "launcher_changed",
@@ -286,7 +289,8 @@ def validate(rec) -> list[dict]:
                         "not an object of strings"):
                     need(f + ".code", r.get("code") in REASON_CODES, "unknown reason code")
 
-    need("outputs", "outputs" in rec and rec["outputs"] is None, "reserved for RUN-07, must be null")
+    need("outputs", "outputs" in rec and (rec["outputs"] is None or isinstance(rec["outputs"], dict)),
+         "not an object or null")        # RUN-07: shape checked by batchrecord (outputs_corrupt)
     ev = rec.get("evidence")
     if need("evidence", isinstance(ev, dict), "not an object"):
         for k in ("provenance", "provider_history", "quality"):

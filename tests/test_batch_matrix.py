@@ -203,7 +203,7 @@ def test_c12_marker_pass_with_fail_outcome_and_fail_in_accept_never_reuses(tmp_p
     go([r], out)
     (out / "a" / "outcome.json").write_text('{"status": "FAIL"}')          # outcome disagrees
     led = go([r], out)
-    assert led["a"]["action"] == "ran" and "record_corrupt" in led["a"]["reasons"]
+    assert led["a"]["action"] == "ran" and {"record_corrupt", "output_changed"} & set(led["a"]["reasons"])
 
 
 # C14 ------------------------------------------------------------------------------------
@@ -256,7 +256,7 @@ def test_c16_marker_listing_no_outcome_still_requires_it(tmp_path):
     (out / "a" / B.DONE).write_text(json.dumps(m))
     (out / "a" / "outcome.json").unlink()
     led = go([r], out)
-    assert led["a"]["action"] == "ran" and "record_corrupt" in led["a"]["reasons"]
+    assert led["a"]["action"] == "ran" and {"record_corrupt", "outputs_corrupt"} & set(led["a"]["reasons"])
 
 
 # C17 ------------------------------------------------------------------------------------

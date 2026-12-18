@@ -18,7 +18,7 @@ tests:
   - tests/test_batch_runrecord.py
   - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 3 Codex round 3, full guard coverage and keyword parsing
+verified: 2026-12-18 RUN-07 slice 1, output inventory checked before reuse
 ---
 
 # Run checks (swancheck)
@@ -156,7 +156,17 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   non-empty list of safe relative paths. Anything else, or JSON too deep to parse, is
   `record_corrupt` for that case only; it reruns, the damaged folder goes to `_previous/`,
   other cases are unaffected (R01C-02). Planned solver: serial only;
-  MPI launchers are picked at run time, so MPI cases rerun. Output checks stay with RUN-07.
+  MPI launchers are picked at run time, so MPI cases rerun.
+- RUN-07 output inventory: after a PASS/WARN run, `run_record.outputs` lists every file in the
+  case folder (`swanagent.outputs/1`: path, role, size, SHA-256, sorted). `outcome.json` and SWAN
+  result files (`.tab .mat .nc .spc .sp1 .sp2 .blk .csv`) are `required`, hotfiles `restart`
+  (recorded, not checked for the writer), plots, logs and PRINT `optional`. Before reuse every
+  path is checked for containment with `lstat` only (absolute, `..` or a symlink anywhere on
+  the path = `output_unsafe_path` at `outputs.files[i].path`, nothing opened), then each
+  required file for size and SHA-256 (`output_missing`, `output_changed`, `output_unreadable`).
+  A bad inventory or one whose required paths differ from the marker is `outputs_corrupt`; a v3
+  record written before RUN-07 (`outputs: null`) is `outputs_unrecorded`. All of them rerun that
+  case only.
 
 ## Limitations and open issues
 

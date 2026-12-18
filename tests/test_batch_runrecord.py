@@ -317,7 +317,7 @@ def test_r01c02_deeply_nested_marker_and_outcome(tmp_path):
     assert go()["action"] == "ran"
     (out / "flat" / "outcome.json").write_text("[" * 100000 + "]" * 100000)
     r = go()
-    assert r["action"] == "ran" and "record_corrupt" in r["reasons"], r
+    assert r["action"] == "ran" and {"record_corrupt", "output_changed"} & set(r["reasons"]), r  # RUN-07
 
 
 # ------------------------------------------------------------------ R01C-01B staged INPUT
