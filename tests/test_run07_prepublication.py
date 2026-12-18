@@ -163,8 +163,9 @@ def _deck_clean_runner(req, rundir, threads, timeout, plot, theme=None):
 
     spec = yaml.safe_load(Path(req).read_text(encoding="utf-8"))
     t._log_dispatch(req)
-    _write_declared_outputs(Path(rundir), spec)
-    return "PASS"
+    rd = Path(rundir)
+    written = _write_declared_outputs(rd, spec)
+    return {"status": "PASS", "produced": BR.produced(rd, ["outcome.json", *written])}
 
 
 _deck_clean_runner.bindings = _deck_bindings
@@ -179,7 +180,8 @@ def _deck_damage_once_runner(req, rundir, threads, timeout, plot, theme=None):
     spec = yaml.safe_load(req_p.read_text(encoding="utf-8"))
     t._log_dispatch(req)
     rd = Path(rundir)
-    _write_declared_outputs(rd, spec)
+    written = _write_declared_outputs(rd, spec)
+    result = {"status": "PASS", "produced": BR.produced(rd, ["outcome.json", *written])}
 
     dmg_file = req_p.parent / f"{req_p.stem}.damage.json"
     if dmg_file.is_file():
@@ -196,7 +198,7 @@ def _deck_damage_once_runner(req, rundir, threads, timeout, plot, theme=None):
                 target.mkdir()
             else:
                 raise ValueError(f"unsupported damage kind {kind!r}")
-    return "PASS"
+    return result
 
 
 _deck_damage_once_runner.bindings = _deck_bindings
@@ -335,7 +337,8 @@ def test_r07_p06_required_output_replaced_by_symlink_before_publication(tmp_path
     req = t._write_yaml(tmp_path / "case.yaml", {"name": "case", "deck_mode": "single_table"})
     cur = BR.current(req, _deck_clean_runner, None, 1, "case")
     rd = tmp_path / "out" / "case"
-    _write_declared_outputs(rd, {"name": "case", "deck_mode": "single_table"})
+    written = _write_declared_outputs(rd, {"name": "case", "deck_mode": "single_table"})
+    prod = BR.produced(rd, ["outcome.json", *written])
 
     tab = rd / "case_pts.tab"
     orig_bytes = tab.read_bytes()
@@ -363,7 +366,7 @@ def test_r07_p06_required_output_replaced_by_symlink_before_publication(tmp_path
     pub_err = None
     with t._watch_path_reads(canary, monkeypatch) as canary_reads:
         try:
-            BR.publish(rd, "case", BR.new_attempt(), cur, None, "PASS", cur["solver"], 0.01, req)
+            BR.publish(rd, "case", BR.new_attempt(), cur, None, "PASS", cur["solver"], 0.01, req, produced=prod)
         except Exception as exc:
             pub_err = exc
     assert canary_reads == [], f"external canary was read during pre-publication inventory: {canary_reads}"
@@ -381,7 +384,8 @@ def test_r07_p07_parent_dir_replaced_by_symlink_escape_before_publication(tmp_pa
     req = t._write_yaml(tmp_path / "case.yaml", {"name": "case", "deck_mode": "subdir_table"})
     cur = BR.current(req, _deck_clean_runner, None, 1, "case")
     rd = tmp_path / "out" / "case"
-    _write_declared_outputs(rd, {"name": "case", "deck_mode": "subdir_table"})
+    written = _write_declared_outputs(rd, {"name": "case", "deck_mode": "subdir_table"})
+    prod = BR.produced(rd, ["outcome.json", *written])
 
     ext_dir = tmp_path / "ext_sub"
     ext_dir.mkdir()
@@ -403,7 +407,7 @@ def test_r07_p07_parent_dir_replaced_by_symlink_escape_before_publication(tmp_pa
     pub_err = None
     with t._watch_path_reads(canary, monkeypatch) as canary_reads:
         try:
-            BR.publish(rd, "case", BR.new_attempt(), cur, None, "PASS", cur["solver"], 0.01, req)
+            BR.publish(rd, "case", BR.new_attempt(), cur, None, "PASS", cur["solver"], 0.01, req, produced=prod)
         except Exception as exc:
             pub_err = exc
     assert canary_reads == [], f"external canary under symlinked parent dir was read: {canary_reads}"
@@ -498,7 +502,8 @@ def test_r07_p11_post_inventory_pre_marker_loss_not_reused(tmp_path, monkeypatch
     req = t._write_yaml(tmp_path / "case.yaml", {"name": "case", "deck_mode": "table_and_spec"})
     cur = BR.current(req, _deck_clean_runner, None, 1, "case")
     rd = tmp_path / "out" / "case"
-    _write_declared_outputs(rd, {"name": "case", "deck_mode": "table_and_spec"})
+    written = _write_declared_outputs(rd, {"name": "case", "deck_mode": "table_and_spec"})
+    prod = BR.produced(rd, ["outcome.json", *written])
 
     real_write_marker = BR.write_marker
     hook_fired = []
@@ -513,7 +518,7 @@ def test_r07_p11_post_inventory_pre_marker_loss_not_reused(tmp_path, monkeypatch
     monkeypatch.setattr(BR, "write_marker", drop_before_marker)
     pub_err = None
     try:
-        BR.publish(rd, "case", BR.new_attempt(), cur, None, "PASS", cur["solver"], 0.01, req)
+        BR.publish(rd, "case", BR.new_attempt(), cur, None, "PASS", cur["solver"], 0.01, req, produced=prod)
     except Exception as exc:
         pub_err = exc
     monkeypatch.undo()
