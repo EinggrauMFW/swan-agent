@@ -126,7 +126,17 @@ def declared_inputs(swn_text: str) -> list[str]:
             continue
         key = parts[0].upper()
         q = _QUOTED.findall(line)
-        if key.startswith("READ") and q:
+        up = line.upper()
+        if key.startswith("READ") and "UNSTRUC" in up:
+            # R01C-03C: SWAN reads the mesh from companions of the stem it is given
+            fmt = next((f for f in ("TRIANGLE", "EASYMESH", "ADCIRC") if f in up), None)
+            if fmt == "TRIANGLE" and q:
+                files += [q[0] + ".node", q[0] + ".ele"]
+            elif fmt == "EASYMESH" and q:
+                files += [q[0] + ".n", q[0] + ".e"]
+            elif fmt == "ADCIRC":
+                files.append(q[0] if q else "fort.14")
+        elif key.startswith("READ") and q:
             files.extend(s for s in q if s and not s.startswith("("))  # skip '(fmt)'
         elif key.startswith(("POI", "CURVE")) and "FILE" in line.upper() and len(q) >= 2:
             files.append(q[1])
@@ -350,6 +360,30 @@ def _key(p) -> str:
     return os.path.normcase(os.path.abspath(p))
 
 
+def _stage_inputs(workdir: Path, swn: Path, text: str, plan: dict) -> list[Path]:
+    """Files this stage reads: every planned file of this stage (R01C-03B: whether or not it is
+    there now) plus what the deck names. A planned file belongs to another stage when a planned
+    deck sits in a folder between it and ``workdir`` (nests, spin-up)."""
+    wd = Path(_key(workdir))
+    decks = {Path(k).parent for k in plan if k.endswith(".swn")}
+    me = _key(workdir / swn.name)
+    out = {}
+    for k in plan:
+        p = Path(k)
+        if k == me or p.name.lower() in ("input",) or wd not in p.parents:
+            continue
+        if any(d in decks for d in p.parents if d != wd and wd in d.parents):
+            continue
+        if p.suffix.lower() == ".swn":
+            continue
+        out[k] = workdir / p.relative_to(wd)
+    for f in declared_inputs(text):
+        p = workdir / f
+        if _key(p) not in out and (p.is_file() or _key(p) in plan):
+            out[_key(p)] = p
+    return list(out.values())
+
+
 @contextlib.contextmanager
 def expected_inputs(planned: dict):
     """R01C-03: within this block, run_swan launches only if each staged command file and data
@@ -448,18 +482,23 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
     shutil.copy2(workdir / swn.name, workdir / "INPUT")
     # R01C-03: the data copies SWAN reads are guarded too, and a batch plan (expected_inputs)
     # names the bytes each staged file must hold; any difference stops the launch.
-    data = [workdir / f for f in declared_inputs(text) if (workdir / f).is_file()]
+    plan = _EXPECTED.get() or {}
+    data = _stage_inputs(workdir, swn, text, plan)
     guards, guard_err, plan_err = [], None, None
     try:
+        gone = [str(gp.relative_to(workdir)) for gp in data if not gp.is_file()]
+        if gone:
+            plan_err = f"planned input {gone[0]} missing or not a file; SWAN not launched"
         try:
-            for gp in (workdir / "INPUT", *data):
+            for gp in (workdir / "INPUT", *(d for d in data if d.is_file())):
                 guards.append(_guard.InputGuard(gp))
         except (OSError, _guard.GuardError) as e:
             guard_err = f"INPUT or a data file could not be guarded ({type(e).__name__}); SWAN not launched"
         staged_sha = _sha(workdir / "INPUT")
         data_sha = {gp: _sha(gp) for gp in data}
-        plan = _EXPECTED.get() or {}
         for gp, have in ((workdir / swn.name, deck_sha), *data_sha.items()):
+            if plan_err:
+                break
             want = plan.get(_key(gp))
             if want and want != have:
                 plan_err = (f"{gp.name} is not the planned file (planned {want[:12]}, staged "

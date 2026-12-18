@@ -710,3 +710,116 @@ class _PlanRunner:
 
     def bindings(self, req):
         return B._plan_bindings(req)
+
+
+# ------------------------------------------------------------------ PR 119 Codex round 2
+def _stage(tmp_path, deck_text, files):
+    import hashlib
+    w = tmp_path / "w"
+    w.mkdir(exist_ok=True)
+    (w / "case.swn").write_text(deck_text)
+    for name, body in files.items():
+        (w / name).parent.mkdir(parents=True, exist_ok=True)
+        (w / name).write_text(body)
+    plan = {str(w / n): hashlib.sha256((w / n).read_bytes()).hexdigest() for n in ["case.swn", *files]}
+    return w, plan
+
+
+def _launch(monkeypatch, w, plan, before=None, during=None):
+    launched = []
+
+    def run(cmd, cwd=None, **k):
+        launched.append(1)
+        if during:
+            during(Path(cwd))
+        Path(cwd, "norm_end").write_text("")
+        return _sp.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(_SR.subprocess, "run", run)
+    if before:
+        before(w)
+    exe = w.parent / "fake_swan.exe"
+    exe.write_bytes(b"not a solver")
+    with _SR.expected_inputs(plan):
+        res = _SR.run_swan(w / "case.swn", workdir=w, exe=exe, mpi=1)
+    return res, launched
+
+
+_FLAT = "PROJ 'x' '1'\nREADINP BOTTOM 1. 'flat.bot' 3 0 FREE\nCOMPUTE\nSTOP\n"
+_TRI = "PROJ 'x' '1'\nCGRID UNSTRUC CIRCLE 36 0.05 1. 24\nREADGRID UNSTRUCTURED TRIANGLE 'mesh/bay'\nCOMPUTE\nSTOP\n"
+
+
+def test_r01c03b_planned_file_missing_at_guard_time_blocks(tmp_path, monkeypatch):
+    w, plan = _stage(tmp_path, _FLAT, {"flat.bot": "50.0\n"})
+    res, launched = _launch(monkeypatch, w, plan, before=lambda w: (w / "flat.bot").unlink(),
+                            during=lambda wd: (wd / "flat.bot").write_text("20.0\n"))
+    assert launched == [] and not res.ok
+    assert any("planned input flat.bot missing" in e for e in res.errors), res.errors
+
+
+@_pt.mark.parametrize("damage", ["directory", "guard_fails"])
+def test_r01c03b_unguardable_planned_file_blocks_and_releases(tmp_path, monkeypatch, damage):
+    from swan_runner import inputguard as G
+    w, plan = _stage(tmp_path, _FLAT, {"flat.bot": "50.0\n"})
+    if damage == "directory":
+        before = lambda w: ((w / "flat.bot").unlink(), (w / "flat.bot").mkdir())  # noqa: E731
+    else:
+        real = G.InputGuard.__init__
+
+        def init(self, p):
+            if Path(p).name == "flat.bot":
+                raise G.GuardError("simulated")
+            real(self, p)
+        monkeypatch.setattr(G.InputGuard, "__init__", init)
+        before = None
+    res, launched = _launch(monkeypatch, w, plan, before=before)
+    assert launched == [] and not res.ok and not (w / "INPUT").exists()
+
+
+def test_r01c03c_triangle_stem_is_its_companions():
+    got = _SR.declared_inputs(_TRI + "READGRID UNSTRUC EASYMESH 'em'\nREADGRID UNSTRUC ADCIRC\n")
+    assert got == ["mesh/bay.node", "mesh/bay.ele", "em.n", "em.e", "fort.14"]
+    assert "mesh/bay" not in got
+
+
+@_pt.mark.parametrize("which", [".node", ".ele"])
+@_pt.mark.parametrize("how", ["missing", "replaced", "changed_during_run"])
+def test_r01c03c_triangle_companions_guarded(tmp_path, monkeypatch, which, how):
+    w, plan = _stage(tmp_path, _TRI, {"mesh/bay.node": "3 2 0 0\n1 0 0\n", "mesh/bay.ele": "1 3 0\n1 1 2 3\n"})
+    f = w / ("mesh/bay" + which)
+    state = {}
+    before = during = None
+    if how == "missing":
+        before = lambda w: f.unlink()  # noqa: E731
+    elif how == "replaced":
+        before = lambda w: f.write_text(f.read_text() + "#\n")  # noqa: E731
+    else:
+        def during(wd):
+            old = f.read_bytes()
+            try:
+                f.write_bytes(old + b"#")
+                f.write_bytes(old)                 # restored
+                state["written"] = True
+            except OSError:
+                state["written"] = False
+    res, launched = _launch(monkeypatch, w, plan, before=before, during=during)
+    if how == "changed_during_run":
+        assert launched == [1] and (state["written"] is False or not res.ok), res.errors
+    else:
+        assert launched == [] and not res.ok, res.errors
+
+
+def test_r01c03c_clean_triangle_launches(tmp_path, monkeypatch):
+    w, plan = _stage(tmp_path, _TRI, {"mesh/bay.node": "3 2 0 0\n", "mesh/bay.ele": "1 3 0\n"})
+    res, launched = _launch(monkeypatch, w, plan)
+    assert launched == [1] and not any("swan-agent" in e for e in res.errors), res.errors
+
+
+def test_r01c03b_other_stage_files_not_required(tmp_path, monkeypatch):
+    """A nest's (or spin-up's) planned files are not inputs of the main stage."""
+    import hashlib
+    w, plan = _stage(tmp_path, _FLAT, {"flat.bot": "50.0\n"})
+    (w / "nest").mkdir()
+    for n in ("nest/child.swn", "nest/child.bot"):
+        plan[str(w / n)] = hashlib.sha256(n.encode()).hexdigest()       # not there yet
+    res, launched = _launch(monkeypatch, w, plan)
+    assert launched == [1], res.errors
