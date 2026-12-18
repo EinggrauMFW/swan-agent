@@ -18,7 +18,7 @@ tests:
   - tests/test_batch_runrecord.py
   - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-07 slice 1, output inventory checked before reuse
+verified: 2026-12-18 RUN-07 R07-01, outputs declared by the deck required before publication
 ---
 
 # Run checks (swancheck)
@@ -167,6 +167,14 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   A bad inventory or one whose required paths differ from the marker is `outputs_corrupt`; a v3
   record written before RUN-07 (`outputs: null`) is `outputs_unrecorded`. All of them rerun that
   case only.
+- Declared outputs (R07-01): every file a planned deck names (TABLE, BLOCK, SPECOUT, NESTOUT
+  with a file name, any suffix; TABLE to PRINT names none) is required. The batch reads the
+  staged deck copies only after checking they hold the planned bytes. A PASS/WARN whose
+  declared file is missing or not a regular file is not published (no marker; the case reruns
+  next time), and coverage is checked again after `run_record.json` and before the marker. On
+  reuse, an inventory that does not cover a declared output, or a deck that is missing or
+  changed, is `outputs_corrupt`. A FAIL is recorded without its declared outputs. A custom
+  runner with no generated deck in its plan falls back to `outcome.json` plus the suffix rule.
 
 ## Limitations and open issues
 

@@ -358,6 +358,10 @@ class NestRunner(Runner):
             shutil.copyfile(b["path"], dst)
             if b["locator"] == self.corrupt:
                 dst.write_bytes(dst.read_bytes() + b"\n$ changed child\n")
+            if b["role"] == "deck":                 # RUN-07: a PASS has the files its deck names
+                import swan_runner as SR
+                for f in SR.declared_outputs(Path(b["path"]).read_text()):
+                    (dst.parent / f).write_text("% fake table\n")
         (rd / "outcome.json").write_text('{"status": "PASS"}')
         return "PASS"
 

@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import posixpath
 import shutil
 import stat
 import time
@@ -58,10 +59,43 @@ def _role(rel: str) -> str:
     return "optional"
 
 
-def inventory(rundir) -> dict:
-    """Every regular file the run left in its folder (not the record, marker, temp files or
-    symlinks), hashed now, right after the run. Raises RuntimeError without outcome.json."""
+def expected_outputs(rundir, inputs) -> list | None:
+    """R07-01: the result files the run's planned decks name (TABLE / BLOCK / SPECOUT / NESTOUT
+    with a file), as case-relative paths, read from the staged deck copies after checking each
+    holds its planned bytes. None when the plan has no generated deck (a custom runner: then only
+    outcome.json and the suffix rule apply). Raises ValueError when a deck cannot be trusted."""
+    import swan_runner as SR
     rundir = Path(rundir)
+    decks = [e for e in (inputs or []) if isinstance(e, dict) and e.get("role") == "deck"
+             and str(e.get("locator") or "").startswith("generated/")]
+    if not decks:
+        return None
+    out = set()
+    for e in decks:
+        rel = e["locator"][len("generated/"):]
+        if not _contained(rundir, rel):
+            raise ValueError(f"deck {rel[:120]} is not a plain file in the case folder")
+        try:
+            raw = (rundir / rel).read_bytes()
+        except OSError as x:
+            raise ValueError(f"deck {rel[:120]} unreadable ({type(x).__name__})") from None
+        if hashlib.sha256(raw).hexdigest() != e.get("sha256"):
+            raise ValueError(f"deck {rel[:120]} is not the planned deck")
+        base = posixpath.dirname(rel)
+        for f in SR.declared_outputs(raw.decode("utf-8", "replace")):
+            p = posixpath.normpath(posixpath.join(base, f.replace("\\", "/")))
+            if not RR._rel_ok(p):
+                raise ValueError(f"deck {rel[:120]} names an output outside the case folder")
+            out.add(p)
+    return sorted(out)
+
+
+def inventory(rundir, expected=None) -> dict:
+    """Every regular file the run left in its folder (not the record, marker, temp files or
+    symlinks), hashed now, right after the run. ``expected`` (from the decks) are required
+    whatever their suffix. Raises RuntimeError if outcome.json or an expected file is missing."""
+    rundir = Path(rundir)
+    expected = set(expected or ())
     files = []
     for p in rundir.rglob("*"):
         rel = p.relative_to(rundir).as_posix()
@@ -70,10 +104,13 @@ def inventory(rundir) -> dict:
         if p.is_symlink() or not p.is_file():
             continue
         sha, n = RI.hash_file(p)
-        files.append({"path": rel, "role": _role(rel), "size": n, "sha256": sha})
+        role = "required" if rel in expected else _role(rel)
+        files.append({"path": rel, "role": role, "size": n, "sha256": sha})
     files.sort(key=lambda e: e["path"])
-    if not any(e["path"] == "outcome.json" for e in files):
-        raise RuntimeError("outcome.json missing; result not recorded as reusable")
+    have = {e["path"] for e in files}
+    for f in [*REQUIRED, *sorted(expected)]:
+        if f not in have:
+            raise RuntimeError(f"output {f[:120]} missing or not a regular file; result not recorded as reusable")
     return {"schema": OUT_SCHEMA, "files": files, "complete": True}
 
 
@@ -95,7 +132,7 @@ def _contained(rundir: Path, rel: str) -> bool:
     return True
 
 
-def check_outputs(rundir, inv, marker_outputs) -> list:
+def check_outputs(rundir, inv, marker_outputs, inputs=None) -> list:
     """Problems with the recorded inventory against the folder now (empty = intact)."""
     rundir = Path(rundir)
     P = lambda c, f, d: {"code": c, "field": f, "detail": d}  # noqa: E731
@@ -121,6 +158,13 @@ def check_outputs(rundir, inv, marker_outputs) -> list:
     required = [e["path"] for e in files if e["role"] == "required"]
     if "outcome.json" not in required or marker_outputs != required:
         return [P("outputs_corrupt", "outputs", "completion record and inventory disagree on required outputs")]
+    try:                                             # R07-01: inventory covers every declared output
+        expected = expected_outputs(rundir, inputs)
+    except ValueError as x:
+        return [P("outputs_corrupt", "outputs", f"declared outputs cannot be established: {x}")]
+    lost = [f for f in expected or () if f not in required]
+    if lost:
+        return [P("outputs_corrupt", "outputs", f"inventory does not cover declared output {lost[0][:120]}")]
     out = []
     for i, e in enumerate(files):
         if e["role"] != "required":
@@ -236,7 +280,8 @@ def prior(rundir, key: str) -> tuple[dict | None, list, dict | None, str]:
         return bad("run record belongs to another case or attempt")
     if (rec.get("completion") or {}).get("status") != st:
         return bad("run record and completion record disagree on the status")
-    out_problems = check_outputs(rundir, rec.get("outputs"), outs)      # RUN-07
+    out_problems = check_outputs(rundir, rec.get("outputs"), outs,                      # RUN-07
+                                 rec.get("inputs") if st in RC.ACCEPT else None)
     if out_problems:
         p = out_problems[0]
         return rec, out_problems, m, f"{p['code']}: {p['field']} ({p['detail']})"
@@ -306,7 +351,11 @@ def publish(rundir, key, attempt, cur, compat, status, solver, minutes, req) -> 
     """Write run_record.json (atomic), then the v3 marker last. Returns the record SHA-256."""
     from . import __version__
     rundir = Path(rundir)
-    inv = inventory(rundir)
+    try:                     # a FAIL is never reused, so its declared outputs need not exist
+        expected = expected_outputs(rundir, cur["inputs"]) if status in RC.ACCEPT else None
+    except ValueError as x:
+        raise RuntimeError(f"{x}; result not recorded as reusable") from None
+    inv = inventory(rundir, expected)
     rec = {"schema": RR.SCHEMA, "producer": {"version": __version__, "commit": None},
            "case": {"key": key, "attempt": attempt, "parent": None, "state": "complete"},
            "request": cur["request"], "inputs": cur["inputs"],
@@ -317,9 +366,14 @@ def publish(rundir, key, attempt, cur, compat, status, solver, minutes, req) -> 
     sha = RR.write(rundir, rec)
     if hashlib.sha256((rundir / RR.NAME).read_bytes()).hexdigest() != sha:
         raise RuntimeError("run_record.json changed while it was published")
+    required = [e["path"] for e in inv["files"] if e["role"] == "required"]
+    lost = check_outputs(rundir, inv, required, cur["inputs"] if expected is not None else None)  # R07-01: again, before the marker
+    if lost:
+        raise RuntimeError(f"{lost[0]['code']} before publication ({lost[0]['detail']}); "
+                           "result not recorded as reusable")
     marker = {"marker_version": MARKER_VERSION, "case": key, "attempt": attempt, "run_record_sha256": sha,
               "status": status, "minutes": minutes, "request": str(Path(req).resolve()),
-              "outputs": [e["path"] for e in inv["files"] if e["role"] == "required"],
+              "outputs": required,
               "swanagent_version": __version__,
               "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     write_marker(rundir, marker)
