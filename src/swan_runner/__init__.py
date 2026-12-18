@@ -412,7 +412,19 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
                 p.unlink(missing_ok=True)
         (workdir / f"{name}.prt").unlink(missing_ok=True)
         (workdir / f"{name}.erf").unlink(missing_ok=True)
+    # R01C-01B: SWAN reads INPUT, not <name>.swn. Hash the command file once, stage it, and
+    # refuse to launch unless INPUT holds exactly those bytes; re-checked before INPUT is
+    # removed. Residual limit: a change and restore between the two reads is not seen.
+    import hashlib
+    deck_sha = hashlib.sha256((workdir / swn.name).read_bytes()).hexdigest()
     shutil.copy2(workdir / swn.name, workdir / "INPUT")
+
+    def _input_sha():
+        try:
+            return hashlib.sha256((workdir / "INPUT").read_bytes()).hexdigest()
+        except OSError:
+            return None
+    staged_sha = _input_sha()
 
     env = os.environ.copy()
     if omp_threads:
@@ -429,9 +441,14 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
     before = {p: p.stat().st_mtime for p in workdir.iterdir() if p.is_file()}
     t0 = time.time()
     try:
-        proc = subprocess.run(cmd, cwd=workdir, env=env, capture_output=True,
-                              text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-        rc, out, err = proc.returncode, proc.stdout, proc.stderr
+        if staged_sha != deck_sha:
+            rc, out = -1, ""
+            err = (f"staged INPUT is not the command file {swn.name} (INPUT "
+                   f"{(staged_sha or 'missing')[:12]}, deck {deck_sha[:12]}); SWAN not launched")
+        else:
+            proc = subprocess.run(cmd, cwd=workdir, env=env, capture_output=True,
+                                  text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+            rc, out, err = proc.returncode, proc.stdout, proc.stderr
     except subprocess.TimeoutExpired as e:
         rc = -9
         out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
@@ -459,6 +476,7 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
         shutil.move(workdir / "ERRPTS", workdir / f"{name}.erp")
     for p in sorted(workdir.glob("ERRPTS-*")):
         shutil.move(p, workdir / f"{name}.erp-{p.name.split('-', 1)[1]}")
+    input_after = _input_sha()
     (workdir / "INPUT").unlink(missing_ok=True)
 
     res = SwanResult(name=name, workdir=workdir, returncode=rc, elapsed_s=elapsed,
@@ -473,6 +491,11 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
             ri = parse_prt(rp)
             res.errors += [f"[{rp.name}] {e}" for e in ri["errors"] if e not in res.errors]
             res.warnings += [w for w in ri["warnings"] if w not in res.warnings]
+    if staged_sha != deck_sha:
+        res.errors.append("swan-agent: " + err)
+    elif input_after != deck_sha:
+        res.errors.append(f"swan-agent: INPUT changed or disappeared during the run (deck {deck_sha[:12]}, "
+                          f"after {(input_after or 'missing')[:12]}); result not trusted")
     try:
         build = mpi_build_kind(exe)
     except OSError:

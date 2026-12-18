@@ -318,3 +318,108 @@ def test_r01c02_deeply_nested_marker_and_outcome(tmp_path):
     (out / "flat" / "outcome.json").write_text("[" * 100000 + "]" * 100000)
     r = go()
     assert r["action"] == "ran" and "record_corrupt" in r["reasons"], r
+
+
+# ------------------------------------------------------------------ R01C-01B staged INPUT
+import shutil as _sh  # noqa: E402
+import subprocess as _sp  # noqa: E402
+
+import swan_runner as _SR  # noqa: E402
+
+
+def _fake_run_swan(tmp_path, monkeypatch, on_copy=None, during=None):
+    """run_swan with a fake process boundary: records launches, optionally alters INPUT right
+    after staging (on_copy) or while the 'solver' runs (during)."""
+    deck = tmp_path / "w" / "flat.swn"
+    deck.parent.mkdir()
+    deck.write_text("PROJ 'x' '1'\nBOUN SIDE W CCW CON PAR 1. 8. 270. 10.\nCOMPUTE\nSTOP\n")
+    launched = []
+    real_copy = _sh.copy2
+
+    def copy(src, dst, *a, **k):
+        r = real_copy(src, dst, *a, **k)
+        if Path(dst).name == "INPUT" and on_copy:
+            on_copy(Path(dst))
+        return r
+
+    def run(cmd, cwd=None, **k):
+        launched.append(Path(cwd, "INPUT").read_bytes())
+        if during:
+            during(Path(cwd, "INPUT"))
+        Path(cwd, "norm_end").write_text("")
+        return _sp.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(_SR.shutil, "copy2", copy)
+    monkeypatch.setattr(_SR.subprocess, "run", run)
+    exe = tmp_path / "fake_swan.exe"
+    exe.write_bytes(b"not a solver")
+    exe.chmod(0o755)
+    res = _SR.run_swan(deck, workdir=deck.parent, exe=exe, mpi=1)
+    return res, launched, deck
+
+
+_alter = lambda p: p.write_bytes(p.read_bytes().replace(b"PAR 1.", b"PAR 1.5"))  # noqa: E731
+_same_size = lambda p: p.write_bytes(p.read_bytes().replace(b"PAR 1.", b"PAR 2."))  # noqa: E731
+
+
+@_pt.mark.parametrize("on_copy", [_alter, _same_size, lambda p: p.unlink()],
+                      ids=["altered", "same_size_replacement", "removed"])
+def test_r01c01b_staged_input_differs_never_launched(tmp_path, monkeypatch, on_copy):
+    res, launched, deck = _fake_run_swan(tmp_path, monkeypatch, on_copy=on_copy)
+    assert launched == [] and not res.ok
+    assert any("staged INPUT is not the command file" in e for e in res.errors), res.errors
+    assert b"PAR 1. " in deck.read_bytes() and not (deck.parent / "INPUT").exists()
+
+
+@_pt.mark.parametrize("during", [_alter, lambda p: p.unlink()], ids=["changed", "removed"])
+def test_r01c01b_input_changed_during_run_not_trusted(tmp_path, monkeypatch, during):
+    res, launched, _ = _fake_run_swan(tmp_path, monkeypatch, during=during)
+    assert len(launched) == 1 and b"PAR 1. " in launched[0]
+    assert not res.ok and any("INPUT changed or disappeared during the run" in e for e in res.errors)
+
+
+def test_r01c01b_clean_input_launches_once(tmp_path, monkeypatch):
+    res, launched, deck = _fake_run_swan(tmp_path, monkeypatch)
+    assert launched == [deck.read_bytes()] and not any("INPUT" in e for e in res.errors)
+
+
+def altered_input(req, rd, *args):
+    """Real pipeline; INPUT is changed to Hs 1.5 right after run_swan stages it."""
+    real = _sh.copy2
+
+    def copy(src, dst, *a, **k):
+        r = real(src, dst, *a, **k)
+        if Path(dst).name == "INPUT":
+            data = Path(dst).read_bytes()
+            assert b"CON PAR 1." in data
+            Path(dst).write_bytes(data.replace(b"CON PAR 1.", b"CON PAR 1.5"))
+            (Path(dst).parent / "observed_input.txt").write_bytes(Path(dst).read_bytes())
+        return r
+    _sh.copy2 = copy
+    try:
+        return B._run_pipeline(req, rd, *args)
+    finally:
+        _sh.copy2 = real
+
+
+altered_input.bindings = B._plan_bindings
+
+
+@pytest.mark.skipif(os.environ.get("SWANAGENT_SKIP_SWAN") == "1" or not _have_swan(), reason="no SWAN executable")
+def test_r01c01b_real_swan_altered_input_rejected_then_recovered(tmp_path):
+    req = tmp_path / "flat.yaml"
+    req.write_text("name: flat\ndomain: {length: [4000, 4000], resolution: 100}\nbathymetry: {depth: 50}\n"
+                   "waves: {hs: 1.0, tp: 8, dir: 270, spread: 10}\nphysics: propagation\n"
+                   "points: [{name: C, x: 2000, y: 2000}]\nmap: false\n")
+    out, rd = tmp_path / "out", tmp_path / "out" / "flat"
+    run = lambda rn=None: B.run_batch([str(req)], out, runner=rn, threads=1, plot=False,  # noqa: E731
+                                      log=lambda *a, **k: None)["flat"]
+    first = run(altered_input)
+    assert b"CON PAR 1.5" in (rd / "observed_input.txt").read_bytes()        # injection fired
+    assert b"CON PAR 1. " in (rd / "flat.swn").read_bytes()
+    assert first["status"] == "FAIL" and not list(rd.glob("*.tab")), first   # never launched
+    second = run()
+    assert second["action"] == "ran" and second["status"] in ("PASS", "WARN"), second
+    assert second["attempt"] != first["attempt"]
+    tab = next(rd.glob("*.tab")).read_text().split()
+    assert "1.5" not in " ".join(tab[-12:])
+    assert run()["action"] == "reused"

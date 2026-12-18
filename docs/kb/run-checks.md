@@ -16,7 +16,7 @@ tests:
   - tests/test_runcompat.py
   - tests/test_batch_runrecord.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 3 R01C-01/02, consumed bytes checked, corrupt markers isolated
+verified: 2026-12-18 RUN-01 PR 3 R01C-01B, staged INPUT checked before launch
 ---
 
 # Run checks (swancheck)
@@ -122,7 +122,10 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   `batchrecord.check_consumed` hashes those copies: any difference from the plan (request
   edited mid-run, provider file swapped, deck changed, copy missing) is a case `error` with
   nothing published, so no record pairs a plan with a run that used other bytes (R01C-01).
-  Nest boundary files made by the parent run are not yet hashed as consumed inputs.
+  The planned deck is `<name>.swn`; SWAN reads the staged copy `INPUT`, which `run_swan`
+  checks against `<name>.swn` before launch and before removal (R01C-01B). A failed check is
+  FAIL: not reusable, the next batch call reruns it. Nest boundary files made by the parent
+  run are not yet hashed as consumed inputs.
 - A v3 marker is checked before use: case, attempt, digest, a valid status and `outputs` as a
   non-empty list of safe relative paths. Anything else, or JSON too deep to parse, is
   `record_corrupt` for that case only; it reruns, the damaged folder goes to `_previous/`,
