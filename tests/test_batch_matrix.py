@@ -271,6 +271,7 @@ def test_c17_crash_between_record_and_marker_is_not_success(tmp_path, monkeypatc
     with pytest.raises(OSError):
         BR.publish(rd, "a", BR.new_attempt(), cur, None, "PASS", cur["solver"], 0.0, r)
     assert (rd / B.DONE).read_bytes() == good                             # old marker untouched
+    monkeypatch.undo()                                                    # fork workers inherit it
     led = go([r], out)                                                    # new record, old marker
     assert led["a"]["action"] == "ran" and "record_corrupt" in led["a"]["reasons"], led["a"]
 
