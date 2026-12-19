@@ -18,7 +18,7 @@ tests:
   - tests/test_batch_runrecord.py
   - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-19 RUN-07 R07-01C, solver outputs need the capture made when SWAN ended
+verified: 2026-12-19 R07-DOC-01 batch reuse heading and inventory versions (after RUN-07 R07-01C)
 ---
 
 # Run checks (swancheck)
@@ -81,7 +81,7 @@ None known.
 
 `tests/test_near_dry.py` (synthetic beach maps with an edge spike and a `DISSURF` spike, points over five tide levels, sweep point states, `QB` exception), `tests/test_swancheck.py` (parsers, tail, selftest on the SWAN test-bench references), `tests/test_nonstat_nesting.py` (nest boundary). Live SWAN 41.51AB check 2026-12-17: stationary 5 m beach, highest $H_s/d$ 1.22 (PASS), two points on land WARN as dry; time-varying tide run, `near_dry` WARN (30 cells, highest 4.4) and `points` WARN (surf-zone point wet 11/13 with $r$ = 0.97, edge point wet 6/13); five-level water-level sweep table flags the same points.
 
-### Is an earlier run still valid? (RUN-01 PR 2, not yet used by `batch`)
+### Is an earlier run still valid? (batch reuse)
 
 `swanagent.runinputs.resolve` lists what a case reads and hashes it; `swanagent.runcompat.decide`
 compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rules:
@@ -157,8 +157,10 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   `record_corrupt` for that case only; it reruns, the damaged folder goes to `_previous/`,
   other cases are unaffected (R01C-02). Planned solver: serial only;
   MPI launchers are picked at run time, so MPI cases rerun.
-- RUN-07 output inventory: after a PASS/WARN run, `run_record.outputs` lists every file in the
-  case folder (`swanagent.outputs/1`: path, role, size, SHA-256, sorted). `outcome.json` and SWAN
+- RUN-07 output inventory. Only batch (and sweep) cases write these files. Versions: record
+  `swanagent.run_record/1`, marker `marker_version` 3, inventory `swanagent.outputs/3` for a
+  planned deck or `swanagent.outputs/1` for a custom runner with no deck (below). After each run
+  `run_record.outputs` lists every file in the case folder (path, role, size, SHA-256, sorted). `outcome.json` and SWAN
   result files (`.tab .mat .nc .spc .sp1 .sp2 .blk .csv`) are `required`, hotfiles `restart`
   (recorded, not checked for the writer), plots, logs and PRINT `optional`. Before reuse every
   path is checked for containment with `lstat` only (absolute, `..` or a symlink anywhere on
