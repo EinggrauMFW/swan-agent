@@ -2,6 +2,7 @@
 
 [![tests](https://github.com/EinggrauMFW/swan-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/EinggrauMFW/swan-agent/actions/workflows/tests.yml)
 [![release](https://img.shields.io/github/v/release/EinggrauMFW/swan-agent)](https://github.com/EinggrauMFW/swan-agent/releases)
+[![downloads](https://img.shields.io/github/downloads/EinggrauMFW/swan-agent/total?label=release%20downloads)](https://github.com/EinggrauMFW/swan-agent/releases)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25283360.svg)](https://doi.org/10.5281/zenodo.25283360)
 [![project page](https://img.shields.io/badge/project_page-einggraumfw.github.io-0f766e)](https://einggraumfw.github.io/projects/swan-agent/)
 [![licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
