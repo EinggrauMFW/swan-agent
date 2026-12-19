@@ -71,6 +71,8 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-19 (Claude, branch `v03/r07-doc-01`)**: R07-DOC-01 (Issue #112 docs). `docs/kb/swan-runs.md` no longer says runs do not write `run_record.json`: batch/sweep cases write record then v3 marker; integrity, optional/restart roles and migration codes summarised, details in `run-checks.md` (heading now "(batch reuse)"). Page trimmed so it stays under 24 KB with CRLF endings. Docs only.
+
 - **2026-12-18 (OpenAI Codex)**: separated sediment/shoreline methods from run-up/overtopping and added a synthetic in-situ buoy validation walkthrough. The walkthrough exposed a point timestamp typo and incorrect in-situ plot calls; added offline CLI and plot regressions. No solver behavior changed.
 
 - **2026-12-17 (Claude, branch `v03/run-08-solver-identity`)**: RUN-08. New
