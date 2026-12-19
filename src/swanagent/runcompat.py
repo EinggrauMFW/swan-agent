@@ -39,6 +39,9 @@ def _r(code, field, detail, side="both"):
 
 
 def _record_reason(problems):
+    outs = [p for p in problems if p["code"].startswith("output")]       # RUN-07: one reason each
+    if outs:
+        return [_r(p["code"], p["field"], p["detail"], "old") for p in outs]
     for code in ("legacy_marker", "schema_unknown"):
         if any(p["code"] == code for p in problems):
             return _r(code, "record", code.replace("_", " "), "old")
@@ -114,7 +117,8 @@ def decide(prior, current: dict, *, prior_problems=None, accept=ACCEPT, force=Fa
     if prior is None and not problems:
         problems = [{"code": "record_corrupt", "field": "", "detail": "no run record"}]
     if problems:
-        reasons.append(_record_reason(problems))
+        r = _record_reason(problems)
+        reasons += r if isinstance(r, list) else [r]
         return {"decision": "rerun", "policy": POLICY, "reasons": reasons}
     case, comp = prior["case"], prior.get("completion") or {}
     status = comp.get("status")

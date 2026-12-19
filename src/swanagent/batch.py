@@ -179,7 +179,24 @@ def _run_pipeline(req: str, rundir: str, threads, timeout, plot, theme=None) -> 
     if plot:
         PL.make_figures(out, animate=False, three_d=False, theme=theme)
     run = getattr(out, "run", None) or {}
-    return {"status": out.status, "solver": run.get("solver") if isinstance(run, dict) else None}
+    # R07-01B producer evidence: the solver tables as hashed when each stage's SWAN run ended,
+    # plus the files written after it (outcome.json at its final write, results files)
+    # (R07-01C: kept apart, and a late scan never covers a file a stage was due to capture)
+    root = Path(rundir).resolve()
+    solver = run.get("solver") if isinstance(run, dict) else None
+    files = {}
+    for k, v in (getattr(out, "_produced", None) or {}).items():
+        try:
+            files[Path(k).relative_to(root).as_posix()] = v
+        except ValueError:      # a capture that cannot be tied to this case: no evidence at all
+            return {"status": out.status, "solver": solver, "produced": None}
+    try:
+        names = [e["path"] for e in BR.inventory(root)["files"]
+                 if e["role"] == "required" and e["path"] not in files]
+    except RuntimeError:
+        names = []
+    return {"status": out.status, "solver": solver,
+            "produced": {"schema": BR.PRODUCED, "files": files, "late": BR.produced(root, names)["files"]}}
 
 
 def _plan_bindings(req):
@@ -211,7 +228,8 @@ def _case(runner, req: str, rundir: str, threads, timeout, plot, theme=None, key
     digest = lambda c: sorted((e["id"], e["state"], e["sha256"]) for e in c["inputs"])  # noqa: E731
     if digest(after) != digest(cur) or after["request"] != cur["request"]:
         raise RuntimeError("inputs changed while the case ran; result not recorded as reusable")
-    BR.publish(rundir, key, attempt, cur, compat, status, solver, round(dt / 60, 2), req)
+    BR.publish(rundir, key, attempt, cur, compat, status, solver, round(dt / 60, 2), req,
+               produced=res.get("produced") if isinstance(res, dict) else None)
     return status, dt
 
 

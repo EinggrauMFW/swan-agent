@@ -203,7 +203,7 @@ def test_c12_marker_pass_with_fail_outcome_and_fail_in_accept_never_reuses(tmp_p
     go([r], out)
     (out / "a" / "outcome.json").write_text('{"status": "FAIL"}')          # outcome disagrees
     led = go([r], out)
-    assert led["a"]["action"] == "ran" and "record_corrupt" in led["a"]["reasons"]
+    assert led["a"]["action"] == "ran" and {"record_corrupt", "output_changed"} & set(led["a"]["reasons"])
 
 
 # C14 ------------------------------------------------------------------------------------
@@ -256,7 +256,7 @@ def test_c16_marker_listing_no_outcome_still_requires_it(tmp_path):
     (out / "a" / B.DONE).write_text(json.dumps(m))
     (out / "a" / "outcome.json").unlink()
     led = go([r], out)
-    assert led["a"]["action"] == "ran" and "record_corrupt" in led["a"]["reasons"]
+    assert led["a"]["action"] == "ran" and {"record_corrupt", "outputs_corrupt"} & set(led["a"]["reasons"])
 
 
 # C17 ------------------------------------------------------------------------------------
@@ -358,8 +358,14 @@ class NestRunner(Runner):
             shutil.copyfile(b["path"], dst)
             if b["locator"] == self.corrupt:
                 dst.write_bytes(dst.read_bytes() + b"\n$ changed child\n")
+            if b["role"] == "deck":                 # RUN-07: a PASS has the files its deck names
+                import swan_runner as SR
+                for f in SR.declared_outputs(Path(b["path"]).read_text()):
+                    (dst.parent / f).write_text("% fake table\n1.0\n")
         (rd / "outcome.json").write_text('{"status": "PASS"}')
-        return "PASS"
+        from swanagent import batchrecord as BR     # R07-01B: the producer vouches for its files
+        return {"status": "PASS", "produced": BR.produced(rd, [str(p.relative_to(rd).as_posix())
+                                                               for p in rd.rglob("*") if p.is_file()])}
 
 
 def test_c19_changed_child_stage_input_never_reusable(tmp_path):

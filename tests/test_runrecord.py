@@ -140,7 +140,7 @@ BAD = {
     "nested inf": (["request", "defaults_applied", "x"], -float("inf"), "record_corrupt", "request.defaults_applied.x"),
     "tuple value": (["request", "defaults_applied", "x"], (1, 2), "record_corrupt", "request.defaults_applied.x"),
     "int key": (["request", "defaults_applied"], {1: "a"}, "record_corrupt", "request.defaults_applied"),
-    "outputs used": (["outputs"], {"maps": []}, "record_corrupt", "outputs"),
+    "outputs not object": (["outputs"], ["maps"], "record_corrupt", "outputs"),   # RUN-07: dict checked in batchrecord
     "complete no completion": (["completion"], None, "record_corrupt", "completion"),
     "bad status": (["completion", "status"], "OK", "record_corrupt", "completion.status"),
     "bad decision": (["compat"], {"decision": "maybe", "policy": "p", "reasons": []}, "record_corrupt",

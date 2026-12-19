@@ -18,7 +18,7 @@ tests:
   - tests/test_batch_runrecord.py
   - tests/test_batch_matrix.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-18 RUN-01 PR 3 Codex round 3, full guard coverage and keyword parsing
+verified: 2026-12-19 RUN-07 R07-01C, solver outputs need the capture made when SWAN ended
 ---
 
 # Run checks (swancheck)
@@ -156,7 +156,37 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
   non-empty list of safe relative paths. Anything else, or JSON too deep to parse, is
   `record_corrupt` for that case only; it reruns, the damaged folder goes to `_previous/`,
   other cases are unaffected (R01C-02). Planned solver: serial only;
-  MPI launchers are picked at run time, so MPI cases rerun. Output checks stay with RUN-07.
+  MPI launchers are picked at run time, so MPI cases rerun.
+- RUN-07 output inventory: after a PASS/WARN run, `run_record.outputs` lists every file in the
+  case folder (`swanagent.outputs/1`: path, role, size, SHA-256, sorted). `outcome.json` and SWAN
+  result files (`.tab .mat .nc .spc .sp1 .sp2 .blk .csv`) are `required`, hotfiles `restart`
+  (recorded, not checked for the writer), plots, logs and PRINT `optional`. Before reuse every
+  path is checked for containment with `lstat` only (absolute, `..` or a symlink anywhere on
+  the path = `output_unsafe_path` at `outputs.files[i].path`, nothing opened), then each
+  required file for size and SHA-256 (`output_missing`, `output_changed`, `output_unreadable`).
+  A bad inventory or one whose required paths differ from the marker is `outputs_corrupt`; a v3
+  record written before RUN-07 (`outputs: null`) is `outputs_unrecorded`. All of them rerun that
+  case only.
+- Declared outputs (R07-01): every file a planned deck names (TABLE, BLOCK, SPECOUT, NESTOUT
+  with a file name, any suffix; TABLE to PRINT names none) is required. The batch reads the
+  staged deck copies only after checking they hold the planned bytes. A PASS/WARN whose
+  declared file is missing or not a regular file is not published (no marker; the case reruns
+  next time), and coverage is checked again after `run_record.json` and before the marker. On
+  reuse, an inventory that does not cover a declared output, or a deck that is missing or
+  changed, is `outputs_corrupt`. A FAIL is recorded without its declared outputs. A custom
+  runner with no generated deck in its plan falls back to `outcome.json` plus the suffix rule.
+- Producer evidence (R07-01B): each SWAN stage hashes the files its deck names as soon as SWAN
+  ends; the batch runner adds `outcome.json` and the other required files at its last write
+  and returns them as `produced`. A planned-deck PASS/WARN is published only if every required
+  file still has the size and SHA-256 the producer reported and every declared TABLE has a data
+  row, so a table emptied, cut or edited after the run is refused and the case reruns. Missing
+  evidence is refused too, never trusted from a new scan. A declared file the stage could not
+  capture stays missing (R07-01C): the late evidence covers only files written after SWAN,
+  such as `outcome.json`, and never a file the deck names. Such inventories are
+  `swanagent.outputs/3`; a deck-planned record without it (before R07-01C, including
+  `outputs/2` from the PR head that let a late scan fill a gap) is `outputs_unverified` and
+  reruns once. A custom runner with a deck plan must return
+  `produced` (build it with `batchrecord.produced`); one with no deck keeps outputs/1.
 
 ## Limitations and open issues
 

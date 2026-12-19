@@ -140,7 +140,7 @@ def test_truncated_marker_and_missing_output_are_rerun(tmp_path):
     (out / "b" / "outcome.json").unlink()
     led = run(rs, out)
     assert led["a"]["action"] == led["b"]["action"] == "ran"
-    assert "unreadable" in led["a"]["reason"] and "outcome.json missing" in led["b"]["reason"]
+    assert "unreadable" in led["a"]["reason"] and "output_missing" in led["b"]["reason"]  # RUN-07
 
 
 def test_warn_reused_by_default_rerun_with_flag(tmp_path):

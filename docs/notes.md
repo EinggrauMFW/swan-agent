@@ -123,6 +123,25 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
 - 2026-12-18 Claude: PR 119 Codex round 3: run_swan guards every planned stage file without a
   second is_file filter and trusts a run only with full guard coverage (R01C-03D); declared_inputs
   reads mesh keywords outside quoted names and accepts double quotes (R01C-03E).
+- 2026-12-18 Claude (branch `v03/run-07-integrity`): RUN-07 slice 1. batchrecord.inventory() records
+  every case output in run_record.outputs (swanagent.outputs/1); check_outputs() verifies containment
+  (lstat only) and required files before reuse. New reason codes output_* / outputs_*. Antigravity's
+  tests/test_run07_outputs.py (4bd521d) imported unchanged.
+- 2026-12-18 Claude: RUN-07 R07-01. batchrecord.expected_outputs() reads declared outputs from the
+  verified staged decks; publish() refuses a PASS/WARN that lacks one and rechecks before the marker;
+  prior() treats an inventory that misses a declared output as outputs_corrupt. Migration: records
+  from 05ceb2b with a complete inventory stay reusable; incomplete ones rerun once.
+  declared_outputs() now reads double-quoted names too.
+- 2026-12-18 Claude: RUN-07 R07-01B. Producer evidence: pipeline.run_spec hashes each stage's declared
+  outputs when SWAN ends; batch._run_pipeline returns them (plus outcome.json and other required files
+  at their final write) as `produced`; batchrecord.publish refuses a deck-planned PASS/WARN whose required
+  files differ from it, lack it, or whose declared table has no data row. Migration: deck-planned records
+  without a swanagent.outputs/2 inventory are outputs_unverified and rerun once. Custom runners with a
+  deck plan must return `produced` (batchrecord.produced); runners with no deck are unchanged.
+- 2026-12-19 Claude: RUN-07 R07-01C. A declared output a stage could not capture is kept as None in
+  the evidence; batch._run_pipeline puts its post-run scan under `late`, which never covers a file a deck
+  names. Inventories are now swanagent.outputs/3; outputs/2 (PR head 8038fb3 only) is outputs_unverified
+  and reruns once.
 - **2026-12-17 (Claude, branch `v03/run-02-solver-ci`)**: RUN-02. New `solver` job in
   `tests.yml` installs the official SWAN and runs the sloping-beach, flat-bottom and shoaling
   benchmark tests on every push/PR. `tests/conftest.py`: with `SWANAGENT_REQUIRE_SWAN=1` a
