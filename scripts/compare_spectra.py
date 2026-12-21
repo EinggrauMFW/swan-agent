@@ -139,7 +139,7 @@ def _grid_dir(run: Path, grid: str | None) -> Path:
 def _points(d: Path):
     from swancheck.parsers import parse_table
     tab = parse_table(next(d.glob("*_pts.tab")))
-    names = (d / "PTS.names").read_text().split()
+    names = (d / "PTS.names").read_text(encoding="utf-8").split()
     n = len(names)
     t = [_t(x) for x in tab["TIME"].reshape(-1, n)[:, 0]]
     get = lambda q: tab[q].reshape(-1, n) if tab.has(q) else None
@@ -209,7 +209,7 @@ def main(argv=None) -> int:
         md.append(f"| {r['side']} | {r['lon']:.2f} | {r['lat']:.2f} | {r['hours']} | {r['hs_max_param']:.2f} | "
                   f"{r['hs_max_spec']:.2f} | {r['hs_diff_pct_mean']:+.2f}% | {r['tm10_diff_pct_mean']:+.2f}% | "
                   f"{r['tp_diff_mean']:+.2f} | {r['dir_diff_mean']:+.1f} | {r['two_systems_pct']:.0f}% |")
-    (out / "boundary_check.md").write_text("\n".join(md) + "\n")
+    (out / "boundary_check.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     result = {"boundary": summ, "boundary_cells": rows}
 
     # spectrum at the offshore boundary cell at its peak Hs
@@ -279,11 +279,11 @@ def main(argv=None) -> int:
                 "direction_convention": "nautical coming-from (clockwise from N)",
                 "source_footer": "Source: SWAN 41.51 + ERA5",
             })
-        (out / "points_compare.md").write_text("\n".join(lines) + "\n")
-    (out / "spectra_summary.json").write_text(json.dumps(result, indent=1, default=float))
-    print((out / "boundary_check.md").read_text())
+        (out / "points_compare.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / "spectra_summary.json").write_text(json.dumps(result, indent=1, default=float), encoding="utf-8")
+    print((out / "boundary_check.md").read_text(encoding="utf-8"))
     if (out / "points_compare.md").exists():
-        print((out / "points_compare.md").read_text())
+        print((out / "points_compare.md").read_text(encoding="utf-8"))
     return 0
 
 

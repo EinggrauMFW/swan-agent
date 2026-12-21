@@ -194,10 +194,11 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
     # 1. generate ----------------------------------------------------------
     if swn is not None:
         swn = Path(swn)
-        text = swn.read_text(errors="replace")
+        text = swn.read_text(errors="replace", encoding="utf-8")
         name = swn.stem
         out = RunOutcome(name=name, workdir=workdir, swn_source="given")
-        (workdir / swn.name).write_text(text)
+        # byte for byte (latin-1 maps every byte): a given deck may not be UTF-8
+        (workdir / swn.name).write_text(swn.read_text(encoding="latin-1"), encoding="latin-1")
     else:
         sp = load_spec(spec)
         name = name or (Path(spec).stem if not isinstance(spec, dict) else None) \
@@ -211,8 +212,8 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
             return out
         out.gen_warnings = list(warns)
         swn = workdir / f"{name}.swn"
-        swn.write_text(text)
-        (workdir / "spec.yaml").write_text(yaml.safe_dump(sp, sort_keys=False))
+        swn.write_text(text, encoding="utf-8")
+        (workdir / "spec.yaml").write_text(yaml.safe_dump(sp, sort_keys=False), encoding="utf-8")
     out.convention = _convention(text)
     out.coordinates = "spherical" if re.search(r"^\s*COORD\w*\s+SPHE", text, re.I | re.M) else "cartesian"
     swn_name = f"{name}.swn"
@@ -306,7 +307,7 @@ def _nan_in_tables(workdir, summary):
         f = Path(workdir) / str(t.get("file", ""))
         if not f.is_file():
             continue
-        with open(f, errors="replace") as fh:
+        with open(f, errors="replace", encoding="utf-8") as fh:
             for line in fh:
                 if line.startswith("%"):
                     continue
@@ -353,8 +354,8 @@ def _finish(out: RunOutcome) -> None:
         out.status = "PASS"
     out.quality = build_quality_record(out)
     out.workdir.mkdir(parents=True, exist_ok=True)
-    (out.workdir / "outcome.json").write_text(json.dumps(out.to_dict(), indent=1, default=_json_default))
-    (out.workdir / "report.txt").write_text(out.report_text() + "\n")
+    (out.workdir / "outcome.json").write_text(json.dumps(out.to_dict(), indent=1, default=_json_default), encoding="utf-8")
+    (out.workdir / "report.txt").write_text(out.report_text() + "\n", encoding="utf-8")
 
 
 def make_figures(out: RunOutcome, animate: bool = True, three_d: bool = True, theme=None) -> RunOutcome:
@@ -450,7 +451,7 @@ def plan_bindings(request) -> list[dict]:
                                 "path": f, "locator": f"generated/{where}{rel}", "scratch": str(tmp)})
                 text, _ = generate(spec)
                 d = decks / f"{run.name}.{tag}.swn"
-                d.write_text(text)          # exactly as run_spec writes it (platform newlines)
+                d.write_text(text, encoding="utf-8")          # exactly as run_spec writes it (platform newlines)
                 out.append({"id": f"plan.{run.name}.{tag}.deck", "role": "deck", "origin": "generated",
                             "path": d, "locator": f"generated/{where}{stem}.swn", "scratch": str(tmp)})
     except BaseException:
@@ -554,7 +555,7 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
             out.nests.append(n)
             out._produced.update(getattr(n, "_produced", None) or {})
             done[p.name] = n
-    (workdir / "request.yaml").write_text(yaml.safe_dump(req, sort_keys=False, default_flow_style=None))
+    (workdir / "request.yaml").write_text(yaml.safe_dump(req, sort_keys=False, default_flow_style=None), encoding="utf-8")
     _finish(out)
     write_results(out)
     return out

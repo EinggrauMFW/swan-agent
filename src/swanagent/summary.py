@@ -68,7 +68,7 @@ def _point_coords(run_dir: Path, info: dict) -> list[tuple[float, float]]:
         p = run_dir / args[1]
         out = []
         if p.exists():
-            for line in p.read_text(errors="replace").splitlines():
+            for line in p.read_text(errors="replace", encoding="utf-8").splitlines():
                 tok = line.split("$", 1)[0].split()
                 if len(tok) >= 2:
                     try:
@@ -89,7 +89,7 @@ def _point_names(run_dir: Path, sname: str, n: int) -> list[str]:
     """Optional names file written by the request builder: <sname>.names, one per line."""
     p = run_dir / f"{sname}.names"
     if p.exists():
-        names = [l.strip() for l in p.read_text().splitlines() if l.strip()]
+        names = [l.strip() for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
         if len(names) == n:
             return names
     return [f"{sname}#{i + 1}" for i in range(n)]
@@ -207,7 +207,7 @@ def _load_zones(run_dir: Path) -> list[dict]:
     if not p.exists():
         return []
     try:
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
 

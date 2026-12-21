@@ -280,6 +280,9 @@ def main(argv=None) -> int:
             print(f"wrote {res['bundle_path']} "
                   f"({res['copied_count']} copied, {res['hashed_only_count']} hashed-only, "
                   f"{res['figure_sidecars']} figure sidecar(s), {res['commands']} command(s))")
+        if res["home_paths"]:
+            print(f"note: {len(res['home_paths'])} copied file(s) name your home folder (with your user "
+                  f"name), e.g. {res['home_paths'][0]}; check them before sharing", file=sys.stderr)
         return 0
 
     if a.cmd == "style":
@@ -329,7 +332,7 @@ def main(argv=None) -> int:
         except RQ.RequestError as e:
             print(f"mesh build failed: {e}", file=sys.stderr)
             return 1
-        print((out / "mesh" / "mesh_report.md").read_text())
+        print((out / "mesh" / "mesh_report.md").read_text(encoding="utf-8"))
         try:
             print(f"wrote {MS.plot_mesh(out / g.mesh_file, out / 'mesh' / 'mesh.png', theme=a.style)}")
         except ImportError:
@@ -367,13 +370,13 @@ def main(argv=None) -> int:
             for v in res["variants"]:
                 print(v["file"])
             return 0
-        print((Path(a.out) / "sweep.md").read_text())
+        print((Path(a.out) / "sweep.md").read_text(encoding="utf-8"))
         return 1 if any((v["status"] or "FAIL") == "FAIL" for v in res["variants"]) else 0
     if a.cmd == "bench":
         from .bench import run_benchmarks
         rows = run_benchmarks(a.out, a.case, omp_threads=a.threads,
                               plots=None if a.no_plot else dict(animate=not a.no_animation, three_d=not a.no_3d, theme=a.style))
-        print("\n" + (Path(a.out) / "bench.md").read_text())
+        print("\n" + (Path(a.out) / "bench.md").read_text(encoding="utf-8"))
         return 1 if any(r["status"] == "FAIL" for r in rows) else 0
     if a.cmd == "plot":
         from .plots import plot_run
@@ -412,7 +415,7 @@ def main(argv=None) -> int:
                            era5=a.era5, plots=not a.no_plot, nested=not a.no_nested, title=a.title,
                            theme=a.style, log=lambda m: print(m, file=sys.stderr))
         out = Path(a.out) if a.out else Path(a.rundirs[0]) / "validation"
-        print((out / "altimetry.md").read_text())
+        print((out / "altimetry.md").read_text(encoding="utf-8"))
         return 0 if res["swan"].get("n") else 1
     if a.cmd == "results":
         from .results import write
@@ -421,12 +424,12 @@ def main(argv=None) -> int:
         except (FileNotFoundError, ImportError, ValueError) as e:
             print(f"results: {e}", file=sys.stderr)
             return 1
-        meta = json.loads((Path(a.rundir) / "results_meta.json").read_text())
+        meta = json.loads((Path(a.rundir) / "results_meta.json").read_text(encoding="utf-8"))
         print(f"wrote {path} ({meta['rows']} rows, {len(meta['grids'])} grid(s)) and results_meta.json")
         return 0
     if a.cmd == "summary":
-        d = json.loads((Path(a.rundir) / "outcome.json").read_text())
-        print((Path(a.rundir) / "report.txt").read_text() if not a.verbose else json.dumps(d, indent=1))
+        d = json.loads((Path(a.rundir) / "outcome.json").read_text(encoding="utf-8"))
+        print((Path(a.rundir) / "report.txt").read_text(encoding="utf-8") if not a.verbose else json.dumps(d, indent=1))
         return 0
     if a.cmd == "spec":
         from . import request as RQ
@@ -437,9 +440,9 @@ def main(argv=None) -> int:
             print(f"request error: {type(e).__name__}: {e}", file=sys.stderr)
             return 1
         for r in runs:
-            Path(r.folder, "spec.yaml").write_text(yaml.safe_dump(r.spec, sort_keys=False))
+            Path(r.folder, "spec.yaml").write_text(yaml.safe_dump(r.spec, sort_keys=False), encoding="utf-8")
             if r.spinup:
-                Path(r.folder, "spec_spinup.yaml").write_text(yaml.safe_dump(r.spinup, sort_keys=False))
+                Path(r.folder, "spec_spinup.yaml").write_text(yaml.safe_dump(r.spinup, sort_keys=False), encoding="utf-8")
                 print(f"# ===== stationary spin-up of '{r.name}' (writes {r.hot_file})")
                 print(yaml.safe_dump(r.spinup, sort_keys=False))
             if len(runs) > 1:

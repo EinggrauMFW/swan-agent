@@ -170,6 +170,28 @@ def test_bundle_skips_credentials_and_hides_home(tmp_path):
     files = [e["bundle_path"] or "" for e in res["manifest"]["files"]]
     assert not any(f.endswith(".cdsapirc") for f in files)
     assert BN._home_relative(str(Path.home() / "a" / "b")).startswith("~")
+    other = str(Path.home()) + "2/x"                     # another user's folder, not ours
+    assert BN._home_relative(other) == other
+
+
+def test_bundle_manifest_hides_home_and_names_files_that_show_it(tmp_path, monkeypatch):
+    from pathlib import Path
+    from swanagent import bundle as BN
+    home = tmp_path / "home" / "somebody"
+    run = home / "runs" / "beach"
+    run.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    (run / "outcome.json").write_text(json.dumps({"status": "PASS", "workdir": str(run)}), encoding="utf-8")
+    (run / "request.yaml").write_text("name: beach\n", encoding="utf-8")
+    ctx = home / "project-context.md"
+    ctx.write_text("# Site\n", encoding="utf-8")
+    res = BN.export_bundle([run], tmp_path / "out", project_context=ctx)
+    m = res["manifest"]
+    assert [s.replace("\\", "/") for s in m["sources"]] == ["~/runs/beach"]
+    assert all(e["original_path"].startswith("~") for e in m["files"])
+    assert "somebody" not in (tmp_path / "out" / "manifest.json").read_text(encoding="utf-8")
+    assert res["home_paths"] == ["artifacts/beach/outcome.json"]      # copied byte for byte, so named
+    assert BN.verify_bundle(tmp_path / "out")["ok"]
     meta = res["manifest"]["standards_meta"]
     assert all(k in meta for k in ("guessed_inputs", "defaulted_inputs", "extrapolated"))
 

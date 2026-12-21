@@ -37,7 +37,7 @@ def interp(xs, ys, x):
 
 def read_ana(path):
     yp, hs = [], []
-    for line in Path(path).read_text().splitlines():
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         t = line.split()
         if len(t) == 7:
             try:

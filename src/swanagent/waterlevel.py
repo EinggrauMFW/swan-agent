@@ -245,7 +245,7 @@ def tide_from_grid(files, lon: float, lat: float, var: str = "wlevel"):
 
 def write_series(path, hrs, level):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["time", "level"])
         for t, z in zip(hrs, level):

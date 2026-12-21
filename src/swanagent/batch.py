@@ -282,7 +282,7 @@ def run_batch(paths, out_root, jobs: int = 1, threads: int | None = None, timeou
         with open(out_root / f"{tag}.log", "a", encoding="utf-8") as fh:
             fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
 
-    (out_root / f"{tag}.pid").write_text(str(os.getpid()))     # to stop it: kill this process tree
+    (out_root / f"{tag}.pid").write_text(str(os.getpid()), encoding="utf-8")     # to stop it: kill this process tree
     ledger: dict[str, dict] = {}
     todo, why = [], {}
     for r in reqs:

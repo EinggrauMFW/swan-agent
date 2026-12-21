@@ -6,7 +6,7 @@ modules: [src/swanagent/setup.py, src/swanagent/mpi_setup.py, src/swanagent/doct
 scripts: [scripts/setup.py, scripts/build_swan.sh]
 tests: [tests/test_setup.py, tests/test_local.py, tests/test_mpi.py]
 related: [swan-runs, validation]
-verified: 2026-12-17 safe console output on Windows code pages
+verified: 2026-12-22 UTF-8 text files on every system, Intel macOS runner
 ---
 
 # Machine setup and SWAN installation
@@ -97,7 +97,7 @@ Outputs:
 - **A serial build under `mpiexec` runs N independent copies** that all write `PRINT` and the same output files. `run_swan` checks the executable first (`mpi_build_kind`) and fails a run that wrote `PRINT` instead of `PRINT-001..`.
 - **GitHub `actions/checkout` fails on SHA-256 git repositories:** CI workflows fetch by hand; local users should clone with plain `git`.
 
-- **Windows console code pages:** when output goes to a pipe or file, Python on Windows writes with the ANSI code page (often cp1252), and one arrow or Greek letter in a printed table ends the command with `UnicodeEncodeError` after its files are written (Sumba, `design_waves.py metocean`). Every CLI (`swanagent`, `swanagent.fetch/numcheck/refcheck/tide`, `scripts/*` workflows) now calls `swanagent.console.safe_console()` first, which keeps the console encoding but replaces such characters, so `PYTHONUTF8` / `PYTHONIOENCODING` are no longer needed. Files are written as UTF-8 regardless.
+- **Windows console code pages:** when output goes to a pipe or file, Python on Windows writes with the ANSI code page (often cp1252), and one arrow or Greek letter in a printed table ends the command with `UnicodeEncodeError` after its files are written (Sumba, `design_waves.py metocean`). Every CLI (`swanagent`, `swanagent.fetch/numcheck/refcheck/tide`, `scripts/*` workflows) now calls `swanagent.console.safe_console()` first, which keeps the console encoding but replaces such characters, so `PYTHONUTF8` / `PYTHONIOENCODING` are no longer needed. Text files are read and written as UTF-8 regardless: every `open`, `read_text` and `write_text` names its encoding (`tests/test_text_encoding.py`); before 2026-12-22 the run files did not, and a point or site name outside the code page ("Đà Nẵng" on cp1252) stopped the run.
 
 ## Checks and validation
 

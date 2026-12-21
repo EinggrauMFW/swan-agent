@@ -69,7 +69,7 @@ def offshore(a):
     p = EN.power(hs, te)
     sel = EN.select_states(hs, te, dr, p, coverage=a.coverage, max_states=a.max_states)
     states = sel["states"]
-    tmpl = yaml.safe_load(open(a.template))
+    tmpl = yaml.safe_load(open(a.template, encoding="utf-8-sig"))
     sides = (tmpl.get("waves") or {}).get("sides", "auto")
     reqs = []
     for k, s in enumerate(states):
@@ -91,16 +91,16 @@ def offshore(a):
         f = out / f"{name}.yaml"
         f.write_text(f"# wave energy state {k}: Hs {s['hs']:.2f} m, Te {s['te']:.2f} s (Tp {s['tp']:.2f}), "
                      f"dir {s['dir']:.0f}, {s['n']} samples, {100 * s['energy_share']:.2f}% of the energy\n"
-                     + yaml.safe_dump(r, sort_keys=False))
+                     + yaml.safe_dump(r, sort_keys=False), encoding="utf-8")
         reqs.append(f"{out.as_posix()}/{name}.yaml")
     np.savez_compressed(out / "states.npz", time=t, hs=hs, te=te, dir=dr, p=p, assign=sel["assign"])
     meta = {"site": site, "era5_cell": {"lat": clat, "lon": clon}, "record": [str(t[0]), str(t[-1])],
             "coverage": sel["coverage"], "spread": a.spread, "wind": bool(a.wind),
             "template": Path(a.template).as_posix(), "states": states}
-    (out / "states.json").write_text(json.dumps(meta, indent=1, default=float))
-    (out / "requests.txt").write_text("# one stationary SWAN run per wave energy state\n" + "\n".join(reqs) + "\n")
+    (out / "states.json").write_text(json.dumps(meta, indent=1, default=float), encoding="utf-8")
+    (out / "requests.txt").write_text("# one stationary SWAN run per wave energy state\n" + "\n".join(reqs) + "\n", encoding="utf-8")
     (out / "report.sh").write_text("# power maps and nearshore statistics from the state runs\n"
-                                   f"python scripts/wave_energy.py maps {out.as_posix()} -o {out.as_posix()}/results\n")
+                                   f"python scripts/wave_energy.py maps {out.as_posix()} -o {out.as_posix()}/results\n", encoding="utf-8")
     print(f"{len(states)} sea states hold {100 * sel['coverage']:.1f}% of the energy -> {out}/requests.txt")
     return 0
 
@@ -121,7 +121,7 @@ def _grids(run_dir: Path):
 
 def maps(a):
     runs = Path(a.runs); out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    meta = json.loads((runs / "states.json").read_text())
+    meta = json.loads((runs / "states.json").read_text(encoding="utf-8"))
     rec = np.load(runs / "states.npz")
     states = meta["states"]
     ok_states, fields, pts = [], {}, {}
@@ -130,7 +130,7 @@ def maps(a):
         oc = rd / "outcome.json"
         if not oc.exists():
             print(f"missing run {s['name']}"); continue
-        status = json.loads(oc.read_text()).get("status")
+        status = json.loads(oc.read_text(encoding="utf-8")).get("status")
         if status not in ("PASS", "WARN"):
             print(f"run {s['name']}: status {status}, skipped"); continue
         for label, run in _grids(rd):
@@ -236,14 +236,14 @@ def maps(a):
         not_assessed=na,
         caveats=["Stationary SWAN sea states represent transformed offshore energy; no local wind unless --wind set"],
     )
-    (out / "energy_maps.json").write_text(json.dumps(summary, indent=1, default=float))
+    (out / "energy_maps.json").write_text(json.dumps(summary, indent=1, default=float), encoding="utf-8")
     md = [f"# Wave power at the output points, {meta.get('site') or ''}", "",
           f"{len(ok_states)} of {len(states)} SWAN sea states run ({100 * meta['coverage']:.1f}% of the offshore "
           f"energy in the kept bins; every record sample is mapped to its nearest state). Offshore ERA5 mean "
           f"{off_mean:.1f} kW/m over {meta['record'][0][:10]} to {meta['record'][1][:10]}.", "", *lines]
     if missing:
         md += ["", f"Missing state runs (their samples went to the nearest state): {', '.join(missing)}"]
-    (out / "energy_points.md").write_text("\n".join(md) + "\n")
+    (out / "energy_points.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
     return 0
 
@@ -256,7 +256,7 @@ def _plot_maps(run, m, wm, out: Path, tag: str, site: str):
 
     from swanagent import plots as PL
     from swanagent import style
-    plt = style.use(getattr(a, "style", None) if "a" in locals() else None)
+    plt = style.use()          # keeps the theme main() applied from --style
     vmax = float(np.nanpercentile(wm["year"], 99.5)) if np.isfinite(wm["year"]).any() else 1.0
     vmax = max(vmax, max(float(np.nanpercentile(wm[s], 99.5)) for s in EN.SEASONS))
     norm = Normalize(0, vmax)

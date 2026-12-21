@@ -52,7 +52,7 @@ def _time_text(v) -> str:
 def _names(folder: Path, sname: str, n: int) -> list[str]:
     p = folder / f"{sname}.names"
     if p.exists():
-        names = [ln.strip() for ln in p.read_text().splitlines() if ln.strip()]
+        names = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
         if len(names) == n:
             return names
     return [f"{sname}#{i + 1}" for i in range(n)]
@@ -76,7 +76,7 @@ def _grids(rundir: Path) -> list[tuple[Path, dict]]:
         if "spinup" in oc.relative_to(rundir).parts:
             continue
         try:
-            out.append((oc.parent, json.loads(oc.read_text())))
+            out.append((oc.parent, json.loads(oc.read_text(encoding="utf-8"))))
         except (OSError, ValueError):
             continue
     return out
@@ -147,7 +147,7 @@ def collect(rundir: str | Path) -> tuple[list[dict], dict]:
         zp = folder / "zones.json"
         if zp.exists():
             try:
-                zones[name] = json.loads(zp.read_text())
+                zones[name] = json.loads(zp.read_text(encoding="utf-8"))
             except ValueError:
                 pass
         meta_grids.append({"name": name, "folder": str(folder.relative_to(rundir)) or ".",
@@ -202,7 +202,7 @@ def write(rundir: str | Path, fmt: str = "auto") -> Path:
     else:
         raise ValueError(f"format {fmt!r}: use csv, parquet or auto")
     meta["file"] = path.name
-    (rundir / "results_meta.json").write_text(json.dumps(meta, indent=1))
+    (rundir / "results_meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return path
 
 
@@ -222,5 +222,5 @@ def load(rundir: str | Path):
         return load(rundir)
     mp = rundir / "results_meta.json"
     if mp.exists():
-        df.attrs["meta"] = json.loads(mp.read_text())
+        df.attrs["meta"] = json.loads(mp.read_text(encoding="utf-8"))
     return df

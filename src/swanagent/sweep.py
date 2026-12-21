@@ -177,10 +177,10 @@ def collect(rundir: str | Path) -> dict:
     top = rundir / "outcome.json"
     if not top.exists():
         return res
-    res["status"] = json.loads(top.read_text()).get("status")
+    res["status"] = json.loads(top.read_text(encoding="utf-8")).get("status")
     for oc in sorted(rundir.rglob("outcome.json"), key=lambda p: len(p.parts)):
         try:
-            d = json.loads(oc.read_text())
+            d = json.loads(oc.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         g = res["grids"].setdefault(d.get("name") or oc.parent.name, {})

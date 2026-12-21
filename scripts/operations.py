@@ -129,7 +129,7 @@ def nearshore(a):
     hourly = None
     if a.record:
         if a.lon is None or a.lat is None:
-            meta = json.loads((res_dir.parent / "states.json").read_text()) if (res_dir.parent / "states.json").is_file() else {}
+            meta = json.loads((res_dir.parent / "states.json").read_text(encoding="utf-8")) if (res_dir.parent / "states.json").is_file() else {}
             cell = meta.get("era5_cell") or {}
             a.lon = a.lon if a.lon is not None else cell.get("lon")
             a.lat = a.lat if a.lat is not None else cell.get("lat")

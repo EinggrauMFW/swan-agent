@@ -24,12 +24,12 @@ def main(argv=None):
     for w in warnings:
         print(f"warning: {w}", file=sys.stderr)
     if a.output:
-        with open(a.output, "w") as f:
+        with open(a.output, "w", encoding="utf-8") as f:
             f.write(text)
     elif not a.check:
         sys.stdout.write(text)
     if a.check:
-        with open(a.check) as f:
+        with open(a.check, encoding="utf-8-sig") as f:
             ref = f.read()
         res = compare(text, ref)
         print(f"{a.spec}: exact={res['exact']} same-except-spacing={res['spacing']} same-commands={res['semantic']}")

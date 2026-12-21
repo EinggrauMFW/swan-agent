@@ -83,6 +83,10 @@ def _sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
     return h.hexdigest()
 
 
+# run files that can name a folder of the computer they were made on (outcome.json, report.txt, ...)
+TEXT_SUFFIXES = {".json", ".txt", ".md", ".yaml", ".yml", ".csv", ".swn", ".prt", ".log"}
+
+
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -92,7 +96,17 @@ def _home_relative(path: str | None) -> str | None:
     if not path:
         return path
     home = str(Path.home())
-    return "~" + path[len(home):] if home and path.startswith(home) else path
+    rest = path[len(home):]
+    return "~" + rest if len(home) > 3 and path.startswith(home) and rest[:1] in ("", "/", "\\") else path
+
+
+def _holds_home_path(path: Path) -> bool:
+    """True if a text file names the user's home folder (plain, JSON-escaped or with / on Windows)."""
+    home = str(Path.home())
+    if len(home) <= 3 or path.suffix.lower() not in TEXT_SUFFIXES:
+        return False
+    forms = {home, home.replace("\\", "\\\\"), home.replace("\\", "/")}
+    return any(f.encode("utf-8") in path.read_bytes() for f in forms)
 
 
 def _git_info(cwd: Path | None = None) -> dict:
@@ -487,7 +501,7 @@ def export_bundle(
             context_bundle_rel = ctx_rel
             file_entries.append({
                 "bundle_path": ctx_rel,
-                "original_path": str(ctx_src),
+                "original_path": _home_relative(str(ctx_src)),
                 "role": "context",
                 "size_bytes": ctx_src.stat().st_size,
                 "sha256": digest,
@@ -574,7 +588,7 @@ def export_bundle(
                 entry_obj = {
                     "bundle_path": bundle_rel if copy_it else None,
                     "source_rel": f"{label}/{rel_p}",
-                    "original_path": str(abs_p),
+                    "original_path": _home_relative(str(abs_p)),
                     "role": role,
                     "size_bytes": size_bytes,
                     "sha256": digest,
@@ -609,7 +623,7 @@ def export_bundle(
             "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "git": _git_info(),
             "environment": _environment_info(),
-            "sources": [str(sp) for sp in src_paths],
+            "sources": [_home_relative(str(sp)) for sp in src_paths],
             "project_context": context_bundle_rel,
             "commands": cmd_list,
             "notes": notes,
@@ -647,6 +661,10 @@ def export_bundle(
                         arcname = fp.relative_to(stage).as_posix()
                         zf.write(fp, arcname)
 
+        # copied run files keep their exact bytes (their SHA-256 is the evidence), so name the ones
+        # that still show the home folder; the user decides whether to share them
+        home_paths = [e["bundle_path"] for e in file_entries
+                      if e["copied"] and e["bundle_path"] and _holds_home_path(stage / e["bundle_path"])]
         copied_count = sum(1 for e in file_entries if e["copied"])
         hashed_only_count = sum(1 for e in file_entries if not e["copied"])
         return {
@@ -656,6 +674,7 @@ def export_bundle(
             "name": bundle_name,
             "copied_count": copied_count,
             "hashed_only_count": hashed_only_count,
+            "home_paths": home_paths,
             "figure_sidecars": len(figure_sidecars),
             "commands": len(cmd_list),
             "manifest": manifest,
