@@ -515,6 +515,7 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
                        input_files=hot_inputs, **kw)
         if spin is not None and spin.error:      # started from a hot file that is not trusted
             out.error = f"stationary spin-up failed: {spin.error}" + (f" | {out.error}" if out.error else "")
+            _finish(out)                         # FAIL now, so no nested grid runs from it
         if hot is not None:
             if not (workdir / "spinup").exists():
                 shutil.copytree(keep, workdir / "spinup")

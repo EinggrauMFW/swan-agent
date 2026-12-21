@@ -139,6 +139,14 @@ def test_untrusted_spinup_fails_the_main_run(tmp_path, solver, monkeypatch):
     solver["spin_rc"] = 3
     out = _run(tmp_path, "bad")
     assert out.run["ok"] and out.status == "FAIL" and "spin-up failed" in out.error
+    # nested grids must not run from it either
+    monkeypatch.setitem(globals(), "REQUEST", REQUEST + "nests: [{name: fine, bathymetry: {depth: 50}, domain: "
+                                                        "{origin: [1000, 1000], length: [1000, 1000], resolution: 50}}]\n")
+    solver["spin_rc"] = 0
+    assert [n.run is not None for n in _run(tmp_path, "good2").nests] == [True]
+    solver["spin_rc"] = 3
+    nest, = _run(tmp_path, "bad2").nests
+    assert nest.run is None and nest.status == "FAIL"
 
 
 def test_quality_of_a_stored_untrusted_run():
