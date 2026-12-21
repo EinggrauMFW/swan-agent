@@ -244,6 +244,11 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
     if not res.completed:
         out.error = (res.errors[:3] or [res.stderr.strip()[-500:] or f"exit code {res.returncode}"])
         out.error = " | ".join(out.error) if isinstance(out.error, list) else out.error
+    elif not res.ok:
+        # SWAN wrote norm_end, but the runner saw an error (input or executable changed during the
+        # run, separate serial copies instead of MPI, ...) or a non-zero exit code: never PASS
+        out.error = "result not trusted although SWAN ended normally: " + (
+            " | ".join(res.errors[:3]) or f"SWAN exit code {res.returncode}")
 
     # 3. check ------------------------------------------------------------
     out.stage = "check"
@@ -508,6 +513,8 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
         hot_inputs = ([keep / p.name for p in hot_parts] if hot_parts else [hot]) if hot is not None else ()
         out = run_spec(main.spec, workdir, input_dir=main.folder, name=main.name,
                        input_files=hot_inputs, **kw)
+        if spin is not None and spin.error:      # started from a hot file that is not trusted
+            out.error = f"stationary spin-up failed: {spin.error}" + (f" | {out.error}" if out.error else "")
         if hot is not None:
             if not (workdir / "spinup").exists():
                 shutil.copytree(keep, workdir / "spinup")

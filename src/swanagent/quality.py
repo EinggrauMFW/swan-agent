@@ -4,7 +4,7 @@ Keeps the legacy ``status`` (``PASS`` / ``WARN`` / ``FAIL``) while reporting six
 quality dimensions so a synthetic calculation success is never conflated with field
 validation or engineering qualification:
 
-* ``execution``: did SWAN finish normally without fatal errors?
+* ``execution``: did SWAN finish normally, with no error recorded by the runner?
 * ``numerical_checks``: solver/grid/spectral checks (``input``, ``norm_end``, ``prt*``,
   ``accuracy``, ``output``, ``consistency``, ``resolution``, ``nest_boundary``, ``nan_output``,
   ``checker``).
@@ -243,7 +243,7 @@ def build_quality_record(
     checks = [c for c in (d.get("checks") or []) if isinstance(c, dict)]
 
     # 1. Execution
-    if error or not run.get("completed") or (stage is not None and stage not in ("done", "check", "summary")):
+    if error or not run.get("completed") or run.get("ok") is False or (stage is not None and stage not in ("done", "check", "summary")):
         execution = "FAIL"
     else:
         execution = "PASS"

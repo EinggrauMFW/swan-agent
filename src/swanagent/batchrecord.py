@@ -299,6 +299,24 @@ def current(req, runner, threads, mpi, key: str) -> dict:
             "solver": RR.portable_solver(solver) if solver else None, "verifiable": pick is not None}
 
 
+def _untrusted(rundir: Path, oc: dict) -> str | None:
+    """The first run of a stored outcome (main, nests, spin-up) whose runner result was not ok."""
+    todo = [oc]
+    try:
+        todo.append(json.loads((rundir / "spinup" / "outcome.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError, RecursionError):
+        pass                                  # no spin-up in this case
+    while todo:
+        o = todo.pop(0)
+        if not isinstance(o, dict):
+            continue
+        run = o.get("run")
+        if isinstance(run, dict) and run.get("ok") is False:
+            return str(o.get("name"))[:120]
+        todo += o.get("nests") if isinstance(o.get("nests"), list) else []
+    return None
+
+
 def prior(rundir, key: str) -> tuple[dict | None, list, dict | None, str]:
     """(record or legacy marker, problems, marker, human reason). Problems empty = intact."""
     rundir = Path(rundir)
@@ -356,6 +374,10 @@ def prior(rundir, key: str) -> tuple[dict | None, list, dict | None, str]:
         return bad("outcome.json unreadable")
     if not isinstance(oc, dict) or oc.get("status") != st:
         return bad(f"outcome.json status differs from the record ({st})")
+    if st in RC.ACCEPT and (where := _untrusted(rundir, oc)):
+        # v0.3.0 and earlier could record PASS for a run its own runner had rejected
+        why = f"previous {st} is not trusted: the runner recorded an error in {where}"
+        return rec, [{"code": "status_fail", "field": "", "detail": why}], m, why
     return rec, [], m, f"previous {st}"
 
 

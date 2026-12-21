@@ -71,6 +71,12 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-22 (Claude, branch `fix/untrusted-run-status`)**: a run whose runner result is not ok
+  (input or executable changed during the run, serial copies instead of MPI, non-zero exit code)
+  was reported PASS when SWAN wrote `norm_end`, and batch reused it. `pipeline.run_spec` now tests
+  `res.ok`, an untrusted spin-up fails the main run, `quality.execution` reads `run.ok`, and
+  `batchrecord.prior` reruns such cases stored by v0.3.0 (`status_fail`). Tests with a fake solver:
+  `tests/test_runner_errors.py`. The CI `solver` job now also runs the whole suite with SWAN.
 - **2026-12-19 (Claude, release v0.3.0, branch `release/v0.3.0`)**: version 0.3.0 in
   `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README marks v0.3.0 done. Ships
   RUN-01 to RUN-10 (PRs 99-110, 119, 122-124). Tag `v0.3.0` after merge; Zenodo makes the version

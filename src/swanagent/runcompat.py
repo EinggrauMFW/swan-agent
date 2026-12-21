@@ -45,6 +45,9 @@ def _record_reason(problems):
     for code in ("legacy_marker", "schema_unknown"):
         if any(p["code"] == code for p in problems):
             return _r(code, "record", code.replace("_", " "), "old")
+    for p in problems:
+        if p["code"] == "status_fail":       # stored PASS/WARN of a run its runner did not trust
+            return _r("status_fail", "completion.status", p["detail"], "old")
     p = problems[0]
     return _r("record_corrupt", "record." + p["field"] if p["field"] else "record", p["code"], "old")
 

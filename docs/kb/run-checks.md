@@ -17,8 +17,9 @@ tests:
   - tests/test_runcompat.py
   - tests/test_batch_runrecord.py
   - tests/test_batch_matrix.py
+  - tests/test_runner_errors.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-19 R07-DOC-01 batch reuse heading and inventory versions (after RUN-07 R07-01C)
+verified: 2026-12-22 runner errors fail the run (after v0.3.0)
 ---
 
 # Run checks (swancheck)
@@ -47,6 +48,10 @@ Checks, in order:
 - `points:<table>`: per output point over all states (time steps of a time-varying run, one state for a stationary run): wet fraction, $H_s$, depth and `QB` ranges (`checks.point_states`). Flags `dries` (dry or exception in some state), `surf_zone` (`QB` >= `qb_surf`) and `pumping` (in the breaker zone and $H_s$ follows depth: correlation >= `pump_corr` over a depth range >= `pump_min_range`). WARN on `dries` or `pumping`; surf-zone points are listed.
 - `swanagent sweep` writes the same wet count, $H_s$ and depth range, highest `QB` and flags per point across the variants (`sweep.point_states`, table in `sweep.md`, `point_states` in `sweep.json`), for water-level sweeps.
 - `pipeline.run_spec()` adds `nan_output` and `no_waves` ([`swan-runs.md`](swan-runs.md)).
+- Runner errors: the run is FAIL whenever `SwanResult.ok` is false, even with `norm_end` and clean
+  checks: an input or the executable changed during the run, separate serial copies instead of
+  MPI, or a non-zero exit code. The report says "result not trusted although SWAN ended normally".
+  An error in the spin-up run fails the main run too. (v0.3.0 and earlier: such a run could be PASS.)
 
 ## Parameters and defaults
 
@@ -95,6 +100,8 @@ compares that with a stored `run_record.json` (policy `swanagent.compat/1`). Rul
 - Physics digest (`swanagent.normalize/0`): canonical JSON of the request minus `title`,
   with bound paths replaced by input ids. Key order and YAML layout do not matter; list order,
   unknown keys and explicitly written defaults do (conservative rerun).
+- A stored PASS/WARN whose `outcome.json` has `run.ok` false (main run, a nest or the spin-up;
+  written by v0.3.0 or earlier) is `status_fail` and reruns.
 - Rerun on: bad, legacy or unknown prior record; prior not complete with PASS (or WARN unless
   excluded); force; physics change; any required input added, removed, changed, swapped,
   relabelled, made optional, missing or unresolved; any RUN-08 solver blocker. Optional inputs

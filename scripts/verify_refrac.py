@@ -70,7 +70,7 @@ def main(argv=None):
 
     res = run_swan(run_dir / "a11refr.swn", exe=a.exe, timeout=1800)
     report = {"run": res.summary()}
-    if not res.completed:
+    if not res.ok:
         report["stdout_tail"] = res.stdout[-2000:]
         report["stderr_tail"] = res.stderr[-2000:]
         print(json.dumps(report, indent=2))
