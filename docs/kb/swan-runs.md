@@ -33,7 +33,7 @@ tests:
   - tests/test_solver_identity.py
   - tests/test_runrecord.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
-verified: 2026-12-19 R07-DOC-01 batch record, output integrity and migration text
+verified: 2026-12-22 runner errors fail the run
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -106,7 +106,7 @@ The SWAN 41.51 defaults active under those bare keywords are:
 - **Time-varying runs and Courant guard (`request._timing`, `_one_grid`):** Default `step = 10 min`, `output = 1 hr`, `map_output = max(output, 3 hr)`, `nest_output = output`, `spinup = True` (`COMPUTE STAT <start>` before `COMPUTE NONSTAT`). If the deep-water Courant number $C = c_{g,\text{deep}}\,\Delta t / \Delta x_{\min}$ (with $c_{g,\text{deep}} = g T_{p,\max} / 4\pi$) exceeds `10`, the builder sets `PROP BSBT` instead of SWAN's default higher-order Stelling–Leendertse (S&L) scheme.
 - **Initial conditions (`swangen.generator._initial`):** `swangen` specs support `INITIAL DEFAULT`, `ZERO`, `PAR`, and `HOTSTART [SINGLE|MULTIPLE] '<file>' [FREE|UNFORMATTED]`, plus `HOTFILE '<file>'` in `compute`.
 - **Sensitivity sweeps (`sweep.run_sweep`):** `--set PATH=V1,...` values (YAML) go into copies of the request (absolute paths); a path step is a key, index or item `name`, and a path missing at the top level goes to the one nest that has it. All combinations (or `--zip`) run via `batch.run_batch`; `sweep.collect` reads each `outcome.json` (nests, peak Hs, worst status) into `sweep.md/csv/json` with the change from the first variant, plus per point the wet count, depth range, highest `QB` and `dries`/`surf_zone`/`pumping` flags (`sweep.point_states`, for water-level sweeps).
-- **Execution (`swan_runner.run_swan`):** Copies `<name>.swn` to `INPUT` (hash-checked; run-checks), sets `OMP_NUM_THREADS`, runs `swan.exe`, moves `PRINT` to `<name>.prt` and `Errfile` to `<name>.erf`, removes `INPUT`, and checks `norm_end`.
+- **Execution (`swan_runner.run_swan`):** Copies `<name>.swn` to `INPUT` (hash-checked; run-checks), sets `OMP_NUM_THREADS`, runs `swan.exe`, moves `PRINT` to `<name>.prt` and `Errfile` to `<name>.erf`, removes `INPUT`, and checks `norm_end`. Any runner error or non-zero exit code makes the run FAIL ([run-checks](run-checks.md)).
 - **MPI:** [guide](guides/parallel-runs.md).
 
 ## Parameters and defaults

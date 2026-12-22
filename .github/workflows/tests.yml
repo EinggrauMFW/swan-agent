@@ -46,3 +46,9 @@ jobs:
         run: python scripts/setup.py --yes --no-cds-check
       - name: Solver tests (list in tests/conftest.py; any non-pass fails)
         run: python -m pytest -q -rs
+      # the `test` jobs have no SWAN and skip every test that runs it, so run them all here
+      - name: Whole suite with SWAN
+        env:
+          SWANAGENT_REQUIRE_SWAN: "0"
+          OMP_NUM_THREADS: "2"
+        run: python -m pytest -q -rs
