@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "swan-agent"
-version = "0.3.0"
+version = "0.3.1"
 description = "Run the SWAN 41.51 spectral wave model from a plain YAML request or AI assistant: generate the command file, fetch forcing and bathymetry, run SWAN, check the output, and summarise coastal and metocean wave studies."
 readme = "README.md"
 authors = [
