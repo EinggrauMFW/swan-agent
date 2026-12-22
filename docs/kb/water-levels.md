@@ -4,9 +4,9 @@ title: Water levels (tide and storm surge)
 skills: [swan-wave-model, swan-design-waves, swan-coastal-impact]
 modules: [src/swanagent/tide.py, src/swanagent/waterlevel.py, src/swanagent/gtsm.py]
 scripts: [scripts/compare_tide.py]
-tests: [tests/test_water_level.py, tests/test_waterlevel.py, tests/test_gtsm.py]
+tests: [tests/test_water_level.py, tests/test_waterlevel.py, tests/test_gtsm.py, tests/test_compare_scripts.py]
 related: [swan-runs, forcing, design-waves, coastal-impact]
-verified: 2026-12-15 c3a1ae0
+verified: 2026-12-22 tide comparison of short runs
 ---
 
 # Water levels (tide and storm surge)
@@ -40,7 +40,7 @@ CLI commands and outputs:
 - `python -m swanagent.tide --bbox ... --start T0 --end T1 [--kind htp] -o tide.nc` (also via `python -m swanagent.fetch tide`): writes NetCDF `(time, lat, lon, wlevel)` and caches mesh nodes in `.stofs_nodes_<n>_<box>.npz`.
 - `python -m swanagent.fetch gtsm --bbox ... --agg hourly|10_min|daily_maximum (--months ... | --start Y0 --end Y1) -o gtsm/`: writes one compressed `.npz` per month (`hourly_YYYYMM.npz`) or year (`dmax_YYYY.npz`) containing `time`, `lon`, `lat`, `station`, and requested variables (`total`, `surge`, `tide`, `msl`).
 - `scripts/design_waves.py water-levels runs/ --gtsm gtsm/ --tide-nc tide/htp_2024.nc --lon ... --lat ...`: writes `runs/wl/<storm>.csv`, updates storm requests with `water_level: {series}`, adds `wl*` columns to the catalogue, and writes `runs/results/water_levels.md`, `water_levels.json` (with `standards_meta`), and `still_water_level_return_levels.png`.
-- `scripts/compare_tide.py NOTIDE_RUN TIDE_RUN -o OUTDIR [--grid NAME]`: writes `tide_points.md`, `tide_timeseries.png`, `tide_dhs_maps.png`, and `tide_summary.json`.
+- `scripts/compare_tide.py NOTIDE_RUN TIDE_RUN -o OUTDIR [--grid NAME]`: writes `tide_points.md`, `tide_timeseries.png`, `tide_dhs_maps.png`, and `tide_summary.json`. The first 24 h are left out only when at least 12 h remain; shorter runs use every hour, and the table and `skipped_hours` say so.
 
 ## Method
 
@@ -87,6 +87,7 @@ Do **not** rely on an unpaired regression term $f\,\eta$ in the transfer fit: on
 | Tidal plane nodal prediction span (yr) | 19 | - | `codiga2011utide` | published |
 | Storm-peak water-level half-window (h) | 3 | - | this project | heuristic |
 | `compare_tide.py` spin-up exclusion (h) | 24 | - | this project | heuristic |
+| `compare_tide.py` least time left after the spin-up, else none is excluded (h) | 12 | - | this project | heuristic |
 
 ## Data sources and access
 
@@ -125,6 +126,7 @@ Do **not** rely on an unpaired regression term $f\,\eta$ in the transfer fit: on
 
 ## Decisions
 
+- `2026-12-22 (Claude)`: `compare_tide.py` handles runs of 24 h or less (it called every point dry, then crashed) and points that are all dry.
 - `2026-12-17 (Claude)`: the CLIs call `swanagent.console.safe_console()` first, so a Windows cp1252 console cannot crash them (see `setup.md`). No change to methods or outputs.
 - **2026-12-09 (Claude / Faris):** Default STOFS kind is `htp` (astronomical tide), not `cwl`, because `cwl` carried a steady ~+0.35 m offset at Pelabuhan Ratu.
 - **2026-12-09 (Claude):** Working tide route for multi-decade design storms is 1 year of STOFS `htp` + UTide harmonic fit + GTSM `daily_maximum` surge/MSL, because CDS hourly GTSM waits ~50 min/month and omits `tidal_elevation`.

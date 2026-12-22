@@ -137,6 +137,33 @@ def test_runup_eurotop():
     assert ru_d == pytest.approx(1.75 * xi)
 
 
+def test_design_runup_cap_is_1_07():
+    # EurOtop 2018 eq. 5.5: the non-breaking maximum of the design approach is 1.07 times the mean one
+    ru, xi = OT.runup(1.0, 12.0, 1 / 2, gbeta=0.9)
+    ru_d, _ = OT.runup(1.0, 12.0, 1 / 2, gbeta=0.9, approach="design")
+    assert 1.65 * xi > 4 - 1.5 / math.sqrt(xi)                 # the maximum governs
+    assert ru == pytest.approx(0.9 * (4 - 1.5 / math.sqrt(xi)))
+    assert ru_d == pytest.approx(1.07 * ru)
+
+
+def test_oblique_runup_factor_differs_from_overtopping():
+    # EurOtop 2018 eq. 5.28 (run-up, 0.0022) and eq. 5.29 (overtopping, 0.0033), smooth slopes
+    assert OT.gamma_beta(40, "slope_runup") == pytest.approx(1 - 0.0022 * 40)
+    assert OT.gamma_beta(85, "slope_runup") == pytest.approx(0.824)
+    assert OT.gamma_beta(40, "slope") == pytest.approx(1 - 0.0033 * 40)
+    s = {"name": "S", "type": "slope", "toe": -5.0, "crest": 6.0, "slope": 6, "at_toe": True}
+    waves = {"levels": [{"T": 100, "hs": 2.0}], "tp": 8.0}
+    r0 = OT.assess_structure(dict(s, beta=0), waves, {"msl": 0.0})["rows"][0]
+    r = OT.assess_structure(dict(s, beta=40), waves, {"msl": 0.0})["rows"][0]
+    assert r["ru2"] / r0["ru2"] == pytest.approx(1 - 0.0022 * 40)
+    assert r["ru2_design"] / r0["ru2_design"] == pytest.approx(1 - 0.0022 * 40)
+    assert r["gamma_beta"] == pytest.approx(1 - 0.0033 * 40)   # overtopping keeps its own factor
+    assert r["gamma_beta_runup"] == pytest.approx(1 - 0.0022 * 40)
+    # rubble mounds: eq. 6.9 for both
+    r = OT.assess_structure(dict(s, type="rubble_mound", slope=1.5, beta=40), waves, {"msl": 0.0})["rows"][0]
+    assert r["gamma_beta_runup"] == r["gamma_beta"] == pytest.approx(1 - 0.0063 * 40)
+
+
 def test_stockdon():
     r = OT.stockdon(1.5, 10.0, 0.08)                  # deep-water input
     L0 = 9.81 * 100 / (2 * math.pi); hl = math.sqrt(1.5 * L0)

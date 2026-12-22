@@ -35,8 +35,8 @@ Choices the builder makes (all written to ``assumptions`` so the user can see th
     (41.51 default DCTA); without wind, quadruplets are switched off.
   - time-varying runs: a stationary run at the start time first (time.spinup), outputs
     every hour with a TIME column, the map every 3 h; first-order PROP BSBT when the
-    Courant number (deep-water group speed x step / cell) is above ~10, which SWAN 41.51
-    needs for its default higher-order scheme;
+    Courant number (group speed of the lowest frequency x step / cell) is above 10, where
+    SWAN 41.51 refuses its default higher-order scheme;
   - nests: the coarse run writes 2D spectra along the nest outline (NGRID + NESTOUT, hourly
     in time-varying runs); the nested run reads them on all four sides (BOUN NEST) and uses
     the same wind, physics and times. The nest must lie inside the main grid and have cells
@@ -1728,6 +1728,37 @@ def _typical_depth(bathy, g) -> float:
         return 10.0
 
 
+def _group_speed(f: float, h) -> np.ndarray:
+    """Linear-theory group speed (m/s) of frequency ``f`` (Hz) at depths ``h`` (m)."""
+    h = np.asarray(h, float)
+    w = 2 * math.pi * f
+    k0h = w * w * h / G
+    kh = np.where(k0h < 1, np.sqrt(k0h), k0h)
+    for _ in range(30):                                   # Newton on kh tanh(kh) = k0h
+        t = np.tanh(kh)
+        kh = kh - (kh * t - k0h) / (t + kh * (1 - t * t))
+    n = 0.5 * (1 + 2 * kh / np.sinh(np.minimum(2 * kh, 700.0)))
+    return n * w * h / kh
+
+
+def _fastest_group_speed(f: float, bathy, g, level: float = 0.0) -> float:
+    """Largest group speed of frequency ``f`` over the wet grid points at water level ``level``
+    (deep water if the bathymetry can't tell). It peaks at an intermediate depth, about 1.2
+    times the deep-water value."""
+    try:
+        X, Y = g.coords_2d()
+        si, sj = max(1, X.shape[1] // 400), max(1, X.shape[0] // 400)
+        xs, ys = X[::sj, ::si].ravel(), Y[::sj, ::si].ravel()
+        fin = np.isfinite(xs) & np.isfinite(ys)
+        d = np.asarray(bathy.depth_at(xs[fin], ys[fin]), float) + level
+        d = d[np.isfinite(d) & (d > 0.05)]
+        if d.size:
+            return float(np.max(_group_speed(f, d)))
+    except Exception:      # noqa: BLE001
+        pass
+    return G / (4 * math.pi * f)
+
+
 def _wavelength(T: float, h: float) -> float:
     L0 = G * T * T / (2 * math.pi)
     L = L0
@@ -2014,13 +2045,18 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         num["stat"] = {"mxitst": 50, "alfa": 0.01}
         notes.append("diffraction: under-relaxation NUM STAT 50 0.01 (manual's advice for convergence)")
     if tm and "prop" not in num and not _is_unstructured(g):
-        # SWAN 41.51 stops on the default higher-order scheme (S&L) at Courant numbers above ~10
-        cg = G * _tp_max(wv) / (4 * math.pi)
+        # SWAN 41.51 stops on the default higher-order scheme (S&L) at Courant numbers above 10,
+        # taken with the first (lowest) frequency at the local depth (swancom5.ftn, MYU)
+        wl_max = float(st.get("level", 0.0) or 0.0)
+        if wlp is not None:
+            wl_max += float(max(wlp.range()))
+        cg = _fastest_group_speed(float(sp["flow"]), bathy, g, wl_max)
         min_cell = min(_min_metres(g, coords == "spherical"))
         cfl = cg * tm["step"] / min_cell
         if cfl > 10:
             num["prop"] = "bsbt"
-            notes.append(f"Courant number ~{cfl:.0f} (deep-water group speed {cg:.1f} m/s, step "
+            notes.append(f"Courant number ~{cfl:.0f} (group speed {cg:.1f} m/s of the lowest frequency, "
+                         f"{float(sp['flow']):g} Hz, step "
                          f"{tm['step'] / 60:g} min, cell {min_cell:.0f} m): first-order PROP BSBT, "
                          f"which SWAN needs above ~10; use a shorter time.step for the S&L scheme")
     if num:

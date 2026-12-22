@@ -113,7 +113,7 @@ waves: {series: [{time: 2024-03-08T00:00, hs: 1.0, tp: 8, dir: 260, spread: 25},
 Series are interpolated linearly in time (directions as vectors) onto their smallest step
 and must cover the whole run. Tables get a `TIME` column; the report shows the last time
 step plus, for each point, the highest Hs of the run and when it happened. When the
-Courant number (deep-water group speed x step / cell size) is above ~10 the builder picks
+Courant number (group speed of the lowest frequency x step / cell size) is above 10 the builder picks
 the first-order `PROP BSBT` scheme, because SWAN 41.51 stops on its default higher-order
 scheme there; a shorter `step` keeps the higher-order scheme.
 
