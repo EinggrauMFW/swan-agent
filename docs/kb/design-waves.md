@@ -6,7 +6,7 @@ modules: [src/swanagent/extremes.py, src/swanagent/transfer.py, src/swanagent/me
 scripts: [scripts/design_waves.py]
 tests: [tests/test_extremes.py, tests/test_metocean.py, tests/test_design_waves_guards.py]
 related: [water-levels, swan-runs, forcing]
-verified: 2026-12-22 contours follow the storm return levels
+verified: 2026-12-22 metocean joins record folders
 ---
 
 # Design waves (return periods)
@@ -38,8 +38,8 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI commands and [request-sc
 2. *(Optional)* `water-levels RUNS_DIR --lon LON --lat LAT [--gtsm DIR] [--tide-nc FILE...] [--keep-swan-level] [--half-window 3]` — attaches storm water levels and writes `wl/<storm>.csv`, `results/water_levels.md`, `results/water_levels.json`, `results/still_water_level_return_levels.png` (method in [water-levels.md](water-levels.md)).
 3. `nearshore RUNS_DIR -o OUT_DIR [--rate 3.0] [--boot 1000] [--msl-runs OLD_RUNS] [--baseline OLD_DESIGN.json]`:
    - **Outputs:** `design_hs.md`, `design_hs.csv` (rows for $T \in \{1, 10, 50, 100\}$ yr), `design.json` (all `PERIODS`, transfer fits, `fixed_level` scenarios, `storm_peaks_swan`, `coverage` and `warnings` (see step 6 below), and `standards_meta` citing `[@iso19901_1_2015]`, `[@dnvrpc205_2017]`, `[@bs6349_1_1_2013]`, `[@pupr_se11_2021]`), `return_levels_<point>.png`, `transfer_fit.png`, and (with `--msl-runs`) `water_level_response.png`.
-4. `metocean RECORD_DIR --lon LON --lat LAT -o OUT_DIR [--site NAME] [--periods 1,10,50,100] [--contour-method both|iform|isorm] [--dt-hours 3.0] [--sectors 8] [--gust-10min 1.06] [--gust-3s 1.35] [--boot 500] [--no-plot] [--style THEME]`:
-   - **Outputs:** `metocean.json` (with `standards_meta`), `metocean.md`, CSV tables (`hs_dir_table.csv`, `hs_tp_table.csv`, `monthly_hs.csv`, `monthly_u10.csv`, `u10_dir_table.csv`), and figures (`wave_rose.png`, `wind_rose.png`, `scatter_hs_tp.png`, `env_contours_iform.png`, `env_contours_isorm.png`, `monthly_hs_box.png`).
+4. `metocean RECORD_DIR [MORE_DIRS] --lon LON --lat LAT -o OUT_DIR [--site NAME] [--periods 1,10,50,100] [--contour-method both|iform|isorm] [--dt-hours 3.0] [--sectors 8] [--gust-10min 1.06] [--gust-3s 1.35] [--boot 500] [--no-plot] [--style THEME]`:
+   - **Outputs:** `metocean.json` (with `standards_meta`), `metocean.md` (lists what was not assessed), CSV tables (`hs_dir_table.csv`, `hs_tp_table.csv`, `monthly_hs.csv`, `monthly_u10.csv`, `u10_dir_table.csv`), and figures (`wave_rose.png`, `wind_rose.png`, `scatter_hs_tp.png`, `env_contours_iform.png`, `env_contours_isorm.png`, `monthly_hs_box.png`).
 
 **Standalone Python API:** `swanagent.extremes.analyse(time, hs, periods=...)` returns `{"gev", "gpd", "annual_max_years", "annual_max_index", "peak_index", "stability"}`; `swanagent.metocean` provides `fit_joint_hs_tp`, `environmental_contours`, `wind_statistics`, `directional_extremes`, `seasonal_extremes`, `hs_dir_table`, `hs_tp_table`, `monthly_statistics`, `goodness_of_fit`, `declustering_sensitivity`, and `eva_diagnostics`.
 
@@ -147,7 +147,7 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 ## Decisions
 
 - **2026-12-22 (Claude):** contours follow the storm GPD; earlier ones are too low. A GPD on the top 1% of all sea states was dropped: up to 60% too high on synthetic records.
-- **2026-12-17 (Claude, Sumba bugs):** `transfer.check_transfer` coverage and plausibility warnings in `nearshore`; `offshore` no longer writes a GMRT download over an existing depth grid; all CLIs call `swanagent.console.safe_console()` so a cp1252 console cannot crash them (`metocean` ended with `UnicodeEncodeError` on an arrow).
+- **2026-12-17 (Claude, Sumba bugs):** `transfer.check_transfer` coverage and plausibility warnings in `nearshore`; `offshore` no longer writes a GMRT download over an existing depth grid; CLIs call `swanagent.console.safe_console()` (cp1252 consoles).
 
 - **2026-12-15 (Claude, review of PR 79):** DNV-RP-C205 Sec. 2 (wind) and 3.6 checked against the full text; the unchecked ISO 19901-1 wind clause dropped (paywalled). Contours disclose that the conditional Tp moments use our fitted forms, not DNV's; wind discloses that ERA5 hourly instantaneous winds are taken as 1-h means.
 - **2026-12-11 (Claude):** Replaced hard-coded Pelabuhan Ratu direction bins `(150, 195, 215, 235, 255, 300)°` in `transfer.select_storms` with site-adaptive equal-count `direction_bins` (unwrapped at the largest empty arc); `--dir-bins` retains manual override.

@@ -241,3 +241,46 @@ def test_contour_check_warns_when_contours_miss_the_storms():
     assert any("100-yr" in w and "below" in w for w in bad["warnings"])
     md = MO.format_metocean_markdown({"contour_check": {"iform": bad}})
     assert "GEV" in md and bad["warnings"][-1] in md
+
+
+def _write_record(folder: Path, t, **var):
+    folder.mkdir()
+    np.savez(folder / "era5_2010.npz", time=t, lat=np.array([-7.5]), lon=np.array([106.25]),
+             **{k: v[:, None, None] for k, v in var.items()})
+    return str(folder)
+
+
+def _run_metocean(tmp_path: Path, *records) -> tuple[dict, str]:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import design_waves as DW
+    out = tmp_path / "out"
+    assert DW.main(["metocean", *records, "--lon", "106.25", "--lat", "-7.5", "-o", str(out), "--periods", "1,10",
+                    "--boot", "20", "--no-plot"]) == 0
+    return (json.loads((out / "metocean.json").read_text(encoding="utf-8")),
+            (out / "metocean.md").read_text(encoding="utf-8"))
+
+
+def test_metocean_joins_record_folders(tmp_path: Path):
+    """Hs in one folder (every step), period and direction in another (every second step)."""
+    t, hs, tp, dr, u10, v10 = _synthetic_metocean_record(years=6)
+    data, md = _run_metocean(tmp_path, _write_record(tmp_path / "te", t[::2], tp=tp[::2], dir=dr[::2]),
+                             _write_record(tmp_path / "hs", t, hs=hs))
+    assert max(m["n"] for m in data["monthly_hs"]["months"].values()) == len(t)      # full Hs record kept
+    assert "contours_iform" in data and "directional" in data
+    assert data["standards_meta"]["not_assessed"] == ["wind_statistics"]
+    assert "## Not assessed" in md and "u10" in md
+
+
+def test_metocean_says_what_an_hs_only_record_leaves_out(tmp_path: Path):
+    t, hs, *_ = _synthetic_metocean_record(years=6)
+    data, md = _run_metocean(tmp_path, _write_record(tmp_path / "hs", t, hs=hs))
+    assert "environmental_contours" in data["standards_meta"]["not_assessed"]
+    tail = md[md.index("## Not assessed"):]
+    for word in ("contours", "directional", "wind", "tp", "dir", "u10", "v10"):
+        assert word in tail.lower()
+
+
+def test_metocean_complete_record_has_no_not_assessed_section(tmp_path: Path):
+    t, hs, tp, dr, u10, v10 = _synthetic_metocean_record(years=6)
+    _, md = _run_metocean(tmp_path, _write_record(tmp_path / "all", t, hs=hs, tp=tp, dir=dr, u10=u10, v10=v10))
+    assert "Not assessed" not in md

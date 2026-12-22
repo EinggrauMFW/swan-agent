@@ -6,7 +6,7 @@ modules: [src/swanagent/overtopping.py, src/swanagent/onshore.py]
 scripts: []
 tests: [tests/test_coastal_impact.py, tests/test_onshore.py]
 related: [coastal-impact, design-waves, water-levels, coastal-structures]
-verified: 2026-12-22 design run-up cap and oblique run-up factor
+verified: 2026-12-22 twl and slr de-shoal Hs
 ---
 
 # Run-up, overtopping and coastal flooding
@@ -36,8 +36,8 @@ CLI entry point: `scripts/coastal_impact.py` (see [cheatsheet.md](../cheatsheet.
 
 1. `overtopping structures.yaml -o OUT`: structures YAML with `water_levels`, `datum`, and `structures` (`type`: `rubble_mound`, `slope`, `vertical`, or `beach`; geometry; `estimated` list; `limits`; `waves` pointing to `design.json` or explicit `hs`/`tp`/`dir`). Writes `overtopping.json` (with `standards_meta` citing EurOtop 2018, USACE EM 1110-2-1100, and Indonesian PUPR guidelines), `overtopping.md`, and `overtopping_<name>.png` / `runup_<name>.png`.
 2. `toe DESIGN.json --point NAME [--water-levels WL.json] [--toe-depth D] -o OUT`: return-period $H_{m0}$, $T_{m-1,0}$, direction, SWL, and toe breaking check (`toe_design.json`/`.md`). Reads the files `design_waves.py nearshore` and `water-levels` write: $H_{m0}$ from `points`, $T_p$ (median) and direction (mean) from the SWAN storms at that point, SWL from the GEV of `still_water_level`. A tide-only water-level file has no return levels: give `--swl`. Values assumed rather than given are listed under the table.
-3. `twl SERIES.csv --beach-slope B [--dune-toe DT] [--crest C] [--slr ...] [--joint] -o OUT`: Stockdon TWL flooding hours/yr, events/yr, Sallenger regimes, optional Gaussian-copula $H_s\text{–SWL}$ (`--joint`), and SLR screening (`twl_screening.json`, `twl_timeseries.png`).
-4. `slr --slr ... --hs H --tp T --swl Z [--structure-type ... --crest C] [--beach-slope B] [--toe-depth D] [--wl-k K] -o OUT`: user-selected SLR offsets on toe $H_s$, EurOtop $q$, crest raise, and TWL (`slr_scenarios.json`/`.md`).
+3. `twl SERIES.csv --beach-slope B [--hs-depth H] [--dune-toe DT] [--crest C] [--slr ...] [--joint] -o OUT`: Stockdon TWL flooding hours/yr, events/yr, Sallenger regimes, optional Gaussian-copula $H_s\text{–SWL}$ (`--joint`), and SLR screening (`twl_screening.json`, `twl_timeseries.png`).
+4. `slr --slr ... --hs H --tp T --swl Z [--structure-type ... --crest C] [--beach-slope B] [--hs-depth H] [--toe-depth D] [--wl-k K] -o OUT`: user-selected SLR offsets on toe $H_s$, EurOtop $q$, crest raise, and TWL (`slr_scenarios.json`/`.md`).
 
 ## Method
 
@@ -61,7 +61,7 @@ Obliquity: $\gamma_\beta = 1 - 0.0063|\beta|$ for rubble mounds (eq. 6.9), $1 - 
 
 For `type: beach`, `stockdon` de-shoals $H_s$ normally to deep water ($H_0$) and computes [@stockdon2006empirical]:
 $$R_2 = 1.1\left(0.35\,\beta_f\sqrt{H_0 L_0} + \frac{\sqrt{H_0 L_0\,(0.563\,\beta_f^2 + 0.004)}}{2}\right), \qquad R_2 = 0.043\sqrt{H_0 L_0}\ \text{ if }\xi_0 < 0.3$$
-Total water level $\text{TWL} = \text{SWL} + R_2$ is classified into `swash`, `collision` ($\text{TWL} > z_{\text{toe}}$), or `overwash` ($\text{TWL} > z_{\text{crest}}$) [@sallenger2000storm] (inundation is not separated).
+Total water level $\text{TWL} = \text{SWL} + R_2$ is classified into `swash`, `collision` ($\text{TWL} > z_{\text{toe}}$), or `overwash` ($\text{TWL} > z_{\text{crest}}$) [@sallenger2000storm] (inundation is not separated). `twl` and `slr` do the same with `--hs-depth` (for `slr`, the depth at the baseline level plus each SLR offset); without it Hs is taken as deep-water and listed in `defaulted_inputs`.
 
 ## Parameters and defaults
 
@@ -106,6 +106,7 @@ No verification against physical-model overtopping tests has been run yet.
 
 ## Decisions
 
+- `2026-12-22 (Claude)`: `twl` and `slr` convert Hs to deep water like `overtopping` (`--hs-depth`); `slr` beach run-up no longer uses the breaking-limited height at the structure toe (too low); the `twl` figure uses the dissipative formula of the table on flat beaches.
 - `2026-12-22 (Claude)`: design run-up maximum 1.07 (eq. 5.5; the code kept the mean 1.0, up to 6.5% low when the maximum governs) and run-up obliquity 0.0022 on smooth slopes (eq. 5.28; the code used the overtopping factor 0.0033, 5.5% low at 45°), both read in the 2018 full text. Overtopping discharges and crest levels do not change; recompute `ru2_design`, and `ru2` of oblique smooth slopes.
 - `2026-12-22 (Claude)`: `toe` reads the real `design.json` / `water_levels.json` layout (it only read a layout no command writes, and stopped with `KeyError: 'periods'`); water levels without return levels stop it instead of giving SWL +0.00 m.
 - `2026-12-15 (Claude, PR 80)`: `onshore` toe caps use `goda_hm0_toe` (Hs at the toe, slope default disclosed), not a silent 0.55 h; `joint_hs_swl` reads its time step from the time stamps.

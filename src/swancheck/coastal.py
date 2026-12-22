@@ -287,5 +287,59 @@ def obstacle_sides(x, y, hs, line, offset_cells=1.5, samples=12):
     return lm, rm, int(min(np.isfinite(lv).sum(), np.isfinite(rv).sum()))
 
 
+def map_points(tab, quantity="HS"):
+    """(x, y, field) of any map table as scattered points (mesh vertices, rotated or
+    curvilinear grid), the maximum over time for time-varying runs; None without XP/YP."""
+    if not (tab.has("XP") and tab.has("YP") and tab.has(quantity)):
+        return None
+    n = int(np.sum(tab["TIME"] == tab["TIME"][0])) if tab.has("TIME") else tab.data.shape[0]
+    nt = tab.data.shape[0] // n
+    q = tab[quantity][:nt * n].reshape(nt, n)
+    f = np.where(np.isfinite(q), q, -np.inf).max(axis=0)
+    return tab["XP"][:n], tab["YP"][:n], np.where(np.isfinite(f), f, np.nan)
+
+
+def triangle_nodes(path):
+    """(x, y) of a Triangle ``.node`` file (full precision; a table rounds lon/lat to 3 decimals)."""
+    rows = [ln.split() for ln in open(path, encoding="utf-8") if ln.strip() and not ln.lstrip().startswith("#")]
+    n = int(rows[0][0])
+    xy = np.array([[float(r[1]), float(r[2])] for r in rows[1:n + 1]])
+    return xy[:, 0], xy[:, 1]
+
+
+def obstacle_sides_scattered(x, y, hs, line, offset_cells=1.5, samples=12, xscale=1.0):
+    """``obstacle_sides`` for scattered map points: next to each sample of the line, the point
+    nearest to ``offset_cells`` local spacings to the left and to the right. ``xscale``:
+    length of an x unit in y units (cos(lat) for lon/lat)."""
+    x, y, hs = np.asarray(x, float) * xscale, np.asarray(y, float), np.asarray(hs, float)
+    left, right = [], []
+    pts = np.asarray(line, float) * [xscale, 1.0]
+    for a, b in zip(pts[:-1], pts[1:]):
+        seg = b - a
+        L = float(np.hypot(*seg))
+        if L == 0:
+            continue
+        nrm = np.array([-seg[1], seg[0]]) / L              # left normal
+        side = (x - a[0]) * nrm[0] + (y - a[1]) * nrm[1]
+        for t in (np.arange(samples) + 0.5) / samples:
+            p = a + t * seg
+            near = np.argsort(np.hypot(x - p[0], y - p[1]))[:6]
+            gaps = []
+            for i in near:                                   # spacing of the points around p
+                d = np.hypot(x - x[i], y - y[i])
+                gaps.append(np.min(d[d > 0], initial=np.inf))
+            h = float(np.median(gaps))
+            for sgn, acc in ((1, left), (-1, right)):
+                q = p + sgn * offset_cells * h * nrm
+                d = np.where(sgn * side > 0.25 * h, np.hypot(x - q[0], y - q[1]), np.inf)
+                i = int(np.argmin(d))
+                if d[i] <= 1.5 * h:
+                    acc.append(hs[i])
+    lv, rv = np.array(left, float), np.array(right, float)
+    lm = float(np.nanmedian(lv)) if np.isfinite(lv).any() else math.nan
+    rm = float(np.nanmedian(rv)) if np.isfinite(rv).any() else math.nan
+    return lm, rm, int(min(np.isfinite(lv).sum(), np.isfinite(rv).sum()))
+
+
 def wavelength(T: float, h: float) -> float:
     return float(2 * np.pi / wavenumber(1.0 / T, h))

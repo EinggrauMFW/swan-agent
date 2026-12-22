@@ -416,6 +416,21 @@ def test_equilibrium_shoreline_orientation():
     assert eq["offset_from_current_deg"] == pytest.approx(15.0, abs=3.0)
 
 
+def test_equilibrium_orientation_lists_only_real_balance_points():
+    """Bearings no wave reaches have zero drift, but they are not balance points."""
+    rng = np.random.default_rng(4)
+    dr = (210.0 + rng.normal(0.0, 8.0, size=400)) % 360.0
+    eq = SD.equilibrium_orientation(rng.uniform(1.0, 2.5, 400), np.full(400, 10.0), dr, depth=10.0)
+    assert sum(q == 0 for q in eq["curve"]["q_net_m3_yr"]) > 20                 # the shadow side
+    assert [r["stability"] for r in eq["roots"]] == ["stable"]
+    # two swells 120 deg apart: a stable shoreline for each and an unstable one between them
+    dr2 = np.r_[np.full(200, 150.0), np.full(200, 270.0)]
+    eq = SD.equilibrium_orientation(np.full(400, 2.0), np.full(400, 10.0), dr2, depth=10.0)
+    st = [(r["stability"], r["normal_deg"]) for r in eq["roots"]]
+    assert [s for s, _ in st] == ["stable", "unstable", "stable"], st
+    assert st[1][1] == pytest.approx(210.0, abs=2.0)
+
+
 def test_storm_erosion_kriebel_dean_and_cli(tmp_path):
     e_short = SD.storm_erosion_kriebel_dean(3.5, 11.0, surge=1.0, duration_h=6.0, d50_mm=0.3)
     e_long = SD.storm_erosion_kriebel_dean(3.5, 11.0, surge=1.0, duration_h=36.0, d50_mm=0.3)

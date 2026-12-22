@@ -19,7 +19,7 @@ tests:
   - tests/test_batch_matrix.py
   - tests/test_runner_errors.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-22 runner errors fail the run (after v0.3.0)
+verified: 2026-12-22 obstacle check on meshes
 ---
 
 # Run checks (swancheck)
@@ -210,6 +210,7 @@ None known.
 
 ## Decisions
 
+- **2026-12-22 (Claude):** `obstacle:<name>` also works on meshes and rotated or curvilinear grids (nearest map points on both sides of the line); it was always `SKIP` there.
 - **2026-12-17 (Faris, Claude):** Added the near-dry, surf-dissipation and point-state checks after Enric Günther's review on the swanmodel-users list; request runs now write `QB` (points, maps) and `DISSURF` (maps). Checks moved here from `swan-runs.md` to keep that page under its size limit.
 
 ## References

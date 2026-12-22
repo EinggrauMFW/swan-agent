@@ -117,9 +117,18 @@ maps as `power_maps_*.npz` (keys `year`, `DJF`..`SON`, `Jan`..`Dec`).
   `"standards_meta"` (`iec_class`, `datum`, `not_assessed`) from `energy.json` and
   `energy_maps.json`.
 
-## Wave energy converter yield (later)
+## Wave energy converter yield
 
-`swanagent.energy.device_yield(table, power_matrix)` multiplies an occurrence table (hours per
+```bash
+python scripts/wave_energy.py yield energy/results/points/<NAME>/energy.json --matrix device.yaml --availability 0.95 -o energy/yield
+```
+
+Writes `wec_yield.md` / `.json`: gross and net annual energy (MWh), mean power, capacity factor
+and operating hours. The power matrix (YAML with `hs_centres`, `te_centres`, `power_kw`, or CSV)
+must come from the user or a cited source; never invent one. The availability default is 1.0
+(gross): say so when the user gives none.
+
+In Python, `swanagent.energy.device_yield(table, power_matrix)` multiplies an occurrence table (hours per
 year in Hs x Te bins) with a device power matrix (kW) on the same bins, or on its own bin
 centres with `matrix_hs`/`matrix_te`. Use the occurrence table of a nearshore point
 (`points/<NAME>/energy.json`, key `occurrence`) for a device placed there.

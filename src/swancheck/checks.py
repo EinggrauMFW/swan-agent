@@ -9,6 +9,7 @@ SERIOUS_WARNINGS = (
 )
 
 import math
+import re
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
@@ -375,12 +376,31 @@ def check_run(run_dir: str | Path, swn_name: str, case: str = "", ref_dir: str |
     return rep
 
 
+def _is_spherical(swn: P.SwnInput) -> bool:
+    text = swn.path.read_text(errors="replace", encoding="utf-8")
+    return bool(re.search(r"^\s*COORD\w*\s+SPHE", text, re.I | re.M))
+
+
+def _mesh_xy(swn: P.SwnInput, x, y):
+    """Vertex coordinates from the Triangle mesh file when they agree with the table's x, y."""
+    from . import coastal as CO
+    rg = swn.readgrid or {}
+    if rg.get("type") != "unstructured" or rg.get("format") != "triangle" or not rg.get("file"):
+        return x, y
+    try:
+        nx, ny = CO.triangle_nodes(swn.path.parent / (str(rg["file"]) + ".node"))
+    except (OSError, ValueError, IndexError):
+        return x, y
+    same = nx.size == x.size and max(np.abs(nx - x).max(), np.abs(ny - y).max()) < 0.01 * max(np.ptp(nx), np.ptp(ny))
+    return (nx, ny) if same else (x, y)
+
+
 def _check_coastal(rep: RunReport, swn: P.SwnInput, tables: dict) -> None:
     """Obstacles: Hs on both sides of each line (WARN when SWAN left it without effect, which
     happens when the line has dry cells on one side or misses the grid lines).
     Setup: finite and plausible next to the run's highest Hs."""
     from . import coastal as CO
-    maps = []
+    maps, scattered = [], []
     for t in swn.tables:
         info = swn.points.get(t.sname, {})
         tab = tables.get(t.fname)
@@ -391,13 +411,21 @@ def _check_coastal(rep: RunReport, swn: P.SwnInput, tables: dict) -> None:
         mf = CO.map_fields(tab, "HS", info.get("args") if info.get("type") == "FRAM" else None)
         if mf is not None:
             maps.append((t, tab, mf))
+        elif CO.map_points(tab) is not None:
+            scattered.append(CO.map_points(tab))
     for i, ob in enumerate(swn.obstacles):
         nm = f"obstacle:{ob.get('name') or i + 1}"
-        if not maps:
+        if not maps and not scattered:
             rep.add(nm, SKIP, "no map output to look at both sides of the obstacle")
             continue
-        x, y, hs = maps[0][2]
-        left, right, n = CO.obstacle_sides(x, y, hs, ob["line"])
+        if maps:
+            left, right, n = CO.obstacle_sides(*maps[0][2], ob["line"])
+        else:                                # mesh, rotated or curvilinear grid
+            x, y, hs = scattered[0]
+            x, y = _mesh_xy(swn, x, y)
+            lat = float(np.mean([p[1] for p in ob["line"]]))
+            left, right, n = CO.obstacle_sides_scattered(
+                x, y, hs, ob["line"], xscale=math.cos(math.radians(lat)) if _is_spherical(swn) else 1.0)
         if not n:
             rep.add(nm, WARN, "no wet map cells next to the obstacle line: SWAN needs wet cells on both sides")
             continue

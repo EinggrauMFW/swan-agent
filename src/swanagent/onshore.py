@@ -421,9 +421,19 @@ def joint_hs_swl(
 
 # --------------------------------------------------------------------------- 3. Total water level & coastal flooding screening
 
-def _stockdon_series(hs: np.ndarray, tp: np.ndarray, beach_slope: float) -> tuple[np.ndarray, np.ndarray]:
-    """Vectorized Stockdon et al. (2006) wave setup and 2% run-up R2% (with dissipative switch)."""
+HS_DEEP_DEFAULT = ("wave depth not given: Hs taken as deep-water Hs in the Stockdon run-up "
+                   "(give hs_depth / --hs-depth for a nearshore Hs)")
+
+
+def _stockdon_series(hs: np.ndarray, tp: np.ndarray, beach_slope: float,
+                     depth: float | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Vectorized Stockdon et al. (2006) wave setup and 2% run-up R2% (with dissipative switch).
+    Hs at ``depth`` (m) is converted to deep water first, as in ``overtopping.stockdon``."""
     h0 = np.maximum(np.asarray(hs, dtype=float), 0.0)
+    if depth is not None:
+        if not depth > 0:
+            raise ValueError(f"hs_depth must be a positive water depth, got {depth}")
+        h0 = np.asarray(OT.deshoal(h0, np.maximum(np.asarray(tp, dtype=float), 0.5), float(depth)))
     l0 = G * np.maximum(np.asarray(tp, dtype=float), 0.5) ** 2 / (2.0 * math.pi)
     hl = np.maximum(h0 * l0, 0.0)
     beta = float(beach_slope)
@@ -450,8 +460,10 @@ def twl_flooding_screening(
     slr_offsets: list[float] | tuple[float, ...] | None = None,
     min_gap_h: float = 48.0,
     guessed: list[str] | tuple[str, ...] = (),
+    hs_depth: float | None = None,
 ) -> dict:
-    """Screen coastal flooding from TWL(t) = SWL(t) + Stockdon (2006) R2%(t) against dune/crest levels."""
+    """Screen coastal flooding from TWL(t) = SWL(t) + Stockdon (2006) R2%(t) against dune/crest levels.
+    ``hs_depth``: water depth (m) where ``hs`` applies; None = ``hs`` is the deep-water Hs."""
     t = np.asarray(time, dtype="datetime64[h]")
     swl_a = np.asarray(swl, dtype=float)
     hs_a = np.asarray(hs, dtype=float)
@@ -463,7 +475,7 @@ def twl_flooding_screening(
 
     dt_h = float(np.median(np.diff(t).astype(float))) if t.size > 1 else 1.0
     years = max(t.size * dt_h / 8766.0, 1e-6)
-    setup, r2 = _stockdon_series(hs_a, tp_a, beach_slope)
+    setup, r2 = _stockdon_series(hs_a, tp_a, beach_slope, hs_depth)
     twl = swl_a + r2
 
     def _exceedance_stats(series: np.ndarray, level: float | None) -> dict | None:
@@ -542,7 +554,7 @@ def twl_flooding_screening(
             standards=["EurOtop (2018) Ch. 2", "USACE EM 1110-2-1100 Part II Ch. II-4"],
             datum=datum,
             guessed_inputs=list(guessed),
-            defaulted_inputs=[f"min_gap_h={min_gap_h:g}h"],
+            defaulted_inputs=[f"min_gap_h={min_gap_h:g}h"] + ([HS_DEEP_DEFAULT] if hs_depth is None else []),
             caveats=[
                 "Stockdon (2006) assumes an open sandy beach without reef/structure attenuation; "
                 "SLR screening shifts SWL linearly without morphodynamic beach retreat."
@@ -570,10 +582,12 @@ def slr_scenarios(
     datum: str = "MSL",
     scenario_labels: list[str] | None = None,
     guessed: list[str] | tuple[str, ...] = (),
+    hs_depth: float | None = None,
 ) -> dict:
     """Evaluate user-picked sea-level rise (SLR) offsets on toe Hs, overtopping q, and beach run-up.
 
-    SLR offsets must always be supplied explicitly by the user (never silently invented).
+    ``hs_depth``: water depth (m, at ``baseline_swl``) where ``baseline_hs`` applies, for the beach
+    run-up (None = deep-water Hs). SLR offsets must always be supplied explicitly by the user (never silently invented).
     """
     offsets = [float(v) for v in slr_offsets]
     if not offsets:
@@ -649,7 +663,9 @@ def slr_scenarios(
             }
 
         if beach_slope is not None:
-            setup_v, r2_v = _stockdon_series(np.array([hs_eff]), np.array([float(baseline_tp)]), float(beach_slope))
+            # Stockdon takes the deep-water wave: not the breaking-limited height at the structure toe
+            setup_v, r2_v = _stockdon_series(np.array([hs_scaled]), np.array([float(baseline_tp)]), float(beach_slope),
+                                             None if hs_depth is None else float(hs_depth) + dz)
             twl_v = swl + float(r2_v[0])
             entry["beach"] = {
                 "setup_m": round(float(setup_v[0]), 3),
@@ -677,7 +693,8 @@ def slr_scenarios(
             standards=["EurOtop (2018) Ch. 2, 5-7", "BS 6349-1-1:2013 Cl. 8.1"],
             datum=datum,
             guessed_inputs=list(guessed),
-            defaulted_inputs=[f"foreshore_slope={foreshore_slope:g}", f"wl_response_k={wl_response_k:g}"],
+            defaulted_inputs=[f"foreshore_slope={foreshore_slope:g}", f"wl_response_k={wl_response_k:g}"]
+            + ([HS_DEEP_DEFAULT] if beach_slope is not None and hs_depth is None else []),
             caveats=[
                 "SLR offsets are user-selected scenarios; wave height scaling uses exponential "
                 "water-level response k and depth-limit capping rather than full SWAN re-runs at each SLR."

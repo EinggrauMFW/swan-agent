@@ -114,7 +114,7 @@ repo). Runs 12 cases (~8 min; reference: `docs/kb/validation.md`):
   $env:SWAN_REPO="C:\path\to\tarballs"; python -m swanagent bench -o runs/bench
   ```
 
-- Inspect `runs/bench/report.txt` and `bench_analytic.png` /
+- Inspect `runs/bench/bench.md` and `bench_analytic.png` /
   `bench_measured.png`.
 - Expected baseline on SWAN 41.51: 10 PASS, 2 WARN, 0 FAIL (see `docs/kb/validation.md`
   for the Haringvliet field-case decision).
