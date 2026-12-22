@@ -243,3 +243,55 @@ def test_toe_cli_states_assumed_values_in_the_markdown(tmp_path: Path):
     assert CI.main(["toe", str(tmp_path / "design.json"), "--point", "P1", "-o", str(tmp_path / "o")]) == 0
     md = (tmp_path / "o" / "toe_design.md").read_text(encoding="utf-8")
     assert "tp=10.0s" in md and "swl=0.0m" in md
+
+
+def _beach_slr(**kw):
+    return ON.slr_scenarios([0.0, 0.5], baseline_hs=2.0, baseline_tp=12.0, baseline_swl=1.0, beach_slope=0.05, **kw)
+
+
+def test_slr_beach_runup_converts_hs_to_deep_water_like_overtopping():
+    from swanagent import overtopping as OT
+    res = _beach_slr(hs_depth=10.0)
+    r2 = [s["beach"]["r2_m"] for s in res["scenarios"]]
+    assert r2[0] == pytest.approx(OT.stockdon(2.0, 12.0, 0.05, 10.0)["R2"], abs=1e-3)
+    assert r2[1] == pytest.approx(OT.stockdon(2.0, 12.0, 0.05, 10.5)["R2"], abs=1e-3)      # deeper by the SLR
+    assert not any("deep-water" in d for d in res["standards_meta"]["defaulted_inputs"])
+
+
+def test_slr_beach_runup_without_a_depth_says_hs_is_taken_as_deep_water():
+    from swanagent import overtopping as OT
+    res = _beach_slr()
+    assert res["scenarios"][0]["beach"]["r2_m"] == pytest.approx(OT.stockdon(2.0, 12.0, 0.05)["R2"], abs=1e-3)
+    assert any("deep-water" in d for d in res["standards_meta"]["defaulted_inputs"])
+
+
+def test_slr_beach_runup_does_not_use_the_breaking_limited_toe_height():
+    # Stockdon needs the offshore wave; the toe cap belongs to the structure
+    a, b = _beach_slr(), _beach_slr(toe_depth=0.5)
+    assert b["scenarios"][0]["depth_limited"]
+    assert b["scenarios"][0]["beach"]["r2_m"] == a["scenarios"][0]["beach"]["r2_m"]
+
+
+def test_twl_screening_converts_hs_to_deep_water(tmp_path):
+    from swanagent import overtopping as OT
+    t, hs, tp, swl = _synthetic_concurrent_series(years=1, rho_true=0.3)
+    res = ON.twl_flooding_screening(t, swl, hs, tp, beach_slope=0.05, hs_depth=10.0)
+    r2 = max(OT.stockdon(h, p, 0.05, 10.0)["R2"] for h, p in zip(hs, tp) if h > 0)
+    assert res["summary"]["max_r2"] == pytest.approx(r2, abs=2e-3)
+    assert not any("deep-water" in d for d in res["standards_meta"]["defaulted_inputs"])
+    res = ON.twl_flooding_screening(t, swl, hs, tp, beach_slope=0.05)
+    assert any("deep-water" in d for d in res["standards_meta"]["defaulted_inputs"])
+
+
+def test_twl_figure_draws_the_run_up_of_the_table(tmp_path, monkeypatch):
+    """Also on a flat (dissipative) beach, where Stockdon has another formula."""
+    pytest.importorskip("matplotlib")
+    from swanagent import overtopping as OT, style
+    t, hs, tp, swl = _synthetic_concurrent_series(years=1, rho_true=0.3)
+    seen = {}
+    monkeypatch.setattr(style, "save", lambda fig, out, **k: seen.update(
+        twl=next(np.asarray(ln.get_ydata(), float) for ln in fig.axes[0].lines if "TWL" in ln.get_label())))
+    for slope in (0.05, 0.01):
+        OT.plot_twl_timeseries(t, swl, hs, tp, slope, tmp_path / "x.png", hs_depth=10.0)
+        res = ON.twl_flooding_screening(t, swl, hs, tp, beach_slope=slope, hs_depth=10.0)
+        assert seen["twl"].max() == pytest.approx(res["summary"]["max_twl"], abs=2e-3)

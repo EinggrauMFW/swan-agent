@@ -466,9 +466,9 @@ def required_crest(q_of_rc, swl: float, limit_l: float, tol: float = 1e-4, max_i
 def deshoal(hs, tp, depth):
     """Deep-water equivalent Hs (linear shoaling, normal incidence) of Hs at ``depth``."""
     from .energy import group_velocity
-    cg0 = G * tp / (4 * math.pi)
-    cg = float(group_velocity(tp, depth))
-    return hs * math.sqrt(cg / cg0)
+    tp = np.asarray(tp, float)
+    r = hs * np.sqrt(group_velocity(tp, depth) / (G * tp / (4 * math.pi)))
+    return float(r) if np.ndim(r) == 0 else r
 
 
 def to_toe(hs, tp, depth_from, depth_toe, breaker=0.55):
@@ -947,8 +947,10 @@ def plot_crest_design(return_periods, req_crest_by_q: dict[str, list[float]], ou
 def plot_twl_timeseries(times, swl, hs, tp, beach_slope: float, out, *,
                         crest: float | None = None, dune_toe: float | None = None,
                         datum: str = "MSL", guessed: list[str] | tuple[str, ...] = (),
-                        title: str = "", theme=None) -> Path:
-    """Total water level time series (H4): SWL + Stockdon (2006) setup & R2% vs crest/dune toe."""
+                        title: str = "", theme=None, hs_depth: float | None = None) -> Path:
+    """Total water level time series (H4): SWL + Stockdon (2006) setup & R2% vs crest/dune toe.
+    ``hs_depth``: water depth (m) of ``hs`` (None = deep water), as in ``onshore.twl_flooding_screening``."""
+    from .onshore import _stockdon_series
     import matplotlib.dates as mdates
     from . import style
     plt = style.use(theme)
@@ -956,11 +958,8 @@ def plot_twl_timeseries(times, swl, hs, tp, beach_slope: float, out, *,
     swl_a = np.asarray(swl, dtype=float)
     h_a = np.asarray(hs, dtype=float)
     tp_a = np.asarray(tp, dtype=float)
-    l0 = 9.81 * np.maximum(tp_a, 1.0) ** 2 / (2.0 * np.pi)
     beta = float(beach_slope)
-    setup = 0.35 * beta * np.sqrt(np.maximum(h_a * l0, 0.0))
-    swash = np.sqrt(np.maximum(h_a * l0 * (0.563 * beta ** 2 + 0.004), 0.0))
-    r2 = 1.1 * (setup + 0.5 * swash)
+    setup, r2 = _stockdon_series(h_a, tp_a, beta, hs_depth)
     twl = swl_a + r2
 
     fig, ax = plt.subplots(figsize=(8.4, 4.4))

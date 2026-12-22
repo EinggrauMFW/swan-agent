@@ -24,6 +24,16 @@ def test_skills_present():
     assert {p.parent.name for p in SKILLS} >= {"swan-wave-model", "swan-design-waves", "swan-validate"}
 
 
+def test_every_workflow_script_is_in_the_cheatsheet_and_a_skill():
+    """An assistant finds a command only there (port_design.py was in neither)."""
+    not_workflows = {"make_flexible_bay.py", "verify_refrac.py", "check_kb_touch.py", "install_skills.py"}
+    scripts = {p.name for p in (ROOT / "scripts").glob("*.py")} - not_workflows
+    sheet = (ROOT / "docs" / "cheatsheet.md").read_text(encoding="utf-8")
+    skills = "".join(p.read_text(encoding="utf-8") for p in SKILLS)
+    assert sorted(n for n in scripts if n not in sheet) == []
+    assert sorted(n for n in scripts if n not in skills) == []
+
+
 def test_single_source():
     """No second copy of a skill elsewhere in the repo (old skill/ folder, .claude/skills)."""
     others = [p for p in ROOT.rglob("SKILL.md")

@@ -4,9 +4,11 @@ description: >-
   Coastal impact from SWAN and ERA5: longshore sediment transport (CERC and Kamphuis) along
   shore stations with net and gross annual rates, drift divergence and shoreline erosion or
   accretion hotspots; wave run-up and overtopping of breakwaters, revetments and seawalls
-  (EurOtop 2018) and beach run-up (Stockdon) for design waves and water levels. Use when the
-  user asks about littoral drift, sediment budget, beach erosion, shoreline change,
-  run-up, overtopping, crest level or whether a structure or beach floods.
+  (EurOtop 2018) and beach run-up (Stockdon) for design waves and water levels; preliminary port
+  design: breakwater armour rock, required crest level, wave agitation at berths. Use when the
+  user asks about littoral drift, sediment budget, beach erosion, shoreline change, run-up,
+  overtopping, crest level, armour or rock size, harbour or berth agitation, or whether a
+  structure or beach floods.
 ---
 
 # SWAN Coastal Impact
@@ -125,10 +127,29 @@ Eq. 7.1-only vertical overtopping.
 - **Structure-toe design table:**
   `python scripts/coastal_impact.py toe runs/results/design.json --point <NAME> --water-levels runs/results/water_levels.json --toe-depth <D> -o coast/toe`
 - **Total water level (TWL) flooding screening & joint Hs–SWL:**
-  `python scripts/coastal_impact.py twl series.csv --beach-slope <B> --dune-toe <DT> --crest <C> --slr 0,0.3,0.5,1.0 --joint -o coast/twl`
+  `python scripts/coastal_impact.py twl series.csv --beach-slope <B> --dune-toe <DT> --crest <C> --slr 0,0.3,0.5,1.0 --hs-depth <H> --joint -o coast/twl`
   (writes `twl_screening.json` and `twl_timeseries.png`).
 - **Sea-level rise (SLR) scenarios** (always ask the user for SLR offsets; never invent IPCC projections silently):
   `python scripts/coastal_impact.py slr --slr 0,0.3,0.5,1.0 --hs <H> --tp <T> --swl <Z> --structure-type rubble_mound --crest <C> -o coast/slr`
+  (beach run-up: add `--beach-slope <B> --hs-depth <H>`).
+- `--hs-depth` is the water depth where Hs applies (a SWAN output point). Leave it out only when Hs
+  is a deep-water value; the output then says so.
+
+## Port and breakwater design (preliminary)
+
+Read `docs/kb/coastal-structures.md` first. All three commands take seconds:
+
+- **Armour and toe rock:**
+  `python scripts/port_design.py armour --hm0 <H> --tm10 <Tm-1,0> --slope 0.5 --h-toe <D> --toe-ht <T> -o port/armour`
+- **Crest level per return period and overtopping limit:**
+  `python scripts/port_design.py crest --periods 1,10,50,100 --hm0 <..> --tm10 <..> --swl <..> -o port/crest`
+  (one value per return period, from the structure-toe table above)
+- **Agitation at the berths:** `python scripts/port_design.py agitation cases.yaml -o port/agitation`,
+  with `cases:` a list of finished SWAN run folders (one per offshore direction and period, run
+  with the `swan-wave-model` skill). Runs without one constant offshore wave need
+  `{run: FOLDER, hs_off: M, tp: S, dir: DEG}`.
+
+Call the result preliminary: rock sizes and crest levels need physical model tests before design.
 
 ## Reporting
 

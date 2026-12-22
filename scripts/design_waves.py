@@ -565,31 +565,32 @@ def _transfer_plot(fits, sim, idx, hs, tp, dr, path, wl=None, theme=None):
     })
 
 
-def _load_optional_var(folder, cell, var):
-    files = sorted(Path(folder).glob("era5_*.npz"))
-    vals = []
-    for f in files:
-        d = np.load(f)
-        if var not in d:
-            return None
-        vals.append(d[var][:, cell[0], cell[1]])
-    return np.concatenate(vals).astype(float)
+def _optional_vars(folders, lat, lon, *names):
+    """(time, {name: series}) of record variables at the cell of the Hs record, on the hours they
+    share; None when no folder has all of them."""
+    from swanagent import energy as EN
+    try:
+        t, x, _ = EN.load_record(folders, lon, lat, names)
+    except SystemExit:
+        return None
+    return t, x
 
 
 def metocean(a):
     """Run full metocean core suite: contours, wind, directional/seasonal EVA, tables, diagnostics."""
+    from swanagent import energy as EN
     from swanagent import metocean as MO
     from swanagent.standards import standards_meta
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     periods = tuple(float(v) for v in a.periods.replace(",", " ").split())
-    t, hs, cell = load_record(a.record, a.lon, a.lat, var="hs")
-    ci, cj, clat, clon = cell
-    tp = _load_optional_var(a.record, cell, "tp")
-    dr = _load_optional_var(a.record, cell, "dir")
-    u10 = _load_optional_var(a.record, cell, "u10")
-    v10 = _load_optional_var(a.record, cell, "v10")
+    # Hs on all its hours; every joint statistic on the hours its variables share
+    t, x, (clat, clon) = EN.load_record(a.record, a.lon, a.lat, ("hs",))
+    hs = x["hs"]
+    hs_tp = _optional_vars(a.record, clat, clon, "hs", "tp")
+    hs_dir = _optional_vars(a.record, clat, clon, "hs", "dir")
+    uv = _optional_vars(a.record, clat, clon, "u10", "v10")
 
     site = a.site or f"ERA5 ({clat:.2f}N, {clon:.2f}E)"
     results: dict = {
@@ -610,13 +611,14 @@ def metocean(a):
         t, hs, periods=periods, min_gap_h=a.gap, n_boot=min(a.boot, 300),
     )
 
-    if tp is not None:
-        results["hs_tp_table"] = MO.hs_tp_table(hs, tp)
+    if hs_tp is not None:
+        hs_j, tp = hs_tp[1]["hs"], hs_tp[1]["tp"]
+        results["hs_tp_table"] = MO.hs_tp_table(hs_j, tp)
         MO.write_table_csv(results["hs_tp_table"], out / "hs_tp_table.csv")
         methods = ("iform", "isorm") if a.contour_method == "both" else (a.contour_method,)
         for cm in methods:
             results[f"contours_{cm}"] = MO.environmental_contours(
-                hs, tp, periods=periods, method=cm, dt_hours=a.dt_hours,
+                hs_j, tp, periods=periods, method=cm, dt_hours=a.dt_hours,
                 storms=results["eva_diagnostics"]["gpd"],
             )
         results["contour_check"] = {
@@ -625,19 +627,21 @@ def metocean(a):
     else:
         not_assessed.extend(["hs_tp_table", "environmental_contours"])
 
-    if dr is not None:
-        results["hs_dir_table"] = MO.hs_dir_table(hs, dr, sectors=16)
+    if hs_dir is not None:
+        t_d, hs_d, dr = hs_dir[0], hs_dir[1]["hs"], hs_dir[1]["dir"]
+        results["hs_dir_table"] = MO.hs_dir_table(hs_d, dr, sectors=16)
         MO.write_table_csv(results["hs_dir_table"], out / "hs_dir_table.csv")
         results["directional"] = MO.directional_extremes(
-            t, hs, dr, sectors=a.sectors, periods=periods,
+            t_d, hs_d, dr, sectors=a.sectors, periods=periods,
             min_gap_h=a.gap, n_boot=min(a.boot, 300),
         )
     else:
         not_assessed.extend(["hs_dir_table", "directional_extremes"])
 
-    if u10 is not None and v10 is not None:
+    if uv is not None:
+        t_w, u10, v10 = uv[0], uv[1]["u10"], uv[1]["v10"]
         results["wind"] = MO.wind_statistics(
-            t, u10, v10, periods=periods, rate=a.rate, min_gap_h=a.gap,
+            t_w, u10, v10, periods=periods, rate=a.rate, min_gap_h=a.gap,
             n_boot=min(a.boot, 500),
             gust_factor_10min=a.gust_10min, gust_factor_3s=a.gust_3s,
         )
@@ -672,16 +676,16 @@ def metocean(a):
 
     if not a.no_plot:
         EV.plot_monthly_box(t, hs, out / "monthly_hs_box.png", ylabel="Hs (m)", title=f"{site}: Monthly Hs", theme=a.style)
-        if dr is not None:
-            EV.plot_wave_rose(hs, dr, out / "wave_rose.png", title=f"{site}: Wave rose (Hs)", theme=a.style)
-        if tp is not None:
-            EV.plot_scatter_hs_tp(hs, tp, out / "scatter_hs_tp.png", title=f"{site}: Joint Hs-Tp", theme=a.style)
+        if hs_dir is not None:
+            EV.plot_wave_rose(hs_d, dr, out / "wave_rose.png", title=f"{site}: Wave rose (Hs)", theme=a.style)
+        if hs_tp is not None:
+            EV.plot_scatter_hs_tp(hs_j, tp, out / "scatter_hs_tp.png", title=f"{site}: Joint Hs-Tp", theme=a.style)
             methods = ("iform", "isorm") if a.contour_method == "both" else (a.contour_method,)
             for cm in methods:
-                EV.plot_env_contours(hs, tp, out / f"env_contours_{cm}.png", periods=periods,
+                EV.plot_env_contours(hs_j, tp, out / f"env_contours_{cm}.png", periods=periods,
                                      dt_hours=a.dt_hours, method=cm, theme=a.style,
                                      storms=results["eva_diagnostics"]["gpd"])
-        if u10 is not None and v10 is not None:
+        if uv is not None:
             EV.plot_wind_rose(u10, v10, out / "wind_rose.png", title=f"{site}: Wind rose (U10)", theme=a.style)
 
     print(md)
@@ -727,7 +731,7 @@ def main(argv=None):
     p.add_argument("--rate", type=float, default=3.0); p.add_argument("--boot", type=int, default=1000)
     p.add_argument("--style", default=None, help="figure style theme name or YAML path")
     p = sub.add_parser("metocean", help="environmental contours, wind stats/extremes, directional/seasonal EVA, climate tables, GoF diagnostics")
-    p.add_argument("record", help="folder of era5_<year>.npz files")
+    p.add_argument("record", nargs="+", help="folder(s) of era5_<year>.npz files; a variable may come from any of them")
     p.add_argument("--lon", type=float, required=True); p.add_argument("--lat", type=float, required=True)
     p.add_argument("-o", "--out", required=True, help="output folder")
     p.add_argument("--site", default=None, help="site label for tables and figure titles")

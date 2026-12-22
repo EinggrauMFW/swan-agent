@@ -71,6 +71,12 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-22 (Claude, branch `fix/workflow-check-small`)**: the small items of the same check.
+  `metocean` takes several record folders and lists what it left out; the obstacle check works on
+  meshes and rotated grids; `twl`/`slr` have `--hs-depth` (Stockdon needs deep-water Hs);
+  `equilibrium_orientation` lists only real balance points; `port_design.py` and the yield command
+  are in the cheatsheet and skills. `tests/test_skills.py` now fails when a workflow script is in
+  neither: add new scripts to both.
 - **2026-12-22 (Claude, branch `fix/workflow-check-next`)**: the four "fix next" items of the same
   check. (1) `compare_obstacles.py` maps the storm peak, not the first hour, and prints its times.
   (2) `compare_tide.py` works on runs of 24 h or less. (3) The Courant guard uses the lowest

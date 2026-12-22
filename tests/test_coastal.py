@@ -5,6 +5,7 @@ SWAN runs (a breakwater gap and setup on a beach, about 15 s together) run when 
 executable is available. The full comparison with reference solutions is
 scripts/validate_coastal.py (docs/kb/coastal-structures.md).
 """
+import json
 import math
 import os
 
@@ -238,3 +239,41 @@ def test_obstacle_note_built_from_inputs_not_copied_text(tmp_path):
     assert len(bad) == 1 and "crest +3 m, the run uses +2 m" in bad[0] and "reflection" not in bad[0].split("[")[1]
     assert RQ._note_clashes("crest +2 m, reflection 0.3", {"crest": 2, "reflection": 0.45}) == [
         "it says reflection 0.3, the run uses 0.45"]
+
+
+def _mesh_nodes(seed=1):
+    """Scattered nodes, about 50 m apart, over 2 x 1.2 km."""
+    rng = np.random.default_rng(seed)
+    x, y = np.meshgrid(np.arange(0, 2001, 50.0), np.arange(0, 1201, 50.0))
+    return (x + rng.uniform(-12, 12, x.shape)).ravel(), (y + rng.uniform(-12, 12, y.shape)).ravel()
+
+
+def test_obstacle_sides_on_scattered_nodes():
+    x, y = _mesh_nodes()
+    hs = np.where(x < 1000, 2.0, 0.5)
+    left, right, n = CO.obstacle_sides_scattered(x, y, hs, [[1000, 300], [1000, 900]])
+    assert (left, right) == (2.0, 0.5) and n >= 10          # looking north: west is left
+    hs[x < 1000] = np.nan                                    # dry on one side
+    assert CO.obstacle_sides_scattered(x, y, hs, [[1000, 300], [1000, 900]])[2] == 0
+
+
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_obstacle_check_runs_on_a_mesh_and_a_rotated_grid(tmp_path):
+    pytest.importorskip("triangle"); pytest.importorskip("shapely"); pytest.importorskip("scipy")
+    from swanagent.pipeline import run_request
+    base = {"bathymetry": {"depth": 10}, "waves": {"hs": 1.5, "tp": 8, "dir": 270, "spread": 15, "sides": ["W"]},
+            "physics": "propagation", "points": [{"name": "P", "x": 1500, "y": 1000}], "map": True,
+            "obstacles": [{"name": "bw", "line": [[2000, 600], [2000, 1400]], "transmission": 0.2}]}
+    land = tmp_path / "land.geojson"                         # a file, so no coastline is downloaded
+    ring = [[-100, 1900], [4100, 1900], [4100, 2100], [-100, 2100], [-100, 1900]]
+    land.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}}]}), encoding="utf-8")
+    size = {"max": 150, "coast": 150, "obstacles": 60}
+    doms = {"mesh": {"type": "unstructured", "origin": [0, 0], "length": [4000, 2000], 
+                     "mesh": {"size": size, "coastline": {"source": "file", "path": str(land)}}},
+            "rot": {"origin": [0, 0], "length": [4000, 2000], "resolution": 100, "angle": 5}}
+    for name, dom in doms.items():
+        o = run_request(dict(base, name=name, domain=dom), tmp_path / name)
+        c = next(c for c in o.checks if c["name"] == "obstacle:bw")
+        assert c["status"] == "PASS", (name, c)
+        assert 0.15 < c["metrics"]["ratio"] < 0.4, (name, c)

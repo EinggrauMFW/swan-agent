@@ -143,6 +143,9 @@ diagnostics (KS, Anderson-Darling, threshold stability, declustering sensitivity
 python scripts/design_waves.py metocean rec/ --lon <LON> --lat <LAT> -o runs/metocean --site "<Site>"
 ```
 
+`metocean` takes several record folders (e.g. `rec/ rec_energy/`) when Hs, period, direction and wind
+were fetched separately. Parts it could not do are listed under "Not assessed": pass them on.
+
 Writes `metocean.json` (with `standards_meta`), `metocean.md`, CSV appendix tables, and figures
 (`wave_rose.png`, `wind_rose.png`, `scatter_hs_tp.png`, `env_contours_iform.png`,
 `env_contours_isorm.png`, `monthly_hs_box.png`). Disclose the code-default gust factors

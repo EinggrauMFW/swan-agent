@@ -197,6 +197,23 @@ set a `depth`, deepen to at least with `mode: min`) and a `land:` file from
 `fetch landcover --kind ...` for Overture land-cover polygons when the OSM API is blocked).
 Each edit is listed in the report.
 
+### Port design: armour, crest level, calm at the berths
+
+- **Ask:** "How heavy must the breakwater rock be?", "How high must the crest be for the
+  100-year storm?" or "How much of the swell reaches each berth?"
+- **Commands:**
+  - `python scripts/port_design.py armour --hm0 3.0 --tm10 11.0 --slope 0.5 --h-toe 6.0 --toe-ht 4.2 -o port/armour`
+  - `python scripts/port_design.py crest --periods 1,10,50,100 --hm0 1.8,2.5,3.1,3.5 --tm10 9,10,11,12 --swl 0.8,1.0,1.1,1.15 -o port/crest`
+  - `python scripts/port_design.py agitation cases.yaml -o port/agitation`
+    (`cases:` lists finished run folders, one per direction and period)
+- **Needs:** Hm0 and Tm-1,0 at the structure and water levels per return period (sections 9-10,
+  `coastal_impact.py toe`); for agitation, runs with one constant wave each. No key.
+- **Gives:** rock and toe stone sizes (Hudson, Van der Meer, Van Gent); a table and figure of
+  the crest level that keeps overtopping under each limit; Kd = Hs at the berth / Hs offshore.
+- **Assumptions:** preliminary sizing, not a final design: physical model tests decide.
+  Details: `docs/kb/coastal-structures.md`.
+- **Runs:** your computer, seconds (plus the SWAN runs for agitation).
+
 Check of the method on synthetic cases: `python scripts/validate_coastal.py -o runs/coastal`
 (about 5 min, transmission, reflection, diffraction and setup vs textbook solutions).
 
@@ -282,7 +299,8 @@ Just the statistics on your own record (Python):
 
 Full metocean core suite (IFORM/ISORM contours, wind stats & extremes, directional/seasonal EVA, climate tables, KS/AD diagnostics):
 `python scripts/design_waves.py metocean rec/ --lon 106.25 --lat -7.5 -o runs/metocean --site "Pelabuhan Ratu"`
-(writes `metocean.json`, `metocean.md`, CSV appendix tables, and rose/scatter/contour/monthly figures).
+(give several record folders when Hs, period, direction and wind were fetched separately;
+writes `metocean.json`, `metocean.md`, CSV appendix tables, and rose/scatter/contour/monthly figures).
 
 ## 11. Long runs and many runs
 
@@ -439,6 +457,8 @@ Full metocean core suite (IFORM/ISORM contours, wind stats & extremes, direction
   seasonal means, Hs-Te and Hs-Tp tables), occurrence, monthly, exceedance and direction
   figures; nearshore `energy_points.md`, the same statistics per output point, and maps of
   the yearly, seasonal and monthly mean power.
+- **Yearly output of a device:** `python scripts/wave_energy.py yield energy/results/points/<NAME>/energy.json --matrix device.yaml --availability 0.95 -o energy/yield`
+  (needs the maker's power matrix: `hs_centres`, `te_centres`, `power_kw`).
 - **Just the numbers on your own record (Python):**
   `from swanagent.energy import analyse; analyse(time, hs, te=te, direction=mwd)`.
 - **Assumptions:** ERA5 is the truth offshore; nearshore states run without local wind

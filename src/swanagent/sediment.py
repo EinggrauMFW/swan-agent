@@ -475,7 +475,8 @@ def equilibrium_orientation(
     """Sweep candidate shore-normal bearings to find the zero-net-drift equilibrium orientation.
 
     Returns the transport curve ``Q(normal)`` (m3/yr) and all zero-crossing roots classified
-    as ``stable`` (waves approach head-on; ``dQ/d(normal) > 0``) or ``unstable``.
+    as ``stable`` (waves approach head-on; ``dQ/d(normal) > 0``) or ``unstable``. Bearings
+    without any transport (no wave reaches a shore facing that way) are not roots.
     """
     hs_a = np.asarray(hs, dtype=float)
     tp_a = np.asarray(tp, dtype=float)
@@ -494,12 +495,13 @@ def equilibrium_orientation(
     roots = []
     n = bearings.size
     for i in range(n):
-        j = (i + 1) % n
-        q0, q1 = float(q_yr[i]), float(q_yr[j])
-        if q0 == 0.0 or (q0 * q1 < 0.0):
-            frac = 0.0 if q0 == 0.0 else (-q0 / (q1 - q0))
-            b_root = (float(bearings[i]) + frac * float(step_deg)) % 360.0
-            dq = (q1 - q0) / float(step_deg)
+        q0, q1 = float(q_yr[i]), float(q_yr[(i + 1) % n])
+        span = 1
+        if q1 == 0.0:                       # a single sample exactly on the root
+            q1, span = float(q_yr[(i + 2) % n]), 2
+        if q0 * q1 < 0.0:
+            b_root = (float(bearings[i]) + span * float(step_deg) * -q0 / (q1 - q0)) % 360.0
+            dq = (q1 - q0) / (span * float(step_deg))
             roots.append({
                 "normal_deg": round(b_root, 1),
                 "stability": "stable" if dq > 0 else "unstable",

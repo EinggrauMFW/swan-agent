@@ -1090,6 +1090,15 @@ def eva_diagnostics(
 
 # --------------------------------------------------------------------------- markdown report helper
 
+NOT_ASSESSED_WHY = {
+    "hs_tp_table": "Hs-Tp table: the record has no `tp`.",
+    "environmental_contours": "Environmental contours: the record has no `tp`.",
+    "hs_dir_table": "Hs-direction table: the record has no `dir`.",
+    "directional_extremes": "Directional extremes: the record has no `dir`.",
+    "wind_statistics": "Wind statistics and extremes: the record has no `u10` and `v10`.",
+}
+
+
 def format_metocean_markdown(results: dict, *, site: str = "Site") -> str:
     """Render a concise engineering Markdown summary of metocean core results."""
     lines = [f"# Metocean Summary: {site}", ""]
@@ -1226,5 +1235,12 @@ def format_metocean_markdown(results: dict, *, site: str = "Site") -> str:
                     f"{st['p90']:.2f} | {st['p99']:.2f} | {st['max']:.2f} |"
                 )
         lines.append("")
+
+    left_out = (results.get("standards_meta") or {}).get("not_assessed") or []
+    if left_out:
+        lines.extend(["## Not assessed", ""])
+        lines.extend(f"- {NOT_ASSESSED_WHY.get(k, k)}" for k in left_out)
+        lines.extend(["", "Fetch the missing variables with `python -m swanagent.fetch era5-record ... --vars tp,dir,u10,v10` "
+                      "and give that folder as a second record.", ""])
 
     return "\n".join(lines)

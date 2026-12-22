@@ -579,7 +579,7 @@ def twl_cmd(a):
     res = ON.twl_flooding_screening(
         t_arr, swl_arr, hs_arr, tp_arr, beach_slope=a.beach_slope,
         dune_toe=a.dune_toe, crest=a.crest, datum=a.datum, periods=periods,
-        slr_offsets=slr_list,
+        slr_offsets=slr_list, hs_depth=a.hs_depth,
     )
     if a.joint and len(t_arr) >= 100:
         res["joint_hs_swl"] = ON.joint_hs_swl(t_arr, hs_arr, swl_arr, periods=periods, datum=a.datum)
@@ -587,9 +587,11 @@ def twl_cmd(a):
     if not a.no_plot:
         OT.plot_twl_timeseries(
             t_arr, swl_arr, hs_arr, tp_arr, a.beach_slope, out / "twl_timeseries.png",
-            crest=a.crest, dune_toe=a.dune_toe, datum=a.datum, theme=a.style,
+            crest=a.crest, dune_toe=a.dune_toe, datum=a.datum, theme=a.style, hs_depth=a.hs_depth,
         )
     print(f"TWL screening: max {res['summary']['max_twl']:.2f} m {a.datum} (P99 {res['summary']['p99_twl']:.2f} m); wrote {out / 'twl_screening.json'}")
+    if a.hs_depth is None:
+        print(f"Note: {ON.HS_DEEP_DEFAULT}.")
     return 0
 
 
@@ -607,7 +609,7 @@ def slr_cmd(a):
         offsets, baseline_hs=a.hs, baseline_tp=a.tp, baseline_swl=a.swl,
         structure=struct, beach_slope=a.beach_slope, dune_toe=a.dune_toe,
         crest=a.crest if struct is None else None, toe_depth=a.toe_depth,
-        wl_response_k=a.wl_k, q_limit=a.q_limit, datum=a.datum,
+        wl_response_k=a.wl_k, q_limit=a.q_limit, datum=a.datum, hs_depth=a.hs_depth,
     )
     (out / "slr_scenarios.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
     lines = [
@@ -626,6 +628,8 @@ def slr_cmd(a):
             f"| {s['label']} | {s['slr_m']:+.2f} | {s['swl']:+.2f} | {s['hs_toe']:.2f} | "
             f"{s['delta_hs_pct']:+.1f}% | {qd} | {cr} | {tw} |"
         )
+    if a.beach_slope is not None and a.hs_depth is None:
+        lines += ["", f"Note: {ON.HS_DEEP_DEFAULT}."]
     md = "\n".join(lines) + "\n"
     (out / "slr_scenarios.md").write_text(md, encoding="utf-8")
     print(md)
@@ -738,6 +742,8 @@ def main(argv=None):
     tw_p = sub.add_parser("twl", help="total water level flooding screening & optional joint Hs-SWL analysis")
     tw_p.add_argument("series", help="CSV with columns time,swl,hs,tp")
     tw_p.add_argument("--beach-slope", type=float, required=True, help="foreshore slope tan(beta)")
+    tw_p.add_argument("--hs-depth", type=float, default=None,
+                      help="water depth (m) where hs applies; run-up then uses its deep-water equivalent (default: hs is deep-water)")
     tw_p.add_argument("--dune-toe", type=float, default=None)
     tw_p.add_argument("--crest", type=float, default=None)
     tw_p.add_argument("--slr", default=None, help="comma-separated user-selected SLR offsets in m (e.g. 0,0.3,0.5,1.0)")
@@ -759,6 +765,8 @@ def main(argv=None):
     sl_p.add_argument("--beta", type=float, default=0.0, help="wave obliquity (deg)")
     sl_p.add_argument("--crest-width", type=float, default=0.0, help="armour crest width Gc (m)")
     sl_p.add_argument("--beach-slope", type=float, default=None, help="foreshore beach slope tan(beta)")
+    sl_p.add_argument("--hs-depth", type=float, default=None,
+                      help="water depth (m, at --swl) where --hs applies, for the beach run-up (default: --hs is deep-water)")
     sl_p.add_argument("--dune-toe", type=float, default=None)
     sl_p.add_argument("--toe-depth", type=float, default=None, help="seabed depth at toe below datum (m)")
     sl_p.add_argument("--wl-k", type=float, default=0.0, help="water-level response k from paired MSL/WL runs")

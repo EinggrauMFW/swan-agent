@@ -6,7 +6,7 @@ modules: [src/swanagent/sediment.py]
 scripts: [scripts/coastal_impact.py]
 tests: [tests/test_coastal_impact.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures, runup-overtopping]
-verified: 2026-12-22 stations.json kept
+verified: 2026-12-22 real balance points only
 ---
 
 # Coastal impact (longshore transport and shoreline change)
@@ -36,7 +36,7 @@ CLI entry point: `scripts/coastal_impact.py` (see [cheatsheet.md](../cheatsheet.
 1. `stations`: `--template YAML [--nest NAME]` (or `--bathy ASC`), `--box LON0 LAT0 LON1 LAT1` (or `--coast FILE`), `--spacing` (CLI default 1000 m), `--depth` (10 m), `--smooth` (CLI default 1500 m), `--max-distance` (4000 m), `--min-distance` (default $2 \times$ grid cell size of `--nest` or main grid). Writes `stations.json`, `stations.png`, and `template.yaml` (stations appended as output points with `energy: true`).
 2. Sea states: run `scripts/wave_energy.py offshore ... --template coast/template.yaml` and `swanagent batch` (see [`wave-energy`](wave-energy.md)).
 3. `longshore RUNS --stations stations.json -o OUT`: optional `--d50`, `--slope`, `--berm`, `--formula kamphuis|cerc`, `--threshold` (1.0 m/yr), `--smooth-q` (3 stations), `--max-turn` (30°), `--top` (10), `--only`. Writes `longshore.json` (with `standards_meta` citing USACE EM 1110-2-1100 Part III and SE Dirjen SDA 11/SE/D/2021 [@pupr_se11_2021], plus `K_kamphuis` and `guessed` list), `longshore.md` (printing the active `K_kamphuis` value), `longshore_profile.png`, `longshore_monthly.png`, and `longshore_map.png`.
-4. `morphology --d50 D --he HE --te TE [--storm-hs H --surge S --duration-h TD] -o OUT`: Hallermeier and Birkemeier closure depth, Dean profile $h = Ax^{2/3}$, Kriebel–Dean storm erosion (`morphology.json`/`.md`); `equilibrium_orientation`: zero net drift.
+4. `morphology --d50 D --he HE --te TE [--storm-hs H --surge S --duration-h TD] -o OUT`: Hallermeier and Birkemeier closure depth, Dean profile $h = Ax^{2/3}$, Kriebel–Dean storm erosion (`morphology.json`/`.md`); `equilibrium_orientation`: zero net drift (bearings no wave reaches are not listed).
 
 ## Method
 
