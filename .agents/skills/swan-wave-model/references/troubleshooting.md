@@ -30,7 +30,7 @@ Then invoke helper scripts as `python "$SWAN_ROOT/scripts/compare_tide.py" ...` 
 
 ## SWAN 41.51 Quirks (Handled Automatically by `swanagent`)
 - **Zero wind + quadruplets**: SWAN stops if `QUAD` is active with zero wind; the builder turns `QUAD` off automatically.
-- **Courant > ~10 in non-stationary runs**: SWAN refuses its default higher-order S&L scheme (it checks the lowest computed frequency, so it can trip before our `T_p`-based estimate does); the builder switches to `PROP BSBT` and logs an `assumption:` line. Use a shorter `time.step` to keep the higher-order scheme.
+- **Courant > ~10 in non-stationary runs**: SWAN refuses its default higher-order S&L scheme (checked at the lowest computed frequency, 0.03 Hz by default: about 26 m/s in deep water); the builder makes the same check, switches to `PROP BSBT` and logs an `assumption:` line. Use a shorter `time.step` to keep the higher-order scheme.
 - **Obstacles on grid lines**: SWAN applies transmission twice along a grid line (`0.2 -> 0.04`); the builder nudges corners a quarter-cell off grid lines.
 - **Diffraction instability**: `diffraction: true` automatically adds smoothing (`DIFFRAC 1 0.2 n 1`) and stationary under-relaxation (`NUM STOPC STAT 50 0.01`). Keep cells `L/10` to `L/5` near breakwater tips.
 - **`SETUP` restrictions**: Works with serial and OpenMP on Cartesian regular/curvilinear grids only (SWAN stops before computing on spherical grids, switches it off on unstructured meshes, and refuses it under MPI).

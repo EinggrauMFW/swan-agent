@@ -5,9 +5,10 @@ and related structures*, 2nd ed., www.overtopping-manual.com). ``Hm0`` and ``Tm-
 toe of the structure, ``Rc`` crest freeboard above the still water level, ``tan a`` the
 front slope, ``xi = tan a / sqrt(Hm0 / L0)`` with ``L0 = g Tm-1,0^2 / (2 pi)``:
 
-* **Run-up** (eq. 5.1-5.2): ``Ru2% / Hm0 = 1.65 gb gf gbeta xi``, at most
+* **Run-up** (eq. 5.1-5.2, design 5.4-5.5): ``Ru2% / Hm0 = 1.65 gb gf gbeta xi``, at most
   ``1.0 gf,surging gbeta (4 - 1.5 / sqrt(gb xi))``; design/assessment approach 1.75
-  instead of 1.65 (one standard deviation up). ``gf,surging = gf + (xi - 1.8)(1 - gf) / 8.2``
+  instead of 1.65 and 1.07 instead of 1.0 (one standard deviation up); ``gbeta = 1 - 0.0022
+  |beta|`` on smooth slopes (eq. 5.28). ``gf,surging = gf + (xi - 1.8)(1 - gf) / 8.2``
   for ``xi > 1.8``.
 * **Sloping dikes, smooth or rough** (eq. 5.10-5.11, mean): ``q / sqrt(g Hm0^3) =
   0.023 / sqrt(tan a) gb xi exp(-(2.7 Rc / (xi Hm0 gb gf gbeta gv))^1.3)``, at most
@@ -120,7 +121,8 @@ def gamma_beta(beta, kind="slope"):
         # EurOtop 2018 eq. 7.17: 1 - 0.0062*beta for 0 <= beta < 45, 0.72 for beta >= 45
         return 0.72 if b >= 45.0 else 1.0 - 0.0062 * b
     b = min(b, 80.0)
-    return 1 - (0.0063 if kind == "rubble_mound" else 0.0033) * b
+    # eq. 6.9 rubble mounds; smooth slopes: eq. 5.28 run-up, eq. 5.29 overtopping
+    return 1 - {"rubble_mound": 0.0063, "slope_runup": 0.0022}.get(kind, 0.0033) * b
 
 
 def gamma_f_surging(gf, xi):
@@ -130,11 +132,12 @@ def gamma_f_surging(gf, xi):
 
 
 def runup(hm0, tm10, tan_a, gf=1.0, gb=1.0, gbeta=1.0, approach="mean"):
-    """EurOtop 2018 Ru2% (m) on a slope (eq. 5.1-5.2)."""
+    """EurOtop 2018 Ru2% (m) on a slope: mean (eq. 5.1-5.2) or design approach (eq. 5.4-5.5).
+    For ``gbeta`` use ``gamma_beta(beta, "slope_runup")`` on smooth slopes."""
     xi = float(iribarren(tan_a, hm0, tm10))
-    c1 = 1.75 if approach == "design" else 1.65
+    c1, c2 = (1.75, 1.07) if approach == "design" else (1.65, 1.0)
     a = c1 * gb * gf * gbeta * xi
-    b = 1.0 * gamma_f_surging(gf, xi) * gbeta * (4 - 1.5 / math.sqrt(gb * xi))
+    b = c2 * gamma_f_surging(gf, xi) * gbeta * (4 - 1.5 / math.sqrt(gb * xi))
     return hm0 * min(a, b), xi
 
 
@@ -570,8 +573,10 @@ def _toe_hm0(s: dict, waves: dict, tp: float, h_toe: float, legacy: bool = False
 
 
 def _eval_structure_q(s: dict, kind: str, hm0: float, tm: float, rc: float, h_toe: float, swl: float,
-                      gf: float, tan_a: float | None, gbeta: float, beta: float, legacy: bool):
-    """Evaluate (q_mean, q_design, ru, ru_design, xi, extra_meta) for one (hm0, swl, rc)."""
+                      gf: float, tan_a: float | None, gbeta: float, beta: float, legacy: bool,
+                      gbeta_ru: float | None = None):
+    """Evaluate (q_mean, q_design, ru, ru_design, xi, extra_meta) for one (hm0, swl, rc).
+    ``gbeta`` is the obliquity factor of overtopping, ``gbeta_ru`` of run-up (default: the same)."""
     if kind == "vertical":
         if legacy:
             return q_vertical(hm0, rc), None, 1.8 * hm0, None, float("nan"), {
@@ -588,8 +593,9 @@ def _eval_structure_q(s: dict, kind: str, hm0: float, tm: float, rc: float, h_to
             "impulsive_param": info_d["impulsive_param"],
             "eurotop_eq": f"{info_m['eq']} / {info_d['eq']}",
         }
-    ru, xi = runup(hm0, tm, tan_a, gf, 1.0, gbeta)
-    ru_d, _ = runup(hm0, tm, tan_a, gf, 1.0, gbeta, "design")
+    gb_ru = gbeta if gbeta_ru is None else gbeta_ru
+    ru, xi = runup(hm0, tm, tan_a, gf, 1.0, gb_ru)
+    ru_d, _ = runup(hm0, tm, tan_a, gf, 1.0, gb_ru, "design")
     if kind == "rubble_mound":
         q_m = q_rubble_mound(hm0, rc, gf, gbeta, s.get("crest_width"))
         q_d = q_rubble_mound(hm0, rc, gf, gbeta, s.get("crest_width"), "design")
@@ -625,6 +631,7 @@ def assess_structure(s: dict, waves: dict, levels: dict, legacy: bool = False) -
         gbeta = gamma_beta(beta, "vertical")
     else:
         gbeta = gamma_beta(beta, "rubble_mound" if kind == "rubble_mound" else "slope")
+    gbeta_ru = gamma_beta(beta, "slope_runup") if kind == "slope" and beta < 90 else gbeta
     tp = float(s.get("tp") or waves.get("tp"))
     tm = tp / TP_OVER_TM10
     toe_methods = set()
@@ -647,7 +654,9 @@ def assess_structure(s: dict, waves: dict, levels: dict, legacy: bool = False) -
             rc = float(s["crest"]) - swl
             r.update({"toe_depth": h_toe, "hm0": hm0, "depth_limited": capped, "toe_method": toe_method, "rc": rc})
             q_m, q_d, ru, ru_d, xi, extra = _eval_structure_q(
-                s, kind, hm0, tm, rc, h_toe, swl, gf, tan_a, gbeta, beta, legacy)
+                s, kind, hm0, tm, rc, h_toe, swl, gf, tan_a, gbeta, beta, legacy, gbeta_ru)
+            if ru is not None and kind != "vertical":
+                r["gamma_beta_runup"] = gbeta_ru
             if ru_d is not None:
                 r["ru2_design"] = ru_d
             r.update(extra)

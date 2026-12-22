@@ -71,6 +71,12 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-22 (Claude, branch `fix/workflow-check-next`)**: the four "fix next" items of the same
+  check. (1) `compare_obstacles.py` maps the storm peak, not the first hour, and prints its times.
+  (2) `compare_tide.py` works on runs of 24 h or less. (3) The Courant guard uses the lowest
+  frequency at the local depth, as SWAN does; more time-varying requests now get `PROP BSBT`,
+  where SWAN used to refuse the run. (4) EurOtop design run-up cap 1.07 and run-up obliquity 0.0022 on
+  smooth slopes; overtopping is unchanged. Redo `ru2_design` and old time-varying obstacle maps.
 - **2026-12-22 (Claude, branch `fix/workflow-check-findings`)**: four fixes from running every
   workflow. (1) Figure sidecars never replace a results file of the same stem (`stations.json`,
   `crest_design.json`): they go to `<stem>.figure.json`. (2) `coastal_impact.py toe` reads the real
@@ -427,8 +433,8 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   41.45, not 41.51; `swaninit` highest unit is 99999, not 99; `smpar` 0.2 and `alfa` 0.01 are
   manual advice, not defaults; `SETUP` on spherical grids stops SWAN (error level 2); bare
   `NUM STAT` is rejected, not ignored; `PROP` has no SORDUP/S&L keywords; R19 defaults are c2 and
-  c4; manual section numbers in `manual-swan.md`. Open: the Courant guard uses Tp_max deep-water
-  group speed, SWAN checks the lowest frequency (see `docs/kb/swan-runs.md` Limitations).
+  c4; manual section numbers in `manual-swan.md`. The Courant guard used the
+  Tp_max deep-water group speed, SWAN the lowest frequency (fixed 2026-12-22).
 - **2026-12-12 (Claude, project context)**: README disclaimer asks users for full project
   context; `docs/kb/guides/project-context-template.md` (form), `project-context.md` (per
   workflow: reliable inputs vs the code's fallbacks) and a filled example in

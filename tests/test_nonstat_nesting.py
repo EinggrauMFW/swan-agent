@@ -96,6 +96,32 @@ def test_courant_switches_to_bsbt(tmp_path):
     assert "prop" not in spec.get("numerics", {})
 
 
+@pytest.mark.parametrize("depth, step, bsbt", [
+    (50, "5 min", True),       # cg(0.03 Hz, 50 m) = 20.4 m/s: C = 12.2, but only 4.7 from cg at Tp
+    (20, "5 min", False),      # shallow: the lowest frequency is slowed to 13.6 m/s, C = 8.2
+])
+def test_courant_guard_uses_the_lowest_frequency_at_the_local_depth(tmp_path, depth, step, bsbt):
+    """SWAN 41.51 (swancom5.ftn) tests the first frequency bin at each point, not the peak period."""
+    spec, notes = RQ.build(_storm(bathymetry={"depth": depth}, time=dict(STORM["time"], step=step)), tmp_path)
+    assert (spec.get("numerics", {}).get("prop") == "bsbt") is bsbt
+    assert any("Courant" in n and "0.03 Hz" in n for n in notes) is bsbt
+
+
+def test_courant_guard_follows_a_user_lowest_frequency(tmp_path):
+    t = dict(STORM["time"], step="5 min")
+    spec, _ = RQ.build(_storm(bathymetry={"depth": 50}, time=t, spectrum={"flow": 0.06}), tmp_path)
+    assert "prop" not in spec.get("numerics", {})              # cg(0.06 Hz, 50 m) = 15.5 m/s, C = 9.3
+
+
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable")
+def test_swan_runs_what_the_courant_guard_lets_through(tmp_path):
+    """A step SWAN refuses with its default scheme (C = 12) must run as the builder writes it."""
+    from swanagent.pipeline import run_request
+    out = run_request(_storm(bathymetry={"depth": 50}, time=dict(STORM["time"], step="5 min")), tmp_path)
+    prt = next(tmp_path.glob("*.prt")).read_text(encoding="utf-8", errors="replace")
+    assert "CFL greater than 10" not in prt and out.status != "FAIL"
+
+
 def test_boolean_point_name_is_refused(tmp_path):
     with pytest.raises(RQ.RequestError, match="quotes"):
         RQ.build(_storm(points=[{"name": False, "x": 1000, "y": 1000}]), tmp_path)

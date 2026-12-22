@@ -6,7 +6,7 @@ modules: [src/swanagent/overtopping.py, src/swanagent/onshore.py]
 scripts: []
 tests: [tests/test_coastal_impact.py, tests/test_onshore.py]
 related: [coastal-impact, design-waves, water-levels, coastal-structures]
-verified: 2026-12-22 toe reads real design files
+verified: 2026-12-22 design run-up cap and oblique run-up factor
 ---
 
 # Run-up, overtopping and coastal flooding
@@ -51,11 +51,11 @@ Follows EurOtop (2018) [@eurotop2018] with $L_{m-1,0} = g T_{m-1,0}^2 / (2\pi)$,
 
 | Type | Run-up $R_{u2\%}/H_{m0}$ | Mean overtopping $q/\sqrt{g H_{m0}^3}$ (mean / design) | EurOtop eq. |
 |---|---|---|---|
-| `slope` | $1.65\,\gamma_b\gamma_f\gamma_\beta\xi$ (design $1.75$), max $\gamma_{f,\text{surg}}\gamma_\beta(4 - 1.5/\sqrt{\gamma_b\xi})$ | $\frac{0.023}{\sqrt{\tan\alpha}}\gamma_b\xi\exp\!\left[-\left(\frac{2.7 R_c}{\xi H_{m0}\gamma_b\gamma_f\gamma_\beta\gamma_v}\right)^{1.3}\right]$, max $0.09\exp\!\left[-\left(\frac{1.5 R_c}{H_{m0}\gamma_f\gamma_\beta\gamma^*}\right)^{1.3}\right]$ (design 0.026/2.5 and 0.1035/1.35) | 5.1–5.2, 5.10–5.13 |
+| `slope` | $1.65\,\gamma_b\gamma_f\gamma_\beta\xi$ (design $1.75$), max $1.0\,\gamma_{f,\text{surg}}\gamma_\beta(4 - 1.5/\sqrt{\gamma_b\xi})$ (design $1.07$) | $\frac{0.023}{\sqrt{\tan\alpha}}\gamma_b\xi\exp\!\left[-\left(\frac{2.7 R_c}{\xi H_{m0}\gamma_b\gamma_f\gamma_\beta\gamma_v}\right)^{1.3}\right]$, max $0.09\exp\!\left[-\left(\frac{1.5 R_c}{H_{m0}\gamma_f\gamma_\beta\gamma^*}\right)^{1.3}\right]$ (design 0.026/2.5 and 0.1035/1.35) | 5.1–5.2, 5.4–5.5, 5.10–5.13 |
 | `rubble_mound` | same as `slope` | $0.09\exp\!\left[-\left(\frac{1.5 R_c}{H_{m0}\gamma_f\gamma_\beta}\right)^{1.3}\right] C_r$ (design 0.1035/1.35), $C_r = \min(1,\,3.06\,e^{-1.5 G_c/H_{m0}})$ | 6.5, 6.8 |
 | `vertical` | none (EurOtop ch. 7 gives no $R_{u2\%}$ for vertical walls; shown as `-`) | Ch. 7 decision chart (fig. 7.2), `q_vertical_eurotop`: no influencing foreshore $0.047\exp[-(2.35 R_c/H_{m0})^{1.3}]$ (design $0.054$ / $2.12$), battered walls eq. 5.18–5.19; influencing foreshore, impulsiveness $h^2/(H_{m0} L_{m-1,0}) \le 0.23$ (composite: $(d/H_{m0})(h/L_{m-1,0}) \le 0.65$ when mound depth $d < 0.6\,h$); non-impulsive $0.05\exp(-2.78 R_c/H_{m0})$ (design $0.062$ / $2.61$); impulsive $0.011\sqrt{H_{m0}/(h s_{m-1,0})}\exp(-2.2 R_c/H_{m0})$ for $R_c/H_{m0} < 1.35$ and $0.0014\sqrt{H_{m0}/(h s_{m-1,0})}(R_c/H_{m0})^{-3}$ above (design $0.0155$ / $0.0020$); composite impulsive $\times 1.3\sqrt{d/h}$; battered impulsive $\times 1.3$ (10:1) to $\times 1.9$ (5:1), held at 1.9 for flatter batters; oblique waves $\gamma_\beta = \max(0.72,\ 1 - 0.0062|\beta|)$ (non-impulsive) and $k_\beta$ (impulsive) | 7.1–7.20 |
 
-Obliquity: $\gamma_\beta = 1 - 0.0063|\beta|$ for rubble mounds (eq. 6.9), $1 - 0.0033|\beta|$ for slopes (eq. 5.29), $|\beta|$ capped at 80° (0 if $|\beta| \ge 90°$). Surging roughness: $\gamma_{f,\text{surg}} = \min(1, \gamma_f + (\xi - 1.8)(1 - \gamma_f)/8.2)$ for $\xi > 1.8$. **Departures:** `runup(..., approach="design")` raises the breaking coefficient from 1.65 to 1.75 but keeps the mean-value surging cap $(4 - 1.5/\sqrt{\gamma_b\xi})$; vertical walls report no run-up. `required_crest` solves by bisection for the lowest crest level at which the design discharge meets each tolerable limit (`required_crest_m` in `checks`). `crest_sensitivity` evaluates design $q$ across $\pm 1.5$ m (13 points) at the largest return period and highest water level. Tolerable limits (`LIMITS`, `people_limit`, `cars_limit`) follow EurOtop Tables 3.1–3.3.
+Obliquity: $\gamma_\beta = 1 - 0.0063|\beta|$ for rubble mounds (eq. 6.9), $1 - 0.0033|\beta|$ for overtopping of slopes (eq. 5.29) and $1 - 0.0022|\beta|$ for run-up on slopes (eq. 5.28; `gamma_beta(beta, "slope_runup")`, row key `gamma_beta_runup`), $|\beta|$ capped at 80° (0 if $|\beta| \ge 90°$). Surging roughness: $\gamma_{f,\text{surg}} = \min(1, \gamma_f + (\xi - 1.8)(1 - \gamma_f)/8.2)$ for $\xi > 1.8$. **Departures:** the rubble-mound run-up uses the eq. 6.9 obliquity factor, which the manual gives for overtopping, and not the extra limits of eqs. 6.1–6.2 (3.0 $H_{m0}$ impermeable, 2.0 $H_{m0}$ permeable core); vertical walls report no run-up. `required_crest` solves by bisection for the lowest crest level at which the design discharge meets each tolerable limit (`required_crest_m` in `checks`). `crest_sensitivity` evaluates design $q$ across $\pm 1.5$ m (13 points) at the largest return period and highest water level. Tolerable limits (`LIMITS`, `people_limit`, `cars_limit`) follow EurOtop Tables 3.1–3.3.
 
 ### 2. Beach run-up (Stockdon 2006 / Sallenger 2000)
 
@@ -97,7 +97,7 @@ No verification against physical-model overtopping tests has been run yet.
 ## Limitations and open issues
 
 - **Guessed inputs:** structure crest/toe/slope/armour geometry and beach foreshore/dune levels are guesses unless surveyed. Outputs list them under `guessed` / `estimated`.
-- **EurOtop and Goda gaps:** Goda toe waves assume straight parallel contours, normal incidence, linear shoaling, and $H_{1/3} \approx H_{m0}$ (foreshore slope guessed unless surveyed). Ch. 7 (eqs. 7.1–7.20) and eqs. 5.18–5.19 match the 2018 text; code-own choices are linear $k_\beta$ interpolation between 15°/30°/60°, flagging `k_beta extrapolated` outside $1.35 \le R_c/H_{m0} \le 4$, and eq. 7.6 for design at $\beta \ge 60°$. No real site has a vertical wall yet; `runup(..., approach="design")` keeps the mean surging cap; EurOtop $q$ scatters by a factor 2–3.
+- **EurOtop and Goda gaps:** Goda toe waves assume straight parallel contours, normal incidence, linear shoaling, and $H_{1/3} \approx H_{m0}$ (foreshore slope guessed unless surveyed). Ch. 7 (eqs. 7.1–7.20) and eqs. 5.18–5.19 match the 2018 text; code-own choices are linear $k_\beta$ interpolation between 15°/30°/60°, flagging `k_beta extrapolated` outside $1.35 \le R_c/H_{m0} \le 4$, and eq. 7.6 for design at $\beta \ge 60°$. No real site has a vertical wall yet; EurOtop $q$ scatters by a factor 2–3.
 - **Not implemented:** armour-unit stability (Hudson / Van der Meer) and Sallenger inundation separation.
 
 ## Lessons from sites
@@ -106,6 +106,7 @@ No verification against physical-model overtopping tests has been run yet.
 
 ## Decisions
 
+- `2026-12-22 (Claude)`: design run-up maximum 1.07 (eq. 5.5; the code kept the mean 1.0, up to 6.5% low when the maximum governs) and run-up obliquity 0.0022 on smooth slopes (eq. 5.28; the code used the overtopping factor 0.0033, 5.5% low at 45°), both read in the 2018 full text. Overtopping discharges and crest levels do not change; recompute `ru2_design`, and `ru2` of oblique smooth slopes.
 - `2026-12-22 (Claude)`: `toe` reads the real `design.json` / `water_levels.json` layout (it only read a layout no command writes, and stopped with `KeyError: 'periods'`); water levels without return levels stop it instead of giving SWL +0.00 m.
 - `2026-12-15 (Claude, PR 80)`: `onshore` toe caps use `goda_hm0_toe` (Hs at the toe, slope default disclosed), not a silent 0.55 h; `joint_hs_swl` reads its time step from the time stamps.
 - `2026-12-12 (Claude)`: checked `overtopping.py` against the EurOtop 2018 full text supplied by Faris: eqs. 7.1–7.20 and 5.18–5.19 match (composite $1.3\sqrt{d/h}$ with 0.0014/0.011, design +1σ 0.0020/0.0155; $k_\beta$ 0.375/−0.46/−0.267 and 0.0454/−0.96/−0.495, capped at 1; eq. 7.20 design uses $k_{15}$ at 30°). The `eq` field now flags $k_\beta$ outside $1.35 \le R_c/H_{m0} \le 4$.

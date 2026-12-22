@@ -11,6 +11,8 @@ one by name, `.` is the main grid; default the finest). Writes to OUTDIR:
   tide_dhs_maps.png      map of the Hs change at the high and the low water nearest the
                          storm peak (needs the map output of both runs)
   tide_summary.json      the numbers above
+The first 24 h (spin-up of the swell field) are left out when at least 12 h, about one tide,
+remain after them; shorter runs use every hour, and the table says so.
 """
 from __future__ import annotations
 
@@ -23,6 +25,10 @@ import numpy as np
 
 from swanagent import style
 from swancheck.parsers import parse_table
+
+
+SPINUP_H = 24.0        # left out of the statistics ...
+MIN_LEFT_H = 12.0      # ... when at least this much of the run remains
 
 
 def _grid_dir(run: Path, grid: str | None) -> Path:
@@ -87,10 +93,12 @@ def main(argv=None) -> int:
     wl = p1["WATLEV"]
     hs0, hs1 = p0["HS"], p1["HS"]
     dhs = hs1 - hs0
-    # skip the first day (spin-up of the swell field)
-    keep = np.array([(t - t0[0]).total_seconds() >= 86400 for t in t0])
+    # skip the first day (spin-up of the swell field) if the run is long enough
+    hours = np.array([(t - t0[0]).total_seconds() / 3600 for t in t0])
+    skip = SPINUP_H if hours[-1] >= SPINUP_H + MIN_LEFT_H else 0.0
+    keep = hours >= skip
 
-    rows, summary = [], {"grid": d1.name, "points": {}}
+    rows, summary = [], {"grid": d1.name, "skipped_hours": skip, "points": {}}
     for i, n in enumerate(names):
         h0, h1, w, dd = hs0[keep, i], hs1[keep, i], wl[keep, i], dhs[keep, i]
         if np.all(~np.isfinite(h0)) or np.nanmax(h0) <= 0:
@@ -111,39 +119,45 @@ def main(argv=None) -> int:
                     f"{s['dhs_low_water_pct']:+.1f}% | {s['dhs_largest']:+.2f} m ({s['dhs_largest_time'][5:16]}) |")
     md = ["| point | depth (no tide) | water level | max Hs, no tide | max Hs, tide | Hs change near high water "
           "| near low water | largest change (UTC) |", "|---|---|---|---|---|---|---|---|"] + rows
-    md += ["", "High/low water: hours with the level in the top/bottom 20% at that point, after the first day. "
-           "Change = tide run minus no-tide run."]
+    md += ["", "High/low water: hours with the level in the top/bottom 20% at that point, "
+           + ("after the first day. " if skip else
+              f"over the whole run: with {hours[-1]:g} h it is too short to leave out the first day, "
+              "so the first hours may still hold model spin-up. ")
+           + "Change = tide run minus no-tide run."]
     (out / "tide_points.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
     # ---- time series: one column per point (up to 6), three rows sharing time
     show = [i for i, n in enumerate(names) if n in summary["points"]][:6]
-    fig, ax = plt.subplots(3, len(show), figsize=(max(7.0, 3.2 * len(show)), 7), sharex=True, squeeze=False,
-                           gridspec_kw={"height_ratios": [1, 2, 1.2]})
-    for c, i in enumerate(show):
-        ax[0, c].plot(t0, wl[:, i], color=MUTED, lw=1.5)
-        ax[0, c].set_title(f"{names[i]} ({summary['points'][names[i]]['depth_m']:.0f} m)", fontsize=9, color=INK)
-        ax[1, c].plot(t0, hs0[:, i], color=NO_TIDE, lw=2, label="no tide")
-        ax[1, c].plot(t0, hs1[:, i], color=TIDE, lw=2, label="with tide")
-        ax[2, c].axhline(0, color=style.color("border"), lw=1)
-        ax[2, c].plot(t0, dhs[:, i], color=INK, lw=1.5)
-        for r in range(3):
-            ax[r, c].grid(color=style.color("grid"), lw=0.6)
-            ax[r, c].tick_params(labelsize=7, colors=MUTED)
-            for sp in ax[r, c].spines.values():
-                sp.set_color(style.color("border"))
-        ax[2, c].tick_params(axis="x", rotation=45)
-    ax[0, 0].set_ylabel("water level (m)", fontsize=8)
-    ax[1, 0].set_ylabel("Hs (m)", fontsize=8)
-    ax[2, 0].set_ylabel("Hs change (m)\ntide minus no tide", fontsize=8)
-    ax[1, 0].legend(fontsize=8, frameon=False)
-    fig.suptitle(f"Effect of the tide on wave height ({d1.name} grid)", fontsize=11, color=INK)
-    fig.tight_layout()
-    style.save(fig, out / "tide_timeseries.png", close=True, meta={
-        "figure_id": "H1",
-        "caption": f"Water level and tide effect on Hs at output points ({d1.name} grid).",
-        "units": {"wl": "m", "Hs": "m", "dHs": "m"},
-        "source_footer": "Source: SWAN 41.51 tide sensitivity",
-    })
+    if show:
+        fig, ax = plt.subplots(3, len(show), figsize=(max(7.0, 3.2 * len(show)), 7), sharex=True, squeeze=False,
+                               gridspec_kw={"height_ratios": [1, 2, 1.2]})
+        for c, i in enumerate(show):
+            ax[0, c].plot(t0, wl[:, i], color=MUTED, lw=1.5)
+            ax[0, c].set_title(f"{names[i]} ({summary['points'][names[i]]['depth_m']:.0f} m)", fontsize=9, color=INK)
+            ax[1, c].plot(t0, hs0[:, i], color=NO_TIDE, lw=2, label="no tide")
+            ax[1, c].plot(t0, hs1[:, i], color=TIDE, lw=2, label="with tide")
+            ax[2, c].axhline(0, color=style.color("border"), lw=1)
+            ax[2, c].plot(t0, dhs[:, i], color=INK, lw=1.5)
+            for r in range(3):
+                ax[r, c].grid(color=style.color("grid"), lw=0.6)
+                ax[r, c].tick_params(labelsize=7, colors=MUTED)
+                for sp in ax[r, c].spines.values():
+                    sp.set_color(style.color("border"))
+            ax[2, c].tick_params(axis="x", rotation=45)
+        ax[0, 0].set_ylabel("water level (m)", fontsize=8)
+        ax[1, 0].set_ylabel("Hs (m)", fontsize=8)
+        ax[2, 0].set_ylabel("Hs change (m)\ntide minus no tide", fontsize=8)
+        ax[1, 0].legend(fontsize=8, frameon=False)
+        fig.suptitle(f"Effect of the tide on wave height ({d1.name} grid)", fontsize=11, color=INK)
+        fig.tight_layout()
+        style.save(fig, out / "tide_timeseries.png", close=True, meta={
+            "figure_id": "H1",
+            "caption": f"Water level and tide effect on Hs at output points ({d1.name} grid).",
+            "units": {"wl": "m", "Hs": "m", "dHs": "m"},
+            "source_footer": "Source: SWAN 41.51 tide sensitivity",
+        })
+    else:
+        print("no wet output point: no time-series figure")
 
     # ---- maps of the Hs change at high and low water near the storm peak
     m0, m1 = _map(d0), _map(d1)
