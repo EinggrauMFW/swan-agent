@@ -152,3 +152,29 @@ def test_no_hardcoded_style_tokens_outside_style_module():
                 if pattern.search(code):
                     offenders.append(f"{py.relative_to(ROOT)}:{lineno}: {line.strip()}")
     assert not offenders, "Hard-coded style tokens found outside style.py:\n" + "\n".join(offenders)
+
+
+def test_sidecar_never_overwrites_a_data_file_of_the_same_name(tmp_path: Path):
+    """stations.json / crest_design.json are results; the figure of the same stem must not replace them."""
+    pytest.importorskip("matplotlib")
+    import matplotlib.pyplot as plt
+
+    data = tmp_path / "stations.json"
+    data.write_text(json.dumps({"stations": [{"name": "S001"}]}), encoding="utf-8")
+    for caption in ("first", "second"):          # a second save keeps the same place
+        fig, _ = plt.subplots()
+        style.save(fig, tmp_path / "stations.png", close=True, meta={"caption": caption})
+        assert json.loads(data.read_text(encoding="utf-8")) == {"stations": [{"name": "S001"}]}
+        assert style.read_sidecar(tmp_path / "stations.png")["caption"] == caption
+
+    # without a clash the sidecar stays <stem>.json and is refreshed in place
+    for caption in ("first", "second"):
+        fig, _ = plt.subplots()
+        style.save(fig, tmp_path / "map.png", close=True, meta={"caption": caption})
+        assert json.loads((tmp_path / "map.json").read_text(encoding="utf-8"))["caption"] == caption
+    assert not (tmp_path / "map.figure.json").exists()
+
+
+def test_read_sidecar_does_not_return_a_data_file(tmp_path: Path):
+    (tmp_path / "stations.json").write_text(json.dumps({"stations": []}), encoding="utf-8")
+    assert style.read_sidecar(tmp_path / "stations.png") is None

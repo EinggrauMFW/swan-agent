@@ -406,3 +406,22 @@ def test_storm_erosion_kriebel_dean_and_cli(tmp_path):
     assert rc == 0
     assert (out / "morphology.json").exists()
     assert (out / "morphology.md").exists()
+
+
+def test_stations_cli_keeps_the_station_file_longshore_reads(tmp_path):
+    pytest.importorskip("matplotlib")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import coastal_impact as CI
+
+    # 1:100 beach, 200 m cells, sea to the south, shoreline half way up the grid
+    y = np.arange(40) * 200.0
+    rows = [" ".join([f"{(v - 4000.0) * 0.01:.3f}"] * 60) for v in y[::-1]]
+    asc = tmp_path / "bathy.asc"
+    asc.write_text("ncols 60\nnrows 40\nxllcorner 0\nyllcorner 0\ncellsize 200\nNODATA_value -9999\n"
+                   + "\n".join(rows) + "\n", encoding="utf-8")
+    out = tmp_path / "coast"
+    CI.main(["stations", "--bathy", str(asc), "--cartesian", "--box", "0", "0", "11800", "7800",
+             "--spacing", "2000", "-o", str(out)])
+    assert (out / "stations.png").exists()
+    meta = json.loads((out / "stations.json").read_text(encoding="utf-8"))
+    assert len(meta["stations"]) >= 3 and {"name", "sign", "normal"} <= set(meta["stations"][0])

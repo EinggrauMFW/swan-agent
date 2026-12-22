@@ -6,7 +6,7 @@ modules: [src/swanagent/overtopping.py, src/swanagent/onshore.py]
 scripts: []
 tests: [tests/test_coastal_impact.py, tests/test_onshore.py]
 related: [coastal-impact, design-waves, water-levels, coastal-structures]
-verified: 2026-12-17 RUN-09
+verified: 2026-12-22 toe reads real design files
 ---
 
 # Run-up, overtopping and coastal flooding
@@ -35,7 +35,7 @@ Does not answer:
 CLI entry point: `scripts/coastal_impact.py` (see [cheatsheet.md](../cheatsheet.md) section 17):
 
 1. `overtopping structures.yaml -o OUT`: structures YAML with `water_levels`, `datum`, and `structures` (`type`: `rubble_mound`, `slope`, `vertical`, or `beach`; geometry; `estimated` list; `limits`; `waves` pointing to `design.json` or explicit `hs`/`tp`/`dir`). Writes `overtopping.json` (with `standards_meta` citing EurOtop 2018, USACE EM 1110-2-1100, and Indonesian PUPR guidelines), `overtopping.md`, and `overtopping_<name>.png` / `runup_<name>.png`.
-2. `toe DESIGN.json --point NAME [--water-levels WL.json] [--toe-depth D] -o OUT`: return-period $H_{m0}$, $T_{m-1,0}$, direction, SWL, and toe breaking check (`toe_design.json`/`.md`).
+2. `toe DESIGN.json --point NAME [--water-levels WL.json] [--toe-depth D] -o OUT`: return-period $H_{m0}$, $T_{m-1,0}$, direction, SWL, and toe breaking check (`toe_design.json`/`.md`). Reads the files `design_waves.py nearshore` and `water-levels` write: $H_{m0}$ from `points`, $T_p$ (median) and direction (mean) from the SWAN storms at that point, SWL from the GEV of `still_water_level`. A tide-only water-level file has no return levels: give `--swl`. Values assumed rather than given are listed under the table.
 3. `twl SERIES.csv --beach-slope B [--dune-toe DT] [--crest C] [--slr ...] [--joint] -o OUT`: Stockdon TWL flooding hours/yr, events/yr, Sallenger regimes, optional Gaussian-copula $H_s\text{–SWL}$ (`--joint`), and SLR screening (`twl_screening.json`, `twl_timeseries.png`).
 4. `slr --slr ... --hs H --tp T --swl Z [--structure-type ... --crest C] [--beach-slope B] [--toe-depth D] [--wl-k K] -o OUT`: user-selected SLR offsets on toe $H_s$, EurOtop $q$, crest raise, and TWL (`slr_scenarios.json`/`.md`).
 
@@ -106,6 +106,7 @@ No verification against physical-model overtopping tests has been run yet.
 
 ## Decisions
 
+- `2026-12-22 (Claude)`: `toe` reads the real `design.json` / `water_levels.json` layout (it only read a layout no command writes, and stopped with `KeyError: 'periods'`); water levels without return levels stop it instead of giving SWL +0.00 m.
 - `2026-12-15 (Claude, PR 80)`: `onshore` toe caps use `goda_hm0_toe` (Hs at the toe, slope default disclosed), not a silent 0.55 h; `joint_hs_swl` reads its time step from the time stamps.
 - `2026-12-12 (Claude)`: checked `overtopping.py` against the EurOtop 2018 full text supplied by Faris: eqs. 7.1–7.20 and 5.18–5.19 match (composite $1.3\sqrt{d/h}$ with 0.0014/0.011, design +1σ 0.0020/0.0155; $k_\beta$ 0.375/−0.46/−0.267 and 0.0454/−0.96/−0.495, capped at 1; eq. 7.20 design uses $k_{15}$ at 30°). The `eq` field now flags $k_\beta$ outside $1.35 \le R_c/H_{m0} \le 4$.
 - `2026-12-12 (Antigravity, PR 48)`: replaced the $0.55\,h_{\text{toe}}$ toe cap with Goda (2000) eqs. 3.30–3.34 (`goda_hm0_toe` default unless `toe_method="swan"` / `at_toe=True`), replaced the $1.8 H_{m0}$ vertical run-up proxy (`ru2 = None`) and eq. 7.1-only vertical overtopping with EurOtop (2018) Ch. 7 (`q_vertical_eurotop`, eqs. 7.1–7.20 + eqs. 5.18–5.19), and added `required_crest` bisection; legacy heuristics kept behind `legacy=True` / `--legacy`.

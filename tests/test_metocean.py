@@ -182,8 +182,62 @@ def test_design_waves_metocean_cli(tmp_path: Path):
     assert "contours_iform" in data and "contours_isorm" in data
     assert "wind" in data and "directional" in data and "seasonal" in data
     assert "eva_diagnostics" in data
+    assert [r["return_period_yr"] for r in data["contour_check"]["iform"]["rows"]] == [1.0, 10.0, 50.0]
+    assert "Contours against" in (out / "metocean.md").read_text(encoding="utf-8")
     assert (out / "metocean.md").exists()
     assert (out / "hs_dir_table.csv").exists()
     assert (out / "hs_tp_table.csv").exists()
     assert (out / "monthly_hs.csv").exists()
     assert (out / "monthly_u10.csv").exists()
+
+
+def _heavy_tail_record(years: int = 40, seed: int = 7):
+    """Narrow swell climate with storms on top: one Weibull through all sea states misses the storms."""
+    rng = np.random.default_rng(seed)
+    n = years * 2922
+    t = np.datetime64("1980-01-01T00", "h") + np.arange(n, dtype="int64") * np.timedelta64(3, "h")
+    slow = np.convolve(rng.normal(size=n + 40), np.ones(41) / np.sqrt(41), mode="valid")
+    hs = 1.9 + 0.35 * slow
+    for c in rng.integers(20, n - 20, size=years * 4):
+        idx = np.arange(c - 6, c + 7)
+        hs[idx] = np.maximum(hs[idx], (2.7 + rng.exponential(0.35)) * np.exp(-0.5 * ((idx - c) / 5.0) ** 2))
+    hs = np.maximum(hs, 0.4)
+    tp = np.exp(1.9 + 0.5 * np.log1p(hs) + rng.normal(0.0, 0.1, n))
+    return t, hs, tp
+
+
+def test_contours_reach_the_storm_return_levels():
+    t, hs, tp = _heavy_tail_record()
+    periods = (1, 10, 50, 100)
+    ev = EV.analyse(t, hs, periods=periods, n_boot=5)
+    iform = MO.environmental_contours(hs, tp, periods=periods, storms=ev["gpd"])
+    top = [iform["contours"][f"{T}"]["design_states"]["max_hs"]["hs"] for T in periods]
+    assert top == pytest.approx(ev["gpd"].levels, abs=2e-3)
+    weibull = MO.environmental_contours(hs, tp, periods=periods)
+    assert weibull["contours"]["100"]["design_states"]["max_hs"]["hs"] < 0.8 * top[-1]
+    assert any("return levels" in c for c in weibull["standards_meta"]["caveats"])
+    json.dumps(iform)                          # the model goes into metocean.json
+
+
+def test_storm_marginal_is_continuous_and_keeps_the_observed_body():
+    t, hs, tp = _heavy_tail_record()
+    gpd = EV.analyse(t, hs, periods=(1, 100), n_boot=5)["gpd"]
+    fit = MO.fit_joint_hs_tp(hs, tp, storms=gpd.to_dict())
+    p = np.logspace(-0.3, -7, 4000)
+    x = MO._hs_isf(fit, p)
+    assert np.all(np.diff(x) >= 0) and np.max(np.diff(x)) < 0.05
+    assert MO._hs_isf(fit, [0.5, 0.2]) == pytest.approx(np.quantile(hs, [0.5, 0.8]), abs=0.01)
+    with pytest.raises(ValueError, match="threshold"):
+        MO.fit_joint_hs_tp(hs, tp, storms={**gpd.to_dict(), "threshold": 1.0})
+
+
+def test_contour_check_warns_when_contours_miss_the_storms():
+    t, hs, tp = _heavy_tail_record()
+    res = EV.analyse(t, hs, periods=(1, 100), n_boot=5)
+    ev = {k: res[k].to_dict() for k in ("gev", "gpd")}
+    good = MO.contour_check(MO.environmental_contours(hs, tp, periods=(1, 100), storms=ev["gpd"]), ev)
+    assert good["warnings"] == [] and [r["return_period_yr"] for r in good["rows"]] == [1.0, 100.0]
+    bad = MO.contour_check(MO.environmental_contours(hs, tp, periods=(1, 100)), ev)
+    assert any("100-yr" in w and "below" in w for w in bad["warnings"])
+    md = MO.format_metocean_markdown({"contour_check": {"iform": bad}})
+    assert "GEV" in md and bad["warnings"][-1] in md

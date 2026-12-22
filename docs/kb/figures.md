@@ -6,7 +6,7 @@ modules: [src/swanagent/style.py]
 scripts: []
 tests: [tests/test_style.py, tests/test_phase2_figures.py]
 related: [swan-runs, validation, design-waves, wave-energy, coastal-impact, operations, meshing, site-report]
-verified: 2026-12-16 ff43b74
+verified: 2026-12-22 sidecars never replace results
 ---
 
 # Figure style system and catalogue
@@ -50,7 +50,7 @@ Questions it does **not** answer:
 **Outputs (`style.save`):**
 - Primary and secondary image files for every format in `theme.formats` (`png`, `pdf`, `svg`), keeping vector text editable (`svg.fonttype = none`, `pdf.fonttype = 42`).
 - Embedded PNG `tEXt` / PDF info metadata (`swan-agent` version, git commit, theme, CLI command, sources, UTC time).
-- Sidecar `<stem>.json` (when `caption.sidecar` is true) holding `figure`, `figure_id`, `files`, `theme`, `created_utc`, `caption`, `units`, `direction_convention`, `vertical_datum`, `time_range`, `sources`, `guessed_inputs`, `defaulted_inputs`, `extrapolated`, and `unsafe_palette`.
+- Sidecar `<stem>.json` (when `caption.sidecar` is true; `<stem>.figure.json` when `<stem>.json` is a results file such as `stations.json`; `style.read_sidecar` finds either) holding `figure`, `figure_id`, `files`, `theme`, `created_utc`, `caption`, `units`, `direction_convention`, `vertical_datum`, `time_range`, `sources`, `guessed_inputs`, `defaulted_inputs`, `extrapolated`, and `unsafe_palette`.
 
 ## Method
 
@@ -123,6 +123,7 @@ None known.
 
 ## Decisions
 
+- 2026-12-22 (Claude): a sidecar never replaces a results file of the same stem. `stations.json` and `crest_design.json` were overwritten by their figures' captions, so `longshore` stopped with `KeyError: 'stations'`.
 - 2026-12-15 (Faris): `journal` targets Elsevier Coastal Engineering / Ocean Engineering (90 / 140 / 190 mm, 8 pt sans-serif, PDF + PNG at 300 dpi, `cmocean` colormaps); `swan` retains matplotlib colormaps for visual continuity; house theme named `forthewave` (serif, clean frame, `cmocean` colormaps, `swan-agent` series palette).
 
 ## References

@@ -71,6 +71,13 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-22 (Claude, branch `fix/workflow-check-findings`)**: four fixes from running every
+  workflow. (1) Figure sidecars never replace a results file of the same stem (`stations.json`,
+  `crest_design.json`): they go to `<stem>.figure.json`. (2) `coastal_impact.py toe` reads the real
+  `design.json` / `water_levels.json`. (3) `design_waves.py metocean` contours follow the storm GPD
+  in the tail and are compared with GEV/GPD. (4) `port_design.py agitation` takes the offshore wave
+  from the run's `request.yaml` or stops. Old contours and run-folder Kd tables need a rerun. New
+  tests use the layouts the commands write, not invented ones: please keep that habit.
 - **2026-12-22 (Claude, branch `fix/untrusted-run-status`)**: a run whose runner result is not ok
   (input or executable changed during the run, serial copies instead of MPI, non-zero exit code)
   was reported PASS when SWAN wrote `norm_end`, and batch reused it. `pipeline.run_spec` now tests

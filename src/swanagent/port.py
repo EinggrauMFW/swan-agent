@@ -27,6 +27,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from . import onshore as ON
 from . import overtopping as OT
@@ -39,8 +40,33 @@ DEFAULT_RHO_WATER = 1025.0
 
 # --------------------------------------------------------------------------- 1. Harbour agitation study
 
+def _offshore_wave(folder: Path, given: dict) -> dict:
+    """{dir, tp, hs_off} of a run: the values stated in the case, else the run's request.yaml."""
+    req = folder / "request.yaml"
+    waves = {}
+    if req.is_file():
+        waves = (yaml.safe_load(req.read_text(encoding="utf-8")) or {}).get("waves") or {}
+    out = {}
+    for key, req_key in (("dir", "dir"), ("tp", "tp"), ("hs_off", "hs")):
+        value = given.get(key, waves.get(req_key))
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(
+                f"{folder}: no single offshore wave found for this run (its request.yaml must have waves with "
+                f"hs, tp and dir; missing: {req_key}). State it in the case instead: "
+                "{run: FOLDER, hs_off: M, tp: S, dir: DEG}"
+            )
+        out[key] = float(value)
+    return out
+
+
 def _extract_case_points(case: dict | str | Path) -> dict:
-    """Normalise a case dict or SWAN run folder (outcome.json) to {name, dir, tp, hs_off, points}."""
+    """Normalise a case dict or SWAN run folder (outcome.json) to {name, dir, tp, hs_off, points}.
+
+    A run is given as its path, or as ``{run: path}`` with ``hs_off``, ``tp`` and ``dir`` stated.
+    """
+    given = {}
+    if isinstance(case, dict) and "run" in case:
+        given, case = case, case["run"]
     if isinstance(case, (str, Path)):
         p = Path(case)
         oc_path = p / "outcome.json" if p.is_dir() else p
@@ -57,14 +83,8 @@ def _extract_case_points(case: dict | str | Path) -> dict:
             for n in node.get("nests") or []:
                 _walk(n)
         _walk(oc)
-        waves = (oc.get("spec") or {}).get("waves") or {}
-        return {
-            "name": p.stem,
-            "dir": float(waves.get("dir", 0.0)),
-            "tp": float(waves.get("tp", 10.0)),
-            "hs_off": float(waves.get("hs", 1.0)),
-            "points": pts,
-        }
+        return {"name": str(given.get("name") or oc_path.resolve().parent.name),
+                **_offshore_wave(oc_path.parent, given), "points": pts}
     return {
         "name": str(case.get("name", f"dir{case['dir']}_tp{case['tp']}")),
         "dir": float(case["dir"]),
@@ -90,7 +110,9 @@ def agitation_study(
     ----------
     cases : list of dict or run-folder paths
         Each case provides ``dir`` (nautical coming-from deg), ``tp`` (s), ``hs_off`` (m),
-        and ``points: {berth_name: hs_berth}``.
+        and ``points: {berth_name: hs_berth}``. A finished run folder takes them from its
+        ``request.yaml`` and output points; ``{run: folder, hs_off, tp, dir}`` states the offshore
+        wave of a run without one (time-varying, ERA5 or spectra boundary).
     berths : dict, optional
         Mapping ``{berth_name: {"hs_max": float, "tp_max": float (opt), "source": str}}``.
     offshore_record : dict, optional

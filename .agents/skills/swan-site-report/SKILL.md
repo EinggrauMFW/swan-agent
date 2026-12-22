@@ -117,7 +117,7 @@ report (see [standards-checklist.md](./references/standards-checklist.md)). Neve
 numbers from memory or chat history.
 
 **Figure sidecars (`<figure>.json`).** Every figure saved through `swanagent.style` writes a
-`<stem>.json` sidecar next to the image with `caption`, `units`, `direction_convention`,
+`<stem>.json` sidecar (`<stem>.figure.json` when `<stem>.json` holds results) next to the image with `caption`, `units`, `direction_convention`,
 `vertical_datum`, `sources`, `guessed_inputs`, `defaulted_inputs`, `extrapolated`, and `theme`.
 Read the sidecar (or call `swanagent.style.read_sidecar(path)`) to draft each figure caption,
 populate the `[Sn]` source register, and carry any `guessed_inputs` or `unsafe_palette` flags

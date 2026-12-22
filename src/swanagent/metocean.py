@@ -3,8 +3,9 @@
 Extends ``swanagent.extremes`` with standard metocean consultancy deliverables:
 
 1. **Joint Hs-Tp model & environmental contours** (DNV-RP-C205 Sec. 3.6.3, 3.7.2):
-   Weibull marginal for Hs + conditional lognormal Tp | Hs, IFORM and ISORM contours,
-   and extracted design sea states (max Hs, steepest, longest Tp) per return period.
+   Hs marginal (observed sea states joined to the storm GPD, or one Weibull) + conditional
+   lognormal Tp | Hs, IFORM and ISORM contours checked against the storm return
+   levels, and extracted design sea states (max Hs, steepest, longest Tp) per return period.
 2. **Wind statistics & extremes**:
    U10 directional rose table, Weibull marginal fit, and GEV/GPD return levels for
    1-h mean (ERA5 native), 10-min mean, and 3-s gust (configurable gust factors,
@@ -34,6 +35,8 @@ from .standards import ev_flags, standards_meta
 
 G = 9.81
 DEFAULT_PERIODS = (1, 10, 50, 100)
+HS_BODY_Q = 0.90             # contours use the observed Hs up to this quantile, then join the storm GPD
+CONTOUR_BELOW = 0.05         # warn when a contour's top is this far below the storm return levels
 DEFAULT_GUST_10MIN = 1.06    # 1-h mean to 10-min mean (open-sea default; user-overridable)
 DEFAULT_GUST_3S = 1.35       # 1-h mean to 3-s gust (open-sea default; user-overridable)
 DEFAULT_SEASONS = {
@@ -74,8 +77,57 @@ def _months(time) -> np.ndarray:
 
 # --------------------------------------------------------------------------- 1. Joint Hs-Tp & contours
 
-def fit_joint_hs_tp(hs, tp, *, weibull_loc: float | None = 0.0, n_bins: int = 14) -> dict:
-    """Fit Weibull marginal for Hs and conditional lognormal Tp | Hs (DNV-RP-C205 3.6.3).
+def _storm_marginal(h: np.ndarray, storms, dt_hours: float) -> dict:
+    """Hs marginal whose T-year level is the GPD storm return level.
+
+    A storm lasts many sea states, so a distribution fitted to all of them either misses the storms
+    (one Weibull, set by the bulk of the record) or counts each storm several times. Here a level x
+    above the storm threshold is exceeded with probability (storms per year above x) / (sea states
+    per year); the observed sea states are used up to ``HS_BODY_Q``, and a monotone cubic in ln(p)
+    joins the two.
+    """
+    ev = storms.to_dict() if isinstance(storms, EV.EVResult) else storms
+    # quantiles stand in for the sample (small enough for JSON); denser at the calm end
+    body_p = np.concatenate([[0.0], np.logspace(-5, -2, 31), np.linspace(0.015, HS_BODY_Q, 178)])
+    m = {
+        "kind": "storm_gpd", "threshold": float(ev["threshold"]), "rate": float(ev["rate"]),
+        "xi": float(ev["params"]["xi"]), "scale": float(ev["params"]["scale"]),
+        "sea_states_per_yr": 8766.0 / float(dt_hours),
+        "body_p": [float(v) for v in body_p],
+        "body_hs": [float(v) for v in np.quantile(h, body_p)],
+    }
+    if m["threshold"] < m["body_hs"][-1] or m["rate"] / m["sea_states_per_yr"] >= 1.0 - HS_BODY_Q:
+        raise ValueError("storm threshold lies inside the body of the Hs record: fit the storms to the same "
+                         "record with a lower rate (storms per year)")
+    return m
+
+
+def _hs_isf(fit: dict, p_exc) -> np.ndarray:
+    """Hs exceeded with probability ``p_exc`` per sea state, for a :func:`fit_joint_hs_tp` model."""
+    p = np.asarray(p_exc, dtype=float)
+    m = fit.get("hs_marginal") or {"kind": "weibull"}
+    if m["kind"] == "weibull":
+        from scipy import stats
+        w = fit["weibull"]
+        return stats.weibull_min.isf(p, w["shape"], loc=w["loc"], scale=w["scale"])
+    from scipy.interpolate import CubicHermiteSpline
+    p_body, p_storm = 1.0 - HS_BODY_Q, m["rate"] / m["sea_states_per_yr"]
+    body = np.interp(1.0 - p, m["body_p"], m["body_hs"])
+    # join in y = -ln(p) with the slopes of both sides; 3 x the mean slope keeps it monotone
+    y0, y1, x0, x1 = -math.log(p_body), -math.log(p_storm), m["body_hs"][-1], m["threshold"]
+    steepest = 3.0 * (x1 - x0) / (y1 - y0)
+    k = 10                                       # body slope over the last few quantiles
+    slope0 = (x0 - m["body_hs"][-1 - k]) / (y0 + math.log(1.0 - m["body_p"][-1 - k]))
+    join = CubicHermiteSpline([y0, y1], [x0, x1], [min(slope0, steepest), min(m["scale"], steepest)])(
+        np.clip(-np.log(p), y0, y1))
+    tail = EV.gpd_level((m["xi"], m["scale"]), m["threshold"], m["rate"],
+                        1.0 / (np.minimum(p, p_storm) * m["sea_states_per_yr"]))
+    return np.where(p >= p_body, body, np.where(p > p_storm, join, tail))
+
+
+def fit_joint_hs_tp(hs, tp, *, weibull_loc: float | None = 0.0, n_bins: int = 14,
+                    storms=None, dt_hours: float = 3.0) -> dict:
+    """Fit the Hs marginal and conditional lognormal Tp | Hs (DNV-RP-C205 3.6.3).
 
     Parameters
     ----------
@@ -86,11 +138,18 @@ def fit_joint_hs_tp(hs, tp, *, weibull_loc: float | None = 0.0, n_bins: int = 14
         pass None for free 3-parameter Weibull).
     n_bins : int
         Number of quantile bins of Hs used to fit conditional ln(Tp) mean and std.
+    storms : extremes.EVResult or dict, optional
+        GPD fit of the storm peaks of the same record (``extremes.analyse(...)["gpd"]`` or its
+        ``to_dict()``). With it the Hs marginal follows the storm return levels in the tail.
+        Without it the marginal is one Weibull through all sea states, which can fall well below
+        the storms.
+    dt_hours : float
+        Sea-state duration in hours; used with ``storms``.
 
     Returns
     -------
     dict
-        Fitted marginal Weibull parameters, conditional lognormal polynomial
+        Hs marginal, Weibull parameters, conditional lognormal polynomial
         coefficients ``mu(h) = c_mu[0]*ln(1+h) + c_mu[1]`` and
         ``sd(h) = clip(c_sd[0]*h + c_sd[1], 0.04, 0.35)``, and bin diagnostics.
     """
@@ -129,6 +188,7 @@ def fit_joint_hs_tp(hs, tp, *, weibull_loc: float | None = 0.0, n_bins: int = 14
 
     return {
         "n": int(h.size),
+        "hs_marginal": {"kind": "weibull"} if storms is None else _storm_marginal(h, storms, dt_hours),
         "weibull": {"shape": float(shape_w), "loc": float(loc_w), "scale": float(scale_w)},
         "cond_lognormal": {
             "mu_coeffs_log1p_hs": c_mu,
@@ -152,6 +212,7 @@ def environmental_contours(
     n_angles: int = 360,
     weibull_loc: float | None = 0.0,
     model: dict | None = None,
+    storms=None,
 ) -> dict:
     """Compute IFORM or ISORM environmental contours and design sea states (DNV-RP-C205 3.7.2).
 
@@ -173,6 +234,9 @@ def environmental_contours(
         Passed to :func:`fit_joint_hs_tp` when ``model`` is None.
     model : dict, optional
         Pre-fitted output of :func:`fit_joint_hs_tp`.
+    storms : extremes.EVResult or dict, optional
+        Storm GPD fit passed to :func:`fit_joint_hs_tp` when ``model`` is None. Give it for design
+        values: the top of an IFORM contour is then the GPD return level.
 
     Returns
     -------
@@ -186,8 +250,9 @@ def environmental_contours(
     if meth not in ("iform", "isorm"):
         raise ValueError(f"method must be 'iform' or 'isorm', got {method!r}")
 
-    fit = model if model is not None else fit_joint_hs_tp(hs, tp, weibull_loc=weibull_loc)
-    w = fit["weibull"]
+    fit = model if model is not None else fit_joint_hs_tp(
+        hs, tp, weibull_loc=weibull_loc, storms=storms, dt_hours=dt_hours)
+    marginal = fit.get("hs_marginal") or {"kind": "weibull"}
     c_mu = fit["cond_lognormal"]["mu_coeffs_log1p_hs"]
     c_sd = fit["cond_lognormal"]["sd_coeffs_hs"]
     sd_lo, sd_hi = fit["cond_lognormal"]["sd_clip"]
@@ -206,8 +271,8 @@ def environmental_contours(
 
         u1 = beta * np.cos(theta)
         u2 = beta * np.sin(theta)
-        p1 = np.clip(stats.norm.cdf(u1), 1e-12, 1.0 - 1e-12)
-        hs_c = np.maximum(stats.weibull_min.ppf(p1, w["shape"], loc=w["loc"], scale=w["scale"]), 1e-4)
+        p1 = np.clip(stats.norm.sf(u1), 1e-12, 1.0 - 1e-12)
+        hs_c = np.maximum(_hs_isf(fit, p1), 1e-4)
         mu_c = np.polyval(c_mu, np.log1p(hs_c))
         sd_c = np.clip(np.polyval(c_sd, hs_c), sd_lo, sd_hi)
         tp_c = np.exp(mu_c + sd_c * u2)
@@ -247,8 +312,11 @@ def environmental_contours(
         }
 
     defaulted = [f"dt_hours={dt_hours:g}", f"contour_method={meth}"]
-    if weibull_loc is not None:
-        defaulted.append(f"weibull_loc={weibull_loc:g}")
+    caveats = []
+    if marginal["kind"] == "weibull":
+        defaulted.append(f"hs_marginal=one Weibull through all sea states (loc={fit['weibull']['loc']:.3g})")
+        caveats.append("The Weibull Hs marginal is set by the bulk of the record and can fall well below the "
+                       "GEV/GPD storm return levels: compare them (contour_check) before using the contours.")
 
     return {
         "method": meth,
@@ -259,14 +327,47 @@ def environmental_contours(
             workflow="environmental_contours",
             standards=["DNVGL-RP-C205 (2017) Sec. 3.6.3 & 3.7.2", "ISO 19901-1:2015 Cl. 5.7 & 8"],
             defaulted_inputs=defaulted,
-            caveats=[
-                "Joint Weibull-lognormal fit assumes a single unimodal sea-state population; "
+            caveats=caveats + [
+                "Joint Hs-Tp fit assumes a single unimodal sea-state population; "
                 "bimodal swell/wind-sea climates should also be checked per partition or sector.",
                 "Conditional ln(Tp) moments use fitted forms mu = a ln(1+Hs) + b and sigma = c Hs + d "
                 "(clipped 0.04-0.35), not DNV-RP-C205's a0 + a1 Hs^a2 and b0 + b1 exp(-b2 Hs).",
             ],
         ),
     }
+
+
+def contour_check(contours: dict, ev: dict) -> dict:
+    """Compare each contour's largest Hs with the GEV and GPD storm return levels.
+
+    Parameters
+    ----------
+    contours : dict
+        Output of :func:`environmental_contours`.
+    ev : dict
+        ``{"gev": ..., "gpd": ...}`` as written by ``EVResult.to_dict`` for the same record
+        (e.g. :func:`eva_diagnostics`) and periods.
+
+    Returns
+    -------
+    dict
+        ``rows`` per return period and ``warnings`` for contours more than ``CONTOUR_BELOW``
+        below the higher of the two.
+    """
+    levels = {m: {float(r["T"]): float(r["level"]) for r in ev[m]["return_levels"]} for m in ("gev", "gpd")}
+    rows, warnings = [], []
+    for c in contours["contours"].values():
+        T = float(c["return_period_yr"])
+        top, gev, gpd = float(c["design_states"]["max_hs"]["hs"]), levels["gev"][T], levels["gpd"][T]
+        diff = top / max(gev, gpd) - 1.0
+        rows.append({"return_period_yr": T, "contour_max_hs": round(top, 3), "gev": round(gev, 3),
+                     "gpd": round(gpd, 3), "diff_pct": round(100.0 * diff, 1) + 0.0})
+        if diff < -CONTOUR_BELOW:
+            warnings.append(
+                f"{contours['method'].upper()} {T:g}-yr contour tops out at {top:.2f} m, {-100.0 * diff:.0f}% below "
+                f"the higher storm return level ({max(gev, gpd):.2f} m): use the return level as the design Hs."
+            )
+    return {"rows": rows, "warnings": warnings}
 
 
 # --------------------------------------------------------------------------- 2. Wind statistics & extremes
@@ -1034,6 +1135,19 @@ def format_metocean_markdown(results: dict, *, site: str = "Site") -> str:
                     f"{st['hs']:.2f} / {st['tp']:.1f} |"
                 )
             lines.append("")
+
+    for key, chk in (results.get("contour_check") or {}).items():
+        lines.extend([
+            f"## Contours against storm return levels ({key.upper()})",
+            "",
+            "| Return period (yr) | Contour max Hs (m) | GEV (m) | GPD (m) | Contour vs higher (%) |",
+            "|---|---|---|---|---|",
+        ])
+        for r in chk["rows"]:
+            lines.append(f"| {r['return_period_yr']:g} | {r['contour_max_hs']:.2f} | {r['gev']:.2f} | "
+                         f"{r['gpd']:.2f} | {r['diff_pct']:+.1f} |")
+        lines.extend(f"- **WARNING:** {w}" for w in chk["warnings"])
+        lines.append("")
 
     if "directional" in results:
         dr = results["directional"]

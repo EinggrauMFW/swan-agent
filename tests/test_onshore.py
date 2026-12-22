@@ -193,3 +193,53 @@ def test_joint_hs_swl_takes_time_step_from_time_stamps():
     assert auto["dt_hours"] == 3.0
     hourly = ON.joint_hs_swl(t, hs, swl, periods=(10,), dt_hours=1.0, n_pairs=5)
     assert hourly["curves"]["10"]["marginal_hs"] > auto["curves"]["10"]["marginal_hs"]
+
+
+def _ev_dict(levels):
+    """What swanagent.extremes.EVResult.to_dict writes into design.json and water_levels.json."""
+    from swanagent import extremes as EV
+    lv = np.asarray(levels, dtype=float)
+    return EV.EVResult("GPD (peaks over threshold)", {"xi": 0.0, "scale": 0.2}, np.array([1.0, 10.0, 50.0, 100.0]),
+                       lv, lv - 0.1, lv + 0.2, np.arange(47.0), 47.0, 0.9, threshold=1.0, rate=3.0).to_dict()
+
+
+def _real_design():
+    """Layout written by `design_waves.py nearshore`: peaks are {storm: {point: [hs, tp, dir]}}."""
+    return {
+        "points": {"P1": {"gev": _ev_dict([2.1, 2.9, 3.4, 3.7]), "gpd": _ev_dict([2.0, 3.0, 3.6, 4.0])}},
+        "storm_peaks_swan": {"s1": {"P1": [2.9, 14.0, 350.0], "P2": [1.0, 5.0, 90.0]},
+                             "s2": {"P1": [3.4, 16.0, 10.0], "P2": [1.1, 6.0, 90.0]}},
+        "standards_meta": {"datum": "MSL"},
+    }
+
+
+def test_toe_table_reads_the_files_design_waves_writes(tmp_path: Path):
+    wl = {"still_water_level": {"gev": _ev_dict([0.96, 1.04, 1.07, 1.08]), "gpd": _ev_dict([1.0, 1.05, 1.07, 1.08])},
+          "standards_meta": {"datum": "MSL"}}
+    (tmp_path / "design.json").write_text(json.dumps(_real_design()), encoding="utf-8")
+    (tmp_path / "water_levels.json").write_text(json.dumps(wl), encoding="utf-8")
+    res = ON.toe_design_table(tmp_path / "design.json", tmp_path / "water_levels.json", point="P1", toe_depth=12.0)
+    r1, r100 = res["rows"][0], res["rows"][-1]
+    assert (r1["hm0"], r100["hm0"]) == (2.0, 4.0)
+    assert r100["hm0_ci90"] == [3.9, 4.2]
+    assert (r1["swl"], r100["swl"]) == (0.96, 1.08)
+    assert r100["tp"] == 15.0 and r100["dir_deg"] in (0.0, 360.0)      # this point's storms only
+
+
+def test_toe_table_refuses_water_levels_without_return_levels():
+    """A tide-only water_levels.json has still_water_level: null; +0.00 m must not be used for it."""
+    with pytest.raises(ValueError, match="still.water"):
+        ON.toe_design_table(_real_design(), {"still_water_level": None}, point="P1")
+    res = ON.toe_design_table(_real_design(), {"still_water_level": None}, point="P1", swl_fixed=1.1)
+    assert {r["swl"] for r in res["rows"]} == {1.1}
+
+
+def test_toe_cli_states_assumed_values_in_the_markdown(tmp_path: Path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import coastal_impact as CI
+    d = _real_design()
+    d["storm_peaks_swan"] = {}
+    (tmp_path / "design.json").write_text(json.dumps(d), encoding="utf-8")
+    assert CI.main(["toe", str(tmp_path / "design.json"), "--point", "P1", "-o", str(tmp_path / "o")]) == 0
+    md = (tmp_path / "o" / "toe_design.md").read_text(encoding="utf-8")
+    assert "tp=10.0s" in md and "swl=0.0m" in md

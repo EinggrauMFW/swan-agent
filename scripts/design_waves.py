@@ -617,7 +617,11 @@ def metocean(a):
         for cm in methods:
             results[f"contours_{cm}"] = MO.environmental_contours(
                 hs, tp, periods=periods, method=cm, dt_hours=a.dt_hours,
+                storms=results["eva_diagnostics"]["gpd"],
             )
+        results["contour_check"] = {
+            cm: MO.contour_check(results[f"contours_{cm}"], results["eva_diagnostics"]) for cm in methods
+        }
     else:
         not_assessed.extend(["hs_tp_table", "environmental_contours"])
 
@@ -658,7 +662,8 @@ def metocean(a):
             f"gust_3s={a.gust_3s:g}",
         ],
         not_assessed=not_assessed,
-        caveats=["ERA5 assumed unbiased offshore; return periods > 2-3x record length are extrapolation."],
+        caveats=["ERA5 assumed unbiased offshore; return periods > 2-3x record length are extrapolation."]
+        + [w for chk in results.get("contour_check", {}).values() for w in chk["warnings"]],
     )
 
     (out / "metocean.json").write_text(json.dumps(results, indent=1, default=float), encoding="utf-8")
@@ -674,7 +679,8 @@ def metocean(a):
             methods = ("iform", "isorm") if a.contour_method == "both" else (a.contour_method,)
             for cm in methods:
                 EV.plot_env_contours(hs, tp, out / f"env_contours_{cm}.png", periods=periods,
-                                     dt_hours=a.dt_hours, method=cm, theme=a.style)
+                                     dt_hours=a.dt_hours, method=cm, theme=a.style,
+                                     storms=results["eva_diagnostics"]["gpd"])
         if u10 is not None and v10 is not None:
             EV.plot_wind_rose(u10, v10, out / "wind_rose.png", title=f"{site}: Wind rose (U10)", theme=a.style)
 

@@ -550,6 +550,9 @@ def toe(a):
             f"{'yes' if r['depth_limited'] else 'no'} | {r['tp']:.1f} | {r['tm10']:.1f} | "
             f"{dr} | {r['swl']:+.2f} | {ht} |"
         )
+    assumed = res["standards_meta"]["defaulted_inputs"]
+    if assumed:
+        lines += ["", "Assumed, not given: " + "; ".join(assumed) + "."]
     md = "\n".join(lines) + "\n"
     (out / "toe_design.md").write_text(md, encoding="utf-8")
     print(md)

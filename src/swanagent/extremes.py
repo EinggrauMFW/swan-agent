@@ -563,8 +563,11 @@ def plot_scatter_hs_tp(hs, tp, out, *, hs_step: float = 0.5, tp_step: float = 1.
 
 
 def plot_env_contours(hs, tp, out, *, periods=(1, 10, 50, 100), dt_hours: float = 3.0,
-                      method: str = "iform", title: str = "", theme=None):
-    """IFORM or ISORM environmental contours (A4) for Hs-Tp (Weibull Hs + conditional lognormal Tp)."""
+                      method: str = "iform", title: str = "", theme=None, storms=None):
+    """IFORM or ISORM environmental contours (A4) for Hs-Tp (Hs marginal + conditional lognormal Tp).
+
+    ``storms``: GPD fit of the same record's storm peaks, see ``metocean.environmental_contours``.
+    """
     from . import metocean as MO
     from . import style
     plt = style.use(theme)
@@ -575,7 +578,9 @@ def plot_env_contours(hs, tp, out, *, periods=(1, 10, 50, 100), dt_hours: float 
     if h.size < 50:
         raise ValueError("plot_env_contours requires at least 50 finite (Hs, Tp) pairs")
 
-    res = MO.environmental_contours(h, t, periods=periods, method=method, dt_hours=dt_hours, n_angles=240)
+    res = MO.environmental_contours(h, t, periods=periods, method=method, dt_hours=dt_hours, n_angles=240,
+                                    storms=storms)
+    hs_fit = "Weibull Hs" if storms is None else "Hs with storm GPD tail"
     meth_up = res["method"].upper()
 
     fig, ax = plt.subplots(figsize=(7.2, 5.4))
@@ -601,11 +606,11 @@ def plot_env_contours(hs, tp, out, *, periods=(1, 10, 50, 100), dt_hours: float 
     ax.set_ylim(bottom=0.0)
     ax.grid(True)
     ax.legend(loc="upper left")
-    ax.set_title(title or f"{meth_up} environmental contours (Weibull Hs + cond. lognormal Tp, n={h.size})")
+    ax.set_title(title or f"{meth_up} environmental contours ({hs_fit} + cond. lognormal Tp, n={h.size})")
     fig.tight_layout()
     return style.save(fig, out, theme=theme, close=True, meta={
         "figure_id": "A4",
-        "caption": f"{meth_up} environmental contours ({', '.join(f'{p:g}' for p in periods)} yr) from Weibull Hs + conditional lognormal Tp (n={h.size}).",
+        "caption": f"{meth_up} environmental contours ({', '.join(f'{p:g}' for p in periods)} yr) from {hs_fit} + conditional lognormal Tp (n={h.size}).",
         "units": {"Hs": "m", "Tp": "s"},
         "source_footer": f"Source: swan-agent metocean extremes ({meth_up})",
     })
