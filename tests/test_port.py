@@ -120,3 +120,47 @@ def test_van_der_meer_uses_mean_period_and_flags_coverage():
     out = PT.agitation_study(cases, berths={"B": {"hs_max": 0.5, "source": "test"}}, offshore_record=rec)
     assert out["exceedance"]["B"]["coverage"]["outside_pct"] == 50.0
     assert out["standards_meta"]["extrapolated"]
+
+
+def _run_folder(folder: Path, waves: dict | None, hs_berth: float = 0.6) -> Path:
+    """A finished run folder as `swanagent request` leaves it: outcome.json (no spec in it) and request.yaml."""
+    folder.mkdir(parents=True)
+    (folder / "outcome.json").write_text(json.dumps({
+        "name": folder.name, "status": "PASS", "nests": [],
+        "summary": [{"kind": "points", "rows": [{"name": "B1", "hs": hs_berth, "tp": 9.8, "dir": 255.0}]}],
+    }), encoding="utf-8")
+    if waves is not None:
+        (folder / "request.yaml").write_text(yaml.safe_dump({"name": folder.name, "waves": waves}), encoding="utf-8")
+    return folder
+
+
+def test_agitation_takes_the_offshore_wave_from_the_run_folder(tmp_path: Path):
+    run = _run_folder(tmp_path / "sw_hs2.0", {"hs": 2.0, "tp": 12, "dir": 250, "spread": 25})
+    for case in (run, run / "outcome.json", {"run": str(run)}):
+        row = PT.agitation_study([case])["matrix"]["B1"][0]
+        assert (row["hs_off"], row["tp_s"], row["dir_deg"]) == (2.0, 12.0, 250.0)
+        assert row["kd"] == pytest.approx(0.3)
+        assert row["case"] == "sw_hs2.0"
+
+
+@pytest.mark.parametrize("waves", [None, {"era5": "era5.nc"}, {"hs": 2.0, "dir": 250},
+                                   {"series": [{"time": "2020-01-01T00:00", "hs": 2.0, "tp": 10, "dir": 250}]}])
+def test_agitation_refuses_a_run_without_one_offshore_wave(tmp_path: Path, waves):
+    """It used to assume Hs 1 m, Tp 10 s, 0 deg without saying so."""
+    run = _run_folder(tmp_path / "run", waves)
+    with pytest.raises(ValueError, match="offshore wave"):
+        PT.agitation_study([run])
+    # stated values make the same run usable
+    row = PT.agitation_study([{"run": str(run), "hs_off": 1.5, "tp": 11, "dir": 200}])["matrix"]["B1"][0]
+    assert row["kd"] == pytest.approx(0.4) and row["dir_deg"] == 200.0
+
+
+def test_crest_cli_keeps_its_results_next_to_the_figure(tmp_path: Path):
+    pytest.importorskip("matplotlib")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import port_design as PD
+    out = tmp_path / "cr"
+    assert PD.main(["crest", "--periods", "1,100", "--hm0", "1.5,3.0", "--tm10", "8,11", "--swl", "0.8,1.1",
+                    "-o", str(out)]) == 0
+    assert (out / "crest_design.png").exists()
+    assert "req_crest_by_q" in json.loads((out / "crest_design.json").read_text(encoding="utf-8"))

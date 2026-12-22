@@ -6,7 +6,7 @@ modules: [src/swanagent/sediment.py]
 scripts: [scripts/coastal_impact.py]
 tests: [tests/test_coastal_impact.py]
 related: [wave-energy, design-waves, water-levels, coastal-structures, runup-overtopping]
-verified: 2026-12-17 RUN-09
+verified: 2026-12-22 stations.json kept
 ---
 
 # Coastal impact (longshore transport and shoreline change)
@@ -116,6 +116,7 @@ No field calibration against dredging volumes or shoreline surveys has been run 
 
 ## Decisions
 
+- `2026-12-22 (Claude)`: `stations.json` is no longer overwritten by the caption sidecar of `stations.png` (now `stations.figure.json`); rerun `stations` for folders made with v0.2.0 to v0.3.0 if `longshore` reports a missing `stations` key.
 - `2026-12-17 (Claude)`: CLI is cp1252-safe (`setup.md`).
 - `2026-12-10 (Claude)`: drive longshore transport with the `wave-energy` sea states (shore stations appended), not a separate multi-decade SWAN batch.
 - `2026-12-10 (Claude)`: report both CERC and Kamphuis rates, and explicitly tag every guessed sediment/beach/structure input in all JSON and Markdown outputs.

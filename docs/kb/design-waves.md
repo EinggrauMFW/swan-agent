@@ -6,7 +6,7 @@ modules: [src/swanagent/extremes.py, src/swanagent/transfer.py, src/swanagent/me
 scripts: [scripts/design_waves.py]
 tests: [tests/test_extremes.py, tests/test_metocean.py, tests/test_design_waves_guards.py]
 related: [water-levels, swan-runs, forcing]
-verified: 2026-12-17 transfer coverage check, fetch.sh keeps existing depths
+verified: 2026-12-22 contours follow the storm return levels
 ---
 
 # Design waves (return periods)
@@ -81,7 +81,7 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 
 ### Metocean core analytics (`src/swanagent/metocean.py`)
 
-1. **Joint $H_s\text{–}T_p$ model & environmental contours (`fit_joint_hs_tp`, `environmental_contours`):** Follows [@dnvrpc205_2017, sec. 3.6.3 & 3.7.2]. Fits a 2-parameter (or free 3-parameter) Weibull marginal to $H_s$ and a conditional lognormal $T_p \mid H_s$ with smooth $\mu(\ln(1+H_s))$ and $\sigma(H_s) \in [0.04, 0.35]$ across quantile bins. Supports both **IFORM** ($\beta = \Phi^{-1}(1 - p)$) and **ISORM** ($\beta = \sqrt{\chi^2_{2,\text{ppf}}(1 - p)}$) for sea-state duration $\Delta t$ (default 3 h), and extracts per-return-period design sea states (max $H_s$, steepest, longest $T_p$, and $T_p$ band at $0.9 H_{s,\max}$).
+1. **Joint $H_s\text{–}T_p$ model & environmental contours (`fit_joint_hs_tp`, `environmental_contours`):** Follows [@dnvrpc205_2017, sec. 3.6.3 & 3.7.2]. The $H_s$ marginal keeps the observed sea states up to their 90th percentile (`HS_BODY_Q`) and follows the storm GPD above its threshold: $P(H_s > x) = \lambda(x) / n_{\text{yr}}$, with $\lambda(x)$ the storms per year above $x$ and $n_{\text{yr}} = 8766/\Delta t$ sea states per year; a monotone cubic in $\ln p$ joins them. The top of the $T$-year IFORM contour is then the $T$-year GPD level. This join is a project choice, not DNV's. Without `storms` one Weibull is used and disclosed. Adds a conditional lognormal $T_p \mid H_s$ with smooth $\mu(\ln(1+H_s))$ and $\sigma(H_s) \in [0.04, 0.35]$ across quantile bins. **IFORM** uses $\beta = \Phi^{-1}(1 - p)$, **ISORM** $\beta = \sqrt{\chi^2_{2,\text{ppf}}(1 - p)}$, for sea-state duration $\Delta t$ (default 3 h). Extracts design sea states (max $H_s$, steepest, longest $T_p$, and $T_p$ band at $0.9 H_{s,\max}$). `contour_check` tables each contour top against GEV and GPD and warns when it is over 5% below the higher.
 2. **Wind statistics & extremes (`wind_statistics`):** Converts $(u_{10}, v_{10})$ to speed and nautical coming-from direction, fits a 2-parameter Weibull marginal, builds a 16-sector wind rose and monthly table, and runs GEV/GPD return levels for 1-h mean (ERA5 native) plus 10-min mean and 3-s gust scaled by configurable defaults (`DEFAULT_GUST_10MIN = 1.06`, `DEFAULT_GUST_3S = 1.35`, disclosed in `standards_meta.defaulted_inputs`).
 3. **Directional & seasonal extremes (`directional_extremes`, `seasonal_extremes`):** Fits POT/GPD with bootstrap intervals per direction sector (default 8) and per meteorological season (`DJF`, `MAM`, `JJA`, `SON`, or custom months), marking sparse subsets (`< min_storms = 15`) as `insufficient_data`. Checks omni-directional consistency via both $\max_k x_{k,T}/x_{\text{omni},T}$ and the independent-subset combined annual non-exceedance product $\prod_k F_k(x_{\text{omni},T})$.
 4. **Wave climate summary tables (`hs_dir_table`, `hs_tp_table`, `monthly_statistics`):** Produces standard percentage occurrence tables ($H_s\text{–Dir}$, $H_s\text{–}T_p$) summing to 100% with marginals and per-sector/monthly statistics (`mean`, `std`, `P10`, `P50`, `P90`, `P95`, `P99`, `max`), exported to CSV and Markdown.
@@ -122,7 +122,7 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 
 ## Checks and validation
 
-- **Unit tests:** `pytest tests/test_extremes.py tests/test_metocean.py` (offline, requires `scipy`) verifies GEV/GPD parameter recovery (`mle` and `lmom`), quantile agreement with `scipy.stats`, Gumbel limit, annual-maxima coverage filtering, 48 h declustering, GEV/GPD agreement and interval bracketing, `threshold_stability`, `return_level_plot`, `fit_transfer` recovery, `direction_bins` (including sectors across north), `select_storms`, `nearshore_extremes`, `level_response`, IFORM/ISORM environmental contours, wind statistics & gust scaling, directional/seasonal extremes with omni-directional consistency checks, climate summary tables, KS/AD goodness-of-fit, declustering sensitivity, and the `design_waves.py metocean` CLI.
+- **Unit tests:** `pytest tests/test_extremes.py tests/test_metocean.py` (offline, requires `scipy`) checks GEV/GPD parameter recovery and quantiles against `scipy.stats`, annual-maxima coverage, 48 h declustering, interval bracketing, transfer recovery, direction bins, storm selection, water-level response, contours (top equal to the GPD level, continuous marginal, warning), wind and gust scaling, directional/seasonal consistency, climate tables, goodness-of-fit and the `metocean` CLI.
 - **Diagnostic outputs:** Every run checks GEV vs GPD agreement, threshold stability across 1.5–8 storms/yr (`offshore.json`), transfer $R^2$ and leave-one-out scatter (`transfer_fit.png`), and flags return periods $> 3\times$ record length as extrapolation.
 
 ## Limitations and open issues
@@ -133,7 +133,7 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 - **Unpaired water-level regression confounding:** Fitting `wl` directly in `fit_transfer` without `--msl-runs` can produce spurious water-level sensitivity (+9% per 0.5 m observed at Pelabuhan Ratu when paired runs showed $< 1.5\%$); always prefer `--msl-runs`.
 - **Stationarity and unimplemented features:** Assumes a stationary climate over the record (1979 onwards). Does not compute wave setup inside design storms, ambient currents, synthetic tropical cyclone tracks, or CMIP6 climate scenarios. Joint contours assume a unimodal sea-state population (bimodal swell/wind-sea climates should also be checked per sector or spectral partition).
 - **Design values inside harbours:** Transfer fits at entrance points should not be linearly scaled into sheltered basins because overtopping/transmission over breakwater crests grows faster than linearly with $H_s$; port-grid storm runs are needed for basin extremes.
-- **IFORM contours (`plot_env_contours`) use a 2-parameter Weibull for $H_s$** fitted to all sea states, with a lognormal $T_p | H_s$ whose mean is linear in $\ln(1+H_s)$ and spread linear in $H_s$ (clipped 0.04-0.35). DNV-RP-C205 sec. 3.6.3 uses a 3-parameter Weibull; the 50-100-year contour tail can differ from the GEV/GPD return levels, so check it against them. `dt_hours` must match the record's sea-state length.
+- **Contours:** $T_p | H_s$ is lognormal, fitted to all sea states and extrapolated to the storms, so the long-$T_p$ side can reach periods never observed. ISORM contours are higher than the return levels by design. One Weibull missed the storms at Pelabuhan Ratu: 100-year top 3.74 m against 4.46 m (GPD) and 4.59 m (GEV). `dt_hours` must match the record's sea-state length.
 
 ## Lessons from sites
 
@@ -146,14 +146,15 @@ This is a simplified hybrid downscaling approach inspired by [@camus2011hybrid],
 
 ## Decisions
 
+- **2026-12-22 (Claude):** contours follow the storm GPD; earlier ones are too low. A GPD on the top 1% of all sea states was dropped: up to 60% too high on synthetic records.
 - **2026-12-17 (Claude, Sumba bugs):** `transfer.check_transfer` coverage and plausibility warnings in `nearshore`; `offshore` no longer writes a GMRT download over an existing depth grid; all CLIs call `swanagent.console.safe_console()` so a cp1252 console cannot crash them (`metocean` ended with `UnicodeEncodeError` on an arrow).
 
 - **2026-12-15 (Claude, review of PR 79):** DNV-RP-C205 Sec. 2 (wind) and 3.6 checked against the full text; the unchecked ISO 19901-1 wind clause dropped (paywalled). Contours disclose that the conditional Tp moments use our fitted forms, not DNV's; wind discloses that ERA5 hourly instantaneous winds are taken as 1-h means.
 - **2026-12-11 (Claude):** Replaced hard-coded Pelabuhan Ratu direction bins `(150, 195, 215, 235, 255, 300)°` in `transfer.select_storms` with site-adaptive equal-count `direction_bins` (unwrapped at the largest empty arc); `--dir-bins` retains manual override.
 - **2026-12-09 (Claude):** Added paired-run water-level response (`transfer.level_response`, `--msl-runs`) after unpaired regression produced a spurious +9% per 0.5 m water-level term at Pelabuhan Ratu.
 - **2026-12 (Project):** Unified GEV and POT/GPD on the mean-time-between-exceedances return-period convention ($F = e^{-1/T}$ for GEV) so 1-year levels are defined and both methods are directly comparable.
-- 2026-12-12 (Claude): offshore, nearshore and water-level `standards_meta` blocks list `extrapolated` items from the extreme-value notes (`swanagent.standards.ev_flags`: return levels beyond 3x the record, GEV on fewer than 20 maxima, return periods below the threshold rate), so reports must say when a level is extrapolated.
-- `2026-12-15 (Antigravity, PR 77)`: figure functions in `swanagent.extremes`: `plot_wave_rose`, `plot_wind_rose` (16/36 sectors, nautical coming-from), `plot_scatter_hs_tp` (0.5 m x 1 s bins, steepness isolines), `plot_env_contours` (IFORM, 3-hour sea states by default), `plot_monthly_box` and `plot_design_spectrum` (JONSWAP). Gallery in `docs/kb/figures.md`.
+- 2026-12-12 (Claude): offshore, nearshore and water-level `standards_meta` blocks list `extrapolated` items from the extreme-value notes (`swanagent.standards.ev_flags`).
+- `2026-12-15 (Antigravity, PR 77)`: figure functions in `swanagent.extremes`: `plot_wave_rose`, `plot_wind_rose`, `plot_scatter_hs_tp`, `plot_env_contours`, `plot_monthly_box` and `plot_design_spectrum`. Gallery in `docs/kb/figures.md`.
 
 ## References
 

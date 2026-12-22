@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py, src/swanagent/po
 scripts: [scripts/validate_coastal.py, scripts/compare_obstacles.py, scripts/port_design.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py, tests/test_port.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-17 RUN-06 bounded retries for OSM downloads
+verified: 2026-12-22 agitation reads the offshore wave of a run
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits
@@ -45,7 +45,7 @@ Scripts and outputs:
 
 - `python scripts/validate_coastal.py -o runs/coastal [--fig PATH]`: runs four synthetic SWAN cases (`transmission`, `reflection`, `diffraction` with/without `DIFFRACTION`, `setup`) and writes `results.json` (metrics and `verdict: PASS|FAIL`) and `coastal_validation.png`.
 - `python scripts/compare_obstacles.py NO_OBST_GRID OBST_GRID -o OUTDIR`: compares paired runs without and with obstacles and writes `obstacles_points.md`, `obstacles_summary.json`, and `obstacles_compare.png` (three-panel map of $H_s$ without, $H_s$ with, and ratio with/without).
-- `python scripts/port_design.py armour|crest|agitation ... -o OUTDIR`: preliminary rock armour & toe sizing (Hudson, Van der Meer 1988, Van Gent 2003, Gerding 1993), EurOtop 2018 required crest elevation matrix (`crest_design.png`), and harbour agitation coefficient ($K_d$) tables (`swanagent.port` also provides `berth_downtime` per named berth).
+- `python scripts/port_design.py armour|crest|agitation ... -o OUTDIR`: preliminary rock armour & toe sizing (Hudson, Van der Meer 1988, Van Gent 2003, Gerding 1993), EurOtop 2018 required crest elevation matrix (`crest_design.png`), and harbour agitation coefficient ($K_d$) tables from cases in the YAML or finished run folders (offshore wave from the run's `request.yaml`; for a run without one constant wave, `{run: FOLDER, hs_off: M, tp: S, dir: DEG}`) (`swanagent.port` also provides `berth_downtime` per named berth).
 - `swanagent plot` also renders `obstacles_transmission.png` for `TRANS1D`/`TRANS2D` obstacles.
 
 ## Method
@@ -159,6 +159,7 @@ Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`,
 
 ## Decisions
 
+- `2026-12-22 (Claude)`: `agitation` takes the offshore wave of a run folder from its `request.yaml` and stops when there is none; it assumed 1 m, 10 s, 0 deg, so $K_d$ was the local $H_s$. Recompute $K_d$ tables made from run folders before this date. `crest_design.json` is no longer overwritten by its figure's sidecar.
 - `2026-12-17 (Claude)`: the CLIs call `swanagent.console.safe_console()` first, so a Windows cp1252 console cannot crash them (see `setup.md`). No change to methods or outputs.
 - **2026-12-15 (Claude, PR 81 review):** Van der Meer (1988) now uses the mean period $T_m$ it was fitted with: given as `tm`, or estimated as $1.1\,T_{m-1,0}\,T_z/T_p$ with DNV-RP-C205 Sec. 3.5.5's JONSWAP $T_z/T_p$ (0.778 at $\gamma = 3.3$, so $T_m \approx 0.86\,T_{m-1,0}$), disclosed. Hudson discloses that $K_D$ is applied with $H_{m0}$ (SPM 1984 uses $H_{1/10}$, about twice the mass). Agitation reports `coverage` (share of offshore sea states more than 22.5 deg or 1 s outside the modelled cases) and lists it under `extrapolated`. BS 6349-1-1 Cl 20 and 22 checked against the full text.
 - **2026-12-15 (Claude):** Obstacle run notes no longer pass the free-text `note` off as the run's values: the PPN `ppn_c2` variant (crest 2 m) printed "crest +3.0 m estimated" copied from the +3 m variant's note. Notes now come from the inputs, and a contradicting `note` is flagged. Guarded by `tests/test_coastal.py::test_obstacle_note_built_from_inputs_not_copied_text`.

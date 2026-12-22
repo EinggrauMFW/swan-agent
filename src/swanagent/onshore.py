@@ -44,6 +44,37 @@ def _goda_toe_cap(hs: float, tp: float, h_toe: float, slope: float) -> float:
     return float(min(hm0, hs))
 
 
+def _return_levels(fit: dict | None) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """(periods, levels, lower, upper) of a fit, or None when it holds no return levels.
+
+    Reads what ``extremes.EVResult.to_dict`` writes (``return_levels: [{T, level, lower, upper}]``)
+    and the column form ``{periods, levels, lower, upper}``.
+    """
+    fit = fit or {}
+    rows = fit.get("return_levels")
+    if isinstance(rows, list) and rows:
+        cols = [[r["T"] for r in rows], [r["level"] for r in rows],
+                [r.get("lower", r["level"]) for r in rows], [r.get("upper", r["level"]) for r in rows]]
+    elif fit.get("periods") and fit.get("levels"):
+        cols = [fit["periods"], fit["levels"], fit.get("lower", fit["levels"]), fit.get("upper", fit["levels"])]
+    else:
+        return None
+    return tuple(np.asarray(c, dtype=float) for c in cols)
+
+
+def _point_peaks(storm_peaks: dict | None, point: str) -> list[tuple]:
+    """(tp, dir) of each SWAN storm at ``point``.
+
+    ``design_waves.py nearshore`` writes ``{storm: {point: [hs, tp, dir]}}``; the form
+    ``{point: [{tp, dir}, ...]}`` is read too.
+    """
+    peaks = storm_peaks or {}
+    if isinstance(peaks.get(point), list):
+        return [(r.get("tp"), r.get("dir")) for r in peaks[point] if isinstance(r, dict)]
+    return [(by_point[point][1], by_point[point][2]) for by_point in peaks.values()
+            if isinstance(by_point, dict) and by_point.get(point)]
+
+
 def toe_design_table(
     design: dict | str | Path,
     water_levels: dict | str | Path | None = None,
@@ -97,24 +128,25 @@ def toe_design_table(
     if point not in pts:
         raise KeyError(f"Point {point!r} not found in design.json (available: {list(pts.keys())})")
     pt_data = pts[point]
-    fit = pt_data.get(method) or pt_data.get("gpd") or pt_data.get("gev")
-    if not fit:
-        raise ValueError(f"No '{method}' fit found for point {point!r}")
-
-    p_arr = np.asarray(fit["periods"], dtype=float)
-    lv_arr = np.asarray(fit["levels"], dtype=float)
-    lo_arr = np.asarray(fit.get("lower", fit["levels"]), dtype=float)
-    hi_arr = np.asarray(fit.get("upper", fit["levels"]), dtype=float)
+    method = next((m for m in (method, "gpd", "gev") if pt_data.get(m)), method)
+    hs_levels = _return_levels(pt_data.get(method))
+    if hs_levels is None:
+        raise ValueError(f"No '{method}' return levels found for point {point!r}")
+    p_arr, lv_arr, lo_arr, hi_arr = hs_levels
 
     defaulted: list[str] = []
     # Extract SWL curve from water_levels.json if present
     wl_periods = wl_levels = None
     if wl_obj is not None:
-        rl = wl_obj.get("return_levels") or {}
-        wl_fit = rl.get("gev") or rl.get("gpd") or (rl if "periods" in rl else None)
-        if wl_fit and "periods" in wl_fit and "levels" in wl_fit:
-            wl_periods = np.asarray(wl_fit["periods"], dtype=float)
-            wl_levels = np.asarray(wl_fit["levels"], dtype=float)
+        rl = wl_obj.get("still_water_level") or wl_obj.get("return_levels") or {}
+        swl_levels = _return_levels(rl.get("gev")) or _return_levels(rl.get("gpd")) or _return_levels(rl)
+        if swl_levels is not None:
+            wl_periods, wl_levels = swl_levels[:2]
+        elif swl_fixed is None:
+            raise ValueError(
+                "the water levels hold no still-water return levels (a tide-only `design_waves.py "
+                "water-levels` run has none): give the still water level with --swl / swl_fixed"
+            )
         if datum is None:
             cand = (wl_obj.get("standards_meta") or {}).get("datum") or wl_obj.get("datum")
             if cand and str(cand).strip().lower() not in ("unspecified", "unknown"):
@@ -130,13 +162,13 @@ def toe_design_table(
     # Default Tp and direction from storm_peaks_swan if not explicitly passed
     default_tp = None
     default_dir = dir_deg
-    peaks = (d_obj.get("storm_peaks_swan") or {}).get(point) or []
-    if isinstance(peaks, list) and peaks:
-        tps = [float(r["tp"]) for r in peaks if isinstance(r, dict) and r.get("tp")]
+    peaks = _point_peaks(d_obj.get("storm_peaks_swan"), point)
+    if peaks:
+        tps = [float(tp) for tp, _ in peaks if tp]
         if tps:
             default_tp = float(np.median(tps))
         if default_dir is None:
-            drs = [float(r["dir"]) for r in peaks if isinstance(r, dict) and r.get("dir") is not None]
+            drs = [float(d) for _, d in peaks if d is not None]
             if drs:
                 rad = np.deg2rad(drs)
                 default_dir = float(np.degrees(np.arctan2(np.mean(np.sin(rad)), np.mean(np.cos(rad)))) % 360.0)

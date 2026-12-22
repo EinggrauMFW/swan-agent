@@ -1119,7 +1119,7 @@ def save(
         }
         if t.get("_unsafe_reasons"):
             sidecar["unsafe_reasons"] = list(t["_unsafe_reasons"])
-        stem.with_suffix(".json").write_text(json.dumps(sidecar, indent=2), encoding="utf-8")
+        _sidecar_path(stem).write_text(json.dumps(sidecar, indent=2), encoding="utf-8")
 
     if close:
         import matplotlib.pyplot as plt
@@ -1132,12 +1132,31 @@ def save(
     return written[0]
 
 
+def _load_sidecar(path: Path) -> dict[str, Any] | None:
+    """The sidecar in ``path``, or None when the file is absent or holds something else."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) and {"figure", "files", "theme"} <= d.keys() else None
+
+
+def _sidecar_path(stem: Path) -> Path:
+    """``<stem>.json``, or ``<stem>.figure.json`` when ``<stem>.json`` is a data file.
+
+    Results and figures share stems (``stations.json`` / ``stations.png``): a sidecar must
+    never replace results.
+    """
+    plain, beside = stem.with_suffix(".json"), stem.with_suffix(".figure.json")
+    if beside.exists() or (plain.exists() and _load_sidecar(plain) is None):
+        return beside
+    return plain
+
+
 def read_sidecar(fig_path: str | Path) -> dict[str, Any] | None:
     """Read the JSON sidecar next to a figure, or return None if absent."""
-    p = Path(fig_path).with_suffix(".json")
-    if not p.is_file():
-        return None
-    return json.loads(p.read_text(encoding="utf-8"))
+    p = Path(fig_path)
+    return _load_sidecar(p.with_suffix(".figure.json")) or _load_sidecar(p.with_suffix(".json"))
 
 
 # ---------------------------------------------------------------------------
