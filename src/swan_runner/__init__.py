@@ -73,7 +73,7 @@ def write_swn(path, commands, project: str | None = None, run_id: str = "1") -> 
             lines.append("STOP")
         text = "\n".join(lines) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     return path
 
 
@@ -418,7 +418,7 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
     name = swn.stem
     workdir = Path(workdir).resolve() if workdir else swn.parent
     workdir.mkdir(parents=True, exist_ok=True)
-    text = swn.read_text(errors="replace")
+    text = swn.read_text(errors="replace", encoding="utf-8")
     nproc = mpi if mpi is not None else _mpi_from_env()
     nproc = 1 if nproc is None else int(nproc)
     mpi_requested = nproc
@@ -621,7 +621,7 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
                           "launcher from another MPI library)")
     for ef in [workdir / f"{name}.erf", *sorted(workdir.glob(f"{name}.erf-*"))]:
         if ef.exists():
-            txt = ef.read_text(errors="replace").strip()
+            txt = ef.read_text(errors="replace", encoding="utf-8").strip()
             if txt:
                 res.errors.append(txt if ef.name.endswith(".erf") else f"[{ef.name}] {txt}")
     if nproc > 1 and any("SwanBpntlist" in e for e in res.errors):
@@ -662,7 +662,7 @@ _VER = re.compile(r"(?:SWAN\s+version[:\s]+|VERSION NUMBER\s+)([\d.A-Z]+)", re.I
 def parse_prt(path) -> dict:
     """Errors, warnings, accuracy per iteration and version from a print file."""
     errors, warnings, acc, version, nit = [], [], [], None, 0
-    for line in Path(path).read_text(errors="replace").splitlines():
+    for line in Path(path).read_text(errors="replace", encoding="utf-8").splitlines():
         s = line.strip()
         low = s.lower()
         if "** error" in low or "** severe error" in low or "terminating error" in low:
@@ -699,7 +699,7 @@ def parse_table(path, columns: list[str] | None = None) -> dict:
     Returns {"columns": [...], "units": [...], "data": {name: [floats]}}.
     """
     header, rows = [], []
-    for line in Path(path).read_text(errors="replace").splitlines():
+    for line in Path(path).read_text(errors="replace", encoding="utf-8").splitlines():
         if line.startswith("%"):
             header.append(line[1:].rstrip())
         elif line.strip():
@@ -725,7 +725,7 @@ def parse_spec(path) -> dict:
     """Parse a SWAN standard spectral file (SPEC1D or SPEC2D, one time level
     or many). Returns locations, frequencies, directions, quantities and, per
     output time, a list with one spectrum per location (None for NODATA)."""
-    lines = [l.rstrip("\n") for l in Path(path).read_text(errors="replace").splitlines()]
+    lines = [l.rstrip("\n") for l in Path(path).read_text(errors="replace", encoding="utf-8").splitlines()]
     lines = [l for l in lines if not l.startswith("$")]
     i = 0
     out = {"locations": [], "freq": [], "freq_type": None, "dirs": [],

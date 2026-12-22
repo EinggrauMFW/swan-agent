@@ -56,7 +56,7 @@ def main(argv=None):
                     f"{p1[n].get('TM01', float('nan')):.1f} | {p1[n].get('DIR', float('nan')):.0f} |")
         summ["points"][n] = {"hs_without": round(h0, 3), "hs_with": round(h1, 3), "change": round(ch, 3),
                              "depth": round(p1[n].get("DEP", float("nan")), 2)}
-    (out / "obstacles_points.md").write_text("\n".join(rows) + "\n")
+    (out / "obstacles_points.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
     if r0.maps and r1.maps and r1.obstacles:
         plt = style.use(a.style)
         from matplotlib.colors import Normalize
@@ -101,7 +101,7 @@ def main(argv=None):
             "source_footer": "Source: SWAN 41.51 obstacle comparison",
         })
         summ["figure"] = saved.name
-    (out / "obstacles_summary.json").write_text(json.dumps(summ, indent=2))
+    (out / "obstacles_summary.json").write_text(json.dumps(summ, indent=2), encoding="utf-8")
     print("\n".join(rows))
     return 0
 

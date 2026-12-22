@@ -83,7 +83,7 @@ def fix_dlls(exe: Path, log=print) -> list[str]:
             d = Path(tmp) / name
             d.mkdir()
             _extract(pkg, d)
-            info = (d / ".PKGINFO").read_text() if (d / ".PKGINFO").exists() else ""
+            info = (d / ".PKGINFO").read_text(encoding="utf-8") if (d / ".PKGINFO").exists() else ""
             todo += re.findall(rf"^depend = {PREFIX}([\w.+-]+?)(?:[=<>]+([\w.+-]+))?\s*$", info, re.M)
             for dll in sorted((d / "ucrt64" / "bin").glob("*.dll")):
                 shutil.copy2(dll, exe.parent / dll.name)

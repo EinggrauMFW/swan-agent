@@ -31,7 +31,7 @@ LAND_ELEV = 3.0      # m above datum, for cells an edit makes dry
 def polygons(spec) -> list[np.ndarray]:
     """A polygon spec (corner list, list of corner lists, or GeoJSON path) -> list of (n, 2) arrays."""
     if isinstance(spec, (str, Path)):
-        js = json.loads(Path(spec).read_text())
+        js = json.loads(Path(spec).read_text(encoding="utf-8"))
         feats = js.get("features", [js]) if js.get("type") == "FeatureCollection" or "features" in js else [js]
         out = []
         for f in feats:
@@ -255,7 +255,7 @@ def osm_land(bbox, out, log=print, max_attempts: int = 3, history: list[dict] | 
                                                                for p in poly + [poly[0]]]]}}
              for poly in polys]
     Path(out).parent.mkdir(parents=True, exist_ok=True)
-    Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}), encoding="utf-8")
     log(f"wrote {out}: {len(polys)} land polygon(s) from {len(ways)} coastline way(s)")
     return out
 

@@ -43,7 +43,7 @@ def _t(v) -> datetime:
 
 def _points(d: Path):
     tab = parse_table(next(d.glob("*_pts.tab")))
-    names = (d / "PTS.names").read_text().split()
+    names = (d / "PTS.names").read_text(encoding="utf-8").split()
     n = len(names)
     t = tab["TIME"].reshape(-1, n)[:, 0]
     get = lambda q: tab[q].reshape(-1, n) if tab.has(q) else None
@@ -113,7 +113,7 @@ def main(argv=None) -> int:
           "| near low water | largest change (UTC) |", "|---|---|---|---|---|---|---|---|"] + rows
     md += ["", "High/low water: hours with the level in the top/bottom 20% at that point, after the first day. "
            "Change = tide run minus no-tide run."]
-    (out / "tide_points.md").write_text("\n".join(md) + "\n")
+    (out / "tide_points.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
     # ---- time series: one column per point (up to 6), three rows sharing time
     show = [i for i, n in enumerate(names) if n in summary["points"]][:6]
@@ -211,10 +211,10 @@ def main(argv=None) -> int:
                          f"| {f_(row['over5_high_pct'])} | {f_(row['over5_low_pct'])} |")
         lines.append(f"\nHigh water {mt[khi]:%d %b %H:%M} (mean level {wl_mean[khi]:+.2f} m), low water "
                      f"{mt[klo]:%d %b %H:%M} ({wl_mean[klo]:+.2f} m), storm peak {mt[kp]:%d %b %H:%M} UTC.")
-        with open(out / "tide_points.md", "a") as fh:
+        with open(out / "tide_points.md", "a", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
-    (out / "tide_summary.json").write_text(json.dumps(summary, indent=1))
-    print((out / "tide_points.md").read_text())
+    (out / "tide_summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    print((out / "tide_points.md").read_text(encoding="utf-8"))
     return 0
 
 

@@ -651,17 +651,17 @@ def write_triangle(stem, nodes_xy, tris, markers, depth=None, fmt: str = "%.8f")
     P = np.asarray(nodes_xy, float)
     T = np.asarray(tris, int)
     M = np.asarray(markers, int).ravel()
-    with open(stem.with_suffix(".node"), "w") as f:
+    with open(stem.with_suffix(".node"), "w", encoding="utf-8") as f:
         f.write(f"{len(P)} 2 0 1\n")
         for i, ((x, y), m) in enumerate(zip(P, M), start=1):
             f.write(f"{i} {fmt % x} {fmt % y} {m}\n")
-    with open(stem.with_suffix(".ele"), "w") as f:
+    with open(stem.with_suffix(".ele"), "w", encoding="utf-8") as f:
         f.write(f"{len(T)} 3 0\n")
         for i, (a, b, c) in enumerate(T + 1, start=1):
             f.write(f"{i} {a} {b} {c}\n")
     out = [stem.with_suffix(".node"), stem.with_suffix(".ele")]
     if depth is not None:
-        with open(stem.with_suffix(".bot"), "w") as f:
+        with open(stem.with_suffix(".bot"), "w", encoding="utf-8") as f:
             for v in np.asarray(depth, float):
                 f.write(f"{v:.3f}\n")
         out.append(stem.with_suffix(".bot"))
@@ -676,7 +676,7 @@ def read_triangle(stem):
 
     def rows(p):
         out = []
-        for line in Path(p).read_text().splitlines():
+        for line in Path(p).read_text(encoding="utf-8").splitlines():
             line = line.split("#", 1)[0].strip()
             if line:
                 out.append(line.split())
@@ -1018,7 +1018,7 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
         mesh = Mesh(P, tris, markers, [])
         sj = next((p for p in (src.parent / "mesh" / "sides.json", src.parent / "sides.json") if p.exists()), None)
         if sj is not None:
-            mesh.sides = json.loads(sj.read_text())["sides"]
+            mesh.sides = json.loads(sj.read_text(encoding="utf-8"))["sides"]
         else:
             mesh.sides = [{"marker": int(k), "name": str(k)} for k in sorted(set(markers) - {0, LAND_MARKER})]
             mesh.sides = side_chains(mesh)
@@ -1077,7 +1077,7 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
     q = quality(mesh.nodes, mesh.tris, mesh.markers, growth_rate)
     rep["quality"] = q
     if not q["ok"]:
-        (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str))
+        (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str), encoding="utf-8")
         raise MeshError("mesh fails SWAN/quality rules: " + "; ".join(
             f"{h['check']} ({h['count']})" for h in q["hard"]) + f" (see {mdir / 'mesh_report.json'})")
     # depths
@@ -1103,7 +1103,7 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
         if ph:
             q["hard"] += ph
             q["ok"] = False
-            (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str))
+            (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str), encoding="utf-8")
             raise MeshError("; ".join(h["check"] for h in ph) + ": move the point(s) into the water, or refine "
                             "the coast there (refinement_zones / clean.resolve)")
     lon, lat = proj.inv(mesh.nodes[:, 0], mesh.nodes[:, 1])
@@ -1119,11 +1119,11 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
         sides_out.append({"marker": s["marker"], "name": s["name"], "box_side": s["name"].rstrip("0123456789"),
                           "nodes": s["nodes"], "length": L.round(8).tolist(),
                           "start": P[0].round(8).tolist(), "end": P[-1].round(8).tolist()})
-    (mdir / "sides.json").write_text(json.dumps({"coordinates": coords, "sides": sides_out}, indent=0))
+    (mdir / "sides.json").write_text(json.dumps({"coordinates": coords, "sides": sides_out}, indent=0), encoding="utf-8")
     rep["sides"] = [{k: v for k, v in s.items() if k not in ("nodes", "length")} | {"n_nodes": len(s["nodes"])}
                     for s in sides_out]
-    (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str))
-    (mdir / "mesh_report.md").write_text(report_md(rep))
+    (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str), encoding="utf-8")
+    (mdir / "mesh_report.md").write_text(report_md(rep), encoding="utf-8")
     if figure:
         try:
             from .mesh_figure import plot_mesh_diagnostic
@@ -1137,7 +1137,7 @@ def build_for_request(dom: dict, coords: str, bathy, folder, stem: str, *, perio
             log("  mesh figure skipped (matplotlib not installed)")
         except Exception as e:                      # a figure must never stop a run
             log(f"  mesh figure failed: {type(e).__name__}: {e}")
-        (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str))
+        (mdir / "mesh_report.json").write_text(json.dumps(rep, indent=1, default=str), encoding="utf-8")
     for w in q["warn"]:
         if w["check"].startswith(("large mesh", "size grows")):
             log(f"  warning: {w['check']}")

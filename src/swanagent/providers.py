@@ -283,7 +283,7 @@ class CurvilinearGrid:
         ey = self.exception[1] if isinstance(self.exception, (list, tuple)) else exc
         X = np.where(np.isfinite(self.X), self.X, exc)
         Y = np.where(np.isfinite(self.Y), self.Y, ey)
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for row in X:
                 f.write(" ".join(f"{v:.6f}" for v in row) + "\n")
             for row in Y:
@@ -385,7 +385,7 @@ class _GriddedBathy(Bathymetry):
         d = self.field(grid)
         d = np.where(np.isfinite(d), d, -99.0)
         fname = f"{stem}.bot"
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for row in d:                                    # idla 3: start lower-left, row by row
                 f.write(" ".join(f"{v:.3f}" for v in row) + "\n")
         if getattr(grid, "is_curvilinear", False):
@@ -550,7 +550,7 @@ def _read_series(series, cols: tuple[str, ...]) -> list[dict]:
     """A series given inline (list of dicts) or as a CSV file with a header row."""
     if isinstance(series, (str, Path)):
         import csv
-        with open(series, newline="") as f:
+        with open(series, newline="", encoding="utf-8-sig") as f:
             rows = [{k.strip().lower(): v for k, v in r.items()} for r in csv.DictReader(f)]
     else:
         rows = [dict(r) for r in series]
@@ -616,7 +616,7 @@ class UniformWindSeries(Wind):
         a = np.radians(rs["dir"])
         u, v = -rs["speed"] * np.sin(a), -rs["speed"] * np.cos(a)
         fname = f"{stem}.wnd"
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for k, t in enumerate(rs["time"]):
                 f.write(f"{swan_time(t)}\n")
                 for comp in (u[k], v[k]):
@@ -682,7 +682,7 @@ class UniformLevelSeries(WaterLevel):
     def spec(self, folder, stem):
         rs, step = self._rows()
         fname = f"{stem}.wlv"
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for t, z in zip(rs["time"], rs["level"]):
                 f.write(f"{swan_time(t)}\n{z:.4f} {z:.4f}\n{z:.4f} {z:.4f}\n")
         ox, oy, sx, sy = _cover_box(self.grid)
@@ -758,7 +758,7 @@ class GriddedLevelFile(WaterLevel):
             raise ValueError(f"{self.path}: times must be regular (at least two steps)")
         z = np.nan_to_num(da.values.astype(float), nan=0.0)
         fname = f"{stem}.wlv"
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for k in range(len(tv)):
                 f.write(f"{swan_time(tv[k])}\n")
                 for row in z[k]:                              # south -> north (idla 3)
@@ -810,7 +810,7 @@ class ConstantCurrent(Current):
 
     def spec(self, folder, stem):
         fname = f"{stem}.cur"
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for comp in (self.u, self.v):
                 f.write(f"{comp:.4f} {comp:.4f}\n{comp:.4f} {comp:.4f}\n")
         ox, oy, sx, sy = _cover_box(self.grid)
@@ -837,7 +837,7 @@ class UniformCurrentSeries(Current):
     def _detect_cols(self) -> tuple[str, str]:
         if isinstance(self.series, (str, Path)):
             import csv
-            with open(self.series, newline="") as f:
+            with open(self.series, newline="", encoding="utf-8-sig") as f:
                 hdr = {k.strip().lower() for k in (csv.DictReader(f).fieldnames or [])}
         else:
             if not self.series:
@@ -883,7 +883,7 @@ class UniformCurrentSeries(Current):
     def spec(self, folder, stem):
         times, u, v, step = self._rows()
         fname = f"{stem}.cur"
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for k, t in enumerate(times):
                 f.write(f"{swan_time(t)}\n")
                 for comp in (u[k], v[k]):
@@ -996,7 +996,7 @@ class GriddedCurrentFile(Current):
             steps = np.diff(tv) / np.timedelta64(1, "s")
             if len(tv) < 2 or np.any(steps != steps[0]):
                 raise ValueError(f"{self.path}: times must be regular (at least two steps)")
-            with open(Path(folder) / fname, "w") as f:
+            with open(Path(folder) / fname, "w", encoding="utf-8") as f:
                 for k in range(len(tv)):
                     f.write(f"{swan_time(tv[k])}\n")
                     for comp in (u[k], v[k]):
@@ -1008,7 +1008,7 @@ class GriddedCurrentFile(Current):
                 "grid": grid_spec,
                 "nonstat": {"start": swan_time(tv[0]), "step": float(val), "unit": unit, "end": swan_time(tv[-1])},
                 "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "nhedvec": 0, "format": "free"}}]}
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for comp in (u, v):
                 for row in comp:                                  # south -> north (idla 3)
                     f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
@@ -1153,7 +1153,7 @@ class GriddedScalarFile:
             steps = np.diff(tv) / np.timedelta64(1, "s")
             if len(tv) < 2 or np.any(steps != steps[0]):
                 raise ValueError(f"{self.path}: times must be regular (at least two steps)")
-            with open(Path(folder) / fname, "w") as f:
+            with open(Path(folder) / fname, "w", encoding="utf-8") as f:
                 for k in range(len(tv)):
                     f.write(f"{swan_time(tv[k])}\n")
                     for row in arr[k]:
@@ -1164,7 +1164,7 @@ class GriddedScalarFile:
                 "grid": grid_spec,
                 "nonstat": {"start": swan_time(tv[0]), "step": float(val), "unit": unit, "end": swan_time(tv[-1])},
                 "read": {"fac": 1, "file": fname, "idla": 3, "nhedf": 0, "nhedt": 1, "format": "free"}}]}
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for row in arr:
                 f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
         return {"inputs_extra": [{
@@ -1221,7 +1221,7 @@ class ZoneScalarField:
         arr = self._array()
         g = self.grid
         fname = f"{stem}.{self.ext}"
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for row in arr:
                 f.write(" ".join(f"{val:.4f}" for val in row) + "\n")
         return {"inputs_extra": [{
@@ -1311,7 +1311,7 @@ class TPARSeries(Boundary):
     def _raw_spreads(self):
         if isinstance(self.series, (str, Path)):
             import csv
-            with open(self.series, newline="") as f:
+            with open(self.series, newline="", encoding="utf-8-sig") as f:
                 rows = [{k.strip().lower(): v for k, v in r.items()} for r in csv.DictReader(f)]
         else:
             rows = list(self.series)
@@ -1333,7 +1333,7 @@ class TPARSeries(Boundary):
         names = []
         for k, s in enumerate(sides):      # SWAN refuses to open one boundary file twice: a copy per side
             fname = f"{stem}_bnd.tpar" if k == 0 else f"{stem}_bnd_{s}.tpar"
-            (Path(folder) / fname).write_text(text)
+            (Path(folder) / fname).write_text(text, encoding="utf-8")
             names.append(fname)
         return {"shape": {"spectrum": "jonswap", "gamma": self.gamma, "period": "peak", "dspr": "degrees"},
                 "conditions": [{"side": s, "direction": "ccw", "constant": {"file": n, "seq": 1}}
@@ -1361,7 +1361,7 @@ def write_sp2(path, times, x: float, y: float, freqs, dirs, efth,
     loc_kw = "LONLAT" if spherical else "LOCATIONS"
     loc_desc = "locations in spherical coordinates" if spherical else "locations in Cartesian coordinates"
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("SWAN   1                                Swan standard spectral file, version\n")
         f.write(f"$   {source}, converted by swanagent.providers\n")
         if timed:
@@ -1566,7 +1566,7 @@ class WW3Spectra(Boundary):
         return [float(tok.replace("D", "E").replace("d", "e")) for tok in _WW3_NUM_RE.findall(text)]
 
     def _read_ascii(self, path: Path):
-        lines = iter(path.read_text(errors="replace").splitlines())
+        lines = iter(path.read_text(errors="replace", encoding="utf-8").splitlines())
         hdr = None
         for line in lines:
             st = line.strip()
@@ -1899,7 +1899,7 @@ class WW3Spectra(Boundary):
 def read_esri_ascii(path):
     """Return lon (nx), lat (ny, south->north), z (ny, nx) from an ESRI ASCII grid (cell centres)."""
     hdr = {}
-    with open(path) as fh:
+    with open(path, encoding="utf-8-sig") as fh:
         for _ in range(6):
             k, v = fh.readline().split()
             hdr[k.lower()] = float(v)
@@ -1936,7 +1936,7 @@ class ElevationGrid(Bathymetry):
         lon, lat, d = self.lon[::s], self.lat[::s], -self.elev[::s, ::s]
         d = np.where(np.isnan(d), -99.0, d)
         fname = f"{stem}.bot"
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for row in d:                                   # idla 3: lower-left first, row by row
                 f.write(" ".join(f"{v:.2f}" for v in row) + "\n")
         dx = float(np.mean(np.diff(lon)))
@@ -2230,7 +2230,7 @@ class ERA5WindFile(Wind):
         v = ds["10m_v_component_of_wind"].values
         lon, lat, t = ds.longitude.values, ds.latitude.values, ds.time.values
         fname = f"{stem}.wnd"
-        with open(Path(folder) / fname, "w") as f:
+        with open(Path(folder) / fname, "w", encoding="utf-8") as f:
             for k in range(len(t)):
                 f.write(f"{_swan_time(t[k])}\n")              # one header line per time (nhedt=1)
                 for comp in (u[k], v[k]):
@@ -2328,7 +2328,7 @@ class ERA5BoundaryTPAR(Boundary):
             for k, (ln, x, y) in enumerate(samples):
                 t, hs, tp, mwd, dspr, sel = self._series(ds, x, y)
                 fname = f"{stem}_{s}{k:02d}.tpar"
-                with open(Path(folder) / fname, "w") as f:
+                with open(Path(folder) / fname, "w", encoding="utf-8") as f:
                     f.write("TPAR\n")
                     for row in zip(t, hs, tp, mwd, dspr):
                         f.write(f"{_swan_time(row[0])} {row[1]:.3f} {row[2]:.2f} {row[3]:.1f} {row[4]:.1f}\n")

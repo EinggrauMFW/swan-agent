@@ -83,7 +83,7 @@ def _point_names(run_dir: Path, sname: str, n: int) -> list[str]:
     """Point names from <sname>.names (written by swanagent's request builder), else SNAME#i."""
     p = Path(run_dir) / f"{sname}.names"
     if p.exists():
-        names = [ln.strip() for ln in p.read_text().splitlines() if ln.strip()]
+        names = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
         if len(names) == n:
             return names
     return [f"{sname}#{i + 1}" for i in range(n)]
@@ -131,7 +131,7 @@ def check_run(run_dir: str | Path, swn_name: str, case: str = "", ref_dir: str |
     # 1. normal end ------------------------------------------------------
     ne = run_dir / "norm_end"
     if ne.exists():
-        rep.add("norm_end", PASS, ne.read_text(errors="replace").strip())
+        rep.add("norm_end", PASS, ne.read_text(errors="replace", encoding="utf-8").strip())
     else:
         rep.add("norm_end", FAIL if opts.require_norm_end else WARN, "norm_end not found in run directory")
 

@@ -77,6 +77,11 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   `res.ok`, an untrusted spin-up fails the main run, `quality.execution` reads `run.ok`, and
   `batchrecord.prior` reruns such cases stored by v0.3.0 (`status_fail`). Tests with a fake solver:
   `tests/test_runner_errors.py`. The CI `solver` job now also runs the whole suite with SWAN.
+- **2026-12-22 (Claude, branch `fix/review-small-items`)**: every text file read or written by
+  `src/` and `scripts/` names its encoding (UTF-8; `utf-8-sig` for user CSV/YAML), so names such as
+  "Đà Nẵng" work on Windows; `tests/test_text_encoding.py` guards it. Bundle manifests hide the home
+  folder and `swanagent export` warns about copied run files that still show it. The `setup`
+  workflow uses `macos-15-intel` (GitHub retired `macos-13`).
 - **2026-12-19 (Claude, release v0.3.0, branch `release/v0.3.0`)**: version 0.3.0 in
   `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README marks v0.3.0 done. Ships
   RUN-01 to RUN-10 (PRs 99-110, 119, 122-124). Tag `v0.3.0` after merge; Zenodo makes the version

@@ -132,7 +132,7 @@ def _nonstat_steps(args: list[str]) -> int | None:
 def parse_swn(path: str | Path) -> SwnInput:
     path = Path(path)
     swn = SwnInput(path=path)
-    text = path.read_text(errors="replace")
+    text = path.read_text(errors="replace", encoding="utf-8")
     # names of obstacles from the generator's "$ obstacle NAME" comment just above each OBST
     obst_names, last = [], None
     for raw in text.splitlines():
@@ -443,7 +443,7 @@ def parse_prt(path: str | Path) -> PrtFile:
     prt = PrtFile(path=path)
     cur: ComputeBlock | None = None
     last_iter = 0
-    for line in path.read_text(errors="replace").splitlines():
+    for line in path.read_text(errors="replace", encoding="utf-8").splitlines():
         if prt.version is None and (m := _RE_VER.search(line)):
             prt.version = m.group(1)
         if m := _RE_ERR.search(line):
@@ -589,12 +589,12 @@ def parse_table_lines(lines: list[str], columns: list[str] | None = None, source
 def parse_table(path: str | Path, columns: list[str] | None = None) -> Table:
     """Parse a .tab/.tbl file. For NOHEAD files pass the quantity list from the .swn."""
     path = Path(path)
-    return parse_table_lines(path.read_text(errors="replace").splitlines(), columns, source=path)
+    return parse_table_lines(path.read_text(errors="replace", encoding="utf-8").splitlines(), columns, source=path)
 
 
 def tables_in_prt(path: str | Path) -> list[Table]:
     """Tables written to the PRINT file (TABLE without a file name, always with header)."""
-    lines = Path(path).read_text(errors="replace").splitlines()
+    lines = Path(path).read_text(errors="replace", encoding="utf-8").splitlines()
     out, i = [], 0
     while i < len(lines):
         if lines[i].startswith("% Run:"):
@@ -667,7 +667,7 @@ def _dir_widths(dirs: np.ndarray) -> np.ndarray:
 
 def parse_spc(path: str | Path) -> Spectra:
     path = Path(path)
-    lines = [l for l in path.read_text(errors="replace").splitlines()]
+    lines = [l for l in path.read_text(errors="replace", encoding="utf-8").splitlines()]
     version = None
     it = iter(lines)
 
@@ -783,7 +783,7 @@ class Analytic:
 def parse_ana(path: str | Path) -> Analytic:
     """Text preamble, a column-name line (YP Hs Dir ...), then numeric rows."""
     cols, rows = None, []
-    for l in Path(path).read_text(errors="replace").splitlines():
+    for l in Path(path).read_text(errors="replace", encoding="utf-8").splitlines():
         toks = l.split()
         if not toks:
             continue
@@ -806,7 +806,7 @@ def read_measured_spectrum(path: str | Path) -> tuple[np.ndarray, np.ndarray]:
 
 def read_measured_params(path: str | Path) -> dict[int, dict[str, float]]:
     """haringvliet/data/hvl2300?.dat: first line '23:00 hs tm01', then 'buoy hs tm01'."""
-    lines = Path(path).read_text().splitlines()
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
     names = [n.upper() for n in lines[0].split()[1:]]
     out = {}
     for l in lines[1:]:

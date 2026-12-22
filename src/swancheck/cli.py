@@ -146,7 +146,7 @@ def main(argv=None) -> int:
                                   data_dirs={c: case_dir(ref_root, c) for c in CASES})
     print_reports(reports, a.verbose)
     if a.json:
-        Path(a.json).write_text(json.dumps([r.to_dict() for r in reports], indent=1, default=_np_default))
+        Path(a.json).write_text(json.dumps([r.to_dict() for r in reports], indent=1, default=_np_default), encoding="utf-8")
     return summary(reports)
 
 

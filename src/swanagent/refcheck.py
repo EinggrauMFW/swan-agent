@@ -478,7 +478,7 @@ def lint(text: str | None = None, roots: list[Path] | None = None, unchecked: se
 def _cmd_doi(a) -> int:
     text = BIB.read_text(encoding="utf-8")
     entries = parse_bib(text)
-    meta = json.loads(Path(a.metadata).read_text()) if a.metadata else {}
+    meta = json.loads(Path(a.metadata).read_text(encoding="utf-8")) if a.metadata else {}
     meta = {k.lower(): v.get("message", v) for k, v in meta.items()}
     rows, bad = [], 0
     for k, e in entries.items():

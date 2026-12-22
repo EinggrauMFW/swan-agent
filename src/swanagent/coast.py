@@ -78,7 +78,7 @@ def load_land(path, kind: str = "auto"):
     Other files are taken whole (every Polygon/MultiPolygon feature).
     """
     import shapely.geometry
-    feats = json.loads(Path(path).read_text())["features"]
+    feats = json.loads(Path(path).read_text(encoding="utf-8"))["features"]
     has_sub = any("subtype" in (f.get("properties") or {}) for f in feats)
     out = []
     for f in feats:

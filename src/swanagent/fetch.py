@@ -253,7 +253,7 @@ def landcover(bbox, out, kinds=("mangrove",), release: str | None = None, log=pr
                       "properties": {"subtype": r["subtype"], "id": r["id"],
                                      "source": f"Overture Maps {release} land_cover (ESA WorldCover, CC BY 4.0)"}})
     Path(out).parent.mkdir(parents=True, exist_ok=True)
-    Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}), encoding="utf-8")
     km2 = area * 111.32 ** 2 * __import__("math").cos(__import__("math").radians((lat0 + lat1) / 2))
     log(f"wrote {out}: {len(feats)} {'/'.join(kinds)} polygon(s), {km2:.1f} km2 (Overture {release})")
     if not feats:
@@ -291,7 +291,7 @@ def coast(bbox, out, release: str | None = None, log=print):
         raise RuntimeError("no Overture land polygons in the box (open sea only?): use coastline source "
                            "contour or file")
     Path(out).parent.mkdir(parents=True, exist_ok=True)
-    Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}), encoding="utf-8")
     log(f"wrote {out}: {len(feats)} land polygon(s) (Overture {release} base/land)")
     return out
 

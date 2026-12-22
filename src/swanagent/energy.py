@@ -794,7 +794,7 @@ def write_outputs(res: dict, out, plots: bool = True) -> list[Path]:
     """energy.json, energy.txt, occurrence tables (Markdown + CSV) and, with matplotlib, figures."""
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     files = []
-    (out / "energy.json").write_text(json.dumps(res, indent=1, default=float)); files.append(out / "energy.json")
+    (out / "energy.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8"); files.append(out / "energy.json")
     txt = to_text(res)
     md = ["# " + txt.splitlines()[0], "", "```", *txt.splitlines()[1:], "```", "",
           "## Occurrence, hours per year (Hs x Te)", "", occurrence_markdown(res["occurrence"]), "",
@@ -803,15 +803,15 @@ def write_outputs(res: dict, out, plots: bool = True) -> list[Path]:
     if "occurrence_hs_tp" in res:
         md += ["", "## Occurrence, hours per year (Hs x Tp)", "",
                occurrence_markdown(res["occurrence_hs_tp"], tlabel="Tp (s)")]
-    (out / "energy.md").write_text("\n".join(md) + "\n"); files.append(out / "energy.md")
-    (out / "energy.txt").write_text(txt + "\n"); files.append(out / "energy.txt")
+    (out / "energy.md").write_text("\n".join(md) + "\n", encoding="utf-8"); files.append(out / "energy.md")
+    (out / "energy.txt").write_text(txt + "\n", encoding="utf-8"); files.append(out / "energy.txt")
     for key, name in (("occurrence", "occurrence_hs_te.csv"), ("occurrence_hs_tp", "occurrence_hs_tp.csv")):
         if key in res:
             tab = res[key]; he, te = tab["hs_edges"], tab["te_edges"]
             rows = ["hs_lo,hs_hi," + ",".join(f"{te[j]:g}-{te[j + 1]:g}" for j in range(len(te) - 1))]
             for i, r in enumerate(tab["hours_per_year"]):
                 rows.append(f"{he[i]:g},{he[i + 1]:g}," + ",".join(f"{x:.2f}" for x in r))
-            (out / name).write_text("\n".join(rows) + "\n"); files.append(out / name)
+            (out / name).write_text("\n".join(rows) + "\n", encoding="utf-8"); files.append(out / name)
     if plots:
         try:
             files += plot_all(res, out)

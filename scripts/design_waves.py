@@ -126,7 +126,7 @@ def offshore(a):
         bins_src = f"{a.n_bins} bins of about equal storm count from this record"
     sel = TR.select_storms(hs[pk], tp, dr, a.n_top, a.n_dir, a.n_mid, dir_bins=bins)
     print(f"direction bins {', '.join(f'{v % 360:g}' for v in bins)} deg ({bins_src})")
-    tmpl = yaml.safe_load(open(a.template))
+    tmpl = yaml.safe_load(open(a.template, encoding="utf-8-sig"))
     tmpl_dir = Path(a.template).resolve().parent
     a.bbox, a.gmrt = template_bbox_gmrt(tmpl, a.bbox, a.gmrt)
     # plain command lines (no shell variables), so they run as they are in PowerShell, cmd or bash
@@ -159,17 +159,17 @@ def offshore(a):
         r["waves"]["era5"] = nc
         f = out / f"{name}.yaml"
         f.write_text(f"# storm {k}: ERA5 offshore peak {str(t[i])[:13]} UTC, Hs {hs[i]:.2f} m, "
-                     f"Tp {tp[k]:.1f} s, dir {dr[k]:.0f}\n" + yaml.safe_dump(r, sort_keys=False))
+                     f"Tp {tp[k]:.1f} s, dir {dr[k]:.0f}\n" + yaml.safe_dump(r, sort_keys=False), encoding="utf-8")
         reqs.append(f"{out.as_posix()}/{name}.yaml")
         fetch.append(f"python -m swanagent.fetch era5 --bbox {a.bbox} --start {t0} --end {t1} -o data/era5_{name}.nc")
-    with open(out / "storm_catalogue.csv", "w", newline="") as fh:
+    with open(out / "storm_catalogue.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
         w.writeheader(); w.writerows(rows)
-    (out / "requests.txt").write_text("# one SWAN job per selected storm\n" + "\n".join(reqs) + "\n")
-    (out / "fetch.sh").write_text("\n".join(fetch) + "\n")
+    (out / "requests.txt").write_text("# one SWAN job per selected storm\n" + "\n".join(reqs) + "\n", encoding="utf-8")
+    (out / "fetch.sh").write_text("\n".join(fetch) + "\n", encoding="utf-8")
     (out / "report.sh").write_text("# design values at the nearshore points from the storm runs\n"
                                    "pip install -q scipy\n"
-                                   f"python scripts/design_waves.py nearshore {out.as_posix()} -o {out.as_posix()}/results\n")
+                                   f"python scripts/design_waves.py nearshore {out.as_posix()} -o {out.as_posix()}/results\n", encoding="utf-8")
     from swanagent.standards import ev_flags, standards_meta
     meta = {"era5_cell": {"lat": clat, "lon": clon}, "record": [str(t[0]), str(t[-1])],
             "years": EV.record_years(t, hs), "base_threshold": base, "min_gap_h": a.gap,
@@ -183,8 +183,8 @@ def offshore(a):
                 not_assessed=["environmental_contours", "directional_sector_extremes", "climate_trend"],
                 caveats=["ERA5 assumed unbiased offshore; return periods > 2-3x record length are extrapolation"],
             )}
-    (res_dir / "offshore.json").write_text(json.dumps(meta, indent=1, default=float))
-    (res_dir / "offshore.txt").write_text(txt + "\n")
+    (res_dir / "offshore.json").write_text(json.dumps(meta, indent=1, default=float), encoding="utf-8")
+    (res_dir / "offshore.txt").write_text(txt + "\n", encoding="utf-8")
     print(f"{len(pk)} storms above {base:.2f} m; {len(sel)} selected for SWAN -> {out}/requests.txt")
     return 0
 
@@ -215,7 +215,7 @@ def _load_sim(runs, cat):
         f = runs / "out" / r["storm"] / "outcome.json"
         if not f.exists():
             print(f"missing run {r['storm']} in {runs}"); continue
-        o = json.loads(f.read_text())
+        o = json.loads(f.read_text(encoding="utf-8"))
         if o.get("status") not in ("PASS", "WARN"):
             print(f"run {r['storm']} in {runs}: status {o.get('status')}, skipped"); continue
         sim[r["storm"]] = _peaks_from_outcome(o)
@@ -224,10 +224,10 @@ def _load_sim(runs, cat):
 
 def nearshore(a):
     runs = Path(a.runs); out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    cat = list(csv.DictReader(open(runs / "storm_catalogue.csv")))
+    cat = list(csv.DictReader(open(runs / "storm_catalogue.csv", encoding="utf-8")))
     t = np.array([np.datetime64(r["time"][:13], "h") for r in cat])
     hs, tp, dr = (np.array([float(r[k]) for r in cat]) for k in ("hs", "tp", "dir"))
-    meta = json.loads((out / "offshore.json").read_text()) if (out / "offshore.json").exists() else {}
+    meta = json.loads((out / "offshore.json").read_text(encoding="utf-8")) if (out / "offshore.json").exists() else {}
     years = meta.get("years") or (t[-1] - t[0]).astype(float) / 8766.0
     sim = _load_sim(runs, cat)
     sim_msl = _load_sim(Path(a.msl_runs), cat) if a.msl_runs else {}
@@ -241,7 +241,7 @@ def nearshore(a):
     # the level the SWAN runs saw (column wl_swan, e.g. tide only) if it differs from the
     # storm's full level (wl): the fit learns the response, the record carries the full level
     wl_fit = np.array([float(r.get("wl_swan") or r["wl"]) for r in cat]) if has_wl else None
-    wl_meta = json.loads((out / "water_levels.json").read_text()) if (out / "water_levels.json").exists() else {}
+    wl_meta = json.loads((out / "water_levels.json").read_text(encoding="utf-8")) if (out / "water_levels.json").exists() else {}
     # what-if water levels for every storm (transfer with a wl term only)
     scen = {}
     if has_wl:
@@ -309,7 +309,7 @@ def nearshore(a):
         _level_plot(fits, sim, sim_msl, idx, wl_fit, out / "water_level_response.png")
     else:
         _transfer_plot(fits, sim, idx, hs, tp, dr, out / "transfer_fit.png", wl_fit)
-    with open(out / "design_hs.csv", "w", newline="") as fh:
+    with open(out / "design_hs.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(table[0])); w.writeheader()
         w.writerows([{k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()} for r in table])
     lines = [f"Design Hs (m) from {len(sim)} SWAN storm runs and {len(cat)} ERA5 storms over {years:.1f} years"
@@ -337,7 +337,7 @@ def nearshore(a):
                 lines.append(f"| {r['point']} | {r['T']} | {r['gev']:.2f} / {r['gpd']:.2f} | "
                              + " | ".join(f"{r['gev_' + k]:.2f} / {r['gpd_' + k]:.2f}" for k in scen) + " |")
     if a.baseline:
-        base = json.loads(Path(a.baseline).read_text())["points"]
+        base = json.loads(Path(a.baseline).read_text(encoding="utf-8"))["points"]
         lines += ["", f"Change against the earlier mean-sea-level runs ({Path(a.baseline).as_posix()}), 100-year Hs:", "",
                   "| point | before GEV / GPD | now GEV / GPD | change |", "|---|---|---|---|"]
         for p in points:
@@ -362,7 +362,7 @@ def nearshore(a):
             lv = {r["T"]: r for r in meta["offshore"][k]["return_levels"]}
             lines.append(f"- {meta['offshore'][k]['method']}: " + ", ".join(
                 f"{T:g} yr {lv[T]['level']:.2f} m ({lv[T]['lower']:.2f}-{lv[T]['upper']:.2f})" for T in (1, 10, 50, 100)))
-    (out / "design_hs.md").write_text("\n".join(lines) + "\n")
+    (out / "design_hs.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     from swanagent.standards import ev_flags, standards_meta
     design_not_assessed = ["environmental_contours", "wave_setup", "ambient_currents"]
     if not has_wl:
@@ -386,7 +386,7 @@ def nearshore(a):
                                                      datum="as water_levels.json (GTSM MSL 1986-2005 when a GTSM station was used)" if has_wl else "bathymetry MSL",
                                                      not_assessed=design_not_assessed,
                                                      caveats=["Regression transfer with noisy-replicate scatter; climate stationarity assumed"],
-                                                 )}, indent=1, default=float))
+                                                 )}, indent=1, default=float), encoding="utf-8")
     print("\n".join(lines))
     return 0
 
@@ -397,7 +397,7 @@ def water_levels(a):
     from swanagent import waterlevel as WL
     runs = Path(a.runs); res_dir = runs / "results"; res_dir.mkdir(parents=True, exist_ok=True)
     cat_f = runs / "storm_catalogue.csv"
-    cat = list(csv.DictReader(open(cat_f)))
+    cat = list(csv.DictReader(open(cat_f, encoding="utf-8")))
     ts = WL.tide_from_grid(a.tide_nc, a.lon, a.lat) if a.tide_nc else None
     sl = WL.StormLevels(a.gtsm, a.lon, a.lat, tide_series=ts)
     chk = sl.check()
@@ -410,7 +410,7 @@ def water_levels(a):
     if any(r.get("wl_swan") for r in cat):
         for r in cat:
             r.setdefault("wl_swan", "")
-    with open(cat_f, "w", newline="") as fh:
+    with open(cat_f, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(cat[0])); w.writeheader(); w.writerows(cat)
     # SWAN requests: hourly water level series over the run window
     n_req, srcs = 0, {}
@@ -418,7 +418,7 @@ def water_levels(a):
         f = runs / f"{r['storm']}.yaml"
         if r["swan"] != "1" or not f.exists() or a.keep_swan_level:
             continue
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         head = "".join(l for l in text.splitlines(True) if l.startswith("#"))
         req = yaml.safe_load(text)
         t0 = np.datetime64(str(req["time"]["start"])[:13], "h") - np.timedelta64(1, "h")
@@ -431,7 +431,7 @@ def water_levels(a):
         if "bathymetry" in keys:
             req = {k: req[k] for k in keys[:keys.index("bathymetry") + 1] + ["water_level"] +
                    [k for k in keys[keys.index("bathymetry") + 1:] if k != "water_level"]}
-        f.write_text(head + yaml.safe_dump(req, sort_keys=False))
+        f.write_text(head + yaml.safe_dump(req, sort_keys=False), encoding="utf-8")
         n_req += 1
     # tide levels, uniformity over the box, extreme still water levels
     lv = WL.tide_levels(sl.model, msl=sl.msl(2024))
@@ -483,7 +483,7 @@ def water_levels(a):
                          f"{p.level(T):+.2f} | {np.interp(T, p.periods, p.lower):+.2f} to {np.interp(T, p.periods, p.upper):+.2f} |")
     lines += ["", f"{n_req} SWAN requests got water_level: {{series: wl/<storm>.csv}} ("
               + ", ".join(f"{k} {list(srcs.values()).count(k)}" for k in sorted(set(srcs.values()))) + ")."]
-    (res_dir / "water_levels.md").write_text("\n".join(lines) + "\n")
+    (res_dir / "water_levels.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     from swanagent.standards import ev_flags, standards_meta
     (res_dir / "water_levels.json").write_text(json.dumps(
         {"station": sl.station, "tide_source": sl.tide_source, "check": chk, "tide_levels": lv, "constituents": amp, "fit_rms": sl.model.rms,
@@ -498,7 +498,7 @@ def water_levels(a):
              datum="GTSM MSL 1986-2005" if sl.station else "STOFS MSL",
              not_assessed=["in_situ_tide_gauge", "wave_setup", "harbour_seiche", "sea_level_rise"],
              caveats=["Harmonic tide fitted to STOFS htp; GTSM reanalysis used for surge and historical MSL"],
-         )}, indent=1, default=float))
+         )}, indent=1, default=float), encoding="utf-8")
     print("\n".join(lines))
     return 0
 

@@ -133,7 +133,7 @@ def write_sp2(path, times, lon: float, lat: float, freqs, dirs, efth, source: st
     """Write one location's spectra (time, freq, dir) in m2/Hz/deg as a SWAN spectral file,
     nautical directions, spherical coordinates."""
     efth = np.asarray(efth, float)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("SWAN   1                                Swan standard spectral file, version\n")
         f.write(f"$   {source}, converted by swanagent.era5spec\n")
         f.write("TIME                                    time-dependent data\n")
@@ -171,7 +171,7 @@ def write_sp2(path, times, lon: float, lat: float, freqs, dirs, efth, source: st
 def read_sp2(path):
     """Read a single- or multi-location SWAN spectral file written by write_sp2 (or by SWAN
     with SPECOUT ... SPEC2D ABS): returns times, freqs, dirs, efth (time, loc, freq, dir)."""
-    lines = Path(path).read_text().splitlines()
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
     i = 0
     def nxt():
         nonlocal i

@@ -185,7 +185,7 @@ def main(argv=None):
     verdict["diffraction"] = all(r["rmse"] <= df["tol_rmse"] for r in df["rows"]["diffr"].values())
     verdict["setup"] = su["hs_max_rel_err"] <= su["tol_hs"] and su["setup_rel_err"] <= su["tol_setup"]
     res["verdict"] = {k: "PASS" if v else "FAIL" for k, v in verdict.items()}
-    (out / "results.json").write_text(json.dumps(res, indent=2))
+    (out / "results.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
     figure(curves, sdata, a.fig or out / "coastal_validation.png", theme=a.style)
     print(json.dumps(res, indent=2))
     return 0 if all(verdict.values()) else 1

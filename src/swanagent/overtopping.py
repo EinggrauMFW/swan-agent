@@ -508,7 +508,7 @@ def sallenger(twl, dune_toe=None, dune_crest=None):
 def design_waves(design_json, point, method="gev", periods=(1, 10, 50, 100), top=5):
     """Return-period Hs at ``point`` from a design.json of scripts/design_waves.py, with the
     Tp and direction of the ``top`` largest SWAN storm peaks at that point (median)."""
-    d = json.loads(Path(design_json).read_text())
+    d = json.loads(Path(design_json).read_text(encoding="utf-8"))
     p = d["points"][point][method]
     rl = {float(r["T"]): r for r in p["return_levels"]}
     peaks = sorted([s[point] for s in (d.get("storm_peaks_swan") or {}).values() if point in s], key=lambda r: -r[0])

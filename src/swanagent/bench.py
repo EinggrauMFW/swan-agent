@@ -46,7 +46,7 @@ def run_benchmarks(runs_root, cases=None, ref_root=None, omp_threads=None, log=p
         others = set()
         for r in case.runs:
             if (ref / r.swn).exists():
-                others |= set(SR.declared_outputs((ref / r.swn).read_text(errors="replace")))
+                others |= set(SR.declared_outputs((ref / r.swn).read_text(errors="replace", encoding="utf-8")))
         others |= {"norm_end"}
         for r in case.runs:
             stem = Path(r.swn).stem
@@ -69,8 +69,8 @@ def run_benchmarks(runs_root, cases=None, ref_root=None, omp_threads=None, log=p
             }
             rows.append(row)
             log(out.report_text())
-    (runs_root / "bench.json").write_text(json.dumps(rows, indent=1))
-    (runs_root / "bench.md").write_text(to_markdown(rows))
+    (runs_root / "bench.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    (runs_root / "bench.md").write_text(to_markdown(rows), encoding="utf-8")
     return rows
 
 

@@ -308,7 +308,7 @@ def read_cds_config() -> tuple[str | None, str | None, str]:
     rc = cdsapirc()
     if rc.is_file():
         cfg = {}
-        for line in rc.read_text(errors="replace").splitlines():
+        for line in rc.read_text(errors="replace", encoding="utf-8").splitlines():
             if ":" in line:
                 k, v = line.split(":", 1)
                 cfg[k.strip().lower()] = v.strip()
@@ -395,7 +395,7 @@ def write_cds_key(log=print, prompt=None, confirm=None) -> int:
     if rc.exists() and confirm and not confirm(f"{rc} exists. Replace it? [y/N] "):
         log("        kept the existing file; nothing written")
         return 1
-    rc.write_text(f"url: {CDS_URL}\nkey: {token}\n")
+    rc.write_text(f"url: {CDS_URL}\nkey: {token}\n", encoding="utf-8")
     if os.name != "nt":
         rc.chmod(0o600)
     log(f"OK      wrote {rc}" + ("" if os.name == "nt" else " (readable by you only)"))
@@ -412,7 +412,7 @@ def write_cds_key(log=print, prompt=None, confirm=None) -> int:
 def shoaling_spec() -> dict:
     """SWAN test A21 run 1 as a swangen spec, reduced to the transect output."""
     import yaml
-    sp = yaml.safe_load((paths.SPEC_DIR / "a21sho01.yaml").read_text())
+    sp = yaml.safe_load((paths.SPEC_DIR / "a21sho01.yaml").read_text(encoding="utf-8"))
     sp["project"] = {"name": "setupA21", "nr": "A21"}
     sp["outputs"] = [o for o in sp["outputs"] if "curve" in o]
     sp["outputs"][0]["requests"] = [{"table": {"header": True, "file": "shoal.tab",
@@ -438,7 +438,7 @@ def run_shoaling(workdir: Path, threads: int | None = None, tol: float = 0.02,
     from swancheck.parsers import parse_table
     with tempfile.TemporaryDirectory() as inp:
         # depth 20 m along y = 0 (the wave side) to 0 m at y = 4000 m; IDLA 1 starts at the top row
-        Path(inp, "a21shoa.bot").write_text("0. 0.\n20. 20.\n")
+        Path(inp, "a21shoa.bot").write_text("0. 0.\n20. 20.\n", encoding="utf-8")
         out = run_spec(shoaling_spec(), workdir, input_dir=inp, name="setupA21",
                        timeout=600, omp_threads=threads, mpi=mpi)
     tab_file = Path(workdir) / "shoal.tab"

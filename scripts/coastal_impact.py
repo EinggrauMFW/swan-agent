@@ -109,7 +109,7 @@ def _grid_cell_m(req, nest, spherical):
 
 def _read_coast(path):
     pts = []
-    for line in Path(path).read_text().splitlines():
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
@@ -125,7 +125,7 @@ def _read_coast(path):
 
 def stations(a):
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    req = yaml.safe_load(open(a.template)) if a.template else None
+    req = yaml.safe_load(open(a.template, encoding="utf-8-sig")) if a.template else None
     base = Path(a.template).resolve().parent if a.template else Path.cwd()
     spherical = True
     if a.bathy:
@@ -155,7 +155,7 @@ def stations(a):
             "smooth_m": a.smooth, "spherical": spherical, "nest": a.nest,
             "direction": "station numbers increase along the shoreline; + transport = towards higher numbers",
             "stations": [dict(s.to_dict(), sign=float(sg)) for s, sg in zip(st, sign)]}
-    (out / "stations.json").write_text(json.dumps(meta, indent=1))
+    (out / "stations.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     key = ("lon", "lat") if spherical else ("x", "y")
     pts = [{"name": s.name, key[0]: round(s.lon, 6), key[1]: round(s.lat, 6)} for s in st]
     if req is not None:
@@ -172,9 +172,9 @@ def stations(a):
         hdr = (f"# {a.template} with {len(st)} shore stations ({a.spacing:.0f} m apart, on the {a.depth:.0f} m contour)"
                f" added as output points{' of nest ' + a.nest if a.nest else ''}.\n"
                "# Use as --template of scripts/wave_energy.py offshore.\n")
-        (out / "template.yaml").write_text(hdr + yaml.safe_dump(r, sort_keys=False))
+        (out / "template.yaml").write_text(hdr + yaml.safe_dump(r, sort_keys=False), encoding="utf-8")
     else:
-        (out / "points.yaml").write_text(yaml.safe_dump({"points": pts}, sort_keys=False))
+        (out / "points.yaml").write_text(yaml.safe_dump({"points": pts}, sort_keys=False), encoding="utf-8")
     try:
         _plot_stations(lon, lat, z, st, a.box, out / "stations.png", spherical, theme=a.style)
     except Exception as e:  # noqa: BLE001
@@ -247,10 +247,10 @@ def _state_points(rd: Path) -> dict:
 
 def longshore(a):
     runs = Path(a.runs); out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    meta = json.loads((runs / "states.json").read_text())
+    meta = json.loads((runs / "states.json").read_text(encoding="utf-8"))
     rec = np.load(runs / "states.npz")
     states = meta["states"]
-    smeta = json.loads(Path(a.stations).read_text())
+    smeta = json.loads(Path(a.stations).read_text(encoding="utf-8"))
     st = [SD.Station(**{k: v for k, v in s.items() if k != "sign"}) for s in smeta["stations"]]
     sign = np.array([s.get("sign", 1.0) for s in smeta["stations"]])
     if a.only:
@@ -267,7 +267,7 @@ def longshore(a):
         oc = rd / "outcome.json"
         if not oc.exists():
             print(f"missing run {s['name']}"); continue
-        status = json.loads(oc.read_text()).get("status")
+        status = json.loads(oc.read_text(encoding="utf-8")).get("status")
         if status not in ("PASS", "WARN"):
             print(f"run {s['name']}: status {status}, skipped"); continue
         if (rdir / "batch.log").exists() and not (rd / "batch_done.json").exists():
@@ -351,9 +351,9 @@ def longshore(a):
         not_assessed=["cross_shore_storm_erosion", "sediment_budget_calibration", "river_sediment_supply"],
         caveats=["Potential transport assuming unlimited sand; bulk formulas differ by factor 2-5"],
     )
-    (out / "longshore.json").write_text(json.dumps(res, indent=1, default=float))
+    (out / "longshore.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
     md = _longshore_md(res, a)
-    (out / "longshore.md").write_text(md)
+    (out / "longshore.md").write_text(md, encoding="utf-8")
     print(md)
     if not a.no_plot:
         _plot_longshore(res, st, out, monthly, a.formula, theme=a.style)
@@ -514,12 +514,12 @@ def _plot_longshore(res, st, out: Path, monthly, formula, theme=None):
 
 def overtopping(a):
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    cfg = yaml.safe_load(open(a.config))
+    cfg = yaml.safe_load(open(a.config, encoding="utf-8-sig"))
     base = Path(a.config).resolve().parent
     res = OT.assess_config(cfg, base, legacy=a.legacy)
-    (out / "overtopping.json").write_text(json.dumps(res, indent=1, default=float))
+    (out / "overtopping.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
     md = OT.to_markdown(res)
-    (out / "overtopping.md").write_text(md)
+    (out / "overtopping.md").write_text(md, encoding="utf-8")
     print(md)
     if not a.no_plot:
         OT.plot_results(res, out, theme=a.style)

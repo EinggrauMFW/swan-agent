@@ -38,4 +38,4 @@ for spin in sorted(base.rglob("spinup")):
             print("file", f.name, f.stat().st_size if f.is_file() else "dir")
             if f.name.upper().startswith(("PRINT", "ERRFILE", "ERRPTS")):
                 print(f"--- {f.name} ({f.stat().st_size} B)")
-                print(f.read_text(errors="replace")[-4000:])
+                print(f.read_text(errors="replace", encoding="utf-8")[-4000:])

@@ -151,7 +151,7 @@ def fetch_altimetry(bbox, start, end, missions=None, cache=None, log=None) -> li
 def write_obs_csv(rows, path) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as fh:
+    with path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=OBS_FIELDS, extrasaction="ignore")
         w.writeheader()
         for r in rows:
@@ -161,7 +161,7 @@ def write_obs_csv(rows, path) -> Path:
 
 def read_obs_csv(path) -> list[dict]:
     out = []
-    with Path(path).open() as fh:
+    with Path(path).open(encoding="utf-8-sig") as fh:
         for r in csv.DictReader(fh):
             d = {k: (float(v) if v not in ("", "nan") else float("nan")) for k, v in r.items()
                  if k not in ("time", "mission")}
@@ -251,7 +251,7 @@ def _mesh_node_coords(rundir: Path, run_name: str, m) -> tuple[np.ndarray, np.nd
     for node_path in candidates:
         if not node_path.is_file():
             continue
-        lines = [ln.strip() for ln in node_path.read_text().splitlines()
+        lines = [ln.strip() for ln in node_path.read_text(encoding="utf-8").splitlines()
                  if ln.strip() and not ln.strip().startswith("#")]
         if lines:
             n_nodes = int(lines[0].split()[0])
@@ -846,7 +846,7 @@ def report_md(res: dict, title: str) -> str:
 
 def write_colocated(col, path):
     keys = OBS_FIELDS + ["pass", "grid", "model_hs", "era5_hs", "use", "why"]
-    with Path(path).open("w", newline="") as fh:
+    with Path(path).open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
         w.writeheader()
         for r in col:
@@ -1132,9 +1132,9 @@ def validate_run(rundirs, *, obs=None, outdir=None, min_coast_km=15.0, qc_ok=(1,
                    ],
                ))
     write_colocated(col, outdir / "colocated.csv")
-    (outdir / "stats.json").write_text(json.dumps(res, indent=1, default=str))
+    (outdir / "stats.json").write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
     title = title or (grids[-1].name if grids else rundirs[0].name)
-    (outdir / "altimetry.md").write_text(report_md(res, title))
+    (outdir / "altimetry.md").write_text(report_md(res, title), encoding="utf-8")
     res["figures"] = []
     if plots and res["swan"].get("n"):
         used_rows = [r for r in col if r["use"] and np.isfinite(r["model_hs"])]

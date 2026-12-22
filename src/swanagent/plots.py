@@ -406,7 +406,7 @@ def _read_bottom(folder: Path, swn: P.SwnInput | None = None) -> Bottom | None:
     if not sp.exists():
         return None
     import yaml
-    spec = yaml.safe_load(sp.read_text()) or {}
+    spec = yaml.safe_load(sp.read_text(encoding="utf-8")) or {}
     for inp in spec.get("inputs") or []:
         if str(inp.get("quantity", "")).lower() != "bottom":
             continue
@@ -415,7 +415,7 @@ def _read_bottom(folder: Path, swn: P.SwnInput | None = None) -> Bottom | None:
         if not f.is_file() or not g.get("cells"):
             return None
         mx, my = (int(c) for c in g["cells"])
-        txt = f.read_text(errors="replace").splitlines()[int(r.get("nhedf", 0) or 0):]
+        txt = f.read_text(errors="replace", encoding="utf-8").splitlines()[int(r.get("nhedf", 0) or 0):]
         vals = np.array([P.ffloat(t) for l in txt for t in l.split()], float)
         if vals.size < (mx + 1) * (my + 1):
             return None
@@ -460,7 +460,7 @@ def load_run(folder) -> Run:
     if not swns:
         raise FileNotFoundError(f"no .swn command file in {folder}")
     swn_path = swns[0]
-    text = swn_path.read_text(errors="replace")
+    text = swn_path.read_text(errors="replace", encoding="utf-8")
     swn = P.parse_swn(swn_path)
     run = Run(folder, swn_path.stem, swn, text,
               nautical=bool(re.search(r"^\s*SET\b.*\bNAUT", text, re.I | re.M)),
@@ -1527,7 +1527,7 @@ def plot_benchmark(run: Run, outdir: Path, data_dirs: dict | None = None) -> lis
     oc = run.folder / "outcome.json"
     if rs.measured and oc.exists():
         import json
-        rows = next((c.get("metrics", {}).get("buoys") for c in json.loads(oc.read_text()).get("checks", [])
+        rows = next((c.get("metrics", {}).get("buoys") for c in json.loads(oc.read_text(encoding="utf-8")).get("checks", [])
                      if c["name"] == "measured:HS_TM01"), None)
         if rows:
             fig, axs = plt.subplots(1, 2, figsize=(8.5, 4.2))

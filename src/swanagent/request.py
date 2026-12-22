@@ -1779,7 +1779,7 @@ def _zones(req: dict, g: PV.Grid, folder: Path, notes: list[str]) -> bool:
         if allp[:, 0].max() < bx0 or allp[:, 0].min() > bx1 or allp[:, 1].max() < by0 or allp[:, 1].min() > by1:
             raise RequestError(f"zone {name} lies outside its grid ({bx0}..{bx1}, {by0}..{by1})")
         out.append({"name": name, "polygons": [p.tolist() for p in polys]})
-    (folder / "zones.json").write_text(json.dumps(out))
+    (folder / "zones.json").write_text(json.dumps(out), encoding="utf-8")
     notes.append(f"zone statistics (mean and max Hs over the wet map cells inside each polygon) for "
                  f"{', '.join(z['name'] for z in out)}")
     return True
@@ -1801,7 +1801,7 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
                 raise RequestError(f"point name {n!r}: YAML read a bare word (OFF/ON/YES/NO) as a "
                                    "boolean; put the name in quotes")
         names = [str(n) for n in names]
-        (folder / "PTS.names").write_text("\n".join(names) + "\n")
+        (folder / "PTS.names").write_text("\n".join(names) + "\n", encoding="utf-8")
         xy = []
         for p in pts:
             x, y = p.get("x", p.get("lon")), p.get("y", p.get("lat"))
@@ -2241,7 +2241,7 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
             else:
                 pts_file = f"{pstem}_{nstem}.loc"[:36]
                 ppts = _perimeter_samples(ng, pg)
-                (pdir / pts_file).write_text("".join(f"{x:.6f} {y:.6f}\n" for x, y in ppts))
+                (pdir / pts_file).write_text("".join(f"{x:.6f} {y:.6f}\n" for x, y in ppts), encoding="utf-8")
                 pspec["outputs"].append({"points": {"name": sname, "file": pts_file},
                                          "requests": [{"specout": {"dim": "2d", "file": nfile,
                                                                    **_out_times(tm, "nest_output")}}]})
