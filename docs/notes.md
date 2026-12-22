@@ -71,6 +71,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-22 (Claude, release v0.3.1, branch `release/v0.3.1`)**: version 0.3.1 in
+  `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README lists v0.3.1. Ships the
+  review and workflow-check fixes (PRs 129-133). Schema and policy versions that start with 0.3.0
+  (`refstudy`, `tolerances`) are not package versions and stay. Tag `v0.3.1` after merge; Zenodo
+  makes the version DOI from the GitHub release.
 - **2026-12-22 (Claude, branch `fix/workflow-check-small`)**: the small items of the same check.
   `metocean` takes several record folders and lists what it left out; the obstacle check works on
   meshes and rotated grids; `twl`/`slr` have `--hs-depth` (Stockdon needs deep-water Hs);
