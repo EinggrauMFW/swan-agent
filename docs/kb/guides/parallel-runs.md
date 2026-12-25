@@ -46,7 +46,10 @@ What each system needs first (setup says which piece is missing):
   metis-devel`, then `module load mpi`. MPICH works too. On an HPC cluster, load the site's
   compiler and MPI modules instead (`module load gcc openmpi`); build with the cluster's own MPI,
   not a packaged one, so that its fast network is used.
-- **macOS**: `brew install gcc open-mpi metis`.
+- **macOS**: `brew install gcc open-mpi metis` on Apple Silicon. On Intel Macs Homebrew compiles
+  gcc for hours; use the conda-forge SWAN, which is an MPI build (without Metis): `conda create -n
+  swan-mpi -c conda-forge swan`, then set `SWAN_MPI_EXE` and `SWAN_MPIEXEC` to `bin/swan.exe` and
+  `bin/mpiexec` of that environment.
 - **Windows**: install MSYS2 (https://www.msys2.org, `C:\msys64`, or set `MSYS2_ROOT`). Setup
   installs the packages with pacman (`make perl mingw-w64-ucrt-x86_64-gcc-fortran
   mingw-w64-ucrt-x86_64-msmpi`, add `mingw-w64-ucrt-x86_64-metis` for meshes) and the

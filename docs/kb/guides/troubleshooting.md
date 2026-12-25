@@ -17,7 +17,7 @@ First steps for any failed run:
 | Symptom | Cause | What to do | Page |
 |---|---|---|---|
 | `swan.exe` exits at once with `0xC0000135` (or `0xC0000139`) on Windows | The official 41.51 Windows installer does not ship the MinGW runtime DLLs (`libgfortran-5`, `libgomp-1`, `libwinpthread-1`); `0xC0000139` means an incompatible `libgfortran` on `PATH` | `python -m swanagent doctor --fix-dlls` copies the MSYS2 `ucrt64` DLLs next to `swan.exe` | [setup](../setup.md#swan-quirks-and-workarounds) |
-| `Library not loaded` on macOS | Prebuilt macOS binaries link Homebrew's `libgfortran` | `brew install gcc` (setup offers it) | [setup](../setup.md#swan-quirks-and-workarounds) |
+| `Library not loaded` on macOS | The official SWAN build lacks its gfortran runtime | Run `python -m swanagent setup --yes`: `brew install gcc` on Apple Silicon, four libraries copied next to `swan.exe` on Intel Macs (do not use Homebrew there, it compiles gcc for hours) | [setup](../setup.md#swan-quirks-and-workarounds) |
 | SWAN download returns 404 | Only `https://swanmodel.sourceforge.io/download/zip/<file>` serves the 41.51 files; other SourceForge paths 404 | Setup tries that URL first; `--swan-from FILE` installs from a file you downloaded | [setup](../setup.md#data-sources-and-access) |
 | No conda package on Windows or Apple Silicon | conda-forge `swan` exists for `linux-64`, `linux-aarch64` and `osx-64` only | Use the official binaries on those platforms | [setup](../setup.md#data-sources-and-access) |
 | CI checkout fails on this repository | The repository uses SHA-256 git objects, which `actions/checkout` does not support | CI fetches by hand; clone locally with plain `git` | [setup](../setup.md#swan-quirks-and-workarounds) |
