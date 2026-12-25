@@ -958,6 +958,115 @@ def _check_gpkg(path: Path, d: Data) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Excel
+# ---------------------------------------------------------------------------
+MAX_ROWS = 1_048_576                     # of an .xlsx sheet, header included
+SUBJECTS = {"warnings": "warning", "guessed_inputs": "guessed input", "defaulted_inputs": "defaulted input",
+            "extrapolated": "extrapolated", "assumptions": "assumption", "caveats": "caveat"}
+
+
+def _sheets(d: Data) -> dict:
+    """sheet -> rows (the first is the header); numbers as float, times as datetime, NaN as None."""
+    illegal = _need("openpyxl", "xlsx").cell.cell.ILLEGAL_CHARACTERS_RE
+
+    def cell(v):
+        if isinstance(v, str):
+            return illegal.sub("", v) or None
+        if isinstance(v, (float, np.floating)):
+            return float(v) if math.isfinite(v) else None
+        return v
+
+    def head(q):
+        long, unit = CF_NAMES.get(q, (q.upper(), None))[0], _unit(q, d)
+        long = "distance along the line" if q == "dist" else long
+        return long[:1].upper() + long[1:] + (f" ({unit})" if unit else "")
+    xy = ["Longitude (deg)", "Latitude (deg)"] if d.spherical else ["x (m)", "y (m)"]
+    cols = _columns(d.points)
+    out = {"Summary": [["Item", "Value"], *([k, v] for k, v in d.meta.items() if k not in SUBJECTS)]}
+    for g in d.maps:
+        X, Y = _every_time(g)
+        s = _stats(g.var["hs"], X, Y)
+        k = np.unravel_index(int(np.nanargmax(g.var["hs"])), g.var["hs"].shape)[0]
+        out["Summary"] += [[f"map {g.name}: highest Hs (m)", s["hs_max"]], [f"map {g.name}: at {xy[0]}", s["hs_max_x"]],
+                           [f"map {g.name}: at {xy[1]}", s["hs_max_y"]]]
+        if g.times:
+            out["Summary"].append([f"map {g.name}: time (UTC)", g.times[k]])
+    out["Points"] = [["Grid", "Point set", "Name", *xy, "Time of highest Hs (UTC)", *map(head, cols)]] + [
+        [r["grid"], r["point_set"], r["name"], r["x"], r["y"], r["time"], *(r.get(q) for q in cols)]
+        for r in _at_highest(d.points)]
+    for sheet, series, first in (("Time series", d.points, ["Grid", "Point set", "Name"]),
+                                 ("Transects", d.transects, ["Grid", "Transect"])):
+        if sheet == "Transects" and not series:
+            continue
+        n = 1 + sum(len(s.times) * len(s.x) for s in series)
+        if n > MAX_ROWS:
+            raise ConvertError(f"xlsx: the sheet {sheet} would need {n:,} rows and an Excel sheet holds {MAX_ROWS:,}; "
+                               "the full series are in the run's results.csv or results.parquet")
+        cols = _columns(series)
+        out[sheet] = [[*first, "Time (UTC)", *xy, *map(head, cols)]] + [
+            [s.grid, s.location, *([s.names[i]] if series is d.points else []), t, s.x[i], s.y[i],
+             *(s.var[q][k, i] if q in s.var else None for q in cols)]
+            for s in series for k, t in enumerate(s.times) for i in range(len(s.x))]
+    out["Warnings and assumptions"] = [["Subject", "Text"], *(
+        [SUBJECTS[k], t] for k, v in d.lists.items() for t in (v or ["none recorded"]))]
+    return {k: [[cell(v) for v in r] for r in rows] for k, rows in out.items()}
+
+
+def _write_xlsx(path: Path, d: Data) -> None:
+    xl = _need("openpyxl", "xlsx")
+    bold, wrap = xl.styles.Font(bold=True), xl.styles.Alignment(wrap_text=True, vertical="top")
+    wb = xl.Workbook(write_only=True)
+    for name, rows in _sheets(d).items():
+        ws = wb.create_sheet(name)
+        ws.freeze_panes = "A2"
+        text = name in ("Summary", "Warnings and assumptions")
+        for i in range(len(rows[0])):
+            ws.column_dimensions[xl.utils.get_column_letter(i + 1)].width = (30 if i == 0 else 110) if text else 20
+        for n, row in enumerate(rows):
+            cells = []
+            for v in row:
+                c = xl.cell.WriteOnlyCell(ws, value=v)
+                if isinstance(v, str):
+                    c.data_type = "s"                    # a name such as =1+1 is text, not a formula
+                    if text or n == 0:
+                        c.alignment = wrap
+                elif isinstance(v, datetime):
+                    c.number_format = "yyyy-mm-dd hh:mm"
+                if n == 0:
+                    c.font = bold
+                cells.append(c)
+            ws.append(cells)
+    wb.save(path)
+
+
+def _check_xlsx(path: Path, d: Data) -> dict:
+    want = _sheets(d)
+    wb = _need("openpyxl", "xlsx").load_workbook(path, read_only=True)
+    try:
+        if wb.sheetnames != list(want):
+            raise ConvertError("the written file does not match the run: other sheets")
+        for name, rows in want.items():
+            wide = len(rows[0])                          # empty cells at the end of a row are not stored
+            got = [[*r, *[None] * (wide - len(r))] for r in wb[name].iter_rows(values_only=True)]
+            if len(got) != len(rows) or any(len(r) != wide for r in got):
+                raise ConvertError(f"the written file does not match the run: {name} has {len(got)} rows, not {len(rows)}")
+            for i, (a, b) in enumerate(zip(got, rows), 1):
+                if not all(u == v or (isinstance(v, float) and isinstance(u, (int, float)) and math.isclose(u, v, rel_tol=1e-14))
+                           for u, v in zip(a, b)):
+                    raise ConvertError(f"the written file does not match the run: sheet {name}, row {i}")
+            if name == "Points":
+                points = got[1:]
+    finally:
+        wb.close()
+    at, hs = _at_highest(d.points), next((i for i, c in enumerate(want["Points"][0]) if c.startswith("Significant wave")), None)
+    stats = {"file": {}, "run": {}}
+    if at and hs is not None:
+        stats = {"file": _stats(*([np.nan if r[i] is None else r[i] for r in points] for i in (hs, 3, 4))),
+                 "run": _stats(*([r[k] for r in at] for k in ("hs", "x", "y")))}
+    return stats | {"rows": {k: len(v) - 1 for k, v in want.items()}, "interpolated": False}
+
+
+# ---------------------------------------------------------------------------
 # the command
 # ---------------------------------------------------------------------------
 # format -> suffix, one file per grid (else one per run), writer, check
@@ -965,6 +1074,7 @@ FORMATS = {
     "netcdf": (".nc", True, _write_netcdf, _check_netcdf),
     "geotiff": (".tif", True, _write_geotiff, _check_geotiff),
     "gpkg": (".gpkg", False, _write_gpkg, _check_gpkg),
+    "xlsx": (".xlsx", False, _write_xlsx, _check_xlsx),
 }
 
 

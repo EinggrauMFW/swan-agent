@@ -16,7 +16,7 @@ import pytest
 from swanagent import convert as CV
 from swanagent.cli import main
 
-ALL = "netcdf,geotiff,gpkg"                    # every format
+ALL = "netcdf,geotiff,gpkg,xlsx"                   # every format
 UTM = 32748                       # WGS 84 / UTM 48S
 X0, Y0 = 676400.4, 9226123.4      # inside zone 48S
 T3 = ["20240308.000000", "20240308.030000", "20240308.060000"]
@@ -145,7 +145,7 @@ def test_output_folder_may_not_be_a_run_folder(tmp_path, capsys):
     assert "run folder" in capsys.readouterr().err and snapshot(tmp_path / "r") == before
 
 
-@pytest.mark.parametrize("fmt, lib", [("netcdf", "netCDF4"), ("geotiff", "rasterio"), ("gpkg", "pyogrio")])
+@pytest.mark.parametrize("fmt, lib", [("netcdf", "netCDF4"), ("geotiff", "rasterio"), ("gpkg", "pyogrio"), ("xlsx", "openpyxl")])
 def test_missing_library_is_one_line_with_the_command(tmp_path, capsys, monkeypatch, fmt, lib):
     import sys
     make_run(tmp_path / "r", sph=True)
@@ -480,3 +480,104 @@ def test_outline_of_a_mesh_keeps_its_hole():
     cx, cy = x[tri].mean(1), y[tri].mean(1)
     p = CV._outline_polygon(x, y, tri[~((cx > 20) & (cx < 40) & (cy > 20) & (cy < 40))])
     assert p.area == pytest.approx(3600 - 400)
+
+
+# ------------------------------------------------------------------ Excel
+def _book(p):
+    return pytest.importorskip("openpyxl").load_workbook(p)
+
+
+def _rows(ws):
+    head, *rows = ws.iter_rows(values_only=True)
+    return [dict(zip(head, r)) for r in rows]
+
+
+def test_excel_sheets_numbers_dates_and_text(tmp_path):
+    X, Y = make_run(tmp_path / "r", times=T3, notes=["assumption: sea level 0.3 m"])
+    t1 = tmp_path / "r" / "t1.tab"                     # a dry station keeps its place along the line
+    t1.write_text(t1.read_text().replace("0  9  1  8  10", "0  -99  -9  -9  -999"))
+    assert run_cli(tmp_path / "r", "--to", "xlsx") == 0        # metres, no --epsg: allowed, and said
+    wb = _book(tmp_path / "r" / "converted" / "r.xlsx")
+    assert wb.sheetnames == ["Summary", "Points", "Time series", "Transects", "Warnings and assumptions"]
+    info = {r[0]: r[1] for r in wb["Summary"].iter_rows(values_only=True)}
+    assert info["run"] == "r" and "not given" in info["projection"] and info["time_zone"] == "UTC"
+    hs, tm = "Significant wave height (m)", "Time (UTC)"
+    pts = _rows(wb["Points"])
+    assert [r["Name"] for r in pts] == ["PEAK", "=1+1", "DRY"] and pts[0][hs] == 3.5 and pts[2][hs] is None
+    assert pts[0]["Time of highest Hs (UTC)"] == datetime(2024, 3, 8, 3) and pts[0]["x (m)"] == pytest.approx(X[1, 5], abs=1e-5)
+    name = next(c for c in wb["Points"]["C"] if c.value == "=1+1")
+    assert name.data_type == "s"                       # text, not a formula
+    ts = _rows(wb["Time series"])
+    assert len(ts) == 9 and [r[tm] for r in ts[::3]] == [datetime(2024, 3, 8, h) for h in (0, 3, 6)]
+    assert [r[hs] for r in ts[::3]] == [3.0, 3.5, 3.0]
+    tr = _rows(wb["Transects"])
+    assert len(tr) == 15 and tr[0][hs] is None and tr[0]["Distance along the line (m)"] == 0 and tr[4][hs] == 2.0
+    text = {(r["Subject"], r["Text"]) for r in _rows(wb["Warnings and assumptions"])}
+    assert {("guessed input", "bed slope guessed"), ("defaulted input", "bottom friction: default"),
+            ("extrapolated", "100-year value extrapolated"), ("assumption", "sea level 0.3 m")} <= text
+
+
+def test_excel_stops_at_the_row_limit(tmp_path, capsys, monkeypatch):
+    make_run(tmp_path / "r", sph=True, times=T3)
+    monkeypatch.setattr(CV, "MAX_ROWS", 9)             # 9 rows of data and the header do not fit
+    assert run_cli(tmp_path / "r", "--to", "xlsx") == 1
+    err = capsys.readouterr().err
+    assert "Time series" in err and "10 rows" in err and not list((tmp_path / "r" / "converted").glob("*.xlsx"))
+
+
+def test_excel_drops_control_characters(tmp_path):
+    make_run(tmp_path / "r", sph=True, notes=["bad \x07 bell"])
+    assert run_cli(tmp_path / "r", "--to", "xlsx") == 0
+    rows = _rows(_book(tmp_path / "r" / "converted" / "r.xlsx")["Warnings and assumptions"])
+    assert any(r["Text"] == "bad  bell" for r in rows)
+
+
+# ------------------------------------------------------------------ all formats together
+def test_every_format_carries_fail_and_agrees_on_the_highest_wave(tmp_path):
+    X, Y = make_run(tmp_path / "r", sph=True, times=T3, status="FAIL", error="SWAN stopped early")
+    assert run_cli(tmp_path / "r", "--to", ALL, "--allow-fail") == 0
+    out = tmp_path / "r" / "converted"
+    man = json.loads((out / "convert_manifest.json").read_text(encoding="utf-8"))
+    assert man["run_status"] == "FAIL" and {f["format"] for f in man["files"]} == set(ALL.split(","))
+    for f in man["files"]:
+        assert f["check"]["file"]["hs_max"] == pytest.approx(3.5)
+        assert (f["check"]["file"]["hs_max_x"], f["check"]["file"]["hs_max_y"]) == pytest.approx((X[1, 5], Y[1, 5]), abs=1e-6)
+    with _nc(out / "r.nc") as ds, _tif(out / "r.tif") as tif:
+        assert ds.run_status == "FAIL" and tif.tags()["run_status"] == "FAIL"
+    info = {r[0]: r[1] for r in _book(out / "r.xlsx")["Summary"].iter_rows(values_only=True)}
+    f = _layer(out / "r.gpkg", "run_info")[2]
+    assert info["run_status"] == "FAIL" and dict(zip(f["key"], f["value"]))["run_status"] == "FAIL"
+
+
+def _batch_runner(req, rundir, threads, timeout, plot, theme=None):
+    """Stands in for SWAN; at module level because a batch runs it in a worker process."""
+    made = Path(req).parent / "made"
+    make_run(made, name="x", sph=True)
+    Path(rundir).mkdir(parents=True, exist_ok=True)
+    for p in made.iterdir():
+        p.replace(Path(rundir) / p.name)
+    made.rmdir()
+    return "PASS"
+
+
+_batch_runner.bindings = lambda req: []
+_batch_runner.solver = lambda threads, mpi: json.loads(
+    (Path(__file__).parent / "fixtures" / "solver_identity" / "serial_reference.json").read_text())
+
+
+def test_batch_reuse_and_run_record_survive_a_conversion(tmp_path):
+    """The default output folder lies in the run folder; a batch must still reuse the run and
+    its record must still be valid."""
+    from swanagent import batch, runrecord
+    (tmp_path / "x.yaml").write_text("name: x\n")
+
+    def go():
+        return batch.run_batch([str(tmp_path / "x.yaml")], tmp_path / "out", runner=_batch_runner, plot=False,
+                               log=lambda *a, **k: None)["x"]
+    rd = tmp_path / "out" / "x"
+    first = go()
+    assert first["action"] == "ran", first
+    before = snapshot(rd)
+    assert run_cli(rd, "--to", ALL) == 0
+    assert snapshot(rd) == before and go()["action"] == "reused" and (rd / "converted" / "x.nc").exists()
+    assert runrecord.read(rd)[1] == []
