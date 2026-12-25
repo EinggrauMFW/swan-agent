@@ -33,7 +33,7 @@ tests:
   - tests/test_solver_identity.py
   - tests/test_runrecord.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
-verified: 2026-12-22 Courant guard as in SWAN
+verified: 2026-12-25 non-ASCII names on Windows
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -143,7 +143,8 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 - **A `nan` in an input file zeroes the run without an error:** SWAN reads it, reports `norm_end` and writes $H_s = 0$ everywhere. `pipeline.run_spec()` adds `nan_output` (FAIL on any `nan` token in output tables) and `no_waves` (FAIL when every point and last-step map cell has $H_s = 0$). Guarded by `tests/test_swanagent.py`.
 - **YAML parses bare `OFF`/`ON`/`YES`/`NO` as booleans:** `swangen` uses `physics.switch_off`, and `request._outputs()` rejects boolean point names. Windows UTF-8 BOMs are stripped (`utf-8-sig`) in `pipeline.load_spec()` and `batch.read_list()`.
 - **Clearing `-o` when it holds inputs:** `pipeline.run_spec()` (`_inputs_inside()`) fails at stage `setup`, deleting nothing, if `-o` holds the `.swn`, spec, `--inputs` or reference folder. Guarded by `tests/test_swn_inputs_folder.py`.
-- **SWAN string length limits:** `swangen` enforces project name <= 16 chars, `nr` <= 4, location `SNAME` <= 8, file name `FNAME` <= 36, and line length <= 180 chars (auto-wrapping with ` &`).
+- **SWAN string length limits:** `swangen` enforces project name <= 16 chars, `nr` <= 4, location `SNAME` <= 8, file name `FNAME` <= 36, and line length <= 180 chars (auto-wrapping with ` &`). SWAN counts bytes, so accented letters take 2 or 3.
+- **Non-ASCII file names fail on Windows:** SWAN opens them in the ANSI code page (`đà nẵng.bot` not found; outputs get garbled names). Requests write ASCII names inside the deck (`generator.ascii_name()`: `da nang.bot`); results keep the user's site, nest and point names. `run_swan()` refuses a UTF-8 deck with such names on Windows. Folder names are fine. Guarded by `tests/test_windows_names.py`.
 - **SWAN's table $H_s$ includes a diagnostic tail:** SWAN adds an $E \propto f^{-p}$ tail above the top frequency to its integral outputs (user manual, `SET pwtail`; tech. manual eq. 3.77), so $H_s$ from the `.spc` alone is low where energy sits near `fhigh` (45% low at a PPN basin point). `swancheck.spectra.hs_tm01(..., pwtail=)` adds it. Guarded by `tests/test_swancheck.py`.
 - **Debugging a SWAN NaN:** Build SWAN with `gfortran` in debug mode and add a per-grid-point NaN check after `WINDP3` in `SWOMPU`. Do **not** rely on `-ffpe-trap=invalid`: SWAN routinely produces harmless NaNs in `FAC3WW` and in the Ursell-number computation that trip FPE traps before the real failure.
 

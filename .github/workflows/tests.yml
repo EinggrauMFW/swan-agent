@@ -52,3 +52,29 @@ jobs:
           SWANAGENT_REQUIRE_SWAN: "0"
           OMP_NUM_THREADS: "2"
         run: python -m pytest -q -rs
+  # Names and folders like "Đà Nẵng" on a real Windows, where Python and SWAN default to a code
+  # page (issue #137). PYTHONUTF8 stays unset; SWANAGENT_REQUIRE_NAMES makes a missing SWAN fail.
+  windows-names:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      SWANAGENT_REQUIRE_NAMES: "1"
+    steps:
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[test,plot]"
+      - name: Install the official SWAN
+        run: python scripts/setup.py --yes --no-cds-check
+      - name: Encoding and names
+        run: |
+          test -z "$PYTHONUTF8"
+          python -c "import locale, sys; print(sys.flags.utf8_mode, locale.getpreferredencoding(False))"
+          python -m pytest -q -rs tests/test_text_encoding.py tests/test_windows_names.py
