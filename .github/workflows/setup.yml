@@ -36,3 +36,7 @@ jobs:
         run: python scripts/setup.py --yes --no-cds-check
       - name: Setup again finds the installed SWAN
         run: python -m swanagent setup --check --no-cds-check
+      - name: Set-up on one thread against several (temporary)
+        run: |
+          python -m pip install -q scipy
+          python scripts/check_setup_openmp.py -o runs/setup-omp --case beach --case storm --threads 2,4 --repeat 1
