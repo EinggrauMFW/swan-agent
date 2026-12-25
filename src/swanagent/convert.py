@@ -1,0 +1,779 @@
+"""Convert a finished run to files other programs open directly.
+
+  swanagent convert RUNDIR --to netcdf,geotiff,gpkg,xlsx [--epsg CODE] [-o OUTDIR]
+
+  netcdf    <grid>.nc    every map time step on the native grid (CF; UGRID for triangles)
+  geotiff   <grid>.tif   peak-time Hs, maximum Hs, peak period, direction, depth (north-up)
+  gpkg      <run>.gpkg   points, transects, zones, obstacles, grid outlines
+  xlsx      <run>.xlsx   summary, points, time series, transects, warnings and assumptions
+
+``read`` turns the run folder into one ``Data`` object: directions nautical (coming from),
+times UTC, dry and undefined values NaN, exact coordinates. The writers only lay it out in
+their format. Every file is written under a temporary name, reopened, compared with the run,
+and only then renamed; ``convert_manifest.json`` records the files, hashes and checks.
+
+Maps come from ``plots.load_run``, points and transects from ``results.collect``. SWAN prints
+few digits for coordinates (106.543 for 106.54328, whole metres in a metre grid), so where the
+command file or mesh file gives the same location to within that rounding, its value is used.
+
+The libraries are the optional extra ``convert`` (``pip install "swan-agent[convert]"``).
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import math
+import os
+import re
+import warnings as _pywarn
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+
+from . import __version__
+from . import plots as PL
+from . import results as RS
+
+MANIFEST = "convert_manifest.json"
+FORMAT = "swanagent-convert/1"
+NOT_GIVEN = "not given"
+DIRECTIONS = ("dir", "pdir", "tdir")
+PERIODS = ("tps", "rtp")                 # peak period: smoothed first, as in the run's figures
+# long name and official CF standard name (table version 96, checked 2026-12-25). A quantity with
+# no fitting name in the table has None: names are never invented.
+CF_NAMES = {
+    "hs": ("significant wave height", "sea_surface_wave_significant_height"),
+    "hswell": ("significant height of low-frequency (swell) waves", "sea_surface_swell_wave_significant_height"),
+    "tps": ("smoothed peak wave period", "sea_surface_wave_period_at_variance_spectral_density_maximum"),
+    "rtp": ("peak wave period", "sea_surface_wave_period_at_variance_spectral_density_maximum"),
+    "tm01": ("mean wave period Tm01",
+             "sea_surface_wave_mean_period_from_variance_spectral_density_first_frequency_moment"),
+    "tm02": ("mean wave period Tm02",
+             "sea_surface_wave_mean_period_from_variance_spectral_density_second_frequency_moment"),
+    "tmm10": ("mean wave period Tm-1,0",
+              "sea_surface_wave_mean_period_from_variance_spectral_density_inverse_frequency_moment"),
+    "dir": ("mean wave direction, coming from", "sea_surface_wave_from_direction"),
+    "pdir": ("peak wave direction, coming from",
+             "sea_surface_wave_from_direction_at_variance_spectral_density_maximum"),
+    "tdir": ("direction of energy transport, coming from", None),
+    "dspr": ("directional spreading of the waves", "sea_surface_wave_directional_spread"),
+    "dep": ("water depth, including the water level", "sea_floor_depth_below_sea_surface"),
+    "botlev": ("bottom level, positive down from the model datum", None),
+    "watlev": ("water level above the model datum", None),
+    "setup": ("wave set-up", None),
+    "wlen": ("mean wave length", None),
+    "ubot": ("near-bottom orbital velocity", None),
+    "wind_x": ("wind speed, x component", "x_wind"),
+    "wind_y": ("wind speed, y component", "y_wind"),
+    "vel_x": ("current speed, x component", "sea_water_x_velocity"),
+    "vel_y": ("current speed, y component", "sea_water_y_velocity"),
+    "qb": ("fraction of breaking waves", None),
+    "dissurf": ("energy dissipation by depth-induced breaking", None),
+}
+CF_UNITS = {"deg": "degree", "m/s": "m s-1", "m3/s": "m3 s-1", "m2/s": "m2 s-1", "-": "1"}
+
+
+class ConvertError(Exception):
+    """A reason, in one line, why something is not converted."""
+
+
+@dataclass
+class Grid:
+    """One output map: values (nt, ny, nx) or (nt, n), exact node coordinates."""
+    name: str
+    kind: str                       # regular (x, y 1-D) | rotated, curvilinear (2-D) | mesh (n,)
+    x: np.ndarray
+    y: np.ndarray
+    times: list                     # datetimes (UTC); [] for a stationary run
+    var: dict
+    peak: int                       # time index of the run's peak (plots._peak_index)
+    triangles: np.ndarray | None = None
+
+    def nodes(self) -> tuple[np.ndarray, np.ndarray]:
+        return tuple(np.meshgrid(self.x, self.y)) if self.kind == "regular" else (self.x, self.y)
+
+
+@dataclass
+class Series:
+    """A point set or transect: values (nt, n) at n fixed locations."""
+    grid: str
+    location: str
+    names: list
+    x: np.ndarray
+    y: np.ndarray
+    times: list                     # datetimes (UTC), or [None] for a stationary run
+    var: dict
+
+
+@dataclass
+class Data:
+    run: str
+    status: str
+    spherical: bool
+    epsg: int | None                # None: a run in metres whose projection was not given
+    crs: object = None              # pyproj CRS of --epsg
+    maps: list = field(default_factory=list)
+    points: list = field(default_factory=list)
+    transects: list = field(default_factory=list)
+    zones: list = field(default_factory=list)         # (grid, name, [ring, ...])
+    obstacles: list = field(default_factory=list)     # dicts: grid, name, line, trans, refl, estimated, note
+    outlines: list = field(default_factory=list)      # (grid, parent, status, x, y, triangles or None)
+    skipped: list = field(default_factory=list)       # maps that could not be used, with the reason
+    notices: list = field(default_factory=list)       # warnings of the conversion itself
+    meta: dict = field(default_factory=dict)          # str -> str, carried by every file
+    lists: dict = field(default_factory=dict)         # the same disclosures, one item per entry
+
+
+def _need(module: str, fmt: str):
+    try:
+        return importlib.import_module(module)
+    except ImportError:
+        raise ConvertError(f'{fmt} needs {module}, which is not installed: '
+                           f'pip install "swan-agent[convert]"') from None
+
+
+# ---------------------------------------------------------------------------
+# reading
+# ---------------------------------------------------------------------------
+def _nums(args) -> list[float]:
+    out = []
+    for a in args or []:
+        try:
+            out.append(float(a))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def _print_error(v: np.ndarray, spherical: bool) -> float:
+    """Largest rounding error SWAN's table output can leave in coordinates of this size: half a
+    unit of the 6th digit, whole metres in a metre grid, plus single precision."""
+    big = float(np.nanmax(np.abs(v))) if np.isfinite(v).any() else 0.0
+    unit = 10.0 ** (math.floor(math.log10(big)) - 5) if big > 0 else 0.0
+    return 0.51 * max(unit, 1e-3 if spherical else 1.0) + 2e-7 * big
+
+
+def _exact(tab: np.ndarray, deck, spherical: bool) -> np.ndarray | None:
+    """``deck`` (from the command or mesh file) when it is the same set of locations as the
+    table's to within SWAN's rounding, else None. A coordinate SWAN printed as -9 or -99 reads
+    as missing, so missing table values take the deck's."""
+    deck = None if deck is None else np.asarray(deck, float)
+    if deck is None or deck.shape != tab.shape or not deck.size:
+        return None
+    d = np.abs(deck - tab)
+    return deck if not (d[np.isfinite(d)] > _print_error(tab, spherical)).any() else None
+
+
+def _lattice(origin, angle, length, cells) -> tuple[np.ndarray, np.ndarray]:
+    mx, my = cells
+    J, I = np.mgrid[0:my + 1, 0:mx + 1]
+    a = math.radians(angle)
+    U, V = I * (length[0] / max(mx, 1)), J * (length[1] / max(my, 1))
+    return origin[0] + U * math.cos(a) - V * math.sin(a), origin[1] + U * math.sin(a) + V * math.cos(a)
+
+
+def _comp_grid(run: PL.Run):
+    """Nodes of the computational grid from the command, coordinate or mesh file:
+    (kind, X, Y, triangles), or None."""
+    cg = run.swn.cgrid or {}
+    if cg.get("type") == "regular":
+        X, Y = _lattice(cg["origin"], cg["angle"], cg["length"], cg["cells"])
+        return "regular", X, Y, None
+    if cg.get("type") == "unstructured":
+        mesh = PL._load_unstructured_mesh(run.folder, run.swn)
+        return ("mesh", mesh[0], mesh[1], mesh[3]) if mesh else None
+    rg = run.swn.readgrid or {}
+    if cg.get("type") == "curvilinear" and cg.get("cells") and rg.get("file") and (run.folder / rg["file"]).exists():
+        from .providers import read_curvilinear_coords
+        try:
+            g = read_curvilinear_coords(run.folder / rg["file"], tuple(cg["cells"]), fac=rg["fac"],
+                                        idla=rg["idla"], nhedf=rg["nhedf"], nhedvec=rg["nhedvec"])
+        except (OSError, ValueError):
+            return None
+        X, Y = g.X.astype(float), g.Y.astype(float)
+        exc = cg.get("exception")
+        if exc is not None:
+            ex, ey = exc if isinstance(exc, (list, tuple)) else (exc, exc)
+            off = np.isclose(X, ex) & np.isclose(Y, ey)
+            X[off] = Y[off] = np.nan
+        return "curvilinear", X, Y, None
+    return None
+
+
+def _nautical(var: dict, run: PL.Run) -> None:
+    """Directions as nautical coming-from (SWAN's own DEGCNV); in place."""
+    if not run.nautical:
+        for q in DIRECTIONS:
+            if q in var:
+                var[q] = (180.0 + run.swn.nor - var[q]) % 360.0
+
+
+def _mask_dry(var: dict) -> None:
+    """A dry point (no Hs) has no value of any quantity; in place."""
+    if "hs" in var:
+        dry = ~np.isfinite(var["hs"])
+        for q in var:
+            var[q] = np.where(dry, np.nan, var[q])
+
+
+def _map(run: PL.Run, m: PL.MapData, name: str, when) -> Grid:
+    var = {q.lower(): np.array(v, float) for q, v in m.var.items()}
+    n = var["hs"][0].size
+    info = run.swn.points.get(m.name) or {}
+    is_frame = info.get("type") == "FRAM"
+    v = _nums(info.get("args")) if is_frame else []
+    if is_frame and len(v) >= 7:
+        X, Y = _lattice(v[:2], v[2], v[3:5], (int(v[5]), int(v[6])))
+        comp = ("regular", X, Y, None)
+    else:
+        comp = _comp_grid(run)
+    if comp and comp[1].size != n:
+        raise ConvertError(f"map {m.name}: the table has {n} nodes per output time, the grid {comp[1].size} "
+                           "(several outputs in one minute, or no TIME column)")
+    kind = {"unstructured": "mesh"}.get(m.kind, m.kind)
+    x, y, tri = np.asarray(m.x, float), np.asarray(m.y, float), m.triangles
+    if kind == "regular":
+        if comp:
+            ex, ey = _exact(x, comp[1][0], run.spherical), _exact(y, comp[2][:, 0], run.spherical)
+            x, y = (x if ex is None else ex), (y if ey is None else ey)
+        for c in (x, y):
+            if c.size < 2 or np.ptp(np.diff(c)) > 0.02 * abs(np.diff(c).mean()):
+                raise ConvertError(f"map {m.name}: needs at least two evenly spaced nodes in both directions")
+    elif kind == "rotated":
+        # Place every node on the lattice by its own position: SWAN's rounded coordinates can put
+        # the rows of a rotated table in the wrong order (plots._read_map sorts by them).
+        X, Y = comp[1], comp[2]
+        ux, uy = X[0, 1] - X[0, 0], Y[0, 1] - Y[0, 0]
+        vx, vy = X[1, 0] - X[0, 0], Y[1, 0] - Y[0, 0]
+        px, py = x.ravel() - X[0, 0], y.ravel() - Y[0, 0]
+        with np.errstate(invalid="ignore"):
+            i = np.rint((px * ux + py * uy) / (ux * ux + uy * uy))
+            j = np.rint((px * vx + py * vy) / (vx * vx + vy * vy))
+        k = j * X.shape[1] + i
+        if not np.array_equal(np.sort(k), np.arange(n)):
+            raise ConvertError(f"map {m.name}: SWAN printed the coordinates of this rotated grid too coarsely "
+                               "to tell its nodes apart")
+        order = np.argsort(k)
+        var = {q: a.reshape(a.shape[0], n)[:, order].reshape(a.shape[0], *X.shape) for q, a in var.items()}
+        x, y = X, Y
+    else:
+        if comp:
+            if kind == "mesh" and comp[0] == "mesh":
+                tri = comp[3]
+            ex = _exact(x, comp[1].reshape(x.shape), run.spherical)
+            ey = _exact(y, comp[2].reshape(y.shape), run.spherical)
+            if ex is not None and ey is not None:
+                x, y = ex, ey
+        if kind == "mesh" and tri is None:
+            raise ConvertError(f"map {m.name}: the triangles of its mesh were not found in the run folder")
+    _nautical(var, run)
+    _mask_dry(var)
+    if not np.isfinite(var["hs"]).any():
+        raise ConvertError(f"map {m.name}: no wet node with a wave height")
+    peak = PL._time_index(m.times, when) if when is not None else 0
+    return Grid(name, kind, x, y, list(m.times), var, peak, tri)
+
+
+def _deck_line(args) -> np.ndarray | None:
+    """Nodes of ``CURVE sname x0 y0 < n x y >``."""
+    v = _nums(args)
+    if len(v) < 5 or (len(v) - 2) % 3:
+        return None
+    out = [np.array([v[:2]])]
+    for k in range(2, len(v), 3):
+        n, end = int(v[k]), np.array(v[k + 1:k + 3])
+        f = np.arange(1, n + 1)[:, None] / max(n, 1)
+        out.append(out[-1][-1] + f * (end - out[-1][-1]))
+    return np.vstack(out)
+
+
+def _series(rows: list[dict], run: PL.Run, skipped: list) -> Series | None:
+    from .summary import _point_coords
+    grid, loc, kind = rows[0]["grid"], rows[0]["location"], rows[0]["kind"]
+    info = run.swn.points.get(loc) or {}
+    deck = (np.array(_point_coords(run.folder, info), float).reshape(-1, 2) if kind == "point"
+            else _deck_line(info.get("args")))
+    n = next((i for i, r in enumerate(rows) if r["time"] != rows[0]["time"]), len(rows))
+    if deck is not None and len(deck) and n != len(deck):
+        skipped.append(f"{grid}: {loc} has {n} rows per output time for {len(deck)} locations "
+                       "(several outputs in one minute, or no TIME column)")
+        return None
+    rows = rows[:len(rows) // n * n]              # a last time level cut short is dropped, as in plots
+    nt = len(rows) // n
+    cols = list(dict.fromkeys(c for r in rows for c in r if c not in RS.FIXED))
+    var = {c: np.array([np.nan if r.get(c) is None else r[c] for r in rows], float).reshape(nt, n) for c in cols}
+    xy = [var.pop(c, np.full((nt, n), np.nan))[0] for c in ("xp", "yp")]
+    if deck is not None and deck.shape == (n, 2):
+        ex = [_exact(t, d, run.spherical) for t, d in zip(xy, deck.T)]
+        if all(e is not None for e in ex):
+            xy = ex
+    times = [datetime.strptime(r["time"], "%Y-%m-%d %H:%M") if r["time"] else None for r in rows[::n]]
+    if len(set(times)) != nt:
+        skipped.append(f"{grid}: {loc} has the same output time twice")
+        return None
+    _nautical(var, run)
+    _mask_dry(var)
+    names = [r["name"] for r in rows[:n]] if kind == "point" else [loc]
+    return Series(grid, loc, names, xy[0], xy[1], times, var)
+
+
+def _check_epsg(epsg: int, spherical: bool, boxes: list, notices: list):
+    """The pyproj CRS of --epsg, or a ConvertError; notes coordinates outside its area of use."""
+    if spherical:
+        if epsg != 4326:
+            raise ConvertError(f"--epsg {epsg}: this run is in lon/lat and always uses EPSG:4326")
+        return None
+    pyproj = _need("pyproj", "--epsg")
+    try:
+        crs = pyproj.CRS.from_epsg(epsg)
+    except pyproj.exceptions.CRSError:
+        raise ConvertError(f"--epsg {epsg}: no such code in the EPSG database") from None
+    if not crs.is_projected:
+        raise ConvertError(f"--epsg {epsg} ({crs.name}) is not a projection in metres; this run is in metres")
+    if any(abs(a.unit_conversion_factor - 1.0) > 1e-12 for a in crs.axis_info[:2]):
+        raise ConvertError(f"--epsg {epsg} ({crs.name}) is not in metres; this run is in metres")
+    if crs.area_of_use and boxes:
+        x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+        x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+        lon, lat = pyproj.Transformer.from_crs(crs, 4326, always_xy=True).transform([x0, x1, x0, x1], [y0, y0, y1, y1])
+        w, s, e, n = crs.area_of_use.bounds
+        inside = [math.isfinite(a) and s <= b <= n and (w <= a <= e if w <= e else (a >= w or a <= e))
+                  for a, b in zip(lon, lat)]
+        if not all(inside):
+            notices.append(f"coordinates fall outside the area of use of EPSG:{epsg} ({crs.name}: "
+                           f"{crs.area_of_use.name}); check that this is the run's projection")
+    return crs
+
+
+def _tidy(text, rundir: Path) -> str:
+    """One line, without the folders of the computer the run was made on."""
+    s = " ".join(str(text).split())
+    for p, r in ((str(rundir.resolve()), "RUNDIR"), (str(Path.home()), "~")):
+        if len(p) > 3:
+            for form in (p, p.replace("\\", "/")):
+                s = s.replace(form, r)
+    return s
+
+
+def _disclosures(grids: list, rundir: Path) -> dict:
+    """What the run says about itself, one list per subject; nested grids carry their name."""
+    out = {k: [] for k in ("warnings", "guessed_inputs", "defaulted_inputs", "extrapolated", "assumptions", "caveats")}
+
+    def add(key, text, who):
+        s = _tidy(text, rundir)
+        s = f"{who}: {s}" if len(grids) > 1 else s
+        if s not in out[key]:
+            out[key].append(s)
+    for folder, oc in grids:
+        who, run = oc.get("name") or folder.name, oc.get("run") or {}
+        if oc.get("error"):
+            add("warnings", f"error: {oc['error']}", who)
+        for w in [*(oc.get("gen_warnings") or []), *(run.get("errors") or []), *dict.fromkeys(run.get("warnings") or [])]:
+            add("warnings", w, who)
+        for c in oc.get("checks") or []:
+            if c.get("status") != "PASS":
+                add("warnings", f"check {c.get('name')} {c.get('status')}: {c.get('detail')}", who)
+        for n in oc.get("notes") or []:
+            add("assumptions", str(n).removeprefix("assumption: "), who)
+        sm = oc.get("standards_meta")
+        for k in ("guessed_inputs", "defaulted_inputs", "extrapolated"):
+            for t in (sm or {}).get(k) or ([] if sm else ["not recorded by this run"]):
+                add(k, t, who)
+        for t in (sm or {}).get("caveats") or []:
+            add("caveats", t, who)
+    return out
+
+
+def _outline(run: PL.Run, grid: str, parent, status):
+    comp = _comp_grid(run)
+    if comp is None:
+        return None
+    kind, X, Y, tri = comp
+    if kind == "regular":
+        c = ([0, 0, -1, -1], [0, -1, -1, 0])
+        return grid, parent, status, X[c], Y[c], None
+    return grid, parent, status, X.ravel(), Y.ravel(), tri if kind == "mesh" else _cell_triangles(X, Y)
+
+
+def _cell_triangles(X: np.ndarray, Y: np.ndarray) -> np.ndarray:
+    """Two triangles per grid cell; cells with a node outside the grid (NaN) are left out."""
+    k = np.arange(X.size).reshape(X.shape)
+    a, b, c, d = (k[:-1, :-1].ravel(), k[:-1, 1:].ravel(), k[1:, 1:].ravel(), k[1:, :-1].ravel())
+    tri = np.vstack([np.c_[a, b, c], np.c_[a, c, d]])
+    ok = np.isfinite(X.ravel()) & np.isfinite(Y.ravel())
+    return tri[ok[tri].all(axis=1)]
+
+
+def read(rundir, epsg: int | None = None, allow_fail: bool = False) -> Data:
+    """Everything the writers need from a finished run folder. Changes nothing in it."""
+    rundir = Path(rundir)
+    if not (rundir / "outcome.json").is_file():
+        raise ConvertError(f"{rundir}: no outcome.json (not a finished swanagent run)")
+    grids = RS._grids(rundir)
+    if not grids or grids[0][0] != rundir:
+        raise ConvertError(f"{rundir}: outcome.json cannot be read")
+    top = grids[0][1]
+    order = {"PASS": 0, "WARN": 1}
+    status = max((str(oc.get("status") or "FAIL") for _, oc in grids), key=lambda s: order.get(s, 2))
+    if status not in order:
+        status = "FAIL"
+        if not allow_fail:
+            raise ConvertError(f"{top.get('name')}: the run status is FAIL, so its results are not converted; "
+                               "--allow-fail converts them, marked FAIL")
+    names = [oc.get("name") or f.name for f, oc in grids]
+    if len({n.casefold() for n in names}) != len(names):
+        raise ConvertError(f"two grids of this run have the same name ({', '.join(names)})")
+    parents = RS._parent_map(top)
+    runs, skipped = {}, []
+    for (folder, oc), name in zip(grids, names):
+        try:
+            runs[name] = PL.load_run(folder)
+        except FileNotFoundError:
+            skipped.append(f"{name}: no SWAN command file (the grid did not run)")
+    if not runs:
+        raise ConvertError(f"{rundir}: no SWAN command file")
+    spherical = next(iter(runs.values())).spherical
+    d = Data(str(top.get("name") or rundir.name), status, spherical, epsg, skipped=skipped)
+    rows, _ = RS.collect(rundir, kinds=("point", "transect"))
+    tables: dict = {}
+    for r in rows:
+        tables.setdefault((r["grid"], r["kind"], r["location"]), []).append(r)
+    for (folder, oc), name in zip(grids, names):
+        run = runs.get(name)
+        if run is None:
+            continue
+        when = None
+        if run.maps and run.maps[0].times:
+            with _pywarn.catch_warnings():
+                _pywarn.simplefilter("ignore", RuntimeWarning)        # time levels with no wet node
+                try:
+                    when = run.maps[0].times[PL._peak_index(run)]
+                except ValueError:
+                    pass
+        for m in run.maps:
+            label = name if m is run.maps[0] else f"{name}_{m.name}"
+            try:
+                d.maps.append(_map(run, m, label, when))
+            except ConvertError as e:
+                skipped.append(f"{name}: {e}")
+        for (g, kind, _), rs in tables.items():
+            if g == name:
+                s = _series(rs, run, skipped)
+                if s is not None:
+                    (d.points if kind == "point" else d.transects).append(s)
+        notes = [_tidy(n, rundir).removeprefix("assumption: ") for n in oc.get("notes") or []]
+        for o in run.obstacles:
+            head = f"obstacle {o['name']}: "
+            told = [n[len(head):] for n in notes if n.startswith(head) and ("ESTIMATED" in n or "user note" in n)]
+            d.obstacles.append({"grid": name, "name": o["name"], "line": np.array(o["line"], float),
+                                "trans": o["trans"], "refl": o["refl"], "estimated": bool(o["estimated"]),
+                                "note": "; ".join(told) or ("position estimated" if o["estimated"] else "")})
+        out = _outline(run, name, parents.get(name), str(oc.get("status")))
+        if out:
+            d.outlines.append(out)
+    zones = {n: json.loads((f / "zones.json").read_text(encoding="utf-8"))
+             for (f, _), n in zip(grids, names) if (f / "zones.json").exists()}
+    d.zones = [(g, str(z.get("name")), z.get("polygons") or []) for g, zs in zones.items() for z in zs]
+    boxes = [(np.nanmin(o[3]), np.nanmin(o[4]), np.nanmax(o[3]), np.nanmax(o[4])) for o in d.outlines] or \
+            [(np.nanmin(m.x), np.nanmin(m.y), np.nanmax(m.x), np.nanmax(m.y)) for m in d.maps]
+    if epsg is not None:
+        d.crs = _check_epsg(epsg, spherical, boxes, d.notices)
+    if spherical:
+        d.epsg = 4326
+        if any(b[2] > 180 for b in boxes):
+            d.notices.append("longitudes above 180 degrees are kept as in the run; some GIS programs expect -180 to 180")
+    d.lists = _disclosures(grids, rundir)
+    for o in d.obstacles:
+        if o["estimated"]:
+            t = f"obstacle {o['name']} ({o['grid']}): position estimated, not surveyed"
+            if t not in d.lists["guessed_inputs"]:
+                d.lists["guessed_inputs"].append(t)
+    d.lists["warnings"] += [f"conversion: {t}" for t in [*d.notices, *skipped]]
+    datum = str((top.get("standards_meta") or {}).get("datum") or "").strip()
+    d.meta = {
+        "run": d.run, "run_status": d.status,
+        "swan_agent_version": f"{__version__} (converted the run)",
+        "swan_version": str((top.get("run") or {}).get("version") or NOT_GIVEN),
+        "projection": ("EPSG:4326 (WGS 84 longitude, latitude)" if spherical else
+                       f"EPSG:{epsg} ({d.crs.name}), given with --epsg" if d.crs is not None else
+                       "projection not given (model coordinates in metres)"),
+        "vertical_datum": NOT_GIVEN if datum.lower() in ("", "unspecified", "unknown", "none") else datum,
+        "time_zone": "UTC",
+        "units": "SI: heights and depths in m, periods in s, speeds in m/s, directions in degrees",
+        "direction_convention": "nautical: coming from, clockwise from " + (
+            "north" if spherical else "grid north (the y axis)") + (
+            "" if next(iter(runs.values())).nautical else "; converted from the run's cartesian convention"),
+        "missing_values": "dry points and SWAN exception values are missing (NaN, _FillValue, NULL or an empty cell)",
+        **{k: "\n".join(v) if v else "none recorded" for k, v in d.lists.items()},
+    }
+    return d
+
+
+# ---------------------------------------------------------------------------
+# checking a written file against the run
+# ---------------------------------------------------------------------------
+def _stats(v, x, y) -> dict:
+    """Count, missing, and Hs minimum, maximum and where the maximum is."""
+    v, x, y = (np.asarray(a, float).ravel() for a in (v, x, y))
+    ok = np.isfinite(v)
+    out = {"count": int(v.size), "missing": int(v.size - ok.sum())}
+    if ok.any():
+        k = int(np.nanargmax(v))
+        out |= {"hs_min": float(np.nanmin(v)), "hs_max": float(v[k]), "hs_max_x": float(x[k]), "hs_max_y": float(y[k])}
+    return out
+
+
+def _same(what: str, got, want, tol=1e-6) -> None:
+    """Raise unless the values read back are the run's (relative to single precision)."""
+    got, want = np.asarray(got, float), np.asarray(want, float)
+    if got.shape != want.shape:
+        raise ConvertError(f"the written file does not match the run: {what} has shape {got.shape}, not {want.shape}")
+    if not np.array_equal(np.isfinite(got), np.isfinite(want)):
+        raise ConvertError(f"the written file does not match the run: {what} has other missing values")
+    bad = np.abs(got - want) > tol * np.maximum(1.0, np.abs(want))
+    if bad.any():
+        k = np.unravel_index(int(np.argmax(bad)), bad.shape) if bad.ndim else ()
+        raise ConvertError(f"the written file does not match the run: {what} is {got[k]:g} where the run has {want[k]:g}")
+
+
+def _every_time(g: Grid):
+    X, Y = g.nodes()
+    nt = g.var["hs"].shape[0]
+    return np.broadcast_to(X, (nt, *X.shape)), np.broadcast_to(Y, (nt, *Y.shape))
+
+
+# ---------------------------------------------------------------------------
+# NetCDF
+# ---------------------------------------------------------------------------
+_EPOCH = datetime(1970, 1, 1)
+
+
+def _nc_values(a: np.ndarray) -> np.ndarray:
+    return np.ma.masked_invalid(np.asarray(a, "f4"))
+
+
+@contextmanager
+def _nc_open(path: Path, mode: str = "r"):
+    """netCDF4.Dataset, through memory for a path with non-English letters: on Windows the
+    NetCDF library cannot open those."""
+    nc = _need("netCDF4", "netcdf")
+    if str(path).isascii():
+        with nc.Dataset(str(path), mode, format="NETCDF4") as ds:
+            yield ds
+    elif mode == "w":
+        ds = nc.Dataset("memory.nc", "w", format="NETCDF4", memory=1 << 20)
+        try:
+            yield ds
+        finally:
+            buf = ds.close()
+        path.write_bytes(buf)
+    else:
+        with nc.Dataset("memory.nc", memory=path.read_bytes()) as ds:
+            yield ds
+
+
+def _write_netcdf(path: Path, d: Data, g: Grid) -> None:
+    pyproj = _need("pyproj", "netcdf") if d.epsg else None
+    mesh, flat = g.kind == "mesh", g.kind == "regular"
+    xn, yn = ("lon", "lat") if d.spherical else ("x", "y")
+    if mesh:
+        xn, yn = f"node_{xn}", f"node_{yn}"
+    with _nc_open(path, "w") as ds:
+        ds.Conventions = "CF-1.11 UGRID-1.0" if mesh else "CF-1.11"
+        ds.title = f"SWAN wave model results, run {d.run}, grid {g.name}" + (" (RUN STATUS FAIL)" if d.status == "FAIL" else "")
+        ds.source = f"SWAN {d.meta['swan_version']}"
+        ds.history = f"{_now()} written by swanagent convert {__version__}"
+        ds.setncatts(d.meta)
+        dims = ("node",) if mesh else (yn, xn) if flat else ("j", "i")
+        for n, size in zip(dims, g.var["hs"].shape[1:]):
+            ds.createDimension(n, size)
+        for n, v, axis in ((xn, g.x, "X"), (yn, g.y, "Y")):
+            c = ds.createVariable(n, "f8", (n,) if flat else dims, fill_value=None if flat else np.nan)
+            c[:] = v
+            if d.spherical:
+                c.standard_name, c.units = ("longitude", "degrees_east") if axis == "X" else ("latitude", "degrees_north")
+            else:
+                c.units = "m"
+                if d.epsg:
+                    c.standard_name = f"projection_{axis.lower()}_coordinate"
+                else:
+                    c.long_name = f"{axis.lower()} in model coordinates, projection not given"
+            if flat:
+                c.axis = axis
+        if g.times:
+            ds.createDimension("time", len(g.times))
+            t = ds.createVariable("time", "i8", ("time",))
+            t.standard_name, t.long_name, t.axis = "time", "time (UTC)", "T"
+            t.units, t.calendar = "seconds since 1970-01-01 00:00:00", "standard"
+            t[:] = [round((x - _EPOCH).total_seconds()) for x in g.times]
+        if d.epsg:
+            crs = ds.createVariable("crs", "i4")
+            crs.setncatts(pyproj.CRS.from_epsg(d.epsg).to_cf())
+            crs.epsg_code = f"EPSG:{d.epsg}"
+        if mesh:
+            top = ds.createVariable("mesh", "i4")
+            top.cf_role, top.topology_dimension = "mesh_topology", np.int32(2)
+            top.node_coordinates, top.face_node_connectivity = f"{xn} {yn}", "mesh_face_nodes"
+            ds.createDimension("face", len(g.triangles))
+            ds.createDimension("three", 3)
+            f = ds.createVariable("mesh_face_nodes", "i4", ("face", "three"), zlib=True)
+            f.cf_role, f.start_index = "face_node_connectivity", np.int32(0)
+            f[:] = g.triangles
+        for q, a in g.var.items():
+            v = ds.createVariable(q, "f4", (("time",) if g.times else ()) + dims, zlib=True, complevel=4,
+                                  fill_value=np.float32(9.96921e36))
+            long, std = CF_NAMES.get(q, (f"SWAN output quantity {q.upper()}", None))
+            v.long_name = long
+            if std:
+                v.standard_name = std
+            unit = RS.UNITS.get(q, "m" if q == "hswell" else None)
+            if unit:
+                v.units = CF_UNITS.get(unit, unit)
+            if d.epsg:
+                v.grid_mapping = "crs"
+            if mesh:
+                v.mesh, v.location = "mesh", "node"
+            if not flat:
+                v.coordinates = f"{yn} {xn}"
+            v[:] = _nc_values(a if g.times else a[0])
+
+
+def _check_netcdf(path: Path, d: Data, g: Grid) -> dict:
+    with _nc_open(path) as ds:
+        xn, yn = ("lon", "lat") if d.spherical else ("x", "y")
+        if g.kind == "mesh":
+            xn, yn = f"node_{xn}", f"node_{yn}"
+        x, y = (np.ma.filled(ds[n][:].astype(float), np.nan) for n in (xn, yn))
+        _same("x", x, g.x, 1e-12)
+        _same("y", y, g.y, 1e-12)
+        if g.times:
+            _same("time", ds["time"][:], [(t - _EPOCH).total_seconds() for t in g.times], 0)
+        if g.kind == "mesh":
+            _same("triangles", ds["mesh_face_nodes"][:], g.triangles, 0)
+        for q, a in g.var.items():
+            v = np.ma.filled(ds[q][:].astype(float), np.nan)
+            _same(q, v if g.times else v[None], a)
+        hs = np.ma.filled(ds["hs"][:].astype(float), np.nan)
+    X, Y = _every_time(Grid(g.name, g.kind, x, y, g.times, g.var, g.peak))
+    return {"file": _stats(hs, X, Y), "run": _stats(g.var["hs"], X, Y), "interpolated": False}
+
+
+# ---------------------------------------------------------------------------
+# the command
+# ---------------------------------------------------------------------------
+# format -> suffix, one file per grid (else one per run), writer, check
+FORMATS = {
+    "netcdf": (".nc", True, _write_netcdf, _check_netcdf),
+}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        while chunk := fh.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _file_name(name: str, suffix: str) -> str:
+    return (re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(". ") or "run") + suffix
+
+
+def convert(rundir, formats, epsg: int | None = None, outdir=None, overwrite: bool = False,
+            allow_fail: bool = False) -> dict:
+    """Write the formats; returns the manifest (``failed`` names the formats that were not)."""
+    rundir = Path(rundir)
+    formats = list(dict.fromkeys(formats))
+    unknown = [f for f in formats if f not in FORMATS]
+    if unknown or not formats:
+        raise ConvertError(f"unknown format {', '.join(unknown) or '(none)'}: use {', '.join(FORMATS)}")
+    out = Path(outdir) if outdir else rundir / "converted"
+    if (out / "outcome.json").exists() or any(out.glob("*.swn")):
+        raise ConvertError(f"{out} is a run folder: choose another output folder, so no run file is replaced")
+    d = read(rundir, epsg, allow_fail)
+    jobs = []                                       # (format, file name, grid or None)
+    for f in formats:
+        suffix, per_grid = FORMATS[f][:2]
+        jobs += [(f, _file_name(g.name, suffix), g) for g in d.maps] if per_grid else [(f, _file_name(d.run, suffix), None)]
+    names = [n.casefold() for _, n, _ in jobs]
+    if len(set(names)) != len(names):
+        raise ConvertError("two grids of this run would get the same file name")
+    there = [n for _, n, _ in jobs if (out / n).exists()]
+    if there and not overwrite:
+        raise ConvertError(f"{out} already holds {', '.join(there)}: use --overwrite to replace")
+    out.mkdir(parents=True, exist_ok=True)
+    settings = {"epsg": d.epsg, "epsg_given": epsg is not None, "allow_fail": allow_fail}
+    source = _sha256(rundir / "outcome.json")
+    files, failed = [], []
+    for f in formats:
+        if FORMATS[f][1] and not d.maps:
+            failed.append({"format": f, "error": "the run has no usable map output" + (
+                f" ({'; '.join(d.skipped)})" if d.skipped else " (request key map: true)")})
+    for f, name, g in jobs:
+        write, check = FORMATS[f][2:]
+        tmp = out / f".{os.getpid()}.tmp.{name}"
+        try:
+            args = (d,) if g is None else (d, g)
+            write(tmp, *args)
+            res = check(tmp, *args)
+            entry = {"file": name, "format": f, "grid": g.name if g else None, "bytes": tmp.stat().st_size,
+                     "sha256": _sha256(tmp), "created_utc": _now(), "source_outcome_sha256": source,
+                     "settings": settings, "check": {"ok": True, **res}}
+            os.replace(tmp, out / name)
+            files.append(entry)
+        except Exception as e:  # noqa: BLE001 - one format must not stop the others
+            failed.append({"format": f, "file": name,
+                           "error": str(e) if isinstance(e, ConvertError) else f"{type(e).__name__}: {e}"})
+        finally:
+            tmp.unlink(missing_ok=True)
+    # one line per reason: a missing library fails every grid of a format in the same way
+    failed = list({(x["format"], x["error"]): x for x in reversed(failed)}.values())[::-1]
+    man = {"format": FORMAT, "run": d.run, "run_status": d.status, "created_utc": _now(),
+           "swan_agent_version": __version__, "metadata": d.meta,
+           "files": sorted([*files, *_earlier(out, {x["file"] for x in files})], key=lambda x: x["file"]),
+           "failed": failed, "notices": [*d.notices, *d.skipped]}
+    tmp = out / f".{os.getpid()}.tmp.{MANIFEST}"
+    tmp.write_text(json.dumps(man, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, out / MANIFEST)
+    return man | {"written": files, "folder": out}
+
+
+def _earlier(out: Path, new: set) -> list[dict]:
+    """Entries of the manifest already there whose file is still the one it lists."""
+    try:
+        old = json.loads((out / MANIFEST).read_text(encoding="utf-8"))["files"]
+        return [e for e in old if e["file"] not in new and (out / e["file"]).is_file()
+                and _sha256(out / e["file"]) == e["sha256"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def command(a) -> int:
+    """``swanagent convert`` (arguments from ``cli``)."""
+    import sys
+    try:
+        res = convert(a.rundir, [f.strip().lower() for f in a.to.split(",") if f.strip()], a.epsg, a.out,
+                      a.overwrite, a.allow_fail)
+    except (ConvertError, FileNotFoundError) as e:
+        print(f"convert: {e}", file=sys.stderr)
+        return 1
+    print(f"run {res['run']}: {res['run_status']}; {res['metadata']['projection']}")
+    for f in res["written"]:
+        c = f["check"]["file"]
+        hs = (f"Hs {c['hs_min']:.3g} to {c['hs_max']:.3g} m, highest at {c['hs_max_x']:.10g}, {c['hs_max_y']:.10g}"
+              if "hs_max" in c else "no Hs")
+        print(f"wrote {res['folder'] / f['file']} ({hs}; {'interpolated, ' if f['check'].get('interpolated') else ''}"
+              "checked against the run)")
+    for n in res["notices"]:
+        print(f"note: {n}", file=sys.stderr)
+    for f in res["failed"]:
+        print(f"NOT written: {f['format']}: {f['error']}", file=sys.stderr)
+    return 1 if res["failed"] else 0

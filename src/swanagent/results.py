@@ -93,8 +93,9 @@ def _parent_map(top: dict) -> dict:
     return par
 
 
-def collect(rundir: str | Path) -> tuple[list[dict], dict]:
-    """Rows (one dict per location and time) and metadata of a finished run folder."""
+def collect(rundir: str | Path, kinds: tuple[str, ...] | None = None) -> tuple[list[dict], dict]:
+    """Rows (one dict per location and time) and metadata of a finished run folder. ``kinds``
+    reads only those tables, e.g. ``("point", "transect")`` to leave out large maps."""
     rundir = Path(rundir)
     grids = _grids(rundir)
     if not grids:
@@ -116,12 +117,14 @@ def collect(rundir: str | Path) -> tuple[list[dict], dict]:
             for t in swn.tables:
                 if not t.fname or not (folder / t.fname).exists():
                     continue
+                info = swn.points.get(t.sname, {})
+                kind = KINDS.get(str(info.get("type", ""))[:4].upper(), "map")
+                if kinds is not None and kind not in kinds:
+                    continue
                 try:
                     tab = P.parse_table(folder / t.fname, None if t.header else P.expand_quantities(t.quantities))
                 except Exception:  # noqa: BLE001
                     continue
-                info = swn.points.get(t.sname, {})
-                kind = KINDS.get(str(info.get("type", ""))[:4].upper(), "map")
                 cols = [c.lower() for c in tab.columns]
                 ti = cols.index("time") if "time" in cols else None
                 npts = None
