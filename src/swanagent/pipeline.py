@@ -237,6 +237,9 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
         _finish(out)
         return out
     out.run = res.summary()
+    note = SR.setup_threads_note(text, res.solver["mode"]["effective"]["omp_threads"])
+    if note:
+        out.notes.append(note)
     from . import batchrecord as BR      # R07-01B: hash the solver's files while this run owns them
     # R07-01C: a declared file not captured now stays None, so no later scan can stand in for it
     names = SR.declared_outputs(text)

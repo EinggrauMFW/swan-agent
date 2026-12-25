@@ -309,6 +309,19 @@ def mpi_unsupported(text: str) -> str | None:
     return None
 
 
+def setup_threads_note(text: str, omp_threads) -> str | None:
+    """Note for a SETUP run that may have used several OpenMP threads, else None.
+
+    ``omp_threads``: OMP_NUM_THREADS SWAN saw, or None (unset: an OpenMP build uses every core)."""
+    body = "\n".join(l.split("$", 1)[0] for l in text.splitlines())
+    if not _SETUP.search(body) or str(omp_threads).strip() == "1":
+        return None
+    n = f"{omp_threads} OpenMP threads" if omp_threads else "the default number of OpenMP threads (all cores)"
+    return (f"wave set-up (SETUP) was allowed {n}: the SWAN manual says set-up is not supported in parallel "
+            "runs; our check gave results identical to one thread (docs/kb/coastal-structures.md). "
+            "Use --threads 1 to stay within the manual")
+
+
 @dataclass
 class SwanResult:
     name: str

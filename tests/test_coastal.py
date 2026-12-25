@@ -227,6 +227,35 @@ def test_setup_run_matches_reference(tmp_path):
     assert abs(np.nanmax(t["SETUP"][ok]) - np.nanmax(su_r[ok])) < 0.2 * np.nanmax(su_r[ok])
 
 
+BEACH = {"name": "beach", "domain": {"length": [600, 400], "resolution": [10, 50]},
+         "bathymetry": {"slope": {"start": 8, "end": -4}},
+         "waves": {"hs": 1.2, "tp": 8, "dir": 255, "spread": 20, "sides": ["W"]},
+         "physics": {"breaking": True, "switch_off": ["windgrowth", "quadrupl", "wcapping"]},
+         "setup": True, "points": [{"name": "P", "x": 300, "y": 200}]}
+
+
+def test_setup_threads_note():
+    import swan_runner as SR
+    assert "4 OpenMP threads" in SR.setup_threads_note("BREA\nSETUP\n", "4")
+    assert "all cores" in SR.setup_threads_note("SETUP 0.1\n", None)
+    assert SR.setup_threads_note("SETUP\n", "1") is None
+    assert SR.setup_threads_note("$ SETUP\nBREA\n", "4") is None
+
+
+@pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
+def test_setup_same_on_one_and_several_threads(tmp_path):
+    # scripts/check_setup_openmp.py is the full check; a serial SWAN passes trivially
+    from swanagent.pipeline import run_request
+    one = run_request(BEACH, tmp_path / "t1", omp_threads=1)
+    four = run_request(BEACH, tmp_path / "t4", omp_threads=4)
+    assert one.status == four.status != "FAIL", one.report_text() + four.report_text()
+    for tab in ("beach_map.tab", "beach_pts.tab"):
+        a, b = ((tmp_path / d / tab).read_text() for d in ("t1", "t4"))
+        assert "Setup" in a and a == b
+    assert not any("OpenMP" in n for n in one.notes)
+    assert any("4 OpenMP threads" in n for n in four.notes)
+
+
 def test_obstacle_note_built_from_inputs_not_copied_text(tmp_path):
     # a note copied from a +3 m variant must not pass for the +2 m run's crest
     req = dict(GAP, obstacles=[{"name": "bw", "line": [[20, 300], [450, 300]], "crest": 2, "reflection": 0.45,

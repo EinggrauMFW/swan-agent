@@ -214,6 +214,7 @@ Each edit is listed in the report.
   Details: `docs/kb/coastal-structures.md`.
 - **Runs:** your computer, seconds (plus the SWAN runs for agitation).
 
+Setup on one thread against several: `python scripts/check_setup_openmp.py -o runs/setup-omp`.
 Check of the method on synthetic cases: `python scripts/validate_coastal.py -o runs/coastal`
 (about 5 min, transmission, reflection, diffraction and setup vs textbook solutions).
 

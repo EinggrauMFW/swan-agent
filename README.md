@@ -116,8 +116,9 @@ Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmark
 > but known limitations remain: no real-site nearshore buoy or tide-gauge calibration has been
 > completed yet (only the SWAN test bench, Haringvliet 1982, and offshore satellite altimetry),
 > candidate cross-run tolerances and the offline synthetic reference study await independent
-> replication on other machines, vertical datum conversions are not automated, and OpenMP wave
-> set-up (`SETUP`) still requires checking against `--threads 1`. Any unspecified input falls
+> replication on other machines, vertical datum conversions are not automated, and the SWAN manual
+> does not support wave set-up (`SETUP`) on several OpenMP threads (four cases gave results
+> identical to `--threads 1`; the report carries a note). Any unspecified input falls
 > back to open global data or code defaults and is disclosed in `standards_meta`.
 
 ### Working today vs. planned

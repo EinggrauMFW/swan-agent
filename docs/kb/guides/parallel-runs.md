@@ -84,9 +84,10 @@ batch workers all use it. In Python: `run_request(req, out, mpi=N)` or
 From the SWAN 41.51 user and implementation manuals:
 
 - **Wave set-up (`SETUP`)** is not supported in parallel runs. A run whose `.swn` has `SETUP`
-  runs as 1 process with a warning in the report (the manual says the same for OpenMP; the
-  setup runs in this project so far used the official OpenMP build, see the open item in
-  `docs/notes.md`).
+  runs as 1 process with a warning in the report. The manual says the same for OpenMP, but
+  four set-up cases gave identical results on 1 to 8 threads, so OpenMP runs keep their threads
+  and the report says so ([coastal structures](../coastal-structures.md); rerun the check with
+  `scripts/check_setup_openmp.py`). Use `--threads 1` to stay within the manual.
 - **Unstructured meshes** need SWAN built with Metis (41.45A and later split the mesh
   themselves; ADCIRC's `adcprep` is no longer needed). `build_swan.sh` links Metis when it finds
   `metis.h` (32-bit Metis, as packaged). Without Metis an MPI run on a mesh stops with a clear
