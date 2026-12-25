@@ -145,7 +145,7 @@ Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`,
 | `diffraction` (tip, $T_p = 8$ s, spread 10°, 10 m cells) | Fresnel + JONSWAP | RMSE 0.026, 0.014, 0.011 at $3L, 6L, 9L$ (no `DIFFRAC`: 0.068, 0.062, 0.053) | 0.10 | PASS |
 | `setup` (1:50 beach, $H_s = 1.5$ m, $T_p = 8$ s) | 1D Battjes–Janssen + momentum | $H_s$ within 3.3%; setup at $h = 0.5$ m: 0.111 vs 0.110 m; setdown -0.010 vs -0.014 m | 10% $H_s$, 20% setup | PASS |
 
-`SETUP` on one thread against 2, 3, 4 and 8 (2 runs each; official SWAN 41.51AB Linux build, also against our own serial gfortran 13 build; 4-core Linux, 2026-12-25). Hs, Tm01, Tm02, peak period, direction, depth and setup at every grid point, and the full spectra in the hotfile. The official Windows build also gave identical results on 2 and 4 threads (beach and storm, GitHub runner):
+`SETUP` on one thread against 2, 3, 4 and 8 (2 runs each; official SWAN 41.51AB Linux build, also against our own serial gfortran 13 build; 4-core Linux, 2026-12-25). Hs, Tm01, Tm02, peak period, direction, depth and setup at every grid point, and the full spectra in the hotfile. The official Windows and Apple-silicon macOS builds also gave identical results on 2 and 4 threads (beach and storm, GitHub runners):
 
 | Case | Setup range (m) | Largest difference |
 |---|---|---|
@@ -158,7 +158,7 @@ Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`,
 
 - **Phase-averaged diffraction limits:** SWAN's phase-decoupled diffraction does not resolve harbour resonance, standing-wave patterns in front of reflectors, or diffraction through very narrow mouths (~30 m); treat inner-basin $H_s$ as indicative [@holthuijsen2003phase].
 - **Quarter-cell nudging skipped on curvilinear grids:** `_off_grid_lines` returns the line unchanged when `g.is_curvilinear` is true; check obstacle placement manually on curvilinear grids.
-- **Setup unavailable on spherical grids and MPI builds:** open-coast Cartesian runs only. Threads were not compared on macOS or on curvilinear grids.
+- **Setup unavailable on spherical grids and MPI builds:** open-coast Cartesian runs only. Threads were not compared on Intel Macs or on curvilinear grids.
 - **Engineering heuristics in `bathyedit.py`:** `LAND_ELEV = 3.0` m, `min_depth = 0.5` m, `slope = 0.02`, and the 2.5-cell `fill` ring are arbitrary heuristics, not surveyed bathymetry.
 - **Guessed inputs in typical runs:** breakwater crest elevations, reflection coefficients, and un-surveyed basin depths (e.g. silted harbours) are often guesses; `_typical_depth` falls back to 10.0 m if bathymetry sampling fails.
 
