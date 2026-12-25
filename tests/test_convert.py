@@ -648,6 +648,17 @@ def test_geopackage_lonlat_stationary_and_metres_refused(tmp_path, capsys):
     assert run_cli(tmp_path / "b", "--to", "gpkg") == 1 and "--epsg" in capsys.readouterr().err
 
 
+def test_distance_along_a_line_is_in_metres_on_lonlat_runs_too(tmp_path):
+    """SWAN 41.51 prints Dist in m, also with spherical coordinates."""
+    make_run(tmp_path / "r", sph=True)
+    assert run_cli(tmp_path / "r", "--to", "gpkg,xlsx") == 0
+    out = tmp_path / "r" / "converted"
+    _, _, f = _layer(out / "r.gpkg", "transects")
+    assert not [c for c in f if c.startswith("dist") and "deg" in c]
+    row = _rows(_book(out / "r.xlsx")["Transects"])[-1]
+    assert row["Distance along the line (m)"] == 1000 and "Longitude (deg)" in row
+
+
 def test_outline_of_a_mesh_keeps_its_hole():
     pytest.importorskip("shapely")
     J, I = np.mgrid[0:7, 0:7]

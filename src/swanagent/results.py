@@ -33,7 +33,7 @@ from swancheck import parsers as P
 FORMAT = "swanagent-results/1"
 FIXED = ["grid", "kind", "location", "name", "time"]
 KINDS = {"POIN": "point", "CURV": "transect", "FRAM": "map"}
-UNITS = {"xp": "m or deg lon", "yp": "m or deg lat", "dist": "m or deg", "dep": "m", "watlev": "m",
+UNITS = {"xp": "m or deg lon", "yp": "m or deg lat", "dist": "m", "dep": "m", "watlev": "m",
          "setup": "m", "botlev": "m", "hs": "m", "hswe": "m", "hsig": "m", "tps": "s", "rtp": "s",
          "tm01": "s", "tm02": "s", "tmm10": "s", "per": "s", "rper": "s", "dir": "deg", "pdir": "deg",
          "tdir": "deg", "dspr": "deg", "wind_x": "m/s", "wind_y": "m/s", "vel_x": "m/s", "vel_y": "m/s",

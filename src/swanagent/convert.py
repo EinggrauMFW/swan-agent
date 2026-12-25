@@ -817,9 +817,9 @@ def _check_geotiff(path: Path, d: Data, g: Grid) -> dict:
 # ---------------------------------------------------------------------------
 # points and transects, for GeoPackage and Excel
 # ---------------------------------------------------------------------------
-def _unit(q: str, d: Data) -> str:
+def _unit(q: str) -> str:
     u = RS.UNITS.get(q, "m" if q == "hswell" else "")
-    return ("deg" if d.spherical else "m") if u == "m or deg" else "" if u == "-" else u
+    return "" if u == "-" else u
 
 
 def _columns(series: list) -> list:
@@ -877,7 +877,7 @@ def _layers(d: Data) -> dict:
         if timed:
             f["time_of_highest_hs_utc"] = when([r["time"] for r in rows])
         for q in _columns(d.points):
-            u = _unit(q, d).replace("/", "_per_")
+            u = _unit(q).replace("/", "_per_")
             f[f"{q}_{u}" if u else q] = number([r.get(q) for r in rows])
         out["points"] = ("Point", [shapely.Point(r["x"], r["y"]) for r in rows], f)
     if d.transects:
@@ -973,7 +973,7 @@ def _sheets(d: Data) -> dict:
         return v
 
     def head(q):
-        long, unit = CF_NAMES.get(q, (q.upper(), None))[0], _unit(q, d)
+        long, unit = CF_NAMES.get(q, (q.upper(), None))[0], _unit(q)
         long = "distance along the line" if q == "dist" else long
         return long[:1].upper() + long[1:] + (f" ({unit})" if unit else "")
     xy = ["Longitude (deg)", "Latitude (deg)"] if d.spherical else ["x (m)", "y (m)"]
