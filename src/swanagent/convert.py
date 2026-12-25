@@ -193,16 +193,11 @@ def _comp_grid(run: PL.Run):
         from .providers import read_curvilinear_coords
         try:
             g = read_curvilinear_coords(run.folder / rg["file"], tuple(cg["cells"]), fac=rg["fac"],
-                                        idla=rg["idla"], nhedf=rg["nhedf"], nhedvec=rg["nhedvec"])
+                                        idla=rg["idla"], nhedf=rg["nhedf"], nhedvec=rg["nhedvec"],
+                                        exception=cg.get("exception"))
         except (OSError, ValueError):
             return None
-        X, Y = g.X.astype(float), g.Y.astype(float)
-        exc = cg.get("exception")
-        if exc is not None:
-            ex, ey = exc if isinstance(exc, (list, tuple)) else (exc, exc)
-            off = np.isclose(X, ex) & np.isclose(Y, ey)
-            X[off] = Y[off] = np.nan
-        return "curvilinear", X, Y, None
+        return "curvilinear", g.X, g.Y, None
     return None
 
 
@@ -235,7 +230,7 @@ def _map(run: PL.Run, m: PL.MapData, name: str, when) -> Grid:
         comp = _comp_grid(run)
     if comp and comp[1].size != n:
         raise ConvertError(f"map {m.name}: the table has {n} nodes per output time, the grid {comp[1].size} "
-                           "(several outputs in one minute, or no TIME column)")
+                           "(several outputs in one minute, no TIME column, or not on the computational grid)")
     kind = {"unstructured": "mesh"}.get(m.kind, m.kind)
     x, y, tri = np.asarray(m.x, float), np.asarray(m.y, float), m.triangles
     if kind == "regular":
@@ -243,7 +238,7 @@ def _map(run: PL.Run, m: PL.MapData, name: str, when) -> Grid:
             ex, ey = _exact(x, comp[1][0], run.spherical), _exact(y, comp[2][:, 0], run.spherical)
             x, y = (x if ex is None else ex), (y if ey is None else ey)
         for c in (x, y):
-            if c.size < 2 or np.ptp(np.diff(c)) > 0.02 * abs(np.diff(c).mean()):
+            if c.size < 2 or not np.ptp(np.diff(c)) <= 0.02 * abs(np.diff(c).mean()):      # also NaN
                 raise ConvertError(f"map {m.name}: needs at least two evenly spaced nodes in both directions")
     elif kind == "rotated":
         # Place every node on the lattice by its own position: SWAN's rounded coordinates can put
@@ -690,7 +685,7 @@ class _Resample:
         self.x0, y0 = float(np.nanmin(x)), float(np.nanmin(y))
         w, h = float(np.nanmax(x)) - self.x0, float(np.nanmax(y)) - y0
         self.size = max(size, math.sqrt(w * h / MAX_PIXELS))
-        self.nx, self.ny = int(w / self.size + 1e-6) + 1, int(h / self.size + 1e-6) + 1
+        self.nx, self.ny = (math.ceil(v / self.size - 1e-6) + 1 for v in (w, h))
         self.y1 = y0 + (self.ny - 1) * self.size                 # centre of the top row
         # node positions in pixels (column, row) and each triangle's pixel box
         c, r = ((x - self.x0) / self.size)[tri], ((self.y1 - y) / self.size)[tri]
@@ -809,7 +804,7 @@ def _check_geotiff(path: Path, d: Data, g: Grid) -> dict:
             _same(f"{n} at the nodes", b[row, col], a.ravel())
     res = {"file": _stats(got[0], cx, cy), "run": _stats(node, X, Y), "interpolated": how != "no"}
     if how != "no":
-        # a node on the outer edge can fall in the half pixel beyond the raster
+        # a node on the outer edge can sit on a pixel line, and rounding put it just outside
         ok = (row >= 0) & (row < got.shape[1]) & (col >= 0) & (col < got.shape[2])
         diff = np.abs(got[0][row[ok], col[ok]] - node[inside][ok])
         diff = diff[np.isfinite(diff)]

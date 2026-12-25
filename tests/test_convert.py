@@ -8,7 +8,7 @@ import hashlib
 import importlib.util
 import json
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -83,6 +83,8 @@ def make_run(d, name="r", grid="regular", sph=False, times=(), nx=7, ny=5, step=
     cg, frame, sname = f"CGRID {x0:.6f} {y0:.6f} {angle:g} {lx:g} {ly:g} {nx - 1} {ny - 1} CIRCLE 36 0.03 1. 37\n", "", "MAP"
     if grid in ("regular", "rotated"):
         frame = f"FRAME 'MAP' {x0:.6f} {y0:.6f} {angle:g} {lx:g} {ly:g} {nx - 1} {ny - 1}\n"
+    elif grid == "compgrid":                      # regular, on the computational grid itself
+        sname = "COMPGRID"
     elif grid == "curvilinear":
         sname = "COMPGRID"
         cg = f"CGRID CURVILINEAR {nx - 1} {ny - 1} CIRCLE 36 0.03 1. 37\nREADGRID COORDINATES 1. 'g.grd' 3 0 0 FREE\n"
@@ -245,7 +247,14 @@ def test_netcdf_triangles_are_ugrid(tmp_path):
         assert np.allclose(ds["node_lon"][:], X.ravel(), atol=1e-6) and int(np.ma.argmax(ds["hs"][:])) == 7 + 5
 
 
-@pytest.mark.parametrize("grid", ["regular", "curvilinear", "mesh"])
+@pytest.mark.parametrize("line, nautical", [("SET NAUTICAL", True), ("SET LEVEL 1. NAUT", True), ("SET CARTESIAN", False),
+                                            ("SET LEVEL 1. &\n NAUTICAL", True), ("SET LEVEL 1. $ not NAUTICAL", False)])
+def test_direction_convention_of_the_command_file(tmp_path, line, nautical):
+    (tmp_path / "a.swn").write_text(line + "\n", encoding="utf-8")
+    assert CV.PL.load_run(tmp_path).nautical is nautical
+
+
+@pytest.mark.parametrize("grid", ["regular", "compgrid", "curvilinear", "mesh"])
 def test_a_location_at_minus_nine_degrees_is_not_an_exception_value(tmp_path, grid):
     """SWAN prints latitude -9 like its exception value; the row of nodes must not vanish."""
     X, Y = make_run(tmp_path / "r", grid=grid, sph=True, y0=-9.02)       # row j=1 lies at -9.0
@@ -253,10 +262,72 @@ def test_a_location_at_minus_nine_degrees_is_not_an_exception_value(tmp_path, gr
     out = tmp_path / "r" / "converted"
     with _nc(out / "r.nc") as ds, _tif(out / "r.tif") as tif:
         lat = ds["node_lat" if grid == "mesh" else "lat"][:]
-        assert np.allclose(np.ma.filled(lat, np.nan), {"regular": Y[:, 0], "mesh": Y.ravel()}.get(grid, Y), atol=1e-6)
+        assert np.allclose(np.ma.filled(lat, np.nan), {"regular": Y[:, 0], "compgrid": Y[:, 0], "mesh": Y.ravel()}.get(grid, Y), atol=1e-6)
         assert ds["hs"][:].max() == pytest.approx(3.0) and np.nanmax(tif.read(1)) > 2
     g = _layer(out / "r.gpkg", "points")[1]
     assert (g[0].x, g[0].y) == pytest.approx((X[1, 5], Y[1, 5]), abs=1e-6)
+
+
+def test_grid_finer_than_the_printed_digits(tmp_path):
+    """Cells of 0.0005 degrees: SWAN prints neighbouring nodes with the same coordinates."""
+    X, Y = make_run(tmp_path / "r", grid="compgrid", sph=True, step=(0.0005, 0.0005))
+    assert run_cli(tmp_path / "r", "--to", "netcdf,geotiff") == 0
+    with _nc(tmp_path / "r" / "converted" / "r.nc") as ds:
+        assert np.allclose(ds["lon"][:], X[0], atol=1e-6) and np.allclose(ds["lat"][:], Y[:, 0], atol=1e-6)
+        assert ds["hs"][:].reshape(Y.shape)[1, 5] == pytest.approx(3.0)
+
+
+def test_direction_convention_ignores_comments_and_reads_nor(tmp_path):
+    make_run(tmp_path / "r", sph=True, nautical=False, extra="SET NOR=60 $ not NAUTICAL\n")
+    assert run_cli(tmp_path / "r", "--to", "netcdf") == 0
+    with _nc(tmp_path / "r" / "converted" / "r.nc") as ds:
+        d = np.ma.filled(ds["dir"][:], np.nan).reshape(5, 7)
+        assert d[1, 0] == pytest.approx((180 + 60 - 359) % 360) and d[1, 1] == pytest.approx(180 + 60 - 1)
+
+
+def test_times_with_seconds_agree_between_formats(tmp_path):
+    make_run(tmp_path / "r", sph=True, times=["20240308.005950", "20240308.013050", "20240308.020000"])
+    assert run_cli(tmp_path / "r", "--to", "netcdf,xlsx") == 0
+    want = [datetime(2024, 3, 8, 0, 59), datetime(2024, 3, 8, 1, 30), datetime(2024, 3, 8, 2, 0)]
+    with _nc(tmp_path / "r" / "converted" / "r.nc") as ds:
+        assert [datetime(1970, 1, 1) + timedelta(seconds=float(t)) for t in ds["time"][:]] == want
+    import openpyxl
+    ws = openpyxl.load_workbook(tmp_path / "r" / "converted" / "r.xlsx")["Time series"]
+    assert sorted({c for row in ws.iter_rows(values_only=True) for c in row if isinstance(c, datetime)}) == want
+
+
+def test_points_from_a_file_keep_their_names(tmp_path):
+    make_run(tmp_path / "r", sph=True, times=T3)
+    swn = tmp_path / "r" / "r.swn"
+    lines = swn.read_text(encoding="utf-8").splitlines()
+    k = next(i for i, ln in enumerate(lines) if ln.startswith("POINTS"))
+    v = lines[k].split()[2:]
+    (tmp_path / "r" / "pts.loc").write_text("\n".join(f"{a} {b}" for a, b in zip(v[::2], v[1::2])) + "\n")
+    lines[k] = "POINTS 'PTS' FILE 'pts.loc'"
+    swn.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert run_cli(tmp_path / "r", "--to", "gpkg") == 0
+    rows = CV.RS.collect(tmp_path / "r", ("point",))[0]
+    assert [r["name"] for r in rows[:4]] == ["PEAK", "=1+1", "DRY", "PEAK"]
+
+
+def test_interpolated_map_covers_the_whole_grid(tmp_path):
+    X, Y = make_run(tmp_path / "r", grid="mesh", step=(30.0, 44.0))      # 176 m is 5.9 pixels of 30 m
+    assert run_cli(tmp_path / "r", "--to", "geotiff", "--epsg", UTM) == 0
+    with _tif(tmp_path / "r" / "converted" / "r.tif") as ds:
+        b = ds.bounds
+        assert b.left <= X.min() and b.right >= X.max() and b.bottom <= Y.min() and b.top >= Y.max()
+
+
+def test_curvilinear_single_exception_value_marks_either_coordinate(tmp_path):
+    make_run(tmp_path / "r", grid="curvilinear", sph=True)
+    d = tmp_path / "r"
+    swn = d / "r.swn"
+    swn.write_text(swn.read_text(encoding="utf-8").replace("CURVILINEAR 6 4", "CURVILINEAR 6 4 EXCEPTION -999."), encoding="utf-8")
+    g = (d / "g.grd").read_text().split("\n")
+    g[0] = " ".join(["-999.", *g[0].split()[1:]])                        # X of node (0, 0) only
+    (d / "g.grd").write_text("\n".join(g))
+    _, X, Y, _ = CV._comp_grid(CV.PL.load_run(d))
+    assert np.isnan(X[0, 0]) and np.isnan(Y[0, 0]) and np.isfinite(X).sum() == X.size - 1
 
 
 def test_nest_gets_its_own_file_and_run_is_untouched(tmp_path):

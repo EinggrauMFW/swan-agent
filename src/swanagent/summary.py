@@ -104,9 +104,14 @@ def swan_time_text(v) -> str | None:
     return f"{t[0:4]}-{t[4:6]}-{t[6:8]} {hh}:{mm}"
 
 
+def minutes(t):
+    """SWAN times (YYYYMMDD.HHMMSS) cut to the minute, as ``swan_time_text`` prints them."""
+    return np.floor(np.asarray(t, float) * 1e4 + 1e-3) / 1e4
+
+
 def _time_levels(tab) -> tuple[np.ndarray, list]:
     """Row index -> time-level index, and the list of distinct times in file order."""
-    tv = np.round(tab["TIME"], 4)
+    tv = minutes(tab["TIME"])
     uniq = list(dict.fromkeys(tv.tolist()))
     pos = {t: i for i, t in enumerate(uniq)}
     return np.array([pos[t] for t in tv]), uniq

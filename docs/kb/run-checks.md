@@ -19,7 +19,7 @@ tests:
   - tests/test_batch_matrix.py
   - tests/test_runner_errors.py
 related: [swan-runs, validation, coastal-structures, water-levels, site-report]
-verified: 2026-12-22 obstacle check on meshes
+verified: 2026-12-25 issue 148, direction convention from SET
 ---
 
 # Run checks (swancheck)
@@ -78,6 +78,7 @@ None known.
 
 ## SWAN quirks and workarounds
 
+- **Direction convention.** `parse_swn` reads `SET NAUTICAL` / `SET CARTESIAN`, abbreviated or in full, and `NOR` as `NOR 60` or `NOR=60`. Comments do not count. Figures and `convert` take the convention from here.
 - **Wet/dry-edge spikes pass every convergence check:** cells a few cm deep at the shoreline can carry $H_s/d$ far above any breaking limit, worst in time-varying runs where the tide moves the edge. A 10 m test beach with a ±1 m tide (SWAN 41.51AB, 2026-12-17) gave $H_s/d$ = 4.4 in a 0.099 m deep cell at the lateral boundary while `norm_end` and the time-step check passed. Do not report values from such cells; `near_dry` names them. Reported from 5-10 m rocky-coast runs by Enric Günther (SWAN_GPU, swanmodel-users list, 2026-12-16).
 - **`QB` exception value is -1, not -9/-99:** without `COLUMN_EXCEPTIONS` a dry point reads as negative breaking (`swanmain.ftn`, OVEXCV). Guarded by `tests/test_near_dry.py`.
 - **SWAN's table $H_s$ includes a diagnostic tail:** see `consistency:` above and [`swan-runs.md`](swan-runs.md#swan-quirks-and-workarounds).

@@ -175,15 +175,16 @@ def parse_swn(path: str | Path) -> SwnInput:
                         swn.pwtail = float(v or args[j + 1])
                     except (ValueError, IndexError):
                         pass
-            if any(_cmd(a, "NAUT", 4) for a in up):
+            if any(_cmd(a, "NAUTICAL", 4) for a in up):
                 swn.nautical = True
-            if any(_cmd(a, "CART", 4) for a in up):
+            if any(_cmd(a, "CARTESIAN", 4) for a in up):
                 swn.nautical = False
             for j, a in enumerate(up):
-                if a == "NOR" and j + 1 < len(args):
+                k, _, v = a.partition("=")            # "NOR 60" or "NOR=60"
+                if k == "NOR":
                     try:
-                        swn.nor = float(args[j + 1])
-                    except ValueError:
+                        swn.nor = float(v or args[j + 1])
+                    except (ValueError, IndexError):
                         pass
         elif _cmd(kw, "CGRID"):
             up = [a.upper() for a in args]

@@ -166,7 +166,8 @@ def _split_times(tab: P.Table):
     rows than the first (a run still writing, or cut short) is dropped from ``tab``."""
     if not tab.has("TIME"):
         return [], np.zeros(tab.data.shape[0], int)
-    tv = np.round(tab["TIME"], 4)
+    from .summary import minutes
+    tv = minutes(tab["TIME"])
     n0 = int(np.sum(tv == tv[0]))
     if tab.data.shape[0] % n0:
         tab.data = tab.data[:tab.data.shape[0] // n0 * n0]
@@ -299,8 +300,12 @@ def _read_map(tab: P.Table, frame_args, name, swn: P.SwnInput | None = None,
     xp = first[:, tab.columns.index("XP")]
     yp = first[:, tab.columns.index("YP")]
     v = _nums(frame_args or [])
+    cg = getattr(swn, "cgrid", None) or {}
+    if name == "COMPGRID" and cg.get("type") == "regular":
+        # the command has the exact nodes; the table prints few digits, and -9 like a missing value
+        v = [*cg["origin"], cg["angle"], *cg["length"], *cg["cells"]]
 
-    # 1. Explicit FRAME with known origin, angle, length, cells
+    # 1. FRAME, or regular computational grid, with known origin, angle, length, cells
     if len(v) >= 7 and (int(v[5]) + 1) * (int(v[6]) + 1) == n:
         mx, my = int(v[5]), int(v[6])
         ang = float(v[2])
@@ -469,7 +474,7 @@ def load_run(folder) -> Run:
     text = swn_path.read_text(errors="replace", encoding="utf-8")
     swn = P.parse_swn(swn_path)
     run = Run(folder, swn_path.stem, swn, text,
-              nautical=bool(re.search(r"^\s*SET\b.*\bNAUT", text, re.I | re.M)),
+              nautical=swn.nautical,
               spherical=bool(re.search(r"^\s*COORD\w*\s+SPHE", text, re.I | re.M)))
     from .summary import _point_coords, _point_names
     for t in swn.tables:

@@ -77,6 +77,11 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   file checked against the run before it is renamed. A run in metres never gets a guessed
   projection. `export` still means the reproducibility bundle. `results.collect` takes `kinds=` so
   a caller can leave out the large map tables. The CI `test` job installs the extra.
+  Shared readers fixed on the way: `parse_swn` missed `SET NAUTICAL` written in full and `NOR=60`,
+  and figures took the convention from any line with SET and NAUT, comments too; a regular
+  `COMPGRID` map takes its nodes from `CGRID` (the table drops a latitude of -9 and repeats
+  coordinates on fine grids); times with seconds are cut to the minute instead of failing at
+  hh:59:50; time-varying `POINTS ... FILE` tables keep the names in `<name>.names`.
 - **2026-12-25 (Claude, branch `fix/results-csv-precision`, issue #147)**: `results.csv` keeps the
   digits of the SWAN table. It rounded every number to 6 significant figures, which moved a UTM
   northing by metres and a longitude by tens of metres. Parquet and `results.collect` were right.

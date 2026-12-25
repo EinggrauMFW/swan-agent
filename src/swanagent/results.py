@@ -53,7 +53,7 @@ def _names(folder: Path, sname: str, n: int) -> list[str]:
     p = folder / f"{sname}.names"
     if p.exists():
         names = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        if len(names) == n:
+        if n in (0, len(names)):              # 0: the number of points is not known yet
             return names
     return [f"{sname}#{i + 1}" for i in range(n)]
 
