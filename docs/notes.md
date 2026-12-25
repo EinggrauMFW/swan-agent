@@ -82,6 +82,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   `COMPGRID` map takes its nodes from `CGRID` (the table drops a latitude of -9 and repeats
   coordinates on fine grids); times with seconds are cut to the minute instead of failing at
   hh:59:50; time-varying `POINTS ... FILE` tables keep the names in `<name>.names`.
+  After the PR review: two outputs in one minute no longer stop `plots.load_run` (time levels are
+  split by the full time), each map of a folder has its own peak time in the GeoTIFF, and
+  `convert_manifest.json` drops files made from another `outcome.json`.
 - **2026-12-25 (Claude, branch `fix/results-csv-precision`, issue #147)**: `results.csv` keeps the
   digits of the SWAN table. It rounded every number to 6 significant figures, which moved a UTM
   northing by metres and a longitude by tens of metres. Parquet and `results.collect` were right.

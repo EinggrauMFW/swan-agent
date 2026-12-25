@@ -38,7 +38,7 @@ Questions it does **not** answer: other models' input files (XBeach, SWASH, Open
 | `<grid>.tif`, one per map | bands, those the run has: Hs at the grid's peak time, highest Hs, peak period, direction and depth at the peak time |
 | `<run>.gpkg` | layers `points`, `transects`, `zones`, `obstacles`, `grid_outlines` and the table `run_info` |
 | `<run>.xlsx` | sheets Summary, Points, Time series, Transects, Warnings and assumptions |
-| `convert_manifest.json` | each file with its SHA-256, the settings, and the check result |
+| `convert_manifest.json` | each file with its SHA-256, the settings, and the check result. Formats added later for the same `outcome.json` join the list; files of another run in the same folder stay on disk but leave the list, with a note |
 
 Every file carries the run name, status, swan-agent and SWAN versions, projection, vertical datum (or "not given"), UTC, units, direction convention, the rule for missing values, and the guessed, defaulted and extrapolated inputs of `standards_meta`. Runs older than `standards_meta` say "not recorded by this run". The libraries are the optional extra `convert`; exit code 1 when any format was not written, and the others are still written.
 
@@ -46,7 +46,7 @@ Every file carries the run name, status, swan-agent and SWAN versions, projectio
 
 1. **Read.** `convert.read` builds one object from `plots.load_run` (maps) and `results.collect` (points, transects). Directions become nautical, coming from: $\theta_n = (180 + \mathrm{NOR} - \theta_c) \bmod 360$ for a cartesian run, where NOR is SWAN's `[nor]`. A node without Hs is dry, and all its values are missing. The writers do no conversion of their own.
 2. **Exact coordinates.** SWAN's tables carry few digits. The FRAME, CGRID, POINTS and CURVE commands and the mesh and curvilinear coordinate files hold the exact ones. They are used when they agree with the table to within its rounding; otherwise the table's stay.
-3. **Peak time.** The definition of the figures (`plots._peak_index`): the output time with the highest mean Hs over the map. Each grid has its own, as in its `hs_map_peak.png`, so a nest can peak at another time than the main grid; the band names the time. The band "highest Hs" takes each node's own highest value and is not one moment.
+3. **Peak time.** The definition of the figures (`plots._peak_index`): the output time with the highest mean Hs over the map. Each map has its own, also when one folder holds several, so a nest can peak at another time than the main grid; the band names the time. For the first map of a folder it is the time of `hs_map_peak.png`. The band "highest Hs" takes each node's own highest value and is not one moment.
 4. **GeoTIFF.** On a regular grid each node is the centre of one pixel, so the raster starts half a cell outside the first node, and the first row is the northernmost. A GeoTIFF of another grid is **interpolated**: linear inside each triangle (two per cell for rotated and curvilinear grids) to square pixels. A pixel outside every triangle, or one that uses a dry node, stays empty, so nothing is filled across land. Directions are interpolated as sine and cosine. The file, its bands and the manifest say "interpolated".
 5. **GeoPackage and Excel.** Each point has its values at the time of its own highest Hs. An obstacle keeps `estimated` and its note.
 6. **Check.** Each file is written under a temporary name, reopened, and compared with the run: coordinates, times, number of values, missing values, and Hs minimum, maximum and position. An interpolated raster is compared at the nodes, and the mean and largest difference go to the manifest and the screen. A mismatch is a failure and the file is not kept. The rename comes last.
@@ -70,7 +70,7 @@ None: it reads only the run folder. Projections come from the EPSG database insi
 - **Few coordinate digits in tables.** SWAN 41.51 writes 106.543 for 106.54328 and whole metres in a metre grid, so a fine harbour grid has repeated coordinates. The command or mesh file's values are used (`test_netcdf_two_dimensional_coordinates`).
 - **Rotated FRAME.** Sorting such rounded coordinates can put nodes in the wrong row. `convert` places each node on the grid by its own position and refuses a grid it cannot tell apart (same test).
 - **Exception values.** Dry nodes print as -9 (Hs, periods), -99 (depth) and -999 (directions). They become missing. A latitude of -9 looks the same: the parser drops that coordinate, `convert` takes it from the command or mesh file, and a figure of a triangular mesh can show a false gap there. A real wind or current component of exactly -9 or -99 is read as missing too.
-- **Times to the minute.** Seconds are cut off, in every format alike. A table with several outputs in one minute is left out, with the reason.
+- **Times to the minute.** Seconds are cut off, in every format alike. A table with several outputs in one minute is left out, with the reason; the other tables are written.
 
 ## Checks and validation
 

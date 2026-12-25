@@ -163,18 +163,19 @@ def _nums(args):
 
 def _split_times(tab: P.Table):
     """Distinct output times and the time level of each row. A last time level with fewer
-    rows than the first (a run still writing, or cut short) is dropped from ``tab``."""
+    rows than the first (a run still writing, or cut short) is dropped from ``tab``. The times
+    are cut to the minute, so two outputs in one minute are two levels with the same time."""
     if not tab.has("TIME"):
         return [], np.zeros(tab.data.shape[0], int)
     from .summary import minutes
-    tv = minutes(tab["TIME"])
+    tv = tab["TIME"]
     n0 = int(np.sum(tv == tv[0]))
     if tab.data.shape[0] % n0:
         tab.data = tab.data[:tab.data.shape[0] // n0 * n0]
         tv = tv[:tab.data.shape[0]]
     uniq = list(dict.fromkeys(tv.tolist()))
     pos = {t: i for i, t in enumerate(uniq)}
-    return [swan_datetime(t) for t in uniq], np.array([pos[t] for t in tv])
+    return [swan_datetime(t) for t in minutes(uniq)], np.array([pos[t] for t in tv])
 
 
 def read_adcirc_fort14(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:

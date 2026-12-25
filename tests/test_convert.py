@@ -296,6 +296,30 @@ def test_times_with_seconds_agree_between_formats(tmp_path):
     assert sorted({c for row in ws.iter_rows(values_only=True) for c in row if isinstance(c, datetime)}) == want
 
 
+@pytest.mark.parametrize("table", ["pts", "map"])
+def test_two_outputs_in_one_minute_leave_out_that_table_only(tmp_path, capsys, table):
+    """One location at 00:00:50, 00:01:10 and 00:01:30: the first minute has fewer rows than the second."""
+    X, Y = make_run(tmp_path / "r", sph=True, times=T3)
+    d, t = tmp_path / "r", ["20240308.000050", "20240308.000110", "20240308.000130"]
+    if table == "pts":
+        deck = (d / "r.swn").read_text(encoding="utf-8")
+        (d / "r.swn").write_text("\n".join(f"POINTS 'PTS' {X[1, 5]:.6f} {Y[1, 5]:.6f}" if ln.startswith("POINTS") else ln
+                                           for ln in deck.splitlines()), encoding="utf-8")
+        (d / "pts.tab").write_text(_table(["TIME", "XP", "YP", "HS"], [[v, X[1, 5], Y[1, 5], 1.0] for v in t], "PTS", 3))
+    else:
+        text = (d / "map.tab").read_text()
+        for old, new in zip(T3, t):
+            text = text.replace(old, new)
+        (d / "map.tab").write_text(text)
+    assert run_cli(d, "--to", "netcdf,xlsx") == (table == "map")
+    assert "same output time twice" in capsys.readouterr().err
+    out = d / "converted"
+    assert (out / "r.nc").exists() == (table == "pts")
+    rows = _rows(_book(out / "r.xlsx")["Points"])
+    assert any("PEAK" in map(str, r.values()) for r in rows) == (table == "map")
+    assert _rows(_book(out / "r.xlsx")["Transects"])
+
+
 def test_points_from_a_file_keep_their_names(tmp_path):
     make_run(tmp_path / "r", sph=True, times=T3)
     swn = tmp_path / "r" / "r.swn"
@@ -359,6 +383,40 @@ def test_each_grid_has_its_own_peak_time_and_names_it(tmp_path):
     for n, t in (("r", "03:00"), ("fine", "06:00")):
         with _tif(tmp_path / "r" / "converted" / f"{n}.tif") as ds:
             assert f"this grid's peak time 2024-03-08 {t} UTC" in ds.descriptions[0] and np.nanmax(ds.read(1)) == 3.5
+
+
+def test_two_maps_of_one_folder_each_have_their_own_peak_time(tmp_path):
+    X, Y = make_run(tmp_path / "r", sph=True, times=T3)
+    d, cols = tmp_path / "r", ["TIME", "XP", "YP", "DEP", "HS", "TPS", "DIR"]
+    rows = []
+    for k, t in enumerate(T3):                    # highest one output later than in the first map
+        hs, tp, dr, dep = _field(X, Y, k - 1)
+        rows += [[t, *v] for v in zip(*(a.ravel() for a in (X, Y, dep, hs, tp, dr)))]
+    (d / "map2.tab").write_text(_table(cols, rows, "M2", 3))
+    deck = (d / "r.swn").read_text(encoding="utf-8")
+    frame = next(ln for ln in deck.splitlines() if ln.startswith("FRAME")).replace("'MAP'", "'M2'")
+    (d / "r.swn").write_text(deck.replace("COMPUTE", f"{frame}\nTABLE 'M2' HEAD 'map2.tab' {' '.join(cols)}\nCOMPUTE"),
+                             encoding="utf-8")
+    assert run_cli(d, "--to", "geotiff") == 0
+    for n, t in (("r", "03:00"), ("r_M2", "06:00")):
+        with _tif(d / "converted" / f"{n}.tif") as ds:
+            assert f"peak time 2024-03-08 {t} UTC" in ds.descriptions[0] and np.nanmax(ds.read(1)) == 3.5
+
+
+def test_manifest_lists_only_files_of_this_run(tmp_path, capsys):
+    make_run(tmp_path / "a", name="a", sph=True)
+    make_run(tmp_path / "b", name="b", sph=True)
+    out = tmp_path / "out"
+
+    def listed():
+        return [f["file"] for f in json.loads((out / "convert_manifest.json").read_text(encoding="utf-8"))["files"]]
+    assert run_cli(tmp_path / "a", "--to", "netcdf", "-o", out) == 0
+    assert run_cli(tmp_path / "a", "--to", "xlsx", "-o", out) == 0
+    assert listed() == ["a.nc", "a.xlsx"] and "another run" not in capsys.readouterr().err
+    assert run_cli(tmp_path / "b", "--to", "xlsx", "-o", out) == 0
+    assert listed() == ["b.xlsx"] and (out / "a.nc").exists()
+    err = capsys.readouterr().err
+    assert "a.nc, a.xlsx" in err and "another run" in err
 
 
 def test_existing_output_needs_overwrite_and_formats_add_up(tmp_path, capsys):

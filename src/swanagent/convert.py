@@ -28,7 +28,7 @@ import os
 import re
 import warnings as _pywarn
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -90,7 +90,7 @@ class Grid:
     y: np.ndarray
     times: list                     # datetimes (UTC); [] for a stationary run
     var: dict
-    peak: int                       # time index of the grid's peak (plots._peak_index)
+    peak: int                       # time index of this map's peak (plots._peak_index)
     triangles: np.ndarray | None = None
 
     def nodes(self) -> tuple[np.ndarray, np.ndarray]:
@@ -217,7 +217,7 @@ def _mask_dry(var: dict) -> None:
             var[q] = np.where(dry, np.nan, var[q])
 
 
-def _map(run: PL.Run, m: PL.MapData, name: str, when) -> Grid:
+def _map(run: PL.Run, m: PL.MapData, name: str) -> Grid:
     var = {q.lower(): np.array(v, float) for q, v in m.var.items()}
     n = var["hs"][0].size
     info = run.swn.points.get(m.name) or {}
@@ -230,7 +230,9 @@ def _map(run: PL.Run, m: PL.MapData, name: str, when) -> Grid:
         comp = _comp_grid(run)
     if comp and comp[1].size != n:
         raise ConvertError(f"map {m.name}: the table has {n} nodes per output time, the grid {comp[1].size} "
-                           "(several outputs in one minute, no TIME column, or not on the computational grid)")
+                           "(no TIME column, or not on the computational grid)")
+    if len(set(m.times)) != len(m.times):
+        raise ConvertError(f"map {m.name} has the same output time twice (several outputs in one minute)")
     kind = {"unstructured": "mesh"}.get(m.kind, m.kind)
     x, y, tri = np.asarray(m.x, float), np.asarray(m.y, float), m.triangles
     if kind == "regular":
@@ -271,7 +273,9 @@ def _map(run: PL.Run, m: PL.MapData, name: str, when) -> Grid:
     _mask_dry(var)
     if not np.isfinite(var["hs"]).any():
         raise ConvertError(f"map {m.name}: no wet node with a wave height")
-    peak = PL._time_index(m.times, when) if when is not None else 0
+    with _pywarn.catch_warnings():
+        _pywarn.simplefilter("ignore", RuntimeWarning)                # time levels with no wet node
+        peak = PL._peak_index(replace(run, maps=[m], points=[]))
     return Grid(name, kind, x, y, list(m.times), var, peak, tri)
 
 
@@ -310,7 +314,7 @@ def _series(rows: list[dict], run: PL.Run, skipped: list) -> Series | None:
             xy = ex
     times = [datetime.strptime(r["time"], "%Y-%m-%d %H:%M") if r["time"] else None for r in rows[::n]]
     if len(set(times)) != nt:
-        skipped.append(f"{grid}: {loc} has the same output time twice")
+        skipped.append(f"{grid}: {loc} has the same output time twice (several outputs in one minute)")
         return None
     _nautical(var, run)
     _mask_dry(var)
@@ -443,18 +447,10 @@ def read(rundir, epsg: int | None = None, allow_fail: bool = False) -> Data:
         run = runs.get(name)
         if run is None:
             continue
-        when = None
-        if run.maps and run.maps[0].times:
-            with _pywarn.catch_warnings():
-                _pywarn.simplefilter("ignore", RuntimeWarning)        # time levels with no wet node
-                try:
-                    when = run.maps[0].times[PL._peak_index(run)]
-                except ValueError:
-                    pass
         for m in run.maps:
             label = name if m is run.maps[0] else f"{name}_{m.name}"
             try:
-                d.maps.append(_map(run, m, label, when))
+                d.maps.append(_map(run, m, label))
             except ConvertError as e:
                 skipped.append(f"{name}: {e}")
         for (g, kind, _), rs in tables.items():
@@ -1143,9 +1139,13 @@ def convert(rundir, formats, epsg: int | None = None, outdir=None, overwrite: bo
             tmp.unlink(missing_ok=True)
     # one line per reason: a missing library fails every grid of a format in the same way
     failed = list({(x["format"], x["error"]): x for x in reversed(failed)}.values())[::-1]
+    earlier, other = _earlier(out, {x["file"] for x in files}, source)
+    if other:
+        d.notices.append(f"{out.name} also holds {', '.join(other)}, made from another run or an earlier version of "
+                         f"this one: no longer listed in {MANIFEST}")
     man = {"format": FORMAT, "run": d.run, "run_status": d.status, "created_utc": _now(),
            "swan_agent_version": __version__, "metadata": d.meta,
-           "files": sorted([*files, *_earlier(out, {x["file"] for x in files})], key=lambda x: x["file"]),
+           "files": sorted([*files, *earlier], key=lambda x: x["file"]),
            "failed": failed, "notices": [*d.notices, *d.skipped]}
     tmp = out / f".{os.getpid()}.tmp.{MANIFEST}"
     tmp.write_text(json.dumps(man, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -1153,14 +1153,17 @@ def convert(rundir, formats, epsg: int | None = None, outdir=None, overwrite: bo
     return man | {"written": files, "folder": out}
 
 
-def _earlier(out: Path, new: set) -> list[dict]:
-    """Entries of the manifest already there whose file is still the one it lists."""
+def _earlier(out: Path, new: set, source: str) -> tuple[list[dict], list[str]]:
+    """Entries of the manifest already there whose file is still the one it lists: those made from
+    the same ``outcome.json``, and the names of the others."""
     try:
         old = json.loads((out / MANIFEST).read_text(encoding="utf-8"))["files"]
-        return [e for e in old if e["file"] not in new and (out / e["file"]).is_file()
-                and _sha256(out / e["file"]) == e["sha256"]]
+        old = [e for e in old if e["file"] not in new and (out / e["file"]).is_file()
+               and _sha256(out / e["file"]) == e["sha256"]]
+        return ([e for e in old if e["source_outcome_sha256"] == source],
+                [e["file"] for e in old if e["source_outcome_sha256"] != source])
     except (OSError, ValueError, KeyError, TypeError):
-        return []
+        return [], []
 
 
 def command(a) -> int:
