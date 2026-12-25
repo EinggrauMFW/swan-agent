@@ -71,6 +71,12 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-25 (Claude, branch `feat/convert`, issue #148)**: new command `swanagent convert RUNDIR
+  --to netcdf,geotiff,gpkg,xlsx [--epsg CODE]` (`src/swanagent/convert.py`, page
+  `docs/kb/convert.md`, optional extra `convert`). One reader, one small writer per format, each
+  file checked against the run before it is renamed. A run in metres never gets a guessed
+  projection. `export` still means the reproducibility bundle. `results.collect` takes `kinds=` so
+  a caller can leave out the large map tables. The CI `test` job installs the extra.
 - **2026-12-25 (Claude, branch `fix/results-csv-precision`, issue #147)**: `results.csv` keeps the
   digits of the SWAN table. It rounded every number to 6 significant figures, which moved a UTM
   northing by metres and a longitude by tens of metres. Parquet and `results.collect` were right.

@@ -58,6 +58,13 @@ SWAN_REPO=... python -m swanagent setup --bench full   # also the 12 SWAN test-b
 python -m swanagent doctor        # later: finds SWAN, runs the 2-second test case
 ```
 
+Optional: `swanagent convert` (NetCDF, GeoTIFF, GeoPackage and Excel files of a run) needs a few
+more packages. All have ready-made builds for Windows, Linux and macOS:
+
+```bash
+pip install "swan-agent[convert]"      # in a clone: pip install -e ".[convert]"
+```
+
 `python -m swanagent` works everywhere; the plain `swanagent` command needs pip's script
 folder on `PATH`, which the Microsoft Store Python on Windows does not set up.
 

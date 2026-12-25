@@ -5,6 +5,7 @@ flipped, transposed or half-cell-shifted output fails. Coordinates in the tables
 the way SWAN 41.51 prints them (whole metres, 3 decimals of a degree).
 """
 import hashlib
+import importlib.util
 import json
 import math
 from datetime import datetime
@@ -15,6 +16,8 @@ import pytest
 
 from swanagent import convert as CV
 from swanagent.cli import main
+
+HAVE = all(importlib.util.find_spec(m) for m in ("netCDF4", "rasterio", "pyproj", "pyogrio", "shapely", "openpyxl"))
 
 ALL = "netcdf,geotiff,gpkg,xlsx"                   # every format
 UTM = 32748                       # WGS 84 / UTM 48S
@@ -120,28 +123,34 @@ def snapshot(d):
 
 
 def run_cli(*a):
+    if not HAVE:
+        pytest.skip('needs the optional extra: pip install -e ".[convert]"')
+    return cli(*a)
+
+
+def cli(*a):
     return main(["convert", *map(str, a)])
 
 
 # ------------------------------------------------------------------ rules shared by all formats
 def test_fail_run_needs_allow_fail(tmp_path, capsys):
     make_run(tmp_path / "r", sph=True, status="FAIL", error="SWAN stopped")
-    assert run_cli(tmp_path / "r", "--to", "netcdf") == 1
+    assert cli(tmp_path / "r", "--to", "netcdf") == 1
     assert "--allow-fail" in capsys.readouterr().err and not (tmp_path / "r" / "converted").exists()
 
 
 def test_unknown_format_and_not_a_run(tmp_path, capsys):
     make_run(tmp_path / "r", sph=True)
-    assert run_cli(tmp_path / "r", "--to", "kmz") == 1 and "kmz" in capsys.readouterr().err
-    assert run_cli(tmp_path, "--to", "netcdf", "-o", tmp_path / "o") == 1
+    assert cli(tmp_path / "r", "--to", "kmz") == 1 and "kmz" in capsys.readouterr().err
+    assert cli(tmp_path, "--to", "netcdf", "-o", tmp_path / "o") == 1
     (tmp_path / "empty").mkdir()
-    assert run_cli(tmp_path / "empty", "--to", "netcdf") == 1 and "outcome.json" in capsys.readouterr().err
+    assert cli(tmp_path / "empty", "--to", "netcdf") == 1 and "outcome.json" in capsys.readouterr().err
 
 
 def test_output_folder_may_not_be_a_run_folder(tmp_path, capsys):
     make_run(tmp_path / "r", sph=True)
     before = snapshot(tmp_path / "r")
-    assert run_cli(tmp_path / "r", "--to", "netcdf", "-o", tmp_path / "r", "--overwrite") == 1
+    assert cli(tmp_path / "r", "--to", "netcdf", "-o", tmp_path / "r", "--overwrite") == 1
     assert "run folder" in capsys.readouterr().err and snapshot(tmp_path / "r") == before
 
 
@@ -150,7 +159,7 @@ def test_missing_library_is_one_line_with_the_command(tmp_path, capsys, monkeypa
     import sys
     make_run(tmp_path / "r", sph=True)
     monkeypatch.setitem(sys.modules, lib, None)
-    assert run_cli(tmp_path / "r", "--to", fmt) == 1
+    assert cli(tmp_path / "r", "--to", fmt) == 1
     line = [ln for ln in capsys.readouterr().err.splitlines() if lib in ln]
     assert len(line) == 1 and 'pip install "swan-agent[convert]"' in line[0]
 

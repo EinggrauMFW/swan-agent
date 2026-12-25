@@ -33,7 +33,7 @@ tests:
   - tests/test_solver_identity.py
   - tests/test_runrecord.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
-verified: 2026-12-25 results.csv keeps table digits
+verified: 2026-12-25 results.csv keeps table digits; collect(kinds=)
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
@@ -73,7 +73,7 @@ Per-run outputs in `<workdir>` (and `<workdir>/<nest>/` for each nest):
 - `run_record.json` and `batch_done.json` (batch and sweep cases only; `request`, `run` and `swn` write neither): `batchrecord.publish` writes the record (`swanagent.run_record/1`: request, inputs, solver, output inventory) first and the v3 marker last; the marker pins the record's SHA-256. Reuse needs a compatible PASS/WARN and every required output (`outcome.json`, SWAN result files, files the deck names) at its recorded size and SHA-256; an unsafe path or a missing or changed file reruns the case. Plots and logs are optional and never force a rerun; hotfiles are recorded as `restart`. Migration: v1/v2 markers (`legacy_marker`), records without an inventory (`outputs_unrecorded`) and older deck inventories such as `outputs/2` (`outputs_unverified`) rerun once. Details: [run-checks](run-checks.md#is-an-earlier-run-still-valid-batch-reuse). Schema fixtures: `tests/fixtures/runrecord/`.
 - `outcome.json` `run.solver` (RUN-08, `swan_runner.identity`): the exe that ran (SHA-256 of its bytes), the version from `<name>.prt`, requested vs effective MPI processes and `OMP_NUM_THREADS`, fallback reason, MPI launcher digest. Exe and launcher are hashed before launch and after exit; a change makes the run not `ok`. `identity.compare` (policy `swan_runner.solver_compat/2`) validates each side, then reruns on invalid or unknown evidence (unknown `OMP_NUM_THREADS` included) or any digest or effective-mode change; fixtures in `tests/fixtures/solver_identity/`.
 - `report.txt`: human summary with `assumption:` lines, check results, and point/map wave tables.
-- `results.parquet` (pyarrow) or `results.csv`, plus `results_meta.json` (top folder; `results.write`, from `run_request` and `run`/`swn`): every TABLE of every grid, no spin-up, long form (`grid`, `kind`, `location`, `name`, `time` UTC, SWAN quantities lower-cased, table digits kept; exceptions empty). Meta: run, status, conventions, units, grids, zones. Never fails the run.
+- `results.parquet` (pyarrow) or `results.csv`, plus `results_meta.json` (top folder; `results.write`, from `run_request` and `run`/`swn`): every TABLE of every grid, no spin-up, long form (`grid`, `kind`, `location`, `name`, `time` UTC, SWAN quantities lower-cased, table digits kept; exceptions empty). Meta: run, status, conventions, units, grids, zones. Never fails the run. `collect(kinds=)` reads only some kinds. GIS and Excel files: [`convert`](convert.md).
 - `zones.json` (grids with `zones:`): `summary.zone_stats` adds per-zone `n_cells`, `n_wet`, `hs_mean`, `hs_p90`, `hs_min`, `hs_max` and its position (time-varying: `run_hs_mean_max`, `run_hs_max` and times) to the map summary (`outcome.json` `summary[].zones`, `report.txt`). Equal cell weights; a zone with no cell inside says so.
 - `figures/`: `hs_map_peak.png`, `hs_map_max.png`, `hs_map_nested.png`, `hs_animation.gif`, `hs_3d.png`, `timeseries.png`, `spectra_polar.png`, `spectra_1d.png`, `spectrogram.png`, `transect_<n>.png`, `setup_map.png`, `obstacles_zoom.png`.
 

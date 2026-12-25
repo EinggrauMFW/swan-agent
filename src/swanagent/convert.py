@@ -129,11 +129,13 @@ class Data:
 
 
 def _need(module: str, fmt: str):
+    name = module.split(".")[0]
     try:
         return importlib.import_module(module)
-    except ImportError:
-        raise ConvertError(f'{fmt} needs {module}, which is not installed: '
-                           f'pip install "swan-agent[convert]"') from None
+    except ModuleNotFoundError:
+        raise ConvertError(f'{fmt} needs {name}, which is not installed: pip install "swan-agent[convert]"') from None
+    except ImportError as e:
+        raise ConvertError(f"{fmt} needs {name}, which is installed but does not load: {e}") from None
 
 
 # ---------------------------------------------------------------------------
@@ -579,6 +581,7 @@ def _nc_open(path: Path, mode: str = "r"):
 
 
 def _write_netcdf(path: Path, d: Data, g: Grid) -> None:
+    _need("netCDF4", "netcdf")
     pyproj = _need("pyproj", "netcdf") if d.epsg else None
     mesh, flat = g.kind == "mesh", g.kind == "regular"
     xn, yn = ("lon", "lat") if d.spherical else ("x", "y")
@@ -668,11 +671,12 @@ def _check_netcdf(path: Path, d: Data, g: Grid) -> dict:
 # GeoTIFF
 # ---------------------------------------------------------------------------
 MAX_PIXELS = 16_000_000                  # an interpolated map larger than this gets larger pixels
+EDGE_PERCENTILE = 10                     # pixel of a curvilinear or triangular map: this percentile of its edges
 
 
-def _placed(d: Data, fmt: str) -> None:
+def _placed(d: Data) -> None:
     if not d.epsg:
-        raise ConvertError(f"{fmt} has to say where on Earth the run is. This run is in metres and does not "
+        raise ConvertError("the file has to say where on Earth the run is. This run is in metres and does not "
                            "record its projection, and it is never guessed: give the one its coordinates are in "
                            "with --epsg CODE")
 
@@ -744,7 +748,7 @@ def _pixel_size(g: Grid, tri: np.ndarray) -> float:
                    math.hypot(g.x[1, 0] - g.x[0, 0], g.y[1, 0] - g.y[0, 0]))
     x, y = g.x.ravel(), g.y.ravel()
     e = np.vstack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]])
-    return float(np.percentile(np.hypot(x[e[:, 0]] - x[e[:, 1]], y[e[:, 0]] - y[e[:, 1]]), 10))
+    return float(np.percentile(np.hypot(x[e[:, 0]] - x[e[:, 1]], y[e[:, 0]] - y[e[:, 1]]), EDGE_PERCENTILE))
 
 
 def _raster(d: Data, g: Grid):
@@ -771,7 +775,7 @@ def _raster(d: Data, g: Grid):
 
 def _write_geotiff(path: Path, d: Data, g: Grid) -> None:
     rasterio = _need("rasterio", "geotiff")
-    _placed(d, "geotiff")
+    _placed(d)
     bands, west, north, dx, dy, how = _raster(d, g)
     ny, nx = bands[0][3].shape
     with rasterio.open(path, "w", driver="GTiff", width=nx, height=ny, count=len(bands), dtype="float32",
@@ -916,7 +920,7 @@ def _layers(d: Data) -> dict:
 def _write_gpkg(path: Path, d: Data) -> None:
     raw = _need("pyogrio.raw", "gpkg")
     shapely = _need("shapely", "gpkg")
-    _placed(d, "gpkg")
+    _placed(d)
     for i, (name, (kind, geo, f)) in enumerate(_layers(d).items()):
         raw.write(path, None if geo is None else shapely.to_wkb(np.array(geo, object)), list(f.values()), list(f),
                   layer=name, driver="GPKG", geometry_type=kind, crs=f"EPSG:{d.epsg}" if kind else None,
