@@ -280,6 +280,16 @@ def test_nest_gets_its_own_file_and_run_is_untouched(tmp_path):
             assert ds.swan_version == "41.51AB" and "coming from" in ds.direction_convention
 
 
+def test_each_grid_has_its_own_peak_time_and_names_it(tmp_path):
+    """As in the figures of the run: a nest that peaks later is shown at its own time."""
+    make_run(tmp_path / "r", sph=True, times=T3, nests=[{"name": "fine"}])
+    make_run(tmp_path / "r" / "fine", name="fine", sph=True, times=["20240308.030000", "20240308.060000", "20240308.090000"])
+    assert run_cli(tmp_path / "r", "--to", "geotiff") == 0
+    for n, t in (("r", "03:00"), ("fine", "06:00")):
+        with _tif(tmp_path / "r" / "converted" / f"{n}.tif") as ds:
+            assert f"this grid's peak time 2024-03-08 {t} UTC" in ds.descriptions[0] and np.nanmax(ds.read(1)) == 3.5
+
+
 def test_existing_output_needs_overwrite_and_formats_add_up(tmp_path, capsys):
     make_run(tmp_path / "r", sph=True)
     out = tmp_path / "r" / "converted"

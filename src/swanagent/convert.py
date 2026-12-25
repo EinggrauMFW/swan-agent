@@ -90,7 +90,7 @@ class Grid:
     y: np.ndarray
     times: list                     # datetimes (UTC); [] for a stationary run
     var: dict
-    peak: int                       # time index of the run's peak (plots._peak_index)
+    peak: int                       # time index of the grid's peak (plots._peak_index)
     triangles: np.ndarray | None = None
 
     def nodes(self) -> tuple[np.ndarray, np.ndarray]:
@@ -726,7 +726,7 @@ class _Resample:
 def _bands(d: Data, g: Grid) -> list:
     """(name, description, unit, node values, is a direction) of the GeoTIFF bands."""
     k = g.peak
-    when = f"at the run's peak time {g.times[k]:%Y-%m-%d %H:%M} UTC" if g.times else "of the stationary run"
+    when = f"at this grid's peak time {g.times[k]:%Y-%m-%d %H:%M} UTC" if g.times else "of the stationary run"
     with _pywarn.catch_warnings():
         _pywarn.simplefilter("ignore", RuntimeWarning)               # nodes that are always dry
         top = np.nanmax(g.var["hs"], axis=0)

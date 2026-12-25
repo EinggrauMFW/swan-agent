@@ -35,7 +35,7 @@ Questions it does **not** answer: other models' input files (XBeach, SWASH, Open
 | File | Holds |
 |---|---|
 | `<grid>.nc`, one per map | every map quantity at every output time on the native grid. CF-1.11; triangles as UGRID-1.0 |
-| `<grid>.tif`, one per map | bands, those the run has: Hs at the run's peak time, highest Hs, peak period, direction and depth at the peak time |
+| `<grid>.tif`, one per map | bands, those the run has: Hs at the grid's peak time, highest Hs, peak period, direction and depth at the peak time |
 | `<run>.gpkg` | layers `points`, `transects`, `zones`, `obstacles`, `grid_outlines` and the table `run_info` |
 | `<run>.xlsx` | sheets Summary, Points, Time series, Transects, Warnings and assumptions |
 | `convert_manifest.json` | each file with its SHA-256, the settings, and the check result |
@@ -46,7 +46,7 @@ Every file carries the run name, status, swan-agent and SWAN versions, projectio
 
 1. **Read.** `convert.read` builds one object from `plots.load_run` (maps) and `results.collect` (points, transects). Directions become nautical, coming from: $\theta_n = (180 + \mathrm{NOR} - \theta_c) \bmod 360$ for a cartesian run, where NOR is SWAN's `[nor]`. A node without Hs is dry, and all its values are missing. The writers do no conversion of their own.
 2. **Exact coordinates.** SWAN's tables carry few digits. The FRAME, CGRID, POINTS and CURVE commands and the mesh and curvilinear coordinate files hold the exact ones. They are used when they agree with the table to within its rounding; otherwise the table's stay.
-3. **Peak time.** The run's own definition (`plots._peak_index`): the output time with the highest mean Hs over the main map. A nest uses the output time nearest to it. The band "highest Hs" takes each node's own highest value and is not one moment.
+3. **Peak time.** The definition of the figures (`plots._peak_index`): the output time with the highest mean Hs over the map. Each grid has its own, as in its `hs_map_peak.png`, so a nest can peak at another time than the main grid; the band names the time. The band "highest Hs" takes each node's own highest value and is not one moment.
 4. **GeoTIFF.** On a regular grid each node is the centre of one pixel, so the raster starts half a cell outside the first node, and the first row is the northernmost. A GeoTIFF of another grid is **interpolated**: linear inside each triangle (two per cell for rotated and curvilinear grids) to square pixels. A pixel outside every triangle, or one that uses a dry node, stays empty, so nothing is filled across land. Directions are interpolated as sine and cosine. The file, its bands and the manifest say "interpolated".
 5. **GeoPackage and Excel.** Each point has its values at the time of its own highest Hs. An obstacle keeps `estimated` and its note.
 6. **Check.** Each file is written under a temporary name, reopened, and compared with the run: coordinates, times, number of values, missing values, and Hs minimum, maximum and position. An interpolated raster is compared at the nodes, and the mean and largest difference go to the manifest and the screen. A mismatch is a failure and the file is not kept. The rename comes last.
