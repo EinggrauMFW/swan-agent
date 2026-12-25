@@ -31,8 +31,9 @@ from pathlib import Path
 
 import numpy as np
 
-from swan_runner import find_swan_exe, run_swan
+from swan_runner import run_swan
 from swanagent import request as RQ
+from swanagent.paths import swan_exe
 from swangen import generate
 
 FIELDS = {"HS": "Hsig", "TM01": "Tm01", "TM02": "Tm02", "RTP": "RTpeak", "DIR": "Dir",
@@ -137,7 +138,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    exe = find_swan_exe()
+    exe = swan_exe()
     sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
     res = {"exe": str(exe), "exe_sha256": sha(exe), "cases": {}}
     same = True
