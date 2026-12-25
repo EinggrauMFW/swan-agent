@@ -68,6 +68,24 @@ def test_write_csv_and_load(tmp_path):
     assert df.loc[(df.kind == "point") & (df.name == "A"), "hs"].max() == 1.5
 
 
+@pytest.mark.parametrize("xp, yp, dist", [("676400.4", "9226123.4", "12345.67"),      # UTM
+                                          ("106.54328", "-6.98895", "0.0012345")])     # lon/lat
+def test_csv_keeps_coordinates_as_in_the_table(tmp_path, xp, yp, dist):
+    """The CSV holds the table's own digits: 6 significant figures moved a UTM northing by 3.4 m."""
+    pytest.importorskip("pandas")
+    d = tmp_path / "r"
+    d.mkdir()
+    (d / "r.swn").write_text(f"PROJ 'r' 'A1'\nCURVE 'T' {xp} {yp} 1 {xp} {yp}\n"
+                             "TABLE 'T' HEAD 't.tab' XP YP DIST DEP HS\nCOMPUTE\nSTOP\n")
+    (d / "t.tab").write_text("%\n%\n% Run:A1 Table:T SWAN version:41.51\n%\n%  Xp Yp Dist Depth Hsig\n"
+                             f"%  [m] [m] [m] [m] [m]\n%\n{xp} {yp} {dist} 1746.7361 1.23456\n")
+    (d / "outcome.json").write_text(json.dumps({"name": "r", "status": "PASS"}))
+    text = RS.write(d, "csv").read_text(encoding="utf-8")
+    assert text.splitlines()[1].split(",")[5:] == [xp, yp, dist, "1746.7361", "1.23456"]
+    row = RS.load(d).iloc[0]
+    assert (row.xp, row.yp, row.dist) == (float(xp), float(yp), float(dist))
+
+
 def test_write_parquet_keeps_meta(tmp_path):
     pytest.importorskip("pyarrow")
     pq = pytest.importorskip("pyarrow.parquet")

@@ -197,8 +197,8 @@ def write(rundir: str | Path, fmt: str = "auto") -> Path:
             w = csv.writer(fh)
             w.writerow(cols)
             for r in rows:
-                w.writerow(["" if r.get(c) is None else (f"{r[c]:.6g}" if isinstance(r.get(c), float) else r[c])
-                            for c in cols])
+                # floats unrounded: 6 significant figures move a UTM northing by metres
+                w.writerow(["" if r.get(c) is None else r[c] for c in cols])
     else:
         raise ValueError(f"format {fmt!r}: use csv, parquet or auto")
     meta["file"] = path.name
