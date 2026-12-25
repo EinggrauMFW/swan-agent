@@ -245,6 +245,20 @@ def test_netcdf_triangles_are_ugrid(tmp_path):
         assert np.allclose(ds["node_lon"][:], X.ravel(), atol=1e-6) and int(np.ma.argmax(ds["hs"][:])) == 7 + 5
 
 
+@pytest.mark.parametrize("grid", ["regular", "curvilinear", "mesh"])
+def test_a_location_at_minus_nine_degrees_is_not_an_exception_value(tmp_path, grid):
+    """SWAN prints latitude -9 like its exception value; the row of nodes must not vanish."""
+    X, Y = make_run(tmp_path / "r", grid=grid, sph=True, y0=-9.02)       # row j=1 lies at -9.0
+    assert run_cli(tmp_path / "r", "--to", "netcdf,geotiff,gpkg") == 0
+    out = tmp_path / "r" / "converted"
+    with _nc(out / "r.nc") as ds, _tif(out / "r.tif") as tif:
+        lat = ds["node_lat" if grid == "mesh" else "lat"][:]
+        assert np.allclose(np.ma.filled(lat, np.nan), {"regular": Y[:, 0], "mesh": Y.ravel()}.get(grid, Y), atol=1e-6)
+        assert ds["hs"][:].max() == pytest.approx(3.0) and np.nanmax(tif.read(1)) > 2
+    g = _layer(out / "r.gpkg", "points")[1]
+    assert (g[0].x, g[0].y) == pytest.approx((X[1, 5], Y[1, 5]), abs=1e-6)
+
+
 def test_nest_gets_its_own_file_and_run_is_untouched(tmp_path):
     make_run(tmp_path / "r", sph=True, times=T3)
     make_run(tmp_path / "r" / "fine", name="fine", sph=True, times=T3, nx=9, step=(0.002, 0.003))

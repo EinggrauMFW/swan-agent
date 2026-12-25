@@ -614,6 +614,7 @@ def _write_netcdf(path: Path, d: Data, g: Grid) -> None:
             t = ds.createVariable("time", "i8", ("time",))
             t.standard_name, t.long_name, t.axis = "time", "time (UTC)", "T"
             t.units, t.calendar = "seconds since 1970-01-01 00:00:00", "standard"
+            t.units_metadata = "leap_seconds: none"
             t[:] = [round((x - _EPOCH).total_seconds()) for x in g.times]
         if d.epsg:
             crs = ds.createVariable("crs", "i4")

@@ -69,7 +69,7 @@ None: it reads only the run folder. Projections come from the EPSG database insi
 
 - **Few coordinate digits in tables.** SWAN 41.51 writes 106.543 for 106.54328 and whole metres in a metre grid, so a fine harbour grid has repeated coordinates. The command or mesh file's values are used (`test_netcdf_two_dimensional_coordinates`).
 - **Rotated FRAME.** Sorting such rounded coordinates can put nodes in the wrong row. `convert` places each node on the grid by its own position and refuses a grid it cannot tell apart (same test).
-- **Exception values.** Dry nodes print as -9 (Hs, periods), -99 (depth) and -999 (directions). They become missing. A real wind or current component of exactly -9 or -99 is read as missing too.
+- **Exception values.** Dry nodes print as -9 (Hs, periods), -99 (depth) and -999 (directions). They become missing. A latitude of -9 looks the same: the parser drops that coordinate, `convert` takes it from the command or mesh file, and a figure of the run can show a false gap there. A real wind or current component of exactly -9 or -99 is read as missing too.
 - **Times to the minute.** The parser keeps minutes. A table with several outputs in one minute is left out, with the reason.
 
 ## Checks and validation
