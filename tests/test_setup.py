@@ -162,6 +162,7 @@ def test_macos_missing_gfortran_runtime_uses_homebrew(monkeypatch, tmp_path):
     errs = iter(["dyld: Library not loaded: /opt/homebrew/opt/gcc/lib/gcc/current/libgfortran.5.dylib; x", None])
     monkeypatch.setattr(SU, "start_error", lambda e: next(errs))
     monkeypatch.setattr(SU.sys, "platform", "darwin")
+    monkeypatch.setattr(SU.platform, "machine", lambda: "arm64")
     monkeypatch.setattr(SU.shutil, "which", lambda n: "/opt/homebrew/bin/brew" if n == "brew" else None)
     calls = []
     monkeypatch.setattr(SU.subprocess, "run", lambda cmd, **k: calls.append(cmd))
@@ -173,6 +174,114 @@ def test_macos_missing_gfortran_runtime_uses_homebrew(monkeypatch, tmp_path):
     SU.setup(yes=True, log=lines.append)
     assert calls == [["brew", "install", "gcc"]]
     assert any(ln.startswith("OK      runtime libraries") for ln in lines)
+
+
+INTEL_ERR = "dyld[1]: Library not loaded: @rpath/libgfortran.5.dylib; x"
+
+
+def _intel_mac(monkeypatch, tmp_path, errs):
+    """Setup on a pretend Intel Mac with Homebrew; returns the log. Any brew call fails the test."""
+    exe = tmp_path / "swan.exe"
+    exe.write_text("x")
+    monkeypatch.setattr(SU.paths, "swan_exe", lambda: exe)
+    errs = iter(errs)
+    monkeypatch.setattr(SU, "start_error", lambda e: next(errs))
+    monkeypatch.setattr(SU.sys, "platform", "darwin")
+    monkeypatch.setattr(SU.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(SU.shutil, "which", lambda n: "/usr/local/bin/brew" if n == "brew" else None)
+    monkeypatch.setattr(SU.subprocess, "run", lambda cmd, **k: pytest.fail(f"ran {cmd}"))
+    monkeypatch.delenv("CDSAPI_KEY", raising=False)
+    monkeypatch.setenv("CDSAPI_RC", str(tmp_path / "none"))
+    import swanagent.doctor as D                    # stop before the SWAN runs
+    monkeypatch.setattr(D, "doctor", lambda **k: 1)
+    return exe
+
+
+def test_intel_mac_adds_libraries_without_homebrew(monkeypatch, tmp_path):
+    exe = _intel_mac(monkeypatch, tmp_path, [INTEL_ERR, None])
+    calls, lines = [], []
+    monkeypatch.setattr(SU, "fix_dylibs", lambda e, log: calls.append(e))
+    SU.setup(yes=True, log=lines.append)
+    assert calls == [exe]
+    assert any(ln.startswith("OK      runtime libraries") for ln in lines)
+
+
+def test_intel_mac_says_what_to_do_when_the_libraries_fail(monkeypatch, tmp_path):
+    _intel_mac(monkeypatch, tmp_path, [INTEL_ERR])
+    monkeypatch.setattr(SU, "fix_dylibs", lambda e, log: (_ for _ in ()).throw(RuntimeError("no network")))
+    lines = []
+    assert SU.setup(yes=True, log=lines.append) == 1
+    row = next(ln for ln in lines if ln.startswith("FAIL    runtime libraries"))
+    assert "no network" in row and "--swan-from conda" in row and "brew" not in row
+
+
+def test_intel_mac_check_mode_downloads_nothing(monkeypatch, tmp_path):
+    _intel_mac(monkeypatch, tmp_path, [INTEL_ERR])
+    monkeypatch.setattr(SU, "fix_dylibs", lambda e, log: pytest.fail("changed something in --check"))
+    assert SU.setup(check_only=True, log=lambda m: None) == 1
+
+
+def test_intel_mac_hints_never_name_a_homebrew_install(monkeypatch, tmp_path):
+    from swanagent import mpi_setup
+    monkeypatch.setattr(SU.sys, "platform", "darwin")
+    monkeypatch.setattr(SU.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr("swanagent.doctor.starts", lambda exe: 0)
+    monkeypatch.setattr(SU.subprocess, "run", lambda cmd, **k: SU.subprocess.CompletedProcess(
+        cmd, 134, "", "dyld[1]: Library not loaded: @rpath/libgfortran.5.dylib"))
+    err = SU.start_error(tmp_path / "swan.exe")
+    assert "@rpath/libgfortran.5.dylib" in err and "brew" not in err
+    assert "conda-forge" in mpi_setup.unix_hint()
+
+
+def _fake_dmg(monkeypatch, libs, sha=None):
+    """hdiutil and pkgutil replaced by copies of `libs`; returns the commands that ran."""
+    import hashlib
+    from pathlib import Path
+    monkeypatch.setattr(SU, "download", lambda url, dest, log=print: dest.write_bytes(b"dmg"))
+    monkeypatch.setattr(SU, "GFORTRAN_DMG_SHA256", sha or hashlib.sha256(b"dmg").hexdigest())
+    ran = []
+
+    def run(cmd, **k):
+        ran.append(cmd[:2])
+        if cmd[1] == "attach":
+            (Path(cmd[cmd.index("-mountpoint") + 1]) / "gfortran.pkg").write_text("pkg")
+        elif cmd[0] == "pkgutil":
+            lib = Path(cmd[-1]) / "Payload" / "usr" / "local" / "gfortran" / "lib"
+            lib.mkdir(parents=True)
+            for n in libs:
+                (lib / n).write_text(n)
+        return SU.subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(SU.subprocess, "run", run)
+    return ran
+
+
+def test_fix_dylibs_copies_next_to_the_real_executable(monkeypatch, tmp_path):
+    ran = _fake_dmg(monkeypatch, SU.GFORTRAN_DYLIBS)
+    real = tmp_path / "SWAN" / "bin" / "swan.exe"
+    real.parent.mkdir(parents=True)
+    real.write_text("x")
+    link = tmp_path / "bin" / "swan.exe"
+    link.parent.mkdir()
+    try:
+        link.symlink_to(real)
+    except OSError:
+        pytest.skip("no symlinks here")
+    SU.fix_dylibs(link, log=lambda m: None)
+    assert {p.name for p in real.parent.iterdir()} == {"swan.exe", *SU.GFORTRAN_DYLIBS}
+    assert ran[-1] == ["hdiutil", "detach"]
+
+
+def test_fix_dylibs_refuses_an_unexpected_file(monkeypatch, tmp_path):
+    exe = tmp_path / "swan.exe"
+    exe.write_text("x")
+    ran = _fake_dmg(monkeypatch, SU.GFORTRAN_DYLIBS, sha="0" * 64)
+    with pytest.raises(RuntimeError, match="SHA-256"):
+        SU.fix_dylibs(exe, log=lambda m: None)
+    assert ran == []
+    _fake_dmg(monkeypatch, SU.GFORTRAN_DYLIBS[:2])
+    with pytest.raises(RuntimeError, match="libgcc_s.1.1.dylib"):
+        SU.fix_dylibs(exe, log=lambda m: None)
+    assert [p.name for p in tmp_path.iterdir()] == ["swan.exe"]          # nothing half copied
 
 
 def test_cds_key_written_from_hidden_prompt(monkeypatch, tmp_path):

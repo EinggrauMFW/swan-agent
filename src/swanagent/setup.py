@@ -25,18 +25,22 @@ Steps, each reported as OK / MISSING / FAIL / INFO:
    with scripts/build_swan.sh), or `conda` (conda-forge `swan`, Linux and Intel macOS).
 4. Runtime libraries. Windows: the official swan.exe lacks the gfortran/OpenMP runtime DLLs;
    they are copied from MSYS2 next to swan.exe (same as `swanagent doctor --fix-dlls`).
-   macOS: the official builds load Homebrew's gcc runtime; `brew install gcc` adds it.
+   macOS Apple Silicon: the official build loads Homebrew's gcc runtime; `brew install gcc`
+   adds it. macOS Intel: the official build loads the runtime of the gfortran 12.1 it was
+   compiled with; four libraries are copied from that gfortran's installer next to swan.exe
+   (a 189 MB download, once). Homebrew is not used there: it would compile gcc for hours.
    Linux: says which runtime library is missing, if any.
 5. The 2-second doctor test run, then a small benchmark with a known answer: SWAN test A21
    (shoaling of a 10 s swell on a 20 m to 0 m slope, no dissipation), Hs compared with
    linear wave theory, Hs/Hs0 = sqrt(Cg0/Cg) (agrees with the test's own .ana file within
    0.1%). Needs no data. `--bench full` adds the SWAN test bench.
 
-Installing SWAN, DLLs or Homebrew gcc is asked first (y/N); --yes answers yes, and without a terminal
+Installing SWAN, DLLs, macOS libraries or Homebrew gcc is asked first (y/N); --yes answers yes, and without a terminal
 (an assistant's shell) nothing is installed unless --yes is given.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 import platform
@@ -61,6 +65,12 @@ VERSION = "41.51"
 CDS_URL = "https://cds.climate.copernicus.eu/api"
 CDS_HOWTO = "https://cds.climate.copernicus.eu/how-to-api"
 ERA5_LICENCE = "licence-to-use-copernicus-products"
+# the gfortran that the official Intel macOS build was compiled with (its rpath names
+# /usr/local/gfortran/lib/gcc/x86_64-apple-darwin21/12.1.0), and the libraries swan.exe loads
+GFORTRAN_DMG = ("https://github.com/fxcoudert/gfortran-for-macOS/releases/download/"
+                "12.1-monterey/gfortran-Intel-12.1-Monterey.dmg")
+GFORTRAN_DMG_SHA256 = "ef3e1b4fa981c60bbe97aea8a67691d0040a74bc0962d9d9eaf9b00b536b97e0"
+GFORTRAN_DYLIBS = ("libgfortran.5.dylib", "libgomp.1.dylib", "libgcc_s.1.1.dylib", "libquadmath.0.dylib")
 
 EXTRAS = {           # extra -> modules it brings (import names)
     "plot": ["matplotlib", "PIL"],
@@ -249,6 +259,53 @@ def install_swan(source: str | None = None, log=print) -> None:
         raise RuntimeError(f"{f.name} is neither the SWAN installer nor a SWAN tarball")
 
 
+def intel_mac() -> bool:
+    return sys.platform == "darwin" and platform.machine().lower() in ("x86_64", "amd64")
+
+
+def fix_dylibs(exe: Path, log=print) -> list[str]:
+    """Intel Mac: copy the gfortran/OpenMP runtime of gfortran 12.1 next to `exe`.
+
+    swan.exe looks in its own folder first (rpath @loader_path), so nothing is installed
+    system-wide and no administrator is needed. The installer image is checked by SHA-256,
+    unpacked in a temporary folder and deleted afterwards."""
+    dest = Path(exe).resolve().parent
+    if not os.access(dest, os.W_OK):
+        raise RuntimeError(f"cannot write to {dest}")
+    with tempfile.TemporaryDirectory(prefix="swanagent-gfortran-") as tmp:
+        dmg, mnt, pkg = Path(tmp) / "gfortran.dmg", Path(tmp) / "mnt", Path(tmp) / "pkg"
+        download(GFORTRAN_DMG, dmg, log)
+        with open(dmg, "rb") as fh:
+            digest = hashlib.sha256()
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(block)
+        if digest.hexdigest() != GFORTRAN_DMG_SHA256:
+            raise RuntimeError(f"{GFORTRAN_DMG} does not have the expected SHA-256; not used")
+        mnt.mkdir()
+        _run_tool("hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mnt, dmg)
+        try:
+            image = next(mnt.rglob("gfortran.pkg"), None)
+            if image is None:
+                raise RuntimeError("no gfortran.pkg in the gfortran installer image")
+            _run_tool("pkgutil", "--expand-full", image, pkg)
+        finally:
+            subprocess.run(["hdiutil", "detach", "-force", str(mnt)], capture_output=True)
+        found = {n: next((p for p in pkg.rglob(n) if p.is_file()), None) for n in GFORTRAN_DYLIBS}
+        lost = [n for n, p in found.items() if p is None]
+        if lost:
+            raise RuntimeError(f"not in the gfortran installer: {', '.join(lost)}")
+        for name, src in found.items():
+            shutil.copy2(src, dest / name)
+    log(f"copied to {dest}: {', '.join(GFORTRAN_DYLIBS)}")
+    return list(GFORTRAN_DYLIBS)
+
+
+def _run_tool(*cmd) -> None:
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"{cmd[0]} failed (status {r.returncode}): {(r.stderr or '').strip()[:200]}")
+
+
 def start_error(exe: Path) -> str | None:
     """Why `exe` cannot start (missing libraries etc.), or None when it starts."""
     from .doctor import starts, DLL_ERRORS
@@ -265,6 +322,9 @@ def start_error(exe: Path) -> str | None:
     msg = (r.stderr or "") + (r.stdout or "")
     if r.returncode in (126, 127) or "shared librar" in msg or "Library not loaded" in msg:
         line = next((ln for ln in msg.splitlines() if "librar" in ln.lower()), msg.strip()[:200])
+        if intel_mac():                     # never `brew install gcc`: it compiles gcc for hours
+            return (f"{line.strip()}; `swanagent setup --yes` copies the gfortran runtime next to "
+                    "swan.exe, or use --swan-from conda")
         hint = ("brew install gcc" if sys.platform == "darwin"
                 else "sudo apt install libgfortran5 libgomp1 (or dnf install libgfortran libgomp)")
         return f"{line.strip()}; install the gfortran runtime ({hint}) or use --swan-from conda"
@@ -537,9 +597,23 @@ def setup(yes: bool = False, check_only: bool = False, swan_from: str | None = N
             return _finish(rows, log)
         report("runtime DLLs", OK, f"added next to {exe}")
     elif err:
-        # the official macOS builds link Homebrew's gcc (libgfortran/libgomp under /opt/homebrew
-        # or /usr/local): `brew install gcc` puts them there
-        if sys.platform == "darwin" and "libgfortran" in err and shutil.which("brew"):
+        if intel_mac() and "@rpath/" in err:
+            log(f"        swan.exe cannot start: {err.split(';')[0]}")
+            if _ask("Download the gfortran 12.1 installer (189 MB, GitHub) and copy its four runtime "
+                    "libraries next to swan.exe?", yes, check_only, log):
+                try:
+                    fix_dylibs(exe, log)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+                    report("runtime libraries", FAIL, f"{e}. Other way: --swan-from conda "
+                           "(conda-forge SWAN, needs conda or mamba; runs on one core unless --mpi is used)")
+                    return _finish(rows, log)
+                err = start_error(exe)
+                if not err:
+                    report("runtime libraries", OK, f"added next to {Path(exe).resolve()}")
+        # the official Apple Silicon build links Homebrew's gcc (libgfortran/libgomp under
+        # /opt/homebrew): `brew install gcc` puts them there. On Intel Macs Homebrew has no
+        # prebuilt gcc any more and compiles it for hours, and swan.exe does not look there.
+        elif sys.platform == "darwin" and not intel_mac() and "libgfortran" in err and shutil.which("brew"):
             log(f"        swan.exe cannot start: {err.split(';')[0]}")
             if _ask("Install the gfortran runtime with Homebrew (brew install gcc, a few minutes)?",
                     yes, check_only, log):
