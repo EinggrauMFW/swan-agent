@@ -55,10 +55,9 @@ Workflow-specific open work lives under `## Limitations and open issues` on each
   bathymetry, and forcing is not yet propagated across workflows.
 - **Climate scenarios**: sea-level rise allowances and CMIP6 wave-climate projections are not
   implemented.
-- **Wave set-up under OpenMP**: the SWAN 41.51 manual (SETUP) says set-up "is not supported in
-  case of parallel runs using either MPI or OpenMP". MPI runs with `SETUP` now fall back to 1
-  process, but OpenMP runs (the official build, all threads by default) still use threads.
-  Check a set-up case with `--threads 1` against the default before relying on set-up numbers.
+- **Wave set-up with SWAN's default triads**: `SETUP` plus `TRIAD` (DCTA) turns a run into NaN
+  when set-up floods a dry grid point, on one thread too; the report FAILs. The `coastal` preset
+  has triads on. Not worked around yet (`docs/kb/coastal-structures.md`).
 - **MPI load balance on land-heavy grids**: requests write no bottom exception value, which
   the manual asks for in MPI runs so land is left out of the strip split
   (`docs/kb/guides/parallel-runs.md`).
@@ -71,6 +70,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-25 (Claude, issue #136, branch `fix/setup-openmp`)**: wave set-up on several OpenMP
+  threads. New `scripts/check_setup_openmp.py` compares 1 thread with 2, 3, 4 and 8 on four
+  cases; every grid value and the hotfile were identical with the official Linux build. Set-up
+  runs keep their threads (the manual says this is unsupported) and the report carries a note
+  (`swan_runner.setup_threads_note`). Found on the way: `SETUP` + `TRIAD` (DCTA) NaN, see section 5.
 - **2026-12-22 (Claude, release v0.3.1, branch `release/v0.3.1`)**: version 0.3.1 in
   `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README lists v0.3.1. Ships the
   review and workflow-check fixes (PRs 129-133). Schema and policy versions that start with 0.3.0
