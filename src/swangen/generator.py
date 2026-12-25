@@ -14,7 +14,9 @@ SWAN test bench uses.
 """
 from __future__ import annotations
 
+import hashlib
 import math
+import unicodedata
 import numpy as np
 
 from .keywords import COMMANDS, SUBWORDS, OFF_PROCESSES, is_abbrev, check_quantity
@@ -54,9 +56,42 @@ def Q(s, maxlen=None, what="string") -> str:
     s = str(s)
     if "'" in s:
         raise SpecError(f"{what} may not contain a quote: {s!r}")
-    if maxlen is not None and len(s) > maxlen:
-        raise SpecError(f"{what} {s!r} is longer than {maxlen} characters")
+    n = len(s.encode("utf-8"))            # SWAN counts bytes: "ẵ" is 3 of them in the UTF-8 deck
+    if maxlen is not None and n > maxlen:
+        raise SpecError(f"{what} {s!r} is longer than {maxlen} characters"
+                        + ("" if s.isascii() else f" ({n} bytes: SWAN counts accented letters as 2 or 3)"))
     return f"'{s}'"
+
+
+_NO_ACCENT = str.maketrans({"đ": "d", "Đ": "D", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "ß": "ss",
+                            "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ı": "i", "ð": "d", "Ð": "D",
+                            "þ": "th", "Þ": "Th"})
+
+
+def ascii_name(s: str, maxlen: int, taken=(), tag: bool = False) -> str:
+    """``s`` in ASCII, at most ``maxlen`` characters, for file and set names inside a deck. SWAN
+    on Windows opens file names in the ANSI code page, so a UTF-8 "đà nẵng.bot" is not found.
+
+    ASCII names only get cut to ``maxlen``. Others lose their accents ("Đà Nẵng" -> "Da Nang");
+    a short hash is added when letters are lost (other scripts), when the result is in ``taken``
+    (lower case), or always with ``tag``."""
+    if s.isascii():
+        return s[:maxlen]
+    nfc = unicodedata.normalize("NFC", s)
+    out, lost = "", False
+    for ch in nfc.translate(_NO_ACCENT):
+        for c in unicodedata.normalize("NFKD", ch):
+            if c.isascii() and (c.isalnum() or c in " _.-" or c == ch):
+                out += c
+            elif not unicodedata.combining(c):
+                lost = True
+    out = out.strip()
+    short = out[:maxlen].strip()
+    if tag or lost or not short or short.lower() in taken:
+        h = hashlib.sha256(nfc.encode("utf-8")).hexdigest()[:6]
+        head = out[:max(maxlen - 7, 0)].strip()
+        short = f"{head}_{h}" if head else f"n{h}"
+    return short
 
 
 def FNAME(s) -> str:

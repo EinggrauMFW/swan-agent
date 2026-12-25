@@ -71,6 +71,12 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-25 (Claude, branch `fix/windows-names-137`, issue #137)**: names like "Đà Nẵng" run on a
+  real Windows (GitHub runner, code page 1252). Point and folder names already worked; site, nest
+  and transect names did not, because SWAN opens file names in the ANSI code page. File names in a
+  deck are now ASCII (`swangen.generator.ascii_name`); results keep the user's names. Use it for any
+  new file name built from a user's name. CI job `windows-names` in `tests.yml`. Not tried: MS-MPI
+  runs from such folders.
 - **2026-12-22 (Claude, release v0.3.1, branch `release/v0.3.1`)**: version 0.3.1 in
   `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README lists v0.3.1. Ships the
   review and workflow-check fixes (PRs 129-133). Schema and policy versions that start with 0.3.0

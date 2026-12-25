@@ -150,6 +150,27 @@ def declared_inputs(swn_text: str) -> list[str]:
 # --------------------------------------------------------------------------
 # running
 # --------------------------------------------------------------------------
+def _ansi_code_page() -> int | None:
+    """Windows' ANSI code page (1252 in Western Europe, 65001 = UTF-8), None elsewhere."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    return ctypes.windll.kernel32.GetACP()
+
+
+def _unopenable_names(swn: Path, text: str) -> list[str]:
+    """File names of a UTF-8 command file that SWAN cannot open here: on Windows the Fortran
+    runtime reads their bytes in the ANSI code page. A deck saved in that code page is fine."""
+    names = [f for f in dict.fromkeys(declared_inputs(text) + declared_outputs(text)) if not f.isascii()]
+    if not names or _ansi_code_page() in (None, 65001):
+        return []
+    try:
+        swn.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+    return names
+
+
 def find_swan_exe(exe: str | os.PathLike | None = None) -> Path:
     for cand in (exe, os.environ.get("SWAN_EXE")):
         if cand:   # an explicit choice is never swapped for another binary on PATH
@@ -419,6 +440,11 @@ def run_swan(swn, workdir=None, exe=None, inputs=(), timeout: float | None = Non
     workdir = Path(workdir).resolve() if workdir else swn.parent
     workdir.mkdir(parents=True, exist_ok=True)
     text = swn.read_text(errors="replace", encoding="utf-8")
+    bad = _unopenable_names(swn, text)
+    if bad:
+        raise ValueError(f"SWAN on Windows cannot open file names with accented or non-Latin letters: "
+                         f"{', '.join(bad[:5])}. Rename them with plain letters (a-z, 0-9) in {swn.name} "
+                         "and on disk; folder and point names may keep theirs. SWAN not launched")
     nproc = mpi if mpi is not None else _mpi_from_env()
     nproc = 1 if nproc is None else int(nproc)
     mpi_requested = nproc

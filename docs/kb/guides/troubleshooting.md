@@ -66,6 +66,9 @@ First steps for any failed run:
 |---|---|---|---|
 | A switch or point name turns into `True`/`False` | YAML reads bare `OFF`, `ON`, `YES`, `NO` as booleans | `swangen` uses `physics.switch_off`; point names that parse as booleans are refused | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
 | First key not found on Windows | PowerShell 5.1 and Notepad write a UTF-8 byte-order mark | Specs and batch lists are read as `utf-8-sig` | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
+| `SWAN on Windows cannot open file names with accented or non-Latin letters` from `swanagent swn` or `run` | SWAN opens file names in the Windows ANSI code page, not UTF-8 | Rename the files with plain letters in the deck or spec and on disk. `swanagent request` does this itself: a site "Đà Nẵng" gives `da nang_map.tab`, and reports keep "Đà Nẵng". Folders and point names may have any letters | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
+| A transect "Đà Nẵng" is called "Da Nang" in the results | SWAN set names hold 8 bytes, and accented letters take 2 or 3 | The report notes the new name; names of 8 bytes or less are kept | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
+| Names show `?` in piped or redirected output on Windows | Python writes pipes in the ANSI code page; letters outside it are replaced so the command does not stop | Read `report.txt` or `outcome.json` (always UTF-8), or set `PYTHONUTF8=1` | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
 | Run refuses to start at stage `setup` | `-o` holds the `.swn`, spec, `--inputs` or reference folder, which would be deleted | Choose an empty output folder | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
 | Time-varying water level refused | `NONSTAT` input needs regular time steps | Inline and CSV series are resampled; irregular NetCDF time axes are refused | [water-levels](../water-levels.md#swan-quirks-and-workarounds) |
 
