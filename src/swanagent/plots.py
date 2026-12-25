@@ -50,8 +50,14 @@ LAND = style.color("land", _DEFAULT_THEME)
 COAST = style.color("coast", _DEFAULT_THEME)
 NEST = style.color("nest", _DEFAULT_THEME)
 OBST = style.color("structure", _DEFAULT_THEME)
-HS_CMAP = style.cmap("hs", _DEFAULT_THEME)
 DEPTH_LEVELS = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 4000]
+
+
+def __getattr__(name):
+    """HS_CMAP on first use: building it needs matplotlib, reading a run folder does not."""
+    if name == "HS_CMAP":
+        return style.cmap("hs", _DEFAULT_THEME)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _mpl(theme=None):

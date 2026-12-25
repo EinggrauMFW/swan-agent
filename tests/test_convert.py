@@ -164,6 +164,20 @@ def test_missing_library_is_one_line_with_the_command(tmp_path, capsys, monkeypa
     assert len(line) == 1 and 'pip install "swan-agent[convert]"' in line[0]
 
 
+@pytest.mark.parametrize("grid", ["regular", "mesh"])
+def test_works_without_the_plot_extra(tmp_path, grid):
+    """Reading a run must not need matplotlib: it is another optional extra."""
+    import subprocess
+    import sys
+    if not HAVE:
+        pytest.skip("needs the convert extra")
+    make_run(tmp_path / "r", sph=True, grid=grid)
+    code = ("import sys\nfor m in ('matplotlib', 'cmocean'): sys.modules[m] = None\n"
+            "from swanagent.cli import main\nsys.exit(main(['convert', sys.argv[1], '--to', 'netcdf,geotiff']))")
+    p = subprocess.run([sys.executable, "-c", code, str(tmp_path / "r")], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+
+
 # ------------------------------------------------------------------ NetCDF
 def _nc(p):
     nc = pytest.importorskip("netCDF4")
