@@ -16,7 +16,7 @@ import pytest
 from swanagent import convert as CV
 from swanagent.cli import main
 
-ALL = "netcdf"                    # every format
+ALL = "netcdf,geotiff"                    # every format
 UTM = 32748                       # WGS 84 / UTM 48S
 X0, Y0 = 676400.4, 9226123.4      # inside zone 48S
 T3 = ["20240308.000000", "20240308.030000", "20240308.060000"]
@@ -145,7 +145,7 @@ def test_output_folder_may_not_be_a_run_folder(tmp_path, capsys):
     assert "run folder" in capsys.readouterr().err and snapshot(tmp_path / "r") == before
 
 
-@pytest.mark.parametrize("fmt, lib", [("netcdf", "netCDF4")])
+@pytest.mark.parametrize("fmt, lib", [("netcdf", "netCDF4"), ("geotiff", "rasterio")])
 def test_missing_library_is_one_line_with_the_command(tmp_path, capsys, monkeypatch, fmt, lib):
     import sys
     make_run(tmp_path / "r", sph=True)
@@ -292,3 +292,124 @@ def test_nothing_wet_and_failed_nest(tmp_path, capsys):
     assert run_cli(tmp_path / "r", "--to", "netcdf", "--allow-fail") == 0
     with _nc(tmp_path / "r" / "converted" / "r.nc") as ds:
         assert ds.run_status == "FAIL" and "not run" in ds.warnings and "FAIL" in ds.title
+
+
+# ------------------------------------------------------------------ GeoTIFF
+BANDS = ["hs_peak_time", "hs_max", "tp_peak_time", "dir_peak_time", "depth_peak_time"]
+
+
+def _tif(p):
+    return pytest.importorskip("rasterio").open(p)
+
+
+def _at(ds, band, x, y):
+    return next(ds.sample([(x, y)], indexes=band))[0]
+
+
+@pytest.mark.parametrize("sph", [True, False])
+def test_geotiff_regular_grid_is_north_up_with_nodes_at_pixel_centres(tmp_path, sph):
+    X, Y = make_run(tmp_path / "r", sph=sph, times=T3)
+    assert run_cli(tmp_path / "r", "--to", "geotiff", *([] if sph else ["--epsg", UTM])) == 0
+    with _tif(tmp_path / "r" / "converted" / "r.tif") as ds:
+        dx, dy = (0.01, 0.02) if sph else (50.0, 80.0)
+        assert ds.crs.to_epsg() == (4326 if sph else UTM) and (ds.height, ds.width) == X.shape
+        t = ds.transform
+        assert (t.a, t.e) == pytest.approx((dx, -dy)) and (t.b, t.d) == (0, 0)
+        assert t.c == pytest.approx(X[0, 0] - dx / 2, abs=1e-6) and t.f == pytest.approx(Y[-1, 0] + dy / 2, abs=1e-6)
+        assert [d.split(":")[0] for d in ds.descriptions] == BANDS and list(ds.units) == ["m", "m", "s", "degree", "m"]
+        assert "2024-03-08 03:00 UTC" in ds.descriptions[0] and "not one moment" in ds.descriptions[1]
+        want = _field(X, Y, 1)
+        for b, a in ((1, want[0]), (2, want[0]), (3, want[1]), (4, want[2]), (5, want[3])):
+            for j in range(5):
+                for i in range(7):
+                    v = _at(ds, b, X[j, i], Y[j, i])
+                    assert np.isnan(v) if (j, i) == (0, 0) else v == pytest.approx(a[j, i], abs=1e-4)
+        hs = ds.read(1)
+        assert np.unravel_index(np.nanargmax(hs), hs.shape) == (3, 5)        # node j=1 is the 4th row from the north
+        assert ds.tags()["interpolated"] == "no" and "bed slope" in ds.tags()["guessed_inputs"]
+
+
+def test_geotiff_in_metres_needs_epsg_and_other_formats_go_on(tmp_path, capsys):
+    make_run(tmp_path / "r")
+    assert run_cli(tmp_path / "r", "--to", "geotiff,netcdf") == 1
+    err = capsys.readouterr().err
+    assert "--epsg" in err and "metres" in err and "geotiff" in err
+    assert sorted(p.name for p in (tmp_path / "r" / "converted").iterdir()) == ["convert_manifest.json", "r.nc"]
+
+
+@pytest.mark.parametrize("code, say", [(4326, "not a projection"), (2263, "not in metres"), (999999, "no such code")])
+def test_wrong_epsg_is_refused(tmp_path, capsys, code, say):
+    pytest.importorskip("pyproj")
+    make_run(tmp_path / "r")
+    assert run_cli(tmp_path / "r", "--to", "geotiff", "--epsg", code) == 1
+    assert say in capsys.readouterr().err and not (tmp_path / "r" / "converted").exists()
+
+
+def test_epsg_outside_its_area_warns_in_the_file_too(tmp_path, capsys):
+    make_run(tmp_path / "r", x0=0.0, y0=0.0)
+    assert run_cli(tmp_path / "r", "--to", "geotiff", "--epsg", UTM) == 0
+    assert "area of use" in capsys.readouterr().err
+    with _tif(tmp_path / "r" / "converted" / "r.tif") as ds:
+        assert "area of use" in ds.tags()["warnings"]
+
+
+def test_epsg_on_a_lonlat_run_is_refused(tmp_path, capsys):
+    make_run(tmp_path / "r", sph=True)
+    assert run_cli(tmp_path / "r", "--to", "netcdf", "--epsg", UTM) == 1 and "EPSG:4326" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("grid, angle, sph", [("rotated", 30.0, False), ("curvilinear", 0.0, False),
+                                              ("mesh", 0.0, True), ("mesh", 20.0, False)])
+def test_geotiff_other_grids_are_interpolated_and_say_so(tmp_path, capsys, grid, angle, sph):
+    X, Y = make_run(tmp_path / "r", grid=grid, angle=angle, sph=sph, times=T3, nx=12, ny=9)
+    assert run_cli(tmp_path / "r", "--to", "geotiff", *([] if sph else ["--epsg", UTM])) == 0
+    assert "interpolated" in capsys.readouterr().out
+    out = tmp_path / "r" / "converted"
+    with _tif(out / "r.tif") as ds:
+        assert ds.tags()["interpolated"].startswith("yes") and all("interpolated" in d for d in ds.descriptions)
+        t, hs, dr = ds.transform, ds.read(1), ds.read(4)
+        assert t.e < 0 and t.b == t.d == 0
+        # highest pixel next to the highest node, and never above it
+        r, c = np.unravel_index(np.nanargmax(hs), hs.shape)
+        px, py = t.c + (c + 0.5) * t.a, t.f + (r + 0.5) * t.e
+        assert abs(px - X[1, 10]) <= abs(t.a) and abs(py - Y[1, 10]) <= abs(t.e) and 2.0 < np.nanmax(hs) <= 3.5
+        # directions of 359 and 1 meet at north, never at 180
+        assert np.nanmin(np.cos(np.radians(dr))) > 0.999 and np.nanmin(dr) >= 0 and np.nanmax(dr) < 360
+        # nothing outside the domain or next to the dry node
+        assert np.isnan(_at(ds, 1, X[0, 0], Y[0, 0]))
+        if angle:
+            assert np.isnan(hs[0, 0]) and np.isnan(hs[-1, -1])
+        assert 0.3 < np.isfinite(hs).mean() < 1.0
+    chk = json.loads((out / "convert_manifest.json").read_text(encoding="utf-8"))["files"][0]["check"]
+    assert chk["interpolated"] is True and 0 <= chk["node_difference"]["mean_abs"] <= chk["node_difference"]["max_abs"]
+
+
+def test_resampling_reproduces_a_plane_and_leaves_holes_open():
+    """Linear interpolation is exact for a plane; a hole in the mesh (an island) stays empty."""
+    J, I = np.mgrid[0:7, 0:7]
+    x, y = (I * 10.0).ravel(), (J * 10.0).ravel()
+    tri = CV._cell_triangles(x.reshape(7, 7), y.reshape(7, 7))
+    c = x[tri].mean(1), y[tri].mean(1)
+    tri = tri[~((c[0] > 20) & (c[0] < 40) & (c[1] > 20) & (c[1] < 40))]
+    at = CV._Resample(x, y, tri, 3.0)
+    got = at(0.2 * x - 0.1 * y + 5)
+    px, py = np.meshgrid(at.x0 + 3.0 * np.arange(at.nx), at.y1 - 3.0 * np.arange(at.ny))
+    ok = np.isfinite(got)
+    assert np.allclose(got[ok], (0.2 * px - 0.1 * py + 5)[ok])
+    assert np.array_equal(ok, ~((px > 20) & (px < 40) & (py > 20) & (py < 40)))
+
+
+def test_partly_failed_conversion_keeps_the_good_files(tmp_path, capsys, monkeypatch):
+    make_run(tmp_path / "r", sph=True)
+    s, per, _, chk = CV.FORMATS["geotiff"]
+
+    def broken(path, d, g):
+        path.write_bytes(b"half")
+        raise OSError("disk full")
+    monkeypatch.setitem(CV.FORMATS, "geotiff", (s, per, broken, chk))
+    assert run_cli(tmp_path / "r", "--to", "geotiff,netcdf") == 1
+    assert "disk full" in capsys.readouterr().err
+    out = tmp_path / "r" / "converted"
+    assert sorted(p.name for p in out.iterdir()) == ["convert_manifest.json", "r.nc"]
+    man = json.loads((out / "convert_manifest.json").read_text(encoding="utf-8"))
+    assert [f["format"] for f in man["failed"]] == ["geotiff"] and [f["file"] for f in man["files"]] == ["r.nc"]

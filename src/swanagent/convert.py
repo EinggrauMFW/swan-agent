@@ -663,11 +663,166 @@ def _check_netcdf(path: Path, d: Data, g: Grid) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# GeoTIFF
+# ---------------------------------------------------------------------------
+MAX_PIXELS = 16_000_000                  # an interpolated map larger than this gets larger pixels
+
+
+def _placed(d: Data, fmt: str) -> None:
+    if not d.epsg:
+        raise ConvertError(f"{fmt} has to say where on Earth the run is. This run is in metres and does not "
+                           "record its projection, and it is never guessed: give the one its coordinates are in "
+                           "with --epsg CODE")
+
+
+class _Resample:
+    """Linear interpolation from the nodes of triangles to north-up square pixels. Pixels outside
+    every triangle, or using a node without a value, are NaN."""
+
+    def __init__(self, x, y, tri, size: float):
+        self.x0, y0 = float(np.nanmin(x)), float(np.nanmin(y))
+        w, h = float(np.nanmax(x)) - self.x0, float(np.nanmax(y)) - y0
+        self.size = max(size, math.sqrt(w * h / MAX_PIXELS))
+        self.nx, self.ny = int(w / self.size + 1e-6) + 1, int(h / self.size + 1e-6) + 1
+        self.y1 = y0 + (self.ny - 1) * self.size                 # centre of the top row
+        # node positions in pixels (column, row) and each triangle's pixel box
+        c, r = ((x - self.x0) / self.size)[tri], ((self.y1 - y) / self.size)[tri]
+        c0, r0 = np.ceil(c.min(1) - 1e-6).astype(int), np.ceil(r.min(1) - 1e-6).astype(int)
+        nc = np.minimum(np.floor(c.max(1) + 1e-6).astype(int), self.nx - 1) - c0 + 1
+        nr = np.minimum(np.floor(r.max(1) + 1e-6).astype(int), self.ny - 1) - r0 + 1
+        area = (c[:, 1] - c[:, 0]) * (r[:, 2] - r[:, 0]) - (c[:, 2] - c[:, 0]) * (r[:, 1] - r[:, 0])
+        count = np.where(np.abs(area) > 1e-12, np.maximum(nc, 0) * np.maximum(nr, 0), 0)
+        self.nodes = np.full((self.ny * self.nx, 3), -1, np.int32)
+        self.weights = np.zeros((self.ny * self.nx, 3), np.float32)
+        block = np.cumsum(count) // 2_000_000
+        for b in np.unique(block[count > 0]):
+            t = np.flatnonzero((block == b) & (count > 0))
+            k = np.repeat(t, count[t])
+            n = np.arange(len(k)) - np.repeat(np.cumsum(count[t]) - count[t], count[t])
+            pc, pr = c0[k] + n % nc[k], r0[k] + n // nc[k]
+            w1 = ((pc - c[k, 0]) * (r[k, 2] - r[k, 0]) - (c[k, 2] - c[k, 0]) * (pr - r[k, 0])) / area[k]
+            w2 = ((c[k, 1] - c[k, 0]) * (pr - r[k, 0]) - (pc - c[k, 0]) * (r[k, 1] - r[k, 0])) / area[k]
+            w = np.c_[1 - w1 - w2, w1, w2]
+            ok = (w > -1e-6).all(axis=1)
+            at = pr[ok] * self.nx + pc[ok]
+            self.nodes[at], self.weights[at] = tri[k[ok]], np.clip(w[ok], 0, None)
+
+    def __call__(self, v: np.ndarray) -> np.ndarray:
+        out = np.full(self.ny * self.nx, np.nan)
+        at = np.flatnonzero(self.nodes[:, 0] >= 0)
+        w, z = self.weights[at].astype(float), np.asarray(v, float).ravel()[self.nodes[at]]
+        w[w < 1e-5] = 0.0
+        out[at] = np.where(w > 0, w * z, 0.0).sum(1) / w.sum(1)       # NaN where a used node has no value
+        return out.reshape(self.ny, self.nx)
+
+
+def _bands(d: Data, g: Grid) -> list:
+    """(name, description, unit, node values, is a direction) of the GeoTIFF bands."""
+    k = g.peak
+    when = f"at the run's peak time {g.times[k]:%Y-%m-%d %H:%M} UTC" if g.times else "of the stationary run"
+    with _pywarn.catch_warnings():
+        _pywarn.simplefilter("ignore", RuntimeWarning)               # nodes that are always dry
+        top = np.nanmax(g.var["hs"], axis=0)
+    out = [("hs_peak_time", f"significant wave height {when}", "m", g.var["hs"][k], False),
+           ("hs_max", "highest significant wave height of each node over all output times, not one moment" if g.times
+            else f"highest significant wave height, {when}", "m", top, False)]
+    per = next((q for q in PERIODS if q in g.var), None)
+    if per:
+        out.append(("tp_peak_time", f"{CF_NAMES[per][0]} {when}", "s", g.var[per][k], False))
+    if "dir" in g.var:
+        out.append(("dir_peak_time", f"mean wave direction, nautical, coming from, {when}", "degree", g.var["dir"][k], True))
+    if "dep" in g.var:
+        out.append(("depth_peak_time", f"water depth including the water level {when}", "m", g.var["dep"][k], False))
+    return out
+
+
+def _pixel_size(g: Grid, tri: np.ndarray) -> float:
+    if g.kind == "rotated":
+        return min(math.hypot(g.x[0, 1] - g.x[0, 0], g.y[0, 1] - g.y[0, 0]),
+                   math.hypot(g.x[1, 0] - g.x[0, 0], g.y[1, 0] - g.y[0, 0]))
+    x, y = g.x.ravel(), g.y.ravel()
+    e = np.vstack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]])
+    return float(np.percentile(np.hypot(x[e[:, 0]] - x[e[:, 1]], y[e[:, 0]] - y[e[:, 1]]), 10))
+
+
+def _raster(d: Data, g: Grid):
+    """(bands north-up, west edge, north edge, pixel width, pixel height, how)."""
+    bands = _bands(d, g)
+    if g.kind == "regular":
+        dx, dy = (g.x[-1] - g.x[0]) / (len(g.x) - 1), (g.y[-1] - g.y[0]) / (len(g.y) - 1)
+        return ([(n, t, u, a[::-1]) for n, t, u, a, _ in bands], g.x[0] - dx / 2, g.y[-1] + dy / 2, dx, dy, "no")
+    tri = g.triangles if g.kind == "mesh" else _cell_triangles(g.x, g.y)
+    at = _Resample(g.x.ravel(), g.y.ravel(), tri, _pixel_size(g, tri))
+    out = []
+    for n, t, u, a, turns in bands:
+        if turns:
+            rad = np.radians(a)
+            v = np.degrees(np.arctan2(at(np.sin(rad)), at(np.cos(rad)))) % 360.0
+            v[v.astype("f4") >= 360] = 0.0
+        else:
+            v = at(a)
+        out.append((n, f"interpolated, {t}", u, v))
+    unit = "degrees" if d.spherical else "m"
+    return (out, at.x0 - at.size / 2, at.y1 + at.size / 2, at.size, at.size,
+            f"yes: linear, from the {g.kind} grid's nodes to square pixels of {at.size:.6g} {unit}")
+
+
+def _write_geotiff(path: Path, d: Data, g: Grid) -> None:
+    rasterio = _need("rasterio", "geotiff")
+    _placed(d, "geotiff")
+    bands, west, north, dx, dy, how = _raster(d, g)
+    ny, nx = bands[0][3].shape
+    with rasterio.open(path, "w", driver="GTiff", width=nx, height=ny, count=len(bands), dtype="float32",
+                       nodata=float("nan"), crs=f"EPSG:{d.epsg}", compress="deflate", BIGTIFF="IF_SAFER",
+                       transform=rasterio.transform.Affine(dx, 0, west, 0, -dy, north)) as ds:
+        for i, (n, text, unit, a) in enumerate(bands, 1):
+            ds.write(np.asarray(a, "f4"), i)
+            ds.set_band_description(i, f"{n}: {text}")
+            ds.set_band_unit(i, unit)
+        ds.update_tags(grid=g.name, interpolated=how, **d.meta)
+
+
+def _check_geotiff(path: Path, d: Data, g: Grid) -> dict:
+    rasterio = _need("rasterio", "geotiff")
+    bands, _, _, dx, dy, how = _raster(d, g)
+    X, Y = g.nodes()
+    inside = np.isfinite(X) & np.isfinite(Y)
+    node = g.var["hs"][g.peak]
+    with rasterio.open(path) as ds:
+        if ds.crs is None or ds.crs.to_epsg() != d.epsg:
+            raise ConvertError(f"the written file does not match the run: its projection reads back as {ds.crs}")
+        got = ds.read().astype(float)
+        for (n, _, _, a), b in zip(bands, got):
+            _same(n, b, a)
+        # look every node up by its coordinates, as a GIS does
+        row, col = (np.asarray(v).reshape(-1) for v in rasterio.transform.rowcol(ds.transform, X[inside], Y[inside]))
+        cx, cy = rasterio.transform.xy(ds.transform, *np.indices(got[0].shape).reshape(2, -1))
+    if how == "no":
+        for (n, _, _, a, _), b in zip(_bands(d, g), got):
+            _same(f"{n} at the nodes", b[row, col], a.ravel())
+    res = {"file": _stats(got[0], cx, cy), "run": _stats(node, X, Y), "interpolated": how != "no"}
+    if how != "no":
+        # a node on the outer edge can fall in the half pixel beyond the raster
+        ok = (row >= 0) & (row < got.shape[1]) & (col >= 0) & (col < got.shape[2])
+        diff = np.abs(got[0][row[ok], col[ok]] - node[inside][ok])
+        diff = diff[np.isfinite(diff)]
+        if not diff.size:
+            raise ConvertError("the interpolated map has no value at any node of the run")
+        f, r = res["file"], res["run"]
+        if f["hs_max"] > r["hs_max"] + 1e-5 or f["hs_min"] < r["hs_min"] - 1e-5:
+            raise ConvertError("the interpolated map goes outside the range of the run's values")
+        res["method"] = how
+        res["node_difference"] = {"nodes": int(diff.size), "mean_abs": float(diff.mean()), "max_abs": float(diff.max())}
+    return res
+
+
+# ---------------------------------------------------------------------------
 # the command
 # ---------------------------------------------------------------------------
 # format -> suffix, one file per grid (else one per run), writer, check
 FORMATS = {
     "netcdf": (".nc", True, _write_netcdf, _check_netcdf),
+    "geotiff": (".tif", True, _write_geotiff, _check_geotiff),
 }
 
 
@@ -770,8 +925,9 @@ def command(a) -> int:
         c = f["check"]["file"]
         hs = (f"Hs {c['hs_min']:.3g} to {c['hs_max']:.3g} m, highest at {c['hs_max_x']:.10g}, {c['hs_max_y']:.10g}"
               if "hs_max" in c else "no Hs")
-        print(f"wrote {res['folder'] / f['file']} ({hs}; {'interpolated, ' if f['check'].get('interpolated') else ''}"
-              "checked against the run)")
+        nd = f["check"].get("node_difference")
+        how = f"interpolated, at the run's nodes {nd['mean_abs']:.2g} m off on average, {nd['max_abs']:.2g} m at most; " if nd else ""
+        print(f"wrote {res['folder'] / f['file']} ({hs}; {how}checked against the run)")
     for n in res["notices"]:
         print(f"note: {n}", file=sys.stderr)
     for f in res["failed"]:
