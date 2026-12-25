@@ -16,7 +16,7 @@ import pytest
 from swanagent import convert as CV
 from swanagent.cli import main
 
-ALL = "netcdf,geotiff"                    # every format
+ALL = "netcdf,geotiff,gpkg"                    # every format
 UTM = 32748                       # WGS 84 / UTM 48S
 X0, Y0 = 676400.4, 9226123.4      # inside zone 48S
 T3 = ["20240308.000000", "20240308.030000", "20240308.060000"]
@@ -145,7 +145,7 @@ def test_output_folder_may_not_be_a_run_folder(tmp_path, capsys):
     assert "run folder" in capsys.readouterr().err and snapshot(tmp_path / "r") == before
 
 
-@pytest.mark.parametrize("fmt, lib", [("netcdf", "netCDF4"), ("geotiff", "rasterio")])
+@pytest.mark.parametrize("fmt, lib", [("netcdf", "netCDF4"), ("geotiff", "rasterio"), ("gpkg", "pyogrio")])
 def test_missing_library_is_one_line_with_the_command(tmp_path, capsys, monkeypatch, fmt, lib):
     import sys
     make_run(tmp_path / "r", sph=True)
@@ -413,3 +413,70 @@ def test_partly_failed_conversion_keeps_the_good_files(tmp_path, capsys, monkeyp
     assert sorted(p.name for p in out.iterdir()) == ["convert_manifest.json", "r.nc"]
     man = json.loads((out / "convert_manifest.json").read_text(encoding="utf-8"))
     assert [f["format"] for f in man["failed"]] == ["geotiff"] and [f["file"] for f in man["files"]] == ["r.nc"]
+
+
+# ------------------------------------------------------------------ GeoPackage
+def _layer(p, name, **k):
+    raw = pytest.importorskip("pyogrio").raw
+    shapely = pytest.importorskip("shapely")
+    meta, _, geom, cols = raw.read(p, layer=name, **k)
+    return meta, (shapely.from_wkb(geom) if geom is not None else None), dict(zip(meta["fields"], cols))
+
+
+OBST = ("$ obstacle west (estimated)\nOBSTACLE TRANSM 0.2 REFL 0.3 LINE 676500 9226200 676600 9226300\n"
+        "$ obstacle pier\nOBSTACLE DAM GODA 3. 2.6 0.15 LINE 676450 9226200 676450 9226300\n")
+
+
+def test_geopackage_layers_locations_and_values(tmp_path):
+    X, Y = make_run(tmp_path / "r", times=T3, extra=OBST, nests=[{"name": "fine"}],
+                    notes=["obstacle west: position and shape are ESTIMATED, not surveyed",
+                           "obstacle west: user note: traced from a photo"])
+    make_run(tmp_path / "r" / "fine", name="fine", grid="mesh", times=T3, step=(10.0, 10.0))
+    (tmp_path / "r" / "zones.json").write_text(json.dumps([{"name": "bay", "polygons": [
+        [[676410, 9226130], [676500, 9226130], [676500, 9226200]], [[676600, 9226300], [676650, 9226300], [676650, 9226350]]]}]))
+    assert run_cli(tmp_path / "r", "--to", "gpkg", "--epsg", UTM) == 0
+    p = tmp_path / "r" / "converted" / "r.gpkg"
+    raw = pytest.importorskip("pyogrio").raw
+    import pyogrio
+    assert {n for n, _ in pyogrio.list_layers(p)} == {"points", "transects", "zones", "obstacles", "grid_outlines", "run_info"}
+    meta, g, f = _layer(p, "points")
+    assert meta["crs"] == f"EPSG:{UTM}" and list(f["name"]) == ["PEAK", "=1+1", "DRY"] * 2 and list(f["grid"]) == ["r"] * 3 + ["fine"] * 3
+    assert (g[0].x, g[0].y) == pytest.approx((X[1, 5], Y[1, 5]), abs=1e-5)         # not SWAN's whole metres
+    assert f["hs_m"][0] == pytest.approx(3.5) and f["dir_deg"][0] == 359 and np.isnan(f["hs_m"][2]) and np.isnan(f["dep_m"][2])
+    assert f["time_of_highest_hs_utc"][0] == np.datetime64("2024-03-08T03:00") and np.isnat(f["time_of_highest_hs_utc"][2])
+    _, g, f = _layer(p, "transects")
+    assert list(f["name"]) == ["T1", "T1"] and g[0].geom_type == "LineString" and len(g[0].coords) == 5
+    assert g[0].coords[-1] == pytest.approx((X[2, -1], Y[2, -1]), abs=1e-5) and f["highest_hs_m"][0] == pytest.approx(2.5)
+    _, g, f = _layer(p, "zones")
+    assert list(f["name"]) == ["bay"] and len(g[0].geoms) == 2 and g[0].area == pytest.approx(3150 + 1250)
+    _, g, f = _layer(p, "obstacles")
+    assert list(f["name"]) == ["west", "pier"] and list(f["estimated"]) == [True, False]
+    assert "traced from a photo" in f["note"][0] and "ESTIMATED" in f["note"][0]
+    assert f["transmission"][0] == pytest.approx(0.2) and np.isnan(f["transmission"][1]) and list(f["transmission_type"]) == ["constant", "dam"]
+    assert g[0].coords[:] == [(676500, 9226200), (676600, 9226300)]
+    _, g, f = _layer(p, "grid_outlines")
+    assert list(f["grid"]) == ["r", "fine"] and list(f["parent"]) == [None, "r"]
+    assert g[0].area == pytest.approx(300 * 320) and g[1].area == pytest.approx(60 * 40)
+    _, g, f = _layer(p, "run_info")
+    info = dict(zip(f["key"], f["value"]))
+    assert g is None and info["run_status"] == "PASS" and "west" in info["guessed_inputs"] and info["time_zone"] == "UTC"
+
+
+def test_geopackage_lonlat_stationary_and_metres_refused(tmp_path, capsys):
+    X, Y = make_run(tmp_path / "a", sph=True)
+    assert run_cli(tmp_path / "a", "--to", "gpkg") == 0
+    meta, g, f = _layer(tmp_path / "a" / "converted" / "r.gpkg", "points")
+    assert meta["crs"] == "EPSG:4326" and (g[0].x, g[0].y) == pytest.approx((X[1, 5], Y[1, 5]), abs=1e-6)
+    assert "time_of_highest_hs_utc" not in f
+    make_run(tmp_path / "b")
+    assert run_cli(tmp_path / "b", "--to", "gpkg") == 1 and "--epsg" in capsys.readouterr().err
+
+
+def test_outline_of_a_mesh_keeps_its_hole():
+    pytest.importorskip("shapely")
+    J, I = np.mgrid[0:7, 0:7]
+    x, y = (I * 10.0).ravel(), (J * 10.0).ravel()
+    tri = CV._cell_triangles(x.reshape(7, 7), y.reshape(7, 7))
+    cx, cy = x[tri].mean(1), y[tri].mean(1)
+    p = CV._outline_polygon(x, y, tri[~((cx > 20) & (cx < 40) & (cy > 20) & (cy < 40))])
+    assert p.area == pytest.approx(3600 - 400)

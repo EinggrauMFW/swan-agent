@@ -120,7 +120,7 @@ class Data:
     points: list = field(default_factory=list)
     transects: list = field(default_factory=list)
     zones: list = field(default_factory=list)         # (grid, name, [ring, ...])
-    obstacles: list = field(default_factory=list)     # dicts: grid, name, line, trans, refl, estimated, note
+    obstacles: list = field(default_factory=list)     # dicts: grid, name, line, trans, trans_type, refl, estimated, note
     outlines: list = field(default_factory=list)      # (grid, parent, status, x, y, triangles or None)
     skipped: list = field(default_factory=list)       # maps that could not be used, with the reason
     notices: list = field(default_factory=list)       # warnings of the conversion itself
@@ -216,7 +216,7 @@ def _mask_dry(var: dict) -> None:
     """A dry point (no Hs) has no value of any quantity; in place."""
     if "hs" in var:
         dry = ~np.isfinite(var["hs"])
-        for q in var:
+        for q in set(var) - {"dist"}:                # dist: where the location is along its line
             var[q] = np.where(dry, np.nan, var[q])
 
 
@@ -467,10 +467,12 @@ def read(rundir, epsg: int | None = None, allow_fail: bool = False) -> Data:
                     (d.points if kind == "point" else d.transects).append(s)
         notes = [_tidy(n, rundir).removeprefix("assumption: ") for n in oc.get("notes") or []]
         for o in run.obstacles:
-            head = f"obstacle {o['name']}: "
-            told = [n[len(head):] for n in notes if n.startswith(head) and ("ESTIMATED" in n or "user note" in n)]
+            # the command file keeps only the first word of the name
+            head = re.compile(rf"obstacle {re.escape(o['name'])}(?: [^:]*)?: ")
+            told = [n[m.end():] for n in notes if (m := head.match(n)) and ("ESTIMATED" in n or "user note" in n)]
             d.obstacles.append({"grid": name, "name": o["name"], "line": np.array(o["line"], float),
-                                "trans": o["trans"], "refl": o["refl"], "estimated": bool(o["estimated"]),
+                                "trans": o["trans"], "refl": o["refl"],
+                                "trans_type": {"trans": "constant"}.get(o["trans_mode"], o["trans_mode"]), "estimated": bool(o["estimated"]),
                                 "note": "; ".join(told) or ("position estimated" if o["estimated"] else "")})
         out = _outline(run, name, parents.get(name), str(oc.get("status")))
         if out:
@@ -817,12 +819,152 @@ def _check_geotiff(path: Path, d: Data, g: Grid) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# points and transects, for GeoPackage and Excel
+# ---------------------------------------------------------------------------
+def _unit(q: str, d: Data) -> str:
+    u = RS.UNITS.get(q, "m" if q == "hswell" else "")
+    return ("deg" if d.spherical else "m") if u == "m or deg" else "" if u == "-" else u
+
+
+def _columns(series: list) -> list:
+    return list(dict.fromkeys(q for s in series for q in s.var))
+
+
+def _highest(s: Series) -> list:
+    """Time index of the highest Hs of every location; None where it is always dry."""
+    hs = s.var.get("hs")
+    if hs is None:
+        return [0 if len(s.times) == 1 else None] * len(s.x)
+    return [int(np.nanargmax(c)) if np.isfinite(c).any() else None for c in hs.T]
+
+
+def _at_highest(series: list) -> list[dict]:
+    """One row per location: its values at the time of its own highest Hs."""
+    out = []
+    for s in series:
+        for i, k in enumerate(_highest(s)):
+            out.append({"grid": s.grid, "point_set": s.location, "name": s.names[i], "x": s.x[i], "y": s.y[i],
+                        "time": s.times[k] if k is not None else None,
+                        **{q: a[k, i] if k is not None else np.nan for q, a in s.var.items()}})
+    return out
+
+
+# ---------------------------------------------------------------------------
+# GeoPackage
+# ---------------------------------------------------------------------------
+def _outline_polygon(x, y, tri):
+    """Area covered by a mesh or a curvilinear grid: the edges used by one triangle only."""
+    shapely = _need("shapely", "gpkg")
+    e = np.sort(np.vstack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)
+    e, n = np.unique(e, axis=0, return_counts=True)
+    e = e[n == 1]
+    return shapely.build_area(shapely.multilinestrings(shapely.linestrings(np.stack([x[e], y[e]], axis=-1))))
+
+
+def _layers(d: Data) -> dict:
+    """layer -> (geometry type or None, geometries, {field: values})."""
+    shapely = _need("shapely", "gpkg")
+
+    def text(v):
+        return np.array([None if t is None else str(t) for t in v], object)
+
+    def number(v):
+        return np.array([np.nan if t is None else t for t in v], float)
+
+    def when(v):
+        return np.array(["NaT" if t is None else t.isoformat() for t in v], "datetime64[ms]")
+    out, timed = {}, any(m.times for m in d.maps) or any(s.times != [None] for s in [*d.points, *d.transects])
+    rows = _at_highest(d.points)
+    if rows:
+        f = {k: text([r[k] for r in rows]) for k in ("grid", "point_set", "name")}
+        f |= {k: number([r[k] for r in rows]) for k in ("x", "y")}
+        if timed:
+            f["time_of_highest_hs_utc"] = when([r["time"] for r in rows])
+        for q in _columns(d.points):
+            u = _unit(q, d).replace("/", "_per_")
+            f[f"{q}_{u}" if u else q] = number([r.get(q) for r in rows])
+        out["points"] = ("Point", [shapely.Point(r["x"], r["y"]) for r in rows], f)
+    if d.transects:
+        top = [max(((s.var["hs"][k, i], s.times[k]) for i, k in enumerate(_highest(s)) if k is not None),
+                   default=(np.nan, None), key=lambda v: v[0]) if "hs" in s.var else (np.nan, None) for s in d.transects]
+        f = {"grid": text([s.grid for s in d.transects]), "name": text([s.location for s in d.transects]),
+             "locations": np.array([len(s.x) for s in d.transects], np.int32), "highest_hs_m": number([h for h, _ in top])}
+        if timed:
+            f["time_of_highest_hs_utc"] = when([t for _, t in top])
+        out["transects"] = ("LineString", [shapely.LineString(np.c_[s.x, s.y]) for s in d.transects], f)
+    if d.zones:
+        out["zones"] = ("MultiPolygon", [shapely.MultiPolygon([shapely.Polygon(r) for r in rings]) for _, _, rings in d.zones],
+                        {"grid": text([g for g, _, _ in d.zones]), "name": text([n for _, n, _ in d.zones])})
+    if d.obstacles:
+        o = d.obstacles
+        out["obstacles"] = ("LineString", [shapely.LineString(x["line"]) for x in o], {
+            "grid": text([x["grid"] for x in o]), "name": text([x["name"] for x in o]),
+            "estimated": np.array([x["estimated"] for x in o], bool), "note": text([x["note"] for x in o]),
+            "transmission": number([x["trans"] for x in o]), "transmission_type": text([x["trans_type"] for x in o]),
+            "reflection": number([x["refl"] for x in o])})
+    if d.outlines:
+        geo = [shapely.Polygon(np.c_[x, y]) if tri is None else _outline_polygon(x, y, tri)
+               for _, _, _, x, y, tri in d.outlines]
+        out["grid_outlines"] = ("MultiPolygon", [g if g.geom_type == "MultiPolygon" else shapely.MultiPolygon([g]) for g in geo],
+                                {"grid": text([o[0] for o in d.outlines]), "parent": text([o[1] for o in d.outlines]),
+                                 "run_status": text([o[2] for o in d.outlines])})
+    info = d.meta | {"points": "each point has its values at the time of its own highest wave height"}
+    out["run_info"] = (None, None, {"key": text(info), "value": text(info.values())})
+    return out
+
+
+def _write_gpkg(path: Path, d: Data) -> None:
+    raw = _need("pyogrio.raw", "gpkg")
+    shapely = _need("shapely", "gpkg")
+    _placed(d, "gpkg")
+    for i, (name, (kind, geo, f)) in enumerate(_layers(d).items()):
+        raw.write(path, None if geo is None else shapely.to_wkb(np.array(geo, object)), list(f.values()), list(f),
+                  layer=name, driver="GPKG", geometry_type=kind, crs=f"EPSG:{d.epsg}" if kind else None,
+                  append=i > 0)
+
+
+def _check_gpkg(path: Path, d: Data) -> dict:
+    raw = _need("pyogrio.raw", "gpkg")
+    shapely = _need("shapely", "gpkg")
+    counts, want = {}, _layers(d)
+    if {str(n) for n in _need("pyogrio", "gpkg").list_layers(path)[:, 0]} != set(want):
+        raise ConvertError("the written file does not match the run: other layers")
+    for name, (kind, geo, f) in want.items():
+        meta, _, wkb, cols = raw.read(path, layer=name)
+        got = dict(zip(meta["fields"], cols))
+        if list(got) != list(f):
+            raise ConvertError(f"the written file does not match the run: other fields in {name}")
+        counts[name] = len(cols[0])
+        if kind:
+            if meta["crs"] != f"EPSG:{d.epsg}":
+                raise ConvertError(f"the written file does not match the run: {name} has projection {meta['crs']}")
+            _same(f"{name} coordinates", shapely.get_coordinates(shapely.from_wkb(wkb)),
+                  shapely.get_coordinates(np.array(geo, object)), 1e-12)
+        for k, v in f.items():
+            if v.dtype == object:
+                if list(got[k]) != list(v):
+                    raise ConvertError(f"the written file does not match the run: {name}.{k}")
+            elif v.dtype.kind == "M":
+                _same(f"{name}.{k}", *(np.where(np.isnat(t), np.nan, t.astype("datetime64[s]").astype(float))
+                                       for t in (got[k], v)), 0)
+            else:
+                _same(f"{name}.{k}", got[k], v, 1e-12)
+        if name == "points" and "hs_m" in f:
+            pts = shapely.from_wkb(wkb)
+            stats = {"file": _stats(got["hs_m"], shapely.get_x(pts), shapely.get_y(pts)),
+                     "run": _stats(f["hs_m"], f["x"], f["y"])}
+    return (stats if "points" in want and "hs_m" in want["points"][2] else {"file": {}, "run": {}}) | {
+        "layers": counts, "interpolated": False}
+
+
+# ---------------------------------------------------------------------------
 # the command
 # ---------------------------------------------------------------------------
 # format -> suffix, one file per grid (else one per run), writer, check
 FORMATS = {
     "netcdf": (".nc", True, _write_netcdf, _check_netcdf),
     "geotiff": (".tif", True, _write_geotiff, _check_geotiff),
+    "gpkg": (".gpkg", False, _write_gpkg, _check_gpkg),
 }
 
 
