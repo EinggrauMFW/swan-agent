@@ -45,7 +45,8 @@ def openmeteo_record(lon: float, lat: float, start: int, end: int, out: str | Pa
     start, end = int(start), int(end)
     # ERA5 runs about 5-6 days late: a year just ended still has null hours and would never be refetched
     if end >= (datetime.now(timezone.utc) - timedelta(days=10)).year:
-        raise ValueError(f"year {end} is not finished; only finished years can be fetched")
+        raise ValueError(f"year {end} is not finished or its ERA5 data is not complete yet; "
+                         "only finished years can be fetched, from 11 January of the next year")
     get = get or _get
     out = Path(out)
     source = out / "source.json"

@@ -391,7 +391,8 @@ A request longer than 2 weeks counts as several calls
 cell. A year can be fetched from 11 January of the next year (ERA5 lag).
 A rerun continues after the last finished year. Peak period
 (`tp`) is missing after 18 November 2024. Against ARCO-ERA5 at Sumba (40 hours): Hs within
-0.01 m, Te and Tp within 0.03 s, direction within 0.5 degrees, wind within 0.53 m/s.
+0.01 m, Te and Tp within 0.03 s, direction within 0.5 degrees, wind within 0.53 m/s
+(measured with Open-Meteo's default wind cell, before the code used `cell_selection=sea`).
 
 ## Sensitivity sweeps
 

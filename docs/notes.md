@@ -76,7 +76,8 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   attribution "Weather data by Open-Meteo.com"; free API non-commercial only, 10,000 calls a
   day, 5,000 an hour, 600 a minute; `tp` missing after 18 November 2024). Against ARCO-ERA5 at
   Sumba (40 hours): Hs within 0.01 m, Te and Tp within 0.03 s, direction within 0.5 degrees,
-  wind within 0.53 m/s. Details in [`forcing.md`](kb/forcing.md).
+  wind within 0.53 m/s (measured with Open-Meteo's default wind
+  cell, before the code used `cell_selection=sea`). Details in [`forcing.md`](kb/forcing.md).
 - **2026-12-22 (Claude, release v0.3.1, branch `release/v0.3.1`)**: version 0.3.1 in
   `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README lists v0.3.1. Ships the
   review and workflow-check fixes (PRs 129-133). Schema and policy versions that start with 0.3.0

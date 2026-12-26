@@ -97,7 +97,7 @@ def test_year_waits_for_the_era5_lag(tmp_path, monkeypatch, day, ok):
         openmeteo_record(106.25, -7.5, 2001, 2001, tmp_path, get=fake)
         assert (tmp_path / "era5_2001.npz").exists()
     else:
-        with pytest.raises(ValueError, match="finished"):
+        with pytest.raises(ValueError, match="11 January"):
             openmeteo_record(106.25, -7.5, 2001, 2001, tmp_path, get=fake)
 
 def test_wind_is_asked_for_a_sea_cell(tmp_path):
