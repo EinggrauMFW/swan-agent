@@ -6,7 +6,7 @@ modules: [src/swanagent/operations.py]
 scripts: [scripts/operations.py]
 tests: [tests/test_operations.py]
 related: [wave-energy, design-waves, water-levels, site-report]
-verified: 2026-12-15 PR 78
+verified: 2026-12-26 safe operation names
 ---
 
 # Operational weather windows and downtime
@@ -49,6 +49,8 @@ months: all                   # or e.g. [Dec, Jan, Feb]
 ```
 
 Limit keys: `hs_max` (m), `tp_max`, `tp_min`, `te_max`, `te_min` (s), `wind_max` (m/s at 10 m), `dir_from` ([from, to] clockwise, nautical coming-from). `operations.parse_operation` refuses an operation without limits, without `source`, with unknown keys, with `dir_from` alone, with `duration_h <= 0`, or with `alpha` outside (0, 1].
+
+Each operation `name` is its folder under `OUT`. A name that cannot be a folder of its own on every system (blank, `.` or `..`, a control character or one of `< > : " / \ | ? *`, a dot or blank at the end, a Windows device name such as `NUL`) stops the script before it writes anything, and so do two names that differ only in upper and lower case.
 
 **Offshore** (`scripts/operations.py offshore REC... --lon LON --lat LAT --ops ops.yaml -o OUT`): hourly `era5-record` folders read with `energy.load_record`. Variables: `hs` always; `tp` or `te` for a period limit; `dir` for `dir_from`; `u10,v10` for `wind_max` (`python -m swanagent.fetch era5-record --vars hs,tp,dir,u10,v10`).
 

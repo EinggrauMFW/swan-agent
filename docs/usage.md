@@ -269,6 +269,11 @@ nests:
     map: true
 ```
 
+Run, nest and transect names become folders and files, so a name that is blank, is `.` or `..`,
+has a control character or one of `< > : " / \ | ? *`, or is a Windows device name (`NUL`, ...)
+stops the request before anything in the run folder is written or deleted. A nest name may also not
+end in a dot or a blank, or repeat another run's name in upper or lower case.
+
 For regular grids and rectangular-bounded curvilinear nests on a regular parent, the coarse run
 writes 2D spectra along each nest's outline (`NGRID` + `NESTOUT`); for curved/warped curvilinear
 nests (`type: curvilinear` with `corners`, `x`/`y`, or external `.grd` files) or curvilinear

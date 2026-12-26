@@ -71,6 +71,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-26 (Claude, branch `fix/safe-run-names`)**: a nest named `..` made `run_request` clear
+  the parent of the `-o` folder, and an operation named `../x` was written outside it. Names that
+  become folders are now checked first (`swanagent.names.unsafe_name`), and a nest or spin-up run
+  clears only a folder directly in `-o`. `scripts/wave_energy.py` has the same rules for point
+  names on `fix/energy-gaps-and-labels`: let it call `unsafe_name` once both are merged.
 - **2026-12-22 (Claude, release v0.3.1, branch `release/v0.3.1`)**: version 0.3.1 in
   `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README lists v0.3.1. Ships the
   review and workflow-check fixes (PRs 129-133). Schema and policy versions that start with 0.3.0

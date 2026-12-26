@@ -21,6 +21,7 @@ from pathlib import Path
 
 import yaml
 
+from .names import unsafe_name
 from .paths import swan_exe
 
 import swan_runner as SR
@@ -160,7 +161,8 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
              case: str | None = None, ref_dir=None, data_dirs: dict | None = None,
              check_opts: C.Options | None = None, timeout: float | None = 3600,
              omp_threads: int | None = None, exe=None, clean: bool = True,
-             name: str | None = None, exclude=(), mpi: int | None = None) -> RunOutcome:
+             name: str | None = None, exclude=(), mpi: int | None = None,
+             inside: str | Path | None = None) -> RunOutcome:
     """Run the whole pipeline.
 
     spec      : swangen spec (dict or YAML path). Or pass ``swn`` to run an existing
@@ -172,8 +174,24 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
                 stem, else project.name.
     exclude   : file names in input_dir not to copy (e.g. other runs' outputs).
     mpi       : MPI processes for SWAN (default $SWAN_MPI, else 1); see swan_runner.run_swan.
+    inside    : the output folder this run belongs to (a nest, a spin-up): stop unless workdir is
+                a folder directly in it, so that clearing workdir cannot reach anything else.
     """
-    workdir = Path(workdir).resolve()
+    workdir = Path(workdir).resolve()       # links are followed: a link in the output folder is outside
+
+    def refuse(why: str) -> RunOutcome:
+        stem = Path(swn).stem if swn is not None else (name or "swanrun")
+        return RunOutcome(name=stem, workdir=workdir, stage="setup", status="FAIL",
+                          swn_source="given" if swn is not None else "generated",
+                          error=f"{why} (nothing was deleted)")
+
+    if inside is not None and workdir.parent != Path(inside).resolve():
+        return refuse(f"the run folder {workdir} is not a folder directly in the output folder {inside}")
+    if swn is None and isinstance(spec, dict) and not name:
+        project = (spec.get("project") or {}).get("name")
+        why = unsafe_name(project) if project else None
+        if why:
+            return refuse(f"project name {project!r} {why}; rename it in the spec")
     if clean and workdir.exists():
         # The run folder is wiped first, so it must not hold anything the run reads (the .swn,
         # --inputs, extra input files, the reference run). Pointing -o and --inputs at the same
@@ -181,13 +199,8 @@ def run_spec(spec=None, workdir=".", *, swn: str | Path | None = None, input_dir
         clash = _inputs_inside(workdir, swn=swn, spec=spec, input_dir=input_dir,
                                input_files=input_files, ref_dir=ref_dir)
         if clash:
-            stem = Path(swn).stem if swn is not None else (name or "swanrun")
-            out = RunOutcome(name=stem, workdir=workdir, stage="setup",
-                             swn_source="given" if swn is not None else "generated",
-                             error=(f"the run folder {workdir} would be cleared before the run, but it "
-                                    f"holds {clash}; give -o a new folder (nothing was deleted)"))
-            out.status = "FAIL"
-            return out
+            return refuse(f"the run folder {workdir} would be cleared before the run, but it "
+                          f"holds {clash}; give -o a new folder")
         shutil.rmtree(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
 
@@ -475,6 +488,9 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
     with tempfile.TemporaryDirectory(prefix="swanreq_") as tmp:
         try:
             plan = RQ.build_runs(req, tmp)
+        except RQ.UnsafeNameError as e:         # leave the output folder as it is
+            return RunOutcome(name=str(req.get("name", "site")), workdir=workdir, stage="request",
+                              error=f"{type(e).__name__}: {e} (nothing was written or deleted)")
         except (RQ.RequestError, KeyError, NotImplementedError, ValueError, FileNotFoundError) as e:
             out = RunOutcome(name=str(req.get("name", "site")), workdir=workdir, stage="request",
                              error=f"{type(e).__name__}: {e}")
@@ -485,7 +501,8 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
         main = plan[0]
         spin = None
         if main.spinup:
-            spin = run_spec(main.spinup, workdir / "spinup", input_dir=main.folder, name=f"{main.name}_spin", **kw)
+            spin = run_spec(main.spinup, workdir / "spinup", input_dir=main.folder, name=f"{main.name}_spin",
+                            inside=workdir, **kw)
         hot = (workdir / "spinup" / main.hot_file) if main.hot_file else None
         hot_parts: list[Path] = []
         if hot is not None and not hot.exists():
@@ -536,7 +553,8 @@ def run_request(request, workdir=".", **kw) -> RunOutcome:
                                error=f"not run: {p.parent} did not write {p.nest_file}")
                 _finish(n)
             else:
-                n = run_spec(p.spec, sub, input_dir=p.folder, input_files=[nest_src], name=p.name, **kw)
+                n = run_spec(p.spec, sub, input_dir=p.folder, input_files=[nest_src], name=p.name,
+                             inside=workdir, **kw)
                 n.notes = [f"assumption: {x}" for x in p.notes] + n.notes
                 n.standards_meta = swan_run_meta(p.spec, req)
                 pm, cm = _map_file(plan_by_name[p.parent].spec), _map_file(p.spec)

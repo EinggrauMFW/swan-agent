@@ -55,6 +55,7 @@ import numpy as np
 from swangen.generator import SpecError, resolve_obstacle_transmission
 
 from . import providers as PV
+from .names import unsafe_name
 
 SIDES = {"N": 0.0, "E": 90.0, "S": 180.0, "W": 270.0}
 PRESETS = {
@@ -77,6 +78,10 @@ M_PER_DEG = 111_320.0
 
 class RequestError(ValueError):
     pass
+
+
+class UnsafeNameError(RequestError):
+    """A name in the request cannot be a folder or file in the run folder: nothing may be written or deleted."""
 
 
 def _build_curvilinear_grid(dom: dict, spherical: bool = False) -> PV.CurvilinearGrid:
@@ -2180,6 +2185,57 @@ def resolve_paths(request: dict, base: str | Path) -> dict:
     return req
 
 
+def _cut(name, n: int) -> str:
+    """The first ``n`` characters; a cut leaves no dot or blank at the end (Windows drops them)."""
+    s = str(name)
+    return s if len(s) <= n else s[:n].rstrip(". ")
+
+
+def _nest_name(nest: dict, parent: str, i: int) -> tuple[str, str]:
+    """(run name, folder and file stem) of nest ``i`` of the run ``parent``."""
+    name = _cut(nest.get("name", f"{parent[:12]}_n{i + 1}"), 16)
+    return name, _cut(name.lower(), 12)
+
+
+def _main_folder(stem: str) -> str:
+    return stem.rstrip(". ")
+
+
+def check_names(request: dict) -> None:
+    """Run, nest and transect names become folders and files of the run: raise UnsafeNameError
+    unless each one stays inside the run folder and every nest has a folder of its own."""
+    def check(what, name):
+        why = unsafe_name(name)
+        if why:
+            raise UnsafeNameError(f"{what} {name!r} {why}; rename it in the request")
+
+    def transects(req):
+        for i, t in enumerate(req.get("transects") or []):
+            if isinstance(t, dict):         # always inside <run>_<transect>.tab: a dot or blank at the end is fine
+                nm = str(t.get("name", f"T{i + 1}"))[:8]
+                check("transect name", nm.rstrip(". ") or nm)
+
+    def nests(req, parent):
+        for i, n in enumerate(req.get("nests") or []):
+            if not isinstance(n, dict):
+                continue                    # build_runs says what is wrong
+            name, stem = _nest_name(n, parent, i)
+            check("nest name", name)
+            check("nest name", stem)
+            if stem in seen:
+                raise UnsafeNameError(f"nest name {name!r} repeats another run's name (upper and lower "
+                                      "case are the same); rename it in the request")
+            seen.add(stem)
+            transects(n)
+            nests(n, name)
+
+    main = str(request.get("name", "site"))[:16]
+    check("request name", main.rstrip(". ") or main)        # <name>.swn: a dot or blank at the end is fine
+    seen = {_main_folder(main.lower()[:12])}
+    transects(request)
+    nests(request, main)
+
+
 def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
     """All runs of a request in order: the main grid, then one run per nest.
     Inputs of run i go to ``folder/<run name>`` (the main run uses ``folder`` itself when
@@ -2188,6 +2244,7 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
     bad = set(request) - REQUEST_KEYS
     if bad:
         raise RequestError(f"unknown request keys {sorted(bad)}; allowed {sorted(REQUEST_KEYS)}")
+    check_names(request)
     folder = Path(folder)
     coords = request.get("coordinates", "cartesian")
     if coords not in ("cartesian", "spherical"):
@@ -2206,7 +2263,7 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
         raise RequestError("bathymetry.gebco is a lon/lat grid; set coordinates: spherical")
     bathy = _bathy(request.get("bathymetry"), g)
     request = _resolve_stofs(request, g, tm, folder, notes)
-    main_dir = folder / stem if nests else folder
+    main_dir = folder / _main_folder(stem) if nests else folder
     main_dir.mkdir(parents=True, exist_ok=True)
     if str(request["domain"].get("type", "regular")).lower() == "unstructured":
         if nests:
@@ -2230,7 +2287,6 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
         runs[0].spinup, runs[0].hot_file = spin, hot
         notes.append(f"unstructured mesh: the stationary start runs separately (folder spinup/) and the time "
                      f"loop starts from its hot file {hot} (SWAN 41.51 allows one COMPUTE per mesh run)")
-    seen = {stem}
 
     def _perimeter_samples(ng, pg) -> list[tuple[float, float]]:
         if getattr(ng, "is_curvilinear", False):
@@ -2251,11 +2307,7 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
             bad = set(n) - NEST_KEYS
             if bad:
                 raise RequestError(f"nest {i + 1} of {pname}: unknown keys {sorted(bad)}; allowed {sorted(NEST_KEYS)}")
-            nname = str(n.get("name", f"{pname[:12]}_n{i + 1}"))[:16]
-            nstem = nname.lower()[:12]
-            if nstem in seen:
-                raise RequestError(f"nest name {nname!r} repeats another run's name")
-            seen.add(nstem)
+            nname, nstem = _nest_name(n, pname, i)
             if "domain" not in n:
                 raise RequestError(f"nest {nname}: domain is required")
             ng = _grid(n["domain"], sph)
@@ -2303,6 +2355,7 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
 
 def build_mesh_only(request: dict, folder: str | Path):
     """Build only the unstructured mesh of a request (``swanagent mesh build``)."""
+    check_names(request)
     fnotes: list[str] = []
     request = _flexible(request, fnotes)
     dom = request.get("domain") or {}
