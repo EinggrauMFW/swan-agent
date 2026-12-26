@@ -188,6 +188,44 @@ def test_script_offshore_on_synthetic_record(tmp_path):
 
 def test_hours_without_waves_are_workable_under_a_period_limit():
     series = {"hs": np.array([0.0, 1.0, np.nan]), "te": np.array([np.nan, 9.0, np.nan]),
-              "dir": np.array([np.nan, 200.0, np.nan])}
-    w, valid, _ = OP.workable(series, {"hs_max": 1.5, "tp_max": 14.0, "te_min": 5.0, "dir_from": [180, 220]})
+              "dir": np.array([np.nan, 200.0, np.nan]), "calm": np.array([True, False, False])}
+    limits = {"hs_max": 1.5, "tp_max": 14.0, "te_min": 5.0, "dir_from": [180, 220]}
+    w, valid, _ = OP.workable(series, limits)
     assert w.tolist() == [True, True, False] and valid.tolist() == [True, True, False]
+    # offshore and measured series do not say "no waves reach this point": a 0 may be "no data"
+    del series["calm"]
+    w, valid, _ = OP.workable(series, limits)
+    assert w.tolist() == [False, True, False] and valid.tolist() == [False, True, False]
+
+
+@pytest.mark.parametrize("with_record", [False, True])
+def test_script_nearshore_counts_only_unreached_hours_as_without_waves(tmp_path, with_record):
+    # 24 h of waves, 12 h in a sea state that sends none to the point, 12 h of a measured Hs 0
+    t = _hours(48)
+    off = np.repeat([1.0, 2.0, 0.0], [24, 12, 12])
+    pt = tmp_path / "results" / "points" / "P"; pt.mkdir(parents=True)
+    near = np.where(off == 1.0, 0.5, 0.0)
+    te = np.where(near > 0, 9.0, np.nan)
+    n = 36 if not with_record else 48                  # maps itself never sees a measured 0 here
+    np.savez(pt / "transfer.npz", state_hs=[1.0, 2.0], state_te=[9.0, 9.0], state_dir=[200.0, 200.0],
+             kh=[0.5, 0.0], kt=[1.0, 0.0], near_dir=[200.0, np.nan], ran=[True, True], state_dry=[False, False],
+             depth=10.0, time=t[:n], hs=near[:n], te=te[:n], dir=np.where(near > 0, 200.0, np.nan)[:n],
+             dry=np.zeros(n, bool))
+    ops = tmp_path / "ops.yaml"
+    ops.write_text("operations:\n  - {name: boat, limits: {hs_max: 1.5, tp_max: 14}, duration_h: 6, source: test}\n")
+    args = []
+    if with_record:
+        rec = tmp_path / "rec"; rec.mkdir()
+        cube = lambda v: np.repeat(v[:, None, None], 4, axis=1).reshape(48, 2, 2)
+        np.savez(rec / "era5_2001.npz", time=t, lat=[-7.0, -7.25], lon=[106.0, 106.25], hs=cube(off),
+                 te=cube(np.full(48, 9.0)), dir=cube(np.full(48, 200.0)))
+        args = ["--record", str(rec), "--lon", "106.25", "--lat", "-7.25"]
+    out = tmp_path / "out"
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "operations.py"), "nearshore",
+                        str(tmp_path / "results"), *args, "--ops", str(ops), "-o", str(out), "--no-plot"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    doc = json.loads((out / "boat" / "P" / "operations.json").read_text())
+    jan = doc["monthly"][0]
+    assert jan["hours"] == 36 and jan["workable"] == 1.0
+    assert any("12 record samples have no waves" in c for c in doc["standards_meta"]["caveats"])
