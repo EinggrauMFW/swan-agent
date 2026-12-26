@@ -381,3 +381,70 @@ def test_analyse_from_tp_still_drops_hours_without_tp():
     gap = tp.copy(); gap[:100] = np.nan
     res = EN.analyse(t, hs, tp=gap)
     assert res["n"] == len(t) - 100 and "n_without_tp" not in res
+
+
+# ------------------------------------------------------------------ dry output points
+
+def fake_maps_run(tmp_path, monkeypatch, points, template_extra=None):
+    """A states folder with two finished state runs and no SWAN. ``points`` maps a name to the
+    Hs ratio near/offshore in each state (None: dry, written as SWAN's -9)."""
+    from types import SimpleNamespace as NS
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import wave_energy as WE
+    work = tmp_path / "energy"; work.mkdir()
+    states = [{"name": f"e{k:03d}", "hs": hs, "te": 9.0, "dir": 200.0, "p_off": float(EN.power(hs, 9.0))}
+              for k, hs in enumerate((1.0, 2.0))]
+    t = np.arange(np.datetime64("2001-01-01T00", "h"), np.datetime64("2002-01-01T00", "h"), np.timedelta64(3, "h"))
+    assign = np.arange(len(t)) % 2
+    hs = np.where(assign == 0, 1.0, 2.0)
+    np.savez(work / "states.npz", time=t, hs=hs, te=np.full(len(t), 9.0), dir=np.full(len(t), 200.0),
+             p=EN.power(hs, 9.0), assign=assign)
+    (work / "states.json").write_text(json.dumps({"site": "fake", "record": [str(t[0]), str(t[-1])],
+                                                  "coverage": 1.0, "wind": False, "states": states}))
+    for s in states:
+        rd = work / "out" / s["name"]; rd.mkdir(parents=True)
+        (rd / "outcome.json").write_text(json.dumps({"status": "PASS"}))
+        (work / f"{s['name']}.yaml").write_text(yaml.safe_dump({"name": s["name"], **(template_extra or {})}))
+
+    class Map:
+        name, var, x, y = "MAP", {"HS": np.array([[1.0]]), "TMM10": np.array([[9.0]]), "DEP": np.array([[20.0]])}, \
+            np.array([0.0]), np.array([0.0])
+
+        def __getitem__(self, key):
+            return self.var[key]
+
+    def grids(rd):
+        k = int(rd.name[1:])
+        near = [points[n][k] for n in points]
+        var = {"HS": np.array([[-9.0 if r is None else r * states[k]["hs"] for r in near]]),
+               "TMM10": np.array([[-9.0 if r is None else 9.0 for r in near]]),
+               "DEP": np.array([[-1.0 if r is None else 20.0 for r in near]])}
+        return [("main", NS(maps=[Map()],
+                            points=[NS(names=list(points), xy=np.zeros((len(points), 2)), var=var)]))]
+
+    monkeypatch.setattr(WE, "_grids", grids)
+    monkeypatch.setattr(WE, "_plot_maps", lambda *a, **k: None)
+    out = tmp_path / "results"
+    rc = WE.main(["maps", str(work), "--no-plot", "-o", str(out)])
+    return rc, out, json.loads((out / "energy_maps.json").read_text(encoding="utf-8")), len(t)
+
+
+def test_maps_reports_dry_points_and_finishes(tmp_path, monkeypatch, capsys):
+    rc, out, s, n = fake_maps_run(tmp_path, monkeypatch,
+                                  {"WET": (0.5, 0.5), "DRY": (None, None), "HALF": (0.5, None)})
+    text = capsys.readouterr().out
+    assert rc == 0
+    assert set(s["points"]) == {"WET", "HALF"} and not (out / "points" / "DRY").exists()
+    assert s["dry_points"] == {"DRY": {"xy": [0.0, 0.0], "dropped_hours": n * 3}}
+    assert (s["points"]["WET"]["dropped_hours"], s["points"]["HALF"]["dropped_hours"]) == (0, n // 2 * 3)
+    md = (out / "energy_points.md").read_text(encoding="utf-8")
+    for doc in (text, md):
+        assert "DRY: dry in every sea state" in doc
+        assert f"HALF: dry in {n // 2 * 3} of {n * 3} record hours" in doc
+        assert "WET: dry" not in doc
+
+
+def test_maps_with_every_point_dry_still_writes_the_maps(tmp_path, monkeypatch):
+    rc, out, s, _ = fake_maps_run(tmp_path, monkeypatch, {"A": (None, None), "B": (None, None)})
+    assert rc == 0 and s["points"] == {} and set(s["dry_points"]) == {"A", "B"}
+    assert (out / "power_maps_main_map.npz").exists() and s["grids"]["main:MAP"]["max_mean_kw"] > 0

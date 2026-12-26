@@ -6,7 +6,7 @@ modules: [src/swanagent/energy.py]
 scripts: [scripts/wave_energy.py]
 tests: [tests/test_energy.py]
 related: [swan-runs, forcing, coastal-impact, site-report]
-verified: 2026-12-26 65208c2
+verified: 2026-12-26 b892c51
 ---
 
 # Wave energy resource
@@ -40,7 +40,7 @@ Full CLI examples are in [`../cheatsheet.md`](../cheatsheet.md); request keys ar
 **Step 2 — Batch SWAN runs:** `python -m swanagent batch <out>/requests.txt -o <out>/out` (resumable). Request key `energy: true` adds `TMM10` ($T_e$) and `TRANSP` to every point, transect, and map table.
 
 **Step 3 — Nearshore power maps and point statistics** (`scripts/wave_energy.py maps <out> -o <out>/results`):
-- Outputs in `<out>/results/`: `energy_maps.json` (with `standards_meta`), `energy_points.md`, per-grid `power_maps_<tag>.npz` (`year`, `DJF`/`MAM`/`JJA`/`SON`, `Jan`..`Dec`), `net_power_map_<tag>.npz` (`year`, when `TRANSP` is present), figures `power_map_year_<tag>.png`, `power_map_seasons_<tag>.png`, `power_map_months_<tag>.png`, and per-point folders `points/<NAME>/` with the full `energy.write_outputs` suite plus `transfer.npz` (per-state `kh` = nearshore/state Hs, `kt` = nearshore/state Te, nearshore direction, `ran` mask, state Hs/Te/direction, and the transferred record series `time`, `hs`, `te`, `dir`, `dry`), read by [`operations.md`](operations.md). `energy.assign_states` maps any other record (e.g. hourly) onto the same states with the distance used by `energy.select_states`.
+- Outputs in `<out>/results/`: `energy_maps.json` (with `standards_meta`), `energy_points.md`, per-grid `power_maps_<tag>.npz` (`year`, `DJF`/`MAM`/`JJA`/`SON`, `Jan`..`Dec`), `net_power_map_<tag>.npz` (`year`, when `TRANSP` is present), figures `power_map_year_<tag>.png`, `power_map_seasons_<tag>.png`, `power_map_months_<tag>.png`, and per-point folders `points/<NAME>/` with the full `energy.write_outputs` suite plus `transfer.npz` (per-state `kh` = nearshore/state Hs, `kt` = nearshore/state Te, nearshore direction, `ran` mask, state Hs/Te/direction, and the transferred record series `time`, `hs`, `te`, `dir`, `dry`), read by [`operations.md`](operations.md). Hours in which a point is dry are left out of its statistics: `energy_maps.json` gives them as `points.<NAME>.dropped_hours` and the printed table and `energy_points.md` name the point. A point dry in every sea state gets no folder and no entry in `points`; it is listed under `dry_points`, and `maps` still finishes (exit 0). `energy.assign_states` maps any other record (e.g. hourly) onto the same states with the distance used by `energy.select_states`.
 
 **Step 4 — WEC device yield (`scripts/wave_energy.py yield`):**
 - `python scripts/wave_energy.py yield ENERGY_JSON --matrix POWER_MATRIX.yaml|csv [--rated-kw P] [--availability 0.95] [--capture-width W] -o OUT`: computes gross/net AEP (MWh/yr), mean electrical power (kW), capacity factor (%), optional capture width ratio, and writes `wec_yield.json` (with `standards_meta` citing IEC TS 62600-101 Annex A) and `wec_yield.md`.
@@ -129,7 +129,7 @@ Offshore wave records come from ARCO-ERA5 [@hersbach2020era5] via `python -m swa
 ## Lessons from sites
 
 - **Choose the ERA5 cell deliberately and document it:** at Pelabuhan Ratu, the wave-energy ERA5 cell (`7.50°S, 106.25°E`) differs from the extremes cell (`7.75°S, 106.25°E`); mixing them in a report creates inconsistent offshore baselines ([`sites/pelabuhanratu.md#wave-energy`](sites/pelabuhanratu.md#wave-energy)).
-- **Coarse resource grids can dry out harbour points:** on the 1.1 km bay grid at Pelabuhan Ratu, the port-entrance point is dry and must be omitted from the resource template ([`sites/pelabuhanratu.md#wave-energy`](sites/pelabuhanratu.md#wave-energy)).
+- **Coarse resource grids can dry out harbour points:** on the 1.1 km bay grid at Pelabuhan Ratu, the port-entrance point is dry and is left out of the resource template (`maps` would list it under `dry_points`) ([`sites/pelabuhanratu.md#wave-energy`](sites/pelabuhanratu.md#wave-energy)).
 
 ## Decisions
 

@@ -73,7 +73,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
 
 - **2026-12-26 (Claude, branch `fix/energy-gaps-and-labels`)**: `energy.analyse` with `te` given no
   longer drops samples without `tp` from power, Hs, Te, annual, monthly and seasonal results; only
-  the Hs-Tp table and mean Tp use fewer, counted in `n_without_tp`.
+  the Hs-Tp table and mean Tp use fewer, counted in `n_without_tp`. `wave_energy.py maps` no longer
+  crashes on an output point that is dry in every state (listed in `energy_maps.json` `dry_points`)
+  and counts the dry hours of other points (`dropped_hours`).
 - **2026-12-26 (Claude, branch `feature/openmeteo-record`)**: `fetch openmeteo-record`
   (`src/swanagent/openmeteo.py`) writes `era5_<year>.npz` records from Open-Meteo (CC BY 4.0,
   attribution "Weather data by Open-Meteo.com"; free API non-commercial only, 10,000 calls a

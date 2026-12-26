@@ -189,6 +189,8 @@ def maps(a):
     lines = ["| Point | depth (m) | mean P (kW/m) | P / offshore | DJF | MAM | JJA | SON | annual energy (MWh/m) |",
              "|---|---|---|---|---|---|---|---|---|"]
     off_mean = float(np.mean(p_off))
+    step_h = float(np.median(np.diff(t).astype(float)))
+    summary["dry_points"], notes = {}, []
     for nm, d in pts.items():
         ks = np.array(sorted(d["p"]))
         if not set(np.unique(assign)) <= set(ks.tolist()):
@@ -202,6 +204,15 @@ def maps(a):
         hh = kh[assign] * rec["hs"]; tt = kt[assign] * rec["te"]
         dry = (hh <= 0) | (tt <= 0)
         tt = np.where(dry, np.nan, tt)
+        dropped = float(dry.sum()) * step_h
+        if dry.all():
+            summary["dry_points"][nm] = {"xy": d["xy"], "dropped_hours": dropped}
+            notes.append(f"Point {nm}: dry in every sea state, so it has no point results "
+                         "(move it to deeper water or use a finer grid).")
+            continue
+        if dropped:
+            notes.append(f"Point {nm}: dry in {dropped:g} of {len(t) * step_h:g} record hours; they are left out "
+                         "of its statistics, so its means cover wet hours only.")
         res = EN.analyse(t, hh, te=tt, depth=d["depth"], site=nm, p=np.where(dry, 0.0, pp))
         res["xy"] = d["xy"]
         EN.write_outputs(res, out / "points" / nm, plots=not a.no_plot)
@@ -219,6 +230,7 @@ def maps(a):
                                                     "annual_energy_mwh_per_m", "seasonal_mean_kw",
                                                     "mean_hs", "mean_te", "cov_annual")}
         summary["points"][nm]["depth_m"] = d["depth"]; summary["points"][nm]["xy"] = d["xy"]
+        summary["points"][nm]["dropped_hours"] = dropped
         sm = res["seasonal_mean_kw"]
         lines.append(f"| {nm} | {d['depth']:.0f} | {res['mean_power_kw']:.1f} | {res['mean_power_kw'] / off_mean:.2f} | "
                      f"{sm['DJF']:.1f} | {sm['MAM']:.1f} | {sm['JJA']:.1f} | {sm['SON']:.1f} | "
@@ -241,6 +253,8 @@ def maps(a):
           f"{len(ok_states)} of {len(states)} SWAN sea states run ({100 * meta['coverage']:.1f}% of the offshore "
           f"energy in the kept bins; every record sample is mapped to its nearest state). Offshore ERA5 mean "
           f"{off_mean:.1f} kW/m over {meta['record'][0][:10]} to {meta['record'][1][:10]}.", "", *lines]
+    for note in notes:
+        md += ["", note]
     if missing:
         md += ["", f"Missing state runs (their samples went to the nearest state): {', '.join(missing)}"]
     (out / "energy_points.md").write_text("\n".join(md) + "\n", encoding="utf-8")

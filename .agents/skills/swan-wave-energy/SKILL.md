@@ -104,6 +104,11 @@ per output point), `points/<NAME>/` (the full statistics of the transferred seri
 point), `power_map_year_*.png`, `power_map_seasons_*.png`, `power_map_months_*.png` and the
 maps as `power_maps_*.npz` (keys `year`, `DJF`..`SON`, `Jan`..`Dec`).
 
+A point can be dry on the SWAN grid. `maps` then says so below the table and in
+`energy_maps.json` (`dry_points`: dry in every state, no results for it; `points.<NAME>.dropped_hours`:
+dry in some states, its means cover wet hours only). Report both; move a dry point to deeper water or
+use a finer grid.
+
 ## Reporting
 
 - Give mean power in kW/m with the record years and the ERA5 cell; give annual energy in
