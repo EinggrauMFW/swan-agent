@@ -11,7 +11,7 @@ perubahan.
 > ⚠️ **Alat penelitian dan demonstrasi (research and demonstration tool), bukan untuk desain
 > teknik (not for engineering design).** `swan-agent` menyiapkan dan memeriksa eksekusi SWAN;
 > ia tidak menggantikan penilaian insinyur pantai (coastal engineer). Validasinya hanya pada
-> bangku uji SWAN (test bench), buoy Haringvliet, dan altimetri satelit lepas pantai di satu
+> test bench SWAN, buoy Haringvliet, dan altimetri satelit lepas pantai di satu
 > lokasi; belum dikalibrasi terhadap buoy, tide gauge, atau survei lapangan di lokasi nyata mana
 > pun. Input yang tidak Anda berikan akan diperkirakan (guessed) dan ditandai sebagai asumsi di
 > setiap keluaran. Perangkat lunak ini tanpa jaminan; lihat [README](../README.md#licence-) untuk
@@ -28,8 +28,9 @@ request YAML --> swangen (spec .swn) --> SWAN 41.51 --> swancheck (PASS / WARN /
 
 Keluaran utamanya adalah tinggi gelombang signifikan (significant wave height, `Hs`), periode
 (period), dan arah gelombang (wave direction) di titik-titik yang Anda tentukan. Semua berjalan
-di komputer Anda sendiri (Windows, Linux, atau macOS): SWAN, unduhan data, gambar, dan tugas
-panjang. Selain satu eksekusi, tersedia alur kerja (workflow) pantai dan metocean: gelombang
+di komputer Anda sendiri (Windows, Linux, atau macOS): SWAN, unduhan data, gambar, serta
+menjalankan tugas yang panjang. Selain satu eksekusi, tersedia alur kerja (workflow) pantai dan
+metocean: gelombang
 rencana (design waves), muka air laut (water levels), energi gelombang (wave energy), angkutan
 sedimen (sediment transport), overtopping, jendela cuaca (weather windows), dan laporan lokasi
 (site report). Daftar lengkapnya ada di [docs/cheatsheet.md](cheatsheet.md).
@@ -121,7 +122,7 @@ Penyebab `WARN` yang umum:
   gelombang (surf zone, `QB` >= 0.05) sehingga `Hs` mengikuti kedalaman lokal.
 - `resolution:<spc>`: lebih dari 25% energi (`m0`) suatu titik berada di ekor frekuensi tinggi
   diagnostik SWAN yang tidak dipropagasikan.
-- `nest_boundary`: perbedaan median `Hs` antara grid induk dan sarang (nest) 10% atau lebih;
+- `nest_boundary`: perbedaan median `Hs` antara grid induk dan grid bersarang (nested grid) 10% atau lebih;
   `FAIL` bila 90% atau lebih.
 
 Pemeriksaan lain, toleransi, dan cara mengatasi `FAIL` dijelaskan di
@@ -152,7 +153,7 @@ sudah diisi ada di
 | Arti `PASS` / `WARN` / `FAIL` dan toleransinya | [docs/kb/run-checks.md](kb/run-checks.md) |
 | Mengatasi kegagalan berdasarkan gejala | [docs/kb/guides/troubleshooting.md](kb/guides/troubleshooting.md) |
 | Konvensi datum vertikal, arah, satuan, dan waktu | [docs/kb/guides/conventions.md](kb/guides/conventions.md) |
-| Memakai skill dengan asisten AI (Claude, Antigravity, dll.) | [docs/ai-assistants.md](ai-assistants.md) |
+| Menggunakan skill dengan asisten AI (Claude, Antigravity, dll.) | [docs/ai-assistants.md](ai-assistants.md) |
 | Contoh laporan lokasi Pelabuhan Ratu, Jawa Barat | [docs/examples/pelabuhanratu/report.md](examples/pelabuhanratu/report.md) |
 | Ingin berkontribusi atau melaporkan masalah | [CONTRIBUTING.md](../CONTRIBUTING.md) dan [GitHub Issues](https://github.com/EinggrauMFW/swan-agent/issues) |
 
