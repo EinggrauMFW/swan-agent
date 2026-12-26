@@ -218,6 +218,21 @@ def test_swan_transp_matches_spectrum_power(tmp_path):
     assert EN.power_from_table(pt.var)[0, 0] == pytest.approx(r["omni"], rel=0.08)
 
 
+def test_offshore_stops_before_it_writes_anything_for_an_unsafe_point_name(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import wave_energy as WE
+    t, hs, te, dr = record(1)
+    rec = tmp_path / "rec"; rec.mkdir()
+    np.savez(rec / "era5_2001.npz", time=t, lat=np.array([0.0]), lon=np.array([0.0]),
+             hs=hs[:, None, None], te=te[:, None, None], dir=dr[:, None, None])
+    (tmp_path / "t.yaml").write_text(yaml.safe_dump({"nests": [{"points": [{"name": "../.."}]}]}))
+    out = tmp_path / "energy"
+    with pytest.raises(SystemExit, match="point name"):
+        WE.main(["offshore", str(rec), "--lon", "0", "--lat", "0",
+                 "--template", str(tmp_path / "t.yaml"), "-o", str(out)])
+    assert not out.exists()
+
+
 @pytest.mark.skipif(SKIP_SWAN, reason="no SWAN executable, or SWANAGENT_SKIP_SWAN=1")
 def test_wave_energy_script_end_to_end(tmp_path):
     """offshore -> SWAN states -> maps on a small cartesian beach."""

@@ -51,6 +51,9 @@ def _load(folders, lon, lat):
 
 def offshore(a):
     out = Path(a.out); res_dir = out / "offshore"
+    if a.template:                  # a bad point name must not cost the SWAN runs before maps sees it
+        tmpl = yaml.safe_load(open(a.template, encoding="utf-8-sig"))
+        check_point_names(_request_point_names(tmpl))
     t, x, (clat, clon) = _load(a.record, a.lon, a.lat)
     print(f"ERA5 cell {clat:.2f}N {clon:.2f}E: {len(t)} samples {str(t[0])[:10]} to {str(t[-1])[:10]}, "
           f"variables {', '.join(x)}")
@@ -70,7 +73,6 @@ def offshore(a):
     p = EN.power(hs, te)
     sel = EN.select_states(hs, te, dr, p, coverage=a.coverage, max_states=a.max_states)
     states = sel["states"]
-    tmpl = yaml.safe_load(open(a.template, encoding="utf-8-sig"))
     sides = (tmpl.get("waves") or {}).get("sides", "auto")
     reqs = []
     for k, s in enumerate(states):
@@ -454,7 +456,6 @@ def main(argv=None):
         from swanagent import style
         style.use(a.style)
     if a.cmd == "offshore":
-        Path(a.out).mkdir(parents=True, exist_ok=True)
         return offshore(a)
     if a.cmd == "yield":
         return yield_cmd(a)
