@@ -2,11 +2,11 @@
 workflow: forcing
 title: Boundary, wind, current, and bathymetry forcing
 skills: [swan-wave-model]
-modules: [src/swanagent/providers.py, src/swanagent/fetch.py, src/swanagent/era5spec.py, src/swanagent/retry.py]
+modules: [src/swanagent/providers.py, src/swanagent/fetch.py, src/swanagent/era5spec.py, src/swanagent/openmeteo.py, src/swanagent/retry.py]
 scripts: [scripts/compare_spectra.py]
-tests: [tests/test_era5spec.py, tests/test_gebco_ww3.py, tests/test_retry.py]
+tests: [tests/test_era5spec.py, tests/test_gebco_ww3.py, tests/test_openmeteo.py, tests/test_retry.py]
 related: [swan-runs, water-levels, vegetation-mud-ice, coastal-structures]
-verified: 2026-12-17 RUN-06 bounded provider retries
+verified: 2026-12-26 Open-Meteo record source, one year checked against ARCO-ERA5
 ---
 
 # Boundary, wind, current, and bathymetry forcing
@@ -42,6 +42,7 @@ CLI fetchers (`python -m swanagent.fetch <what> --bbox LON0 LAT0 LON1 LAT1 ... -
 
 - `era5`: hourly ARCO-ERA5 NetCDF (`u10`, `v10`, `swh`, `pp1d`, `mwd`, `wdw`, `mwp`).
 - `era5-record`: yearly `.npz` files (`era5_<year>.npz`) or single `.npz` for explicit hours (`hs`, `tp`, `te`, `dir`, `spread`, `u10`, `v10`).
+- `openmeteo-record`: yearly `.npz` files (`era5_<year>.npz`; `hs`, `te`, `tp`, `dir`, `u10`, `v10`) at the box centre from Open-Meteo, plus `source.json` (source, licence, attribution, requested point, wave and wind cell). Finished years only; a folder holding another point is refused.
 - `era5-spectra`: resumable CDS GRIB download of parameter `251.140` (`d2fd`).
 - `gmrt`: ESRI ASCII elevation grid from GMRT GridServer.
 - `osm-land`: OpenStreetMap coastline land polygons GeoJSON (delegates to `swanagent.bathyedit.osm_land`).
@@ -109,6 +110,7 @@ Conventions: depths are positive below datum (negative on land); wave and wind d
 ## Data sources and access
 
 - **ARCO-ERA5 (wind and integrated waves):** Google Cloud public zarr `gs://gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3`, anonymous. One chunk = one global hour (~1.7 MB); `era5-record` reads ~90–130 hours/s per process (47 years for a 7x7 box took ~45 min with 6 processes; 3-hourly `te,tp,dir` for 47 years took ~65 min with 8 processes, Dec 2026). Data ran to 2026-08 when checked. On Windows, `fetch.era5` unregisters `zarr.core.sync.cleanup_resources` at exit to avoid an fsspec proactor hang.
+- **Open-Meteo (`openmeteo-record`):** `marine-api.open-meteo.com/v1/marine` (`models=era5_ocean`, waves, 0.5 deg) and `archive-api.open-meteo.com/v1/archive` (`models=era5`, wind, 0.25 deg), no key, one request per year and variable group. Data CC BY 4.0, attribution "Weather data by Open-Meteo.com". **The free API is for non-commercial use only**, with limits of 10,000 calls a day, 5,000 an hour and 600 a minute ([terms](https://open-meteo.com/en/terms), checked 2026-12-26). A request longer than 2 weeks counts as several calls ([pricing](https://open-meteo.com/en/pricing), checked 2026-12-26): one year is about 26, so 47 years of waves and wind is about 2,450 calls, not 94. Wind is taken from the nearest sea cell (`cell_selection=sea`), not a land cell at a coast. A year can be fetched from 11 January of the next year (ERA5 lag). Waves start in 1950: 1 July of 1940-1949 gave no values and of 1950 gave all 24, at 7.5S 106.25E (wave cell 7.5S 106.5E) and 30S 140W, and 1 January 1950 was complete at both (checked 2026-12-26). A year with no wave height (earlier years, land points) is refused. After a rate limit or network drop, finished years stay and a rerun continues. `te` is Open-Meteo `wave_period`.
 - **ERA5 2D spectra:** Copernicus CDS `reanalysis-era5-complete`, parameter `251.140`, free CDS key (`~/.cdsapirc` or `CDSAPI_KEY`). CDS limits (Dec 2026): **one queued `era5-complete` request per account** (a second is rejected); 17,280 fields per request (1 day hourly) is accepted, while 6 days hourly (103,680 fields) fails with "cost limits exceeded". `fetch_cds` chunks requests, keeps `max_queued = 1`, re-attaches to existing jobs via `cds_jobs`, and raises `StillQueued` after `max_wait_min` (default 320 min). **Measured reality (2026-12-08/09):** after ~18 h of attempts no `era5-complete` spectra request ever completed on the CDS; Faris stopped the download. A later 3-hourly request for 28 Nov - 2 Dec 2017 did complete (2026-12-11).
 - **Bathymetry (GMRT / GEBCO):** GMRT GridServer (`https://www.gmrt.org/services/GridServer`, `format=esriascii`, `resolution=max`, anonymous, CC BY 4.0) serves ~0.00055 deg (~61 m) max resolution. GEBCO NetCDF (`bathymetry: {gebco}`) and ESRI ASCII exports are user-supplied local files.
 - **WAVEWATCH III 2D spectra:** User-supplied local WW3 NetCDF or ASCII files (`waves: {ww3}`).
@@ -125,6 +127,7 @@ Conventions: depths are positive below datum (negative on land); wave and wind d
 
 - `tests/test_era5spec.py` (offline + live SWAN): verifies ECMWF `log10` / going-to decoding, GRIB/NetCDF reading, CDS chunking/re-attachment, and a live SWAN comparison of synthetic ERA5 2D spectra vs TPAR for the same sea state ($H_s$ within 0.2%, direction within 0.1 deg). Two regression tests use a real CDS fixture (`tests/fixtures/era5_spec_pratu_sample.nc`, 2 x 2 cells, four 3-hourly records at the 30 Nov 2017 storm peak, with ERA5 `swh`/`mwp`/`mwd` in `era5_spec_pratu_ref.json`): integrated $H_s$, $T_{m-1,0}$ within 5% and direction within 5 deg of ERA5, a lossless `.sp2` round-trip, and (with SWAN) a propagation run.
 - **Real-data check, Pelabuhan Ratu, 28 Nov - 2 Dec 2017 (Dec 2026):** CDS `reanalysis-era5-complete` spectra (`param 251.140`, 3-hourly, 0.25 deg) at 11 boundary cells on the S, E and W sides (451 cell-hours) against ARCO-ERA5: $H_s$ vs `swh` mean $-2.74\%$ (open-ocean S/W cells $-0.13\%$ to $-0.47\%$; the coastal corner cell 105.80E 6.95S is $-19.9\%$, a nearest-neighbour artefact of the 0.36 deg WAM grid padded to 0.25 deg); $T_{m-1,0}$ vs `mwp` mean $-0.44\%$ (5-95% $-8.3\%$ to $+3.0\%$); $T_p$ vs `pp1d` median $+0.04$ s; direction vs `mwd` mean $-0.5$ deg, 95% within 7.0 deg, which confirms the going-to $\to$ coming-from rotation. Half of the cell-hours hold two wave systems.
+- **Open-Meteo against ARCO-ERA5 (Dec 2026):** Sumba, 40 hours: $H_s$ within 0.01 m, $T_e$ and $T_p$ within 0.03 s, direction within 0.5 deg, wind within 0.53 m/s (measured with Open-Meteo's default wind cell, before the code used `cell_selection=sea`). Pelabuhan Ratu (wave cell 7.5S 106.5E), 20 hours of 2020: $H_s$ within 0.01 m, $T_e$ and $T_p$ within 0.03 s, direction within 0.5 deg, $u_{10}$, $v_{10}$ within 0.13 m/s. Offline: `tests/test_openmeteo.py`.
 - **SWAN side-by-side on the same storm** (bay 0.01 deg + `harb` nest 0.0015 deg, day 1 skipped as spin-up): peak $H_s$ from 2D spectra matches the TPAR run (`OFFSHORE` 5.33 vs 5.31 m, `PRATU_PORT` 1.92 vs 1.91 m, `CIMAJA` 1.93 vs 1.99 m), but the 4-day mean $H_s$ at `harb` points is 12.3-20.0% lower and mean $T_{m01}$ 0.17-0.92 s shorter than with one JONSWAP peak.
 - `tests/test_gebco_ww3.py` (offline + live SWAN): verifies GEBCO lazy cropping, descending/wrapped coordinates, TID summaries, WW3 NetCDF/ASCII normalization (rad/s, going-to/cartesian/coming-from, packed `log10`), and live SWAN runs.
 - `tests/test_request_currents.py` (live SWAN): SWAN test A33 (slanting current) with `GriddedCurrentFile` reproduces the analytic solution ($H_s$ within 0.9%, direction within 0.4 deg; reversed current is 8% / 8 deg off).
@@ -133,6 +136,7 @@ Conventions: depths are positive below datum (negative on land); wave and wind d
 
 - **ERA5 2D spectra checked at one site and storm only:** the real-data check above covers Pelabuhan Ratu, 28 Nov - 2 Dec 2017. Coastal corner cells can be biased by the WAM-to-0.25 deg grid padding; prefer open-ocean cells for boundaries.
 - **Single-peak parametric forcing:** `ERA5BoundaryTPAR` forces bimodal seas (swell + wind sea) as one JONSWAP peak; at Pelabuhan Ratu (Nov-Dec 2017) this gave storm-peak $H_s$ within 6% of the 2D-spectra run but a 4-day mean $H_s$ in the harbour 14-25% higher than the 2D-spectra run (which is 12.3-20.0% lower).
+- **Open-Meteo peak period:** `tp` (`wave_peak_period`) is missing (NaN) after 18 November 2024, so analyses that need $T_p$ lose those hours. The default `load_record` needs `tp`, so it refuses a folder starting in 2024 or later.
 - **WW3 site validation and rotated grids:** `WW3Spectra` has no site validation yet and currently refuses rotated grids (`angle != 0`) and curvilinear grids (unlike `ERA5BoundaryTPAR` and `ERA5SpectraBoundary`).
 - **Heuristic defaults:** Default spreading ($25^\circ$), ERA5 boundary spacing ($0.25^\circ$), `min_dspr` ($10^\circ$), missing-$T_p$ ratio ($1.15$), CDS chunk size (`17280` fields), ARCO bbox padding ($0.6^\circ$), and GEBCO crop padding (3 cells) are project heuristics.
 - **`compare_spectra.py` open sides:** `boundary_check` checks only the S, E, and W sides of `--bbox` (inherited from Pelabuhan Ratu) rather than detecting open sides automatically.
