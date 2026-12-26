@@ -82,3 +82,25 @@ def test_interrupted_fetch_keeps_finished_years_and_resumes(tmp_path):
     openmeteo_record(106.25, -7.5, 2001, 2002, tmp_path, get=lambda u: urls.append(u) or fake(u))
     assert len(urls) == 2 and all("start_date=2002" in u for u in urls)
     assert sorted(f.name for f in tmp_path.glob("*.npz")) == ["era5_2001.npz", "era5_2002.npz"]
+
+@pytest.mark.parametrize("day, ok", [(2, False), (11, True)])
+def test_year_waits_for_the_era5_lag(tmp_path, monkeypatch, day, ok):
+    from swanagent import openmeteo
+
+    class Clock(openmeteo.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2002, 1, day, tzinfo=tz)
+
+    monkeypatch.setattr(openmeteo, "datetime", Clock)
+    if ok:
+        openmeteo_record(106.25, -7.5, 2001, 2001, tmp_path, get=fake)
+        assert (tmp_path / "era5_2001.npz").exists()
+    else:
+        with pytest.raises(ValueError, match="finished"):
+            openmeteo_record(106.25, -7.5, 2001, 2001, tmp_path, get=fake)
+
+def test_wind_is_asked_for_a_sea_cell(tmp_path):
+    urls = []
+    openmeteo_record(106.25, -7.5, 2001, 2001, tmp_path, get=lambda u: urls.append(u) or fake(u))
+    assert "cell_selection=sea" in urls[1]

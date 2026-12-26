@@ -10,7 +10,7 @@ import json
 import os
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -43,7 +43,8 @@ def openmeteo_record(lon: float, lat: float, start: int, end: int, out: str | Pa
     licence and requested point, and a folder holding another point is refused.
     """
     start, end = int(start), int(end)
-    if end >= datetime.now(timezone.utc).year:
+    # ERA5 runs about 5-6 days late: a year just ended still has null hours and would never be refetched
+    if end >= (datetime.now(timezone.utc) - timedelta(days=10)).year:
         raise ValueError(f"year {end} is not finished; only finished years can be fetched")
     get = get or _get
     out = Path(out)
@@ -65,7 +66,7 @@ def openmeteo_record(lon: float, lat: float, start: int, end: int, out: str | Pa
             dict(query, hourly=",".join(WAVE_VARS.values()), models=MODELS["waves"])))
         wind = get(WIND_URL + "?" + urllib.parse.urlencode(
             dict(query, hourly="wind_speed_10m,wind_direction_10m", models=MODELS["wind"],
-                 wind_speed_unit="ms")))
+                 wind_speed_unit="ms", cell_selection="sea")))
         if waves["hourly"]["time"] != wind["hourly"]["time"]:
             raise ValueError(f"{year}: wave and wind time axes differ")
         data = {k: _column(waves, name) for k, name in WAVE_VARS.items()}

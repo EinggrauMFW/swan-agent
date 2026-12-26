@@ -385,6 +385,10 @@ yearly ERA5 wave and wind series at the box centre from [Open-Meteo](https://ope
 in the same files as `era5-record`, with `source.json` naming source and licence. Weather data
 by Open-Meteo.com, CC BY 4.0; **the free API is for non-commercial use only**, with limits of
 10,000 calls a day, 5,000 an hour and 600 a minute ([terms](https://open-meteo.com/en/terms), checked 2026-12-26).
+A request longer than 2 weeks counts as several calls
+([pricing](https://open-meteo.com/en/pricing), checked 2026-12-26): one year is about 26, so
+47 years of waves and wind is about 2,450 calls, not 94. Wind is taken from the nearest sea
+cell. A year can be fetched from 11 January of the next year (ERA5 lag).
 A rerun continues after the last finished year. Peak period
 (`tp`) is missing after 18 November 2024. Against ARCO-ERA5 at Sumba (40 hours): Hs within
 0.01 m, Te and Tp within 0.03 s, direction within 0.5 degrees, wind within 0.53 m/s.
