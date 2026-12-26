@@ -385,9 +385,10 @@ def test_analyse_from_tp_still_drops_hours_without_tp():
 
 # ------------------------------------------------------------------ dry output points
 
-def fake_maps_run(tmp_path, monkeypatch, points, template_extra=None):
+def fake_maps_run(tmp_path, monkeypatch, points, template_extra=None, args=("--no-plot",)):
     """A states folder with two finished state runs and no SWAN. ``points`` maps a name to the
-    Hs ratio near/offshore in each state (None: dry, written as SWAN's -9)."""
+    Hs ratio near/offshore in each state. None: dry by depth (NaN, as load_run gives SWAN's
+    exception values). 0: wet but no waves reach it (Hs 0, no period)."""
     from types import SimpleNamespace as NS
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     import wave_energy as WE
@@ -416,28 +417,34 @@ def fake_maps_run(tmp_path, monkeypatch, points, template_extra=None):
     def grids(rd):
         k = int(rd.name[1:])
         near = [points[n][k] for n in points]
-        var = {"HS": np.array([[-9.0 if r is None else r * states[k]["hs"] for r in near]]),
-               "TMM10": np.array([[-9.0 if r is None else 9.0 for r in near]]),
-               "DEP": np.array([[-1.0 if r is None else 20.0 for r in near]])}
+        var = {"HS": np.array([[np.nan if r is None else r * states[k]["hs"] for r in near]]),
+               "TMM10": np.array([[9.0 if r else np.nan for r in near]]),
+               "DEP": np.array([[np.nan if r is None else 20.0 for r in near]])}
         return [("main", NS(maps=[Map()],
                             points=[NS(names=list(points), xy=np.zeros((len(points), 2)), var=var)]))]
 
     monkeypatch.setattr(WE, "_grids", grids)
     monkeypatch.setattr(WE, "_plot_maps", lambda *a, **k: None)
     out = tmp_path / "results"
-    rc = WE.main(["maps", str(work), "--no-plot", "-o", str(out)])
+    rc = WE.main(["maps", str(work), *args, "-o", str(out)])
     return rc, out, json.loads((out / "energy_maps.json").read_text(encoding="utf-8")), len(t)
 
 
 def test_maps_reports_dry_points_and_finishes(tmp_path, monkeypatch, capsys):
     rc, out, s, n = fake_maps_run(tmp_path, monkeypatch,
-                                  {"WET": (0.5, 0.5), "DRY": (None, None), "HALF": (0.5, None)})
+                                  {"WET": (0.5, 0.5), "DRY": (None, None), "HALF": (None, 0.5)})
     text = capsys.readouterr().out
     assert rc == 0
     assert set(s["points"]) == {"WET", "HALF"} and not (out / "points" / "DRY").exists()
     assert s["dry_points"] == {"DRY": {"xy": [0.0, 0.0], "dropped_hours": n * 3}}
     assert (s["points"]["WET"]["dropped_hours"], s["points"]["HALF"]["dropped_hours"]) == (0, n // 2 * 3)
+    # HALF is wet with state 1 (offshore Hs 2) only: its figures cover those hours alone
+    half = s["points"]["HALF"]
+    assert half["mean_power_kw"] == pytest.approx(float(EN.power(1.0, 9.0, 20.0)), rel=1e-6)
+    assert half["annual_energy_mwh_per_m"] == pytest.approx(half["mean_power_kw"] * 8.766)
+    assert half["depth_m"] == 20.0 and half["hours_without_waves"] == 0
     md = (out / "energy_points.md").read_text(encoding="utf-8")
+    assert "mean power, P / offshore and annual energy are too high as whole-year values" in md
     for doc in (text, md):
         assert "DRY: dry in every sea state" in doc
         assert f"HALF: dry in {n // 2 * 3} of {n * 3} record hours" in doc
@@ -448,6 +455,38 @@ def test_maps_with_every_point_dry_still_writes_the_maps(tmp_path, monkeypatch):
     rc, out, s, _ = fake_maps_run(tmp_path, monkeypatch, {"A": (None, None), "B": (None, None)})
     assert rc == 0 and s["points"] == {} and set(s["dry_points"]) == {"A", "B"}
     assert (out / "power_maps_main_map.npz").exists() and s["grids"]["main:MAP"]["max_mean_kw"] > 0
+
+
+def test_maps_counts_hours_without_waves_as_zero(tmp_path, monkeypatch, capsys):
+    rc, out, s, n = fake_maps_run(tmp_path, monkeypatch, {"LEE": (0.5, 0)})
+    point = s["points"]["LEE"]
+    mean = float(EN.power(0.5, 9.0, 20.0)) / 2                       # waves in every other sample only
+    assert rc == 0 and s["dry_points"] == {}
+    assert point["mean_power_kw"] == pytest.approx(mean, rel=1e-6)
+    assert point["annual_energy_mwh_per_m"] == pytest.approx(mean * 8.766, rel=1e-6)
+    assert point["mean_hs"] == pytest.approx(0.25) and point["mean_te"] == pytest.approx(9.0)
+    assert (point["dropped_hours"], point["hours_without_waves"]) == (0, n // 2 * 3)
+    assert all(v == pytest.approx(mean, rel=0.01) for v in point["seasonal_mean_kw"].values())
+    res = json.loads((out / "points" / "LEE" / "energy.json").read_text(encoding="utf-8"))
+    assert res["n"] == n and res["n_without_waves"] == n // 2 and res["step_h"] == 3
+    occ = res["occurrence"]
+    assert np.sum(occ["hours_per_year"]) == pytest.approx(8766 / 2)
+    assert np.sum(occ["energy_mwh_per_m_year"]) == pytest.approx(res["annual_energy_mwh_per_m"])
+    text = capsys.readouterr().out
+    assert f"LEE: no waves reach it in {n // 2 * 3} of {n * 3} record hours" in text and "dry" not in text
+    assert f"{n // 2} of {n} samples have no waves" in (out / "points" / "LEE" / "energy.txt").read_text()
+    z = np.load(out / "points" / "LEE" / "transfer.npz")
+    assert (z["hs"] == 0).sum() == n // 2 and np.isnan(z["te"]).sum() == n // 2
+    assert not z["dry"].any() and not z["state_dry"].any()
+
+
+def test_maps_with_a_wet_point_that_never_gets_waves(tmp_path, monkeypatch):
+    pytest.importorskip("matplotlib")
+    rc, out, s, n = fake_maps_run(tmp_path, monkeypatch, {"LEE": (0, 0)}, args=())
+    point = s["points"]["LEE"]
+    assert rc == 0 and s["dry_points"] == {} and point["hours_without_waves"] == n * 3
+    assert point["mean_power_kw"] == 0 and point["mean_hs"] == 0 and np.isnan(point["mean_te"])
+    assert (out / "points" / "LEE" / "monthly_power.png").exists()
 
 
 # ------------------------------------------------------------------ vertical datum

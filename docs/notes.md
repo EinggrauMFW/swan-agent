@@ -75,7 +75,9 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   longer drops samples without `tp` from power, Hs, Te, annual, monthly and seasonal results; only
   the Hs-Tp table and mean Tp use fewer, counted in `n_without_tp`. `wave_energy.py maps` no longer
   crashes on an output point that is dry in every state (listed in `energy_maps.json` `dry_points`)
-  and counts the dry hours of other points (`dropped_hours`). Its `standards_meta` datum is now the
+  and counts the dry hours of other points (`dropped_hours`). At a wet point, hours in which no waves
+  reach it now count as zero power and Hs (`hours_without_waves`), not as dry: numbers of sheltered
+  points are lower than before. Its `standards_meta` datum is now the
   template's (`unspecified` when none) instead of a fixed "bathymetry MSL".
 - **2026-12-26 (Claude, branch `feature/openmeteo-record`)**: `fetch openmeteo-record`
   (`src/swanagent/openmeteo.py`) writes `era5_<year>.npz` records from Open-Meteo (CC BY 4.0,

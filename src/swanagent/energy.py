@@ -183,6 +183,11 @@ def _clean(time, *arrays):
     return t[ok], [None if a is None else np.asarray(a, float)[ok] for a in arrays], ok
 
 
+def _finite_mean(x) -> float:
+    x = x[np.isfinite(x)]
+    return float(np.mean(x)) if len(x) else math.nan
+
+
 def _months(t):
     return (t.astype("datetime64[M]").astype(int) % 12) + 1
 
@@ -193,6 +198,7 @@ def _years(t):
 
 def default_edges(hs, te, dhs: float = 0.5, dte: float = 1.0):
     """IEC-style bin edges covering the record: Hs from 0 in ``dhs`` steps, Te in ``dte`` steps."""
+    te = np.asarray(te, float); te = te[np.isfinite(te)]
     hmax = float(np.nanmax(hs)) if len(hs) else 1.0
     tmin = float(np.nanmin(te)) if len(te) else 0.0
     tmax = float(np.nanmax(te)) if len(te) else 1.0
@@ -298,6 +304,9 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
     computed from Hs and Te (e.g. a SWAN-transferred nearshore series). Returns a JSON-ready dict.
     With ``te`` given, a sample without ``tp`` stays in every result except the Hs-Tp table and
     mean Tp; ``n_without_tp`` (present only then) says how many samples those two leave out.
+    With ``p`` given, a sample with ``hs`` 0 and no ``te`` is one without waves: it counts as zero
+    power and Hs in everything, but has no Te, so mean Te and the Hs-Te table leave it out
+    (``n_without_waves``, present only then).
     ``iec_class`` labels ``standards_meta`` (IEC TS 62600-101 class); pass a higher class only
     when the record is validated against site measurements. With ``depth``, ``datum_args``
     (``standards.request_datum(request)``) names the datum it refers to; without it the datum is
@@ -311,7 +320,10 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
         t, (hs, te, tp, direction, p), _ = _clean(time, hs, te, tp, direction, p)
     else:
         te_src = "Te given (Tm-1,0)"
-        t, (hs, te, direction, p), ok = _clean(time, hs, te, direction, p)
+        te = np.asarray(te, float)
+        calm = (p is not None) & (np.asarray(hs, float) == 0) & ~np.isfinite(te)
+        t, (hs, _, direction, p), ok = _clean(time, hs, np.where(calm, 0.0, te), direction, p)
+        te = te[ok]                                              # NaN where there are no waves
         tp = None if tp is None else np.asarray(tp, float)[ok]   # gaps handled with the Tp results
     if p is None:
         p = power(hs, te, depth)
@@ -334,7 +346,7 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
                         "min_year_mean_kw": min(per_year) if per_year else math.nan,
                         "max_year_mean_kw": max(per_year) if per_year else math.nan,
                         "mean_hs": float(np.mean(hs[sel])) if sel.any() else math.nan,
-                        "mean_te": float(np.mean(te[sel])) if sel.any() else math.nan})
+                        "mean_te": _finite_mean(te[sel])})
     seasonal = {s: float(np.mean(p[np.isin(mon, ms)])) for s, ms in SEASONS.items()}
     mm = [x["mean_kw"] for x in monthly]
     sv = list(seasonal.values())
@@ -346,9 +358,9 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
         "p10_kw": float(np.percentile(p, 10)), "p90_kw": float(np.percentile(p, 90)),
         "p99_kw": float(np.percentile(p, 99)), "max_power_kw": float(np.max(p)),
         "annual_energy_mwh_per_m": float(np.mean(p)) * HOURS_PER_YEAR / 1000.0,
-        "mean_hs": float(np.mean(hs)), "mean_te": float(np.mean(te)),
+        "mean_hs": float(np.mean(hs)), "mean_te": _finite_mean(te),
         "cov_time": float(np.std(p) / np.mean(p)) if np.mean(p) > 0 else math.nan,
-        "cov_annual": float(np.std(a) / np.mean(a)) if len(a) > 1 else math.nan,
+        "cov_annual": float(np.std(a) / np.mean(a)) if len(a) > 1 and np.mean(a) > 0 else math.nan,
         "seasonal_index": float(max(mm) / min(mm)) if min(mm) > 0 else math.nan,  # most / least energetic month
         "monthly_variability_index": float((max(mm) - min(mm)) / np.mean(p)) if np.mean(p) > 0 else math.nan,
         "seasonal_variability_index": float((max(sv) - min(sv)) / np.mean(p)) if (sv and np.mean(p) > 0) else math.nan,
@@ -357,6 +369,8 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
         "exceedance_power": exceedance(p), "exceedance_hs": exceedance(hs),
         "occurrence": occurrence_table(hs, te, p, hs_edges, te_edges, years=years_span),
     }
+    if np.isnan(te).any():
+        res["n_without_waves"] = int(np.isnan(te).sum())
     if tp is not None:
         have = np.isfinite(tp)
         if have.any():
@@ -768,6 +782,9 @@ def to_text(res: dict) -> str:
              f"mean Hs / Te          {res['mean_hs']:.2f} m / {res['mean_te']:.2f} s",
              f"CoV hourly / annual   {res['cov_time']:.2f} / {res['cov_annual']:.2f}",
              f"seasonal index        {res['seasonal_index']:.2f} (most / least energetic month mean)"]
+    if "n_without_waves" in res:
+        lines.append(f"no waves              {res['n_without_waves']} of {res['n']} samples have no waves: counted "
+                     f"as zero power and Hs; mean Te uses the other {res['n'] - res['n_without_waves']}")
     if "n_without_tp" in res:
         lines.append(f"peak period           {res['n_without_tp']} of {res['n']} samples have no Tp: "
                      "left out of the Hs-Tp table and mean Tp only")
@@ -841,8 +858,9 @@ def plot_all(res: dict, out, theme=None) -> list[Path]:
     from . import style
     style.use(theme)
     out = Path(out)
-    return [plot_occurrence(res, out / "occurrence_hs_te.png", theme=theme),
-            plot_monthly(res, out / "monthly_power.png", theme=theme),
+    scatter = np.any(res["occurrence"]["hours_per_year"])          # none when no sample has waves
+    return ([plot_occurrence(res, out / "occurrence_hs_te.png", theme=theme)] if scatter else []) + \
+           [plot_monthly(res, out / "monthly_power.png", theme=theme),
             plot_exceedance(res, out / "exceedance.png", theme=theme)] + \
            ([plot_rose(res, out / "power_rose.png", theme=theme)] if "directional" in res else [])
 

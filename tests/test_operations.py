@@ -184,3 +184,10 @@ def test_script_offshore_on_synthetic_record(tmp_path):
     assert 0 < doc["annual"]["workable"] < 1
     assert doc["standards_meta"]["guessed_inputs"] == ["boat limits"]
     assert (out / "operations_summary.md").is_file()
+
+
+def test_hours_without_waves_are_workable_under_a_period_limit():
+    series = {"hs": np.array([0.0, 1.0, np.nan]), "te": np.array([np.nan, 9.0, np.nan]),
+              "dir": np.array([np.nan, 200.0, np.nan])}
+    w, valid, _ = OP.workable(series, {"hs_max": 1.5, "tp_max": 14.0, "te_min": 5.0, "dir_from": [180, 220]})
+    assert w.tolist() == [True, True, False] and valid.tolist() == [True, True, False]

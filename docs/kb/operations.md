@@ -100,7 +100,7 @@ None known (no SWAN run of its own; nearshore values come from the wave-energy s
 - **TR default is a guess:** TR = 2 x duration when no contingency is given is the usual marine-operations convention, but its wording in DNV-ST-N001 is not checked; give `contingency_h` explicitly.
 - **No alpha table:** the user supplies alpha; a built-in table needs the DNV-ST-N001 text checked first.
 - **ERA5 as truth:** no bias correction offshore; ERA5 can underestimate the largest sea states and may not resolve tropical-cyclone cores.
-- **Nearshore simplifications:** stationary, single-peak, windless sea states (unless the energy run used `--wind`), each record sample scaled by its state's Hs and Te ratios; offshore wind unchanged; dry hours left out. Not checked against a nonstationary SWAN hindcast yet.
+- **Nearshore simplifications:** stationary, single-peak, windless sea states (unless the energy run used `--wind`), each record sample scaled by its state's Hs and Te ratios; offshore wind unchanged; hours in which the point is dry are left out, hours in which no waves reach it count as $H_s = 0$ (they pass period and direction limits). Not checked against a nonstationary SWAN hindcast yet.
 - **Coarse records:** a 3-hourly record (the usual wave-energy fetch) gives approximate window and stoppage lengths; fetch hourly for persistence.
 - **Not implemented:** water-level and under-keel limits, gust limits, vessel-motion criteria, forecast-based planning, sea-ice masking, future climate.
 

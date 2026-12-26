@@ -126,7 +126,8 @@ def maps(a):
     states = meta["states"]
     from swanagent.standards import request_datum, standards_meta
     # every state request carries the template's datum keys
-    datum_args = request_datum(yaml.safe_load((runs / f"{states[0]['name']}.yaml").read_text(encoding="utf-8-sig")))
+    request = runs / f"{states[0]['name']}.yaml"
+    datum_args = request_datum(yaml.safe_load(request.read_text(encoding="utf-8-sig")))
     ok_states, fields, pts = [], {}, {}
     for k, s in enumerate(states):
         rd = Path(a.out_runs or runs / "out") / s["name"]
@@ -149,7 +150,11 @@ def maps(a):
                 pw = EN.power_from_table(pdat.var)[0]
                 for j, nm in enumerate(pdat.names):
                     d = pts.setdefault(nm, {"xy": pdat.xy[j].tolist(), "depth": float(pdat.var["DEP"][0, j]),
-                                            "p": {}, "hs": {}, "te": {}, "dir": {}})
+                                            "wet": {}, "p": {}, "hs": {}, "te": {}, "dir": {}})
+                    dep = float(pdat.var["DEP"][0, j])
+                    d["wet"][k] = dep > 0 and bool(np.isfinite(pdat.var["HS"][0, j]))     # NaN: dry
+                    if d["wet"][k] and not np.isfinite(d["depth"]):
+                        d["depth"] = dep
                     d["p"][k] = float(pw[j]); d["hs"][k] = float(pdat.var["HS"][0, j])
                     d["te"][k] = float(pdat.var["TMM10"][0, j])
                     if "DIR" in pdat.var:
@@ -203,11 +208,17 @@ def maps(a):
             kp[k] = d["p"][k] / p_off_state[k] if np.isfinite(d["p"][k]) else 0.0
             kh[k] = d["hs"][k] / states[k]["hs"] if d["hs"][k] > 0 else 0.0
             kt[k] = d["te"][k] / states[k]["te"] if d["te"][k] > 0 else 0.0
+        wet = np.array([d["wet"].get(k, False) for k in range(len(states))])
         pp = kp[assign] * p_off
         hh = kh[assign] * rec["hs"]; tt = kt[assign] * rec["te"]
-        dry = (hh <= 0) | (tt <= 0)
-        tt = np.where(dry, np.nan, tt)
+        # dry by depth: left out. Wet, but the state sends no waves here: zero, as in the maps
+        dry = ~wet[assign]
+        calm = ~dry & ((hh <= 0) | (tt <= 0))
+        hh = np.where(dry, np.nan, np.where(calm, 0.0, hh))
+        tt = np.where(dry | calm, np.nan, tt)
+        pp = np.where(dry | calm, 0.0, pp)
         dropped = float(dry.sum()) * step_h
+        no_waves = float(calm.sum()) * step_h
         if dry.all():
             summary["dry_points"][nm] = {"xy": d["xy"], "dropped_hours": dropped}
             notes.append(f"Point {nm}: dry in every sea state, so it has no point results "
@@ -215,9 +226,12 @@ def maps(a):
             continue
         if dropped:
             notes.append(f"Point {nm}: dry in {dropped:g} of {len(t) * step_h:g} record hours; they are left out "
-                         "of its statistics, so its means cover wet hours only.")
-        res = EN.analyse(t, hh, te=tt, depth=d["depth"], site=nm, p=np.where(dry, 0.0, pp),
-                         datum_args=datum_args)
+                         "of its statistics, so its mean power, P / offshore and annual energy are too high as "
+                         "whole-year values.")
+        if no_waves:
+            notes.append(f"Point {nm}: no waves reach it in {no_waves:g} of {len(t) * step_h:g} record hours; they "
+                         "count as zero power and zero Hs (mean Te uses the other hours).")
+        res = EN.analyse(t, hh, te=tt, depth=d["depth"], site=nm, p=pp, datum_args=datum_args)
         res["xy"] = d["xy"]
         EN.write_outputs(res, out / "points" / nm, plots=not a.no_plot)
         # per-state transfer and the transferred series, for scripts/operations.py nearshore
@@ -229,12 +243,14 @@ def maps(a):
                             state_te=np.array([s["te"] for s in states]),
                             state_dir=np.array([s["dir"] for s in states]),
                             kh=kh, kt=kt, near_dir=kd, ran=np.isin(np.arange(len(states)), ks), depth=d["depth"],
-                            time=t, hs=np.where(dry, np.nan, hh), te=tt, dir=kd[assign], dry=dry)
+                            state_dry=np.isin(np.arange(len(states)), ks) & ~wet,
+                            time=t, hs=hh, te=tt, dir=kd[assign], dry=dry)
         summary["points"][nm] = {k: res[k] for k in ("mean_power_kw", "median_power_kw", "p90_kw",
                                                     "annual_energy_mwh_per_m", "seasonal_mean_kw",
                                                     "mean_hs", "mean_te", "cov_annual")}
         summary["points"][nm]["depth_m"] = d["depth"]; summary["points"][nm]["xy"] = d["xy"]
         summary["points"][nm]["dropped_hours"] = dropped
+        summary["points"][nm]["hours_without_waves"] = no_waves
         sm = res["seasonal_mean_kw"]
         lines.append(f"| {nm} | {d['depth']:.0f} | {res['mean_power_kw']:.1f} | {res['mean_power_kw'] / off_mean:.2f} | "
                      f"{sm['DJF']:.1f} | {sm['MAM']:.1f} | {sm['JJA']:.1f} | {sm['SON']:.1f} | "

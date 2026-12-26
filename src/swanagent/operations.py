@@ -171,7 +171,8 @@ def workable(series: dict, limits: dict, alpha: float | None = None, spectrum: s
     ``series``: ``hs`` and as needed ``tp`` or ``te``, ``dir``, ``u10`` and ``v10`` (or ``wind``).
     ``alpha`` multiplies ``hs_max`` (planned operations). A ``dir_from`` sector makes the wave
     limits (Hs, period) apply only to hours whose wave direction lies inside it; wind limits
-    apply always.
+    apply always. An hour with ``hs`` 0 (no waves) passes the period and direction limits, which it
+    has no value for.
     """
     notes = []
     hs = np.asarray(series["hs"], float)
@@ -198,13 +199,14 @@ def workable(series: dict, limits: dict, alpha: float | None = None, spectrum: s
             notes.append(f"{key}: {want.upper()} derived from {'Te' if want == 'tp' else 'Tp'} "
                          f"with Te/Tp = {ratio} ({spectrum})")
         x = np.asarray(x, float)
-        valid &= np.isfinite(x)
-        wave_ok &= (x <= limits[key]) if key.endswith("max") else (x >= limits[key])
+        calm = (hs == 0) & ~np.isfinite(x)
+        valid &= np.isfinite(x) | calm
+        wave_ok &= ((x <= limits[key]) if key.endswith("max") else (x >= limits[key])) | calm
     if "dir_from" in limits:
         if series.get("dir") is None:
             raise ValueError("limit dir_from needs dir in the record")
         d = np.asarray(series["dir"], float)
-        valid &= np.isfinite(d)
+        valid &= np.isfinite(d) | (hs == 0)
         wave_ok |= ~_in_sector(d, limits["dir_from"])
     if "wind_max" in limits:
         if series.get("wind") is not None:

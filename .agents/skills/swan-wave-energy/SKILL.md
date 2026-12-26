@@ -104,10 +104,13 @@ per output point), `points/<NAME>/` (the full statistics of the transferred seri
 point), `power_map_year_*.png`, `power_map_seasons_*.png`, `power_map_months_*.png` and the
 maps as `power_maps_*.npz` (keys `year`, `DJF`..`SON`, `Jan`..`Dec`).
 
-A point can be dry on the SWAN grid. `maps` then says so below the table and in
-`energy_maps.json` (`dry_points`: dry in every state, no results for it; `points.<NAME>.dropped_hours`:
-dry in some states, its means cover wet hours only). Report both; move a dry point to deeper water or
-use a finer grid.
+Read the notes below the table and the matching fields of `energy_maps.json`, and report them:
+- `dry_points`: the point is dry on the SWAN grid in every state and has no results. Move it to
+  deeper water or use a finer grid.
+- `points.<NAME>.hours_without_waves`: a wet point that no waves reach in these hours (sheltered).
+  They count as zero power and Hs, as in the maps; mean Te covers the other hours.
+- `points.<NAME>.dropped_hours`: dry in some states only. Those hours are left out, so mean power,
+  P / offshore and annual energy are too high as whole-year values: say so.
 
 ## Reporting
 
