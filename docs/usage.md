@@ -389,8 +389,11 @@ A request longer than 2 weeks counts as several calls
 ([pricing](https://open-meteo.com/en/pricing), checked 2026-12-26): one year is about 26, so
 47 years of waves and wind is about 2,450 calls, not 94. Wind is taken from the nearest sea
 cell. A year can be fetched from 11 January of the next year (ERA5 lag).
+The wave record starts in 1950 (checked 2026-12-26 at 7.5S 106.25E and 30S 140W); an earlier
+year, or a land point, is refused.
 A rerun continues after the last finished year. Peak period
-(`tp`) is missing after 18 November 2024. Against ARCO-ERA5 at Sumba (40 hours): Hs within
+(`tp`) is missing after 18 November 2024, so the default `load_record` (which needs `tp`) refuses
+a folder starting in 2024 or later. Against ARCO-ERA5 at Sumba (40 hours): Hs within
 0.01 m, Te and Tp within 0.03 s, direction within 0.5 degrees, wind within 0.53 m/s
 (measured with Open-Meteo's default wind cell, before the code used `cell_selection=sea`).
 
