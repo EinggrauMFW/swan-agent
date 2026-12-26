@@ -56,3 +56,29 @@ def test_different_time_axes_are_refused(tmp_path):
 def test_unfinished_year_is_refused(tmp_path):
     with pytest.raises(ValueError, match="finished"):
         openmeteo_record(106.25, -7.5, 2001, 9999, tmp_path, get=fake)
+
+def test_command_uses_box_centre(tmp_path, monkeypatch):
+    from swanagent import fetch, openmeteo
+    seen = []
+    monkeypatch.setattr(openmeteo, "openmeteo_record", lambda *a, **k: seen.append(a))
+    assert fetch.main(["openmeteo-record", "--bbox", "106", "-8", "106.5", "-7",
+                       "--start", "2001", "--end", "2002", "-o", str(tmp_path)]) == 0
+    assert seen == [(106.25, -7.5, 2001, 2002, str(tmp_path))]
+
+def test_nulls_are_counted_in_the_log(tmp_path):
+    lines = []
+    openmeteo_record(106.25, -7.5, 2001, 2001, tmp_path, get=fake, log=lines.append)
+    assert "hs 1" in lines[0] and "tp 0" in lines[0]
+
+def test_interrupted_fetch_keeps_finished_years_and_resumes(tmp_path):
+    def limited(url):
+        if "start_date=2002" in url:
+            raise OSError("429 Too Many Requests")
+        return fake(url)
+    with pytest.raises(OSError):
+        openmeteo_record(106.25, -7.5, 2001, 2002, tmp_path, get=limited)
+    assert [f.name for f in tmp_path.glob("*.npz")] == ["era5_2001.npz"]
+    urls = []
+    openmeteo_record(106.25, -7.5, 2001, 2002, tmp_path, get=lambda u: urls.append(u) or fake(u))
+    assert len(urls) == 2 and all("start_date=2002" in u for u in urls)
+    assert sorted(f.name for f in tmp_path.glob("*.npz")) == ["era5_2001.npz", "era5_2002.npz"]

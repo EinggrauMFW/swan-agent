@@ -372,13 +372,22 @@ folders (e.g. consecutive months) are scored together. Details: [docs/kb/validat
 
 ## Data downloads
 
-`python -m swanagent.fetch era5|era5-record|gmrt|tide|altimetry|osm-land|landcover` downloads the open
+`python -m swanagent.fetch era5|era5-record|openmeteo-record|gmrt|tide|altimetry|osm-land|landcover` downloads the open
 data a request needs (ERA5 from ARCO on Google Cloud, GMRT, NOAA STOFS and IMOS altimetry
 on AWS, the OpenStreetMap coastline, Overture Maps land cover such as mangroves on AWS), no keys. `fetch era5-spectra` gets ERA5 2D wave
 spectra from the Copernicus CDS and needs your own free CDS key in `~/.cdsapirc`
 (`%USERPROFILE%\.cdsapirc` on Windows) or the `CDSAPI_KEY` environment variable; see
 <https://cds.climate.copernicus.eu/how-to-api>. CDS requests queue for an hour or more, and
 a rerun picks up the same queued jobs.
+
+`fetch openmeteo-record --bbox LON0 LAT0 LON1 LAT1 --start 1979 --end 2025 -o rec/` writes
+yearly ERA5 wave and wind series at the box centre from [Open-Meteo](https://open-meteo.com/),
+in the same files as `era5-record`, with `source.json` naming source and licence. Weather data
+by Open-Meteo.com, CC BY 4.0; **the free API is for non-commercial use only**, with limits of
+10,000 calls a day, 5,000 an hour and 600 a minute ([terms](https://open-meteo.com/en/terms), checked 2026-12-26).
+A rerun continues after the last finished year. Peak period
+(`tp`) is missing after 18 November 2024. Against ARCO-ERA5 at Sumba (40 hours): Hs within
+0.01 m, Te and Tp within 0.03 s, direction within 0.5 degrees, wind within 0.53 m/s.
 
 ## Sensitivity sweeps
 

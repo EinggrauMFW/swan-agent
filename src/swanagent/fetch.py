@@ -7,6 +7,7 @@
   python -m swanagent.fetch coast --bbox LON0 LAT0 LON1 LAT1 -o land.geojson
   python -m swanagent.fetch tide --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 [--kind htp] -o tide.nc
   python -m swanagent.fetch era5-record --bbox LON0 LAT0 LON1 LAT1 --start 1979 --end 2025 [--every 1] -o rec/
+  python -m swanagent.fetch openmeteo-record --bbox LON0 LAT0 LON1 LAT1 --start 1979 --end 2025 -o rec/
   python -m swanagent.fetch era5-spectra --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o spec.grib
   python -m swanagent.fetch altimetry --bbox LON0 LAT0 LON1 LAT1 --start T0 --end T1 -o alt.csv
   python -m swanagent.fetch gtsm --bbox LON0 LAT0 LON1 LAT1 --agg hourly --months 2024-03 -o gtsm/
@@ -32,6 +33,8 @@ era5-record  decades of hourly ERA5 Hs (or any ARCO variable) in a small box, fo
       extreme-value statistics. ARCO stores one global field per hour, so this reads the
       chunks directly in parallel (~130 hours/s) and keeps only the box; one .npz per
       year in the output folder, so an interrupted fetch resumes where it stopped.
+openmeteo-record  ERA5 hourly Hs/Te/Tp/direction/wind at the box centre from Open-Meteo
+      (CC BY 4.0, free for non-commercial use only; see swanagent.openmeteo).
 tide  NOAA STOFS-2D-Global water level on a lon/lat grid (see swanagent.tide).
 era5-spectra  ERA5 2D wave spectra (30 freq x 24 dir, hourly) from the Copernicus Climate
       Data Store, for ``waves: {era5_spectra}``. This one needs a free CDS key, in
@@ -301,7 +304,7 @@ def main(argv=None) -> int:
     safe_console()
     ap = argparse.ArgumentParser(prog="python -m swanagent.fetch", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["era5", "era5-record", "gmrt", "osm-land", "landcover", "coast", "tide", "era5-spectra", "altimetry", "gtsm"])
+    ap.add_argument("what", choices=["era5", "era5-record", "openmeteo-record", "gmrt", "osm-land", "landcover", "coast", "tide", "era5-spectra", "altimetry", "gtsm"])
     ap.add_argument("--bbox", nargs=4, type=float, required=True, metavar=("LON0", "LAT0", "LON1", "LAT1"))
     ap.add_argument("--start")
     ap.add_argument("--end")
@@ -326,12 +329,16 @@ def main(argv=None) -> int:
         from .gtsm import fetch_gtsm
         fetch_gtsm(a.bbox, a.out, a.agg, a.start, a.end, a.months, a.gtsm_vars.split(","), max_wait_min=a.max_wait)
         return 0
-    if a.what in ("era5", "tide", "era5-spectra", "altimetry", "era5-record") and not (a.start and a.end):
+    if a.what in ("era5", "tide", "era5-spectra", "altimetry", "era5-record", "openmeteo-record") and not (a.start and a.end):
         ap.error(f"{a.what} needs --start and --end")
     if a.what == "era5":
         era5(a.bbox, a.start, a.end, a.out)
     elif a.what == "era5-record":
         era5_record(a.bbox, a.start, a.end, a.out, variables=a.vars.split(","), every=a.every)
+    elif a.what == "openmeteo-record":
+        from .openmeteo import openmeteo_record
+        lon0, lat0, lon1, lat1 = a.bbox
+        openmeteo_record((lon0 + lon1) / 2, (lat0 + lat1) / 2, int(a.start), int(a.end), a.out)
     elif a.what == "era5-spectra":
         from .era5spec import fetch_cds
         fetch_cds(a.bbox, a.start, a.end, a.out, step_h=a.step, grid=a.grid, max_wait_min=a.max_wait)
