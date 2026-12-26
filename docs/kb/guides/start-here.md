@@ -44,6 +44,7 @@ workflow, which inputs make results reliable and what the code falls back to.
 | "Write a formal site report" / "export a reproducibility bundle" | [`site-report`](../site-report.md) | `swan-site-report` | 15 |
 | "How many workable days at Hs below x?" / "how long do I wait for a 24 h window?" | [`operations`](../operations.md), with the guide [weather windows per ocean](weather-windows-global.md) | `swan-operations` | 18 |
 | "What does this WARN mean?" / "can I trust this nearshore point?" | [`run-checks`](../run-checks.md) | `swan-wave-model` | 1 |
+| "Give me this run for QGIS / MATLAB / Excel" | [`convert`](../convert.md) | `swan-wave-model` | 21 |
 | "Run this `.swn` file I have" | [`swan-runs`](../swan-runs.md) | `swan-wave-model` | 13 |
 
 Most studies chain workflows. A typical coastal study reads `setup`, then `forcing` and

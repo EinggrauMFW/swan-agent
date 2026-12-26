@@ -569,6 +569,18 @@ writes `metocean.json`, `metocean.md`, CSV appendix tables, and rose/scatter/con
   provenance sidecars (read by `swan-site-report`). Details: `docs/kb/figures.md`.
 - **Runs:** your computer.
 
+## 21. Files for GIS, MATLAB and Excel
+
+- **Ask:** "Give me the storm map for QGIS and the point results in Excel."
+- **Command:** `swanagent convert RUNDIR --to netcdf,geotiff,gpkg,xlsx` (any of the four); for a
+  run in metres add `--epsg CODE`, the projection its coordinates are in.
+- **Needs:** a finished run (PASS or WARN; `--allow-fail` for a FAIL one) and
+  `pip install "swan-agent[convert]"` once.
+- **Gives:** in `RUNDIR/converted/`: `<grid>.nc` (all times), `<grid>.tif` (peak-time and highest Hs,
+  period, direction, depth), `<run>.gpkg` (points, transects, zones, obstacles, grid outlines),
+  `<run>.xlsx`, and `convert_manifest.json` with the check of each file. Details: `docs/kb/convert.md`.
+- **Runs:** your computer, seconds; minutes for a long run on a large grid.
+
 ---
 
 ## Not covered yet

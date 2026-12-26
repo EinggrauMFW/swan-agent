@@ -71,6 +71,24 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-25 (Claude, branch `feat/convert`, issue #148)**: new command `swanagent convert RUNDIR
+  --to netcdf,geotiff,gpkg,xlsx [--epsg CODE]` (`src/swanagent/convert.py`, page
+  `docs/kb/convert.md`, optional extra `convert`). One reader, one small writer per format, each
+  file checked against the run before it is renamed. A run in metres never gets a guessed
+  projection. `export` still means the reproducibility bundle. `results.collect` takes `kinds=` so
+  a caller can leave out the large map tables. The CI `test` job installs the extra.
+  Shared readers fixed on the way: `parse_swn` missed `SET NAUTICAL` written in full and `NOR=60`,
+  and figures took the convention from any line with SET and NAUT, comments too; a regular
+  `COMPGRID` map takes its nodes from `CGRID` (the table drops a latitude of -9 and repeats
+  coordinates on fine grids); times with seconds are cut to the minute instead of failing at
+  hh:59:50; time-varying `POINTS ... FILE` tables keep the names in `<name>.names`.
+  After the PR review: two outputs in one minute no longer stop `plots.load_run` (time levels are
+  split by the full time), each map of a folder has its own peak time in the GeoTIFF, and
+  `convert_manifest.json` drops files made from another `outcome.json`.
+- **2026-12-25 (Claude, branch `fix/results-csv-precision`, issue #147)**: `results.csv` keeps the
+  digits of the SWAN table. It rounded every number to 6 significant figures, which moved a UTM
+  northing by metres and a longitude by tens of metres. Parquet and `results.collect` were right.
+  Rebuild an old CSV with `swanagent results RUNDIR --format csv`.
 - **2026-12-22 (Claude, release v0.3.1, branch `release/v0.3.1`)**: version 0.3.1 in
   `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README lists v0.3.1. Ships the
   review and workflow-check fixes (PRs 129-133). Schema and policy versions that start with 0.3.0
