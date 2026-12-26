@@ -6,7 +6,7 @@ modules: [src/swanagent/energy.py]
 scripts: [scripts/wave_energy.py]
 tests: [tests/test_energy.py]
 related: [swan-runs, forcing, coastal-impact, site-report]
-verified: 2026-12-15 03c9da1
+verified: 2026-12-26 65208c2
 ---
 
 # Wave energy resource
@@ -66,7 +66,7 @@ $$P = \frac{\rho g H_s^2}{16}\,c_g(T_e, h) \times 10^{-3} \qquad\xrightarrow{\te
 
 ### Offshore statistics
 
-`energy.analyse` computes from cleaned samples (`_clean`): mean, median, P10/P90/P99, max power, gross annual energy ($\bar{P} \times 8766 / 1000\ \text{MWh/m/yr}$), mean $H_s$ and $T_e$, sample and annual-mean CoV, seasonal index ($\max \bar{P}_m / \min \bar{P}_m$), monthly variability index ($(\max \bar{P}_m - \min \bar{P}_m)/\bar{P}$), descriptive linear trend of annual means ($\text{kW/m}$ per decade), monthly stats (years with $> 20$ days in that month), seasonal means (`DJF`, `MAM`, `JJA`, `SON`), exceedance curves (51 levels), 16-sector directional energy shares and power-weighted vector mean direction, and $H_s \times T_e$ (plus $H_s \times T_p$ when available) occurrence and energy tables. Only years with $\ge 90\%$ of `HOURS_PER_YEAR` enter `annual_mean_kw`.
+`energy.analyse` computes from cleaned samples (`_clean`): mean, median, P10/P90/P99, max power, gross annual energy ($\bar{P} \times 8766 / 1000\ \text{MWh/m/yr}$), mean $H_s$ and $T_e$, sample and annual-mean CoV, seasonal index ($\max \bar{P}_m / \min \bar{P}_m$), monthly variability index ($(\max \bar{P}_m - \min \bar{P}_m)/\bar{P}$), descriptive linear trend of annual means ($\text{kW/m}$ per decade), monthly stats (years with $> 20$ days in that month), seasonal means (`DJF`, `MAM`, `JJA`, `SON`), exceedance curves (51 levels), 16-sector directional energy shares and power-weighted vector mean direction, and $H_s \times T_e$ (plus $H_s \times T_p$ when available) occurrence and energy tables. Only years with $\ge 90\%$ of `HOURS_PER_YEAR` enter `annual_mean_kw`. A sample is dropped when $H_s$, $T_e$ or direction (when given) is missing. With $T_e$ given, a missing $T_p$ removes a sample only from the $H_s \times T_p$ table and `mean_tp`; `n_without_tp` (present only then) and `energy.txt` say how many. Without $T_e$, $T_e$ comes from $T_p$, so those samples are dropped everywhere.
 
 ### Nearshore power maps (representative sea states)
 

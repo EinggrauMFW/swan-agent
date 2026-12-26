@@ -296,16 +296,21 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
     ``te`` (energy period) is used when given; else ``te = alpha * tp``. ``depth`` (m) for
     a finite-depth group velocity (None = deep water). ``p`` (kW/m) overrides the power
     computed from Hs and Te (e.g. a SWAN-transferred nearshore series). Returns a JSON-ready dict.
+    With ``te`` given, a sample without ``tp`` stays in every result except the Hs-Tp table and
+    mean Tp; ``n_without_tp`` (present only then) says how many samples those two leave out.
     ``iec_class`` labels ``standards_meta`` (IEC TS 62600-101 class); pass a higher class only
     when the record is validated against site measurements.
     """
     if te is None and tp is None:
         raise ValueError("need te (energy period) or tp (peak period)")
-    te_src = "Te given (Tm-1,0)"
     if te is None:
         te = te_from_tp(tp, spectrum)
         te_src = f"Te = {TE_OVER_TP[spectrum]:.2f} x Tp ({spectrum})"
-    t, (hs, te, tp, direction, p), _ = _clean(time, hs, te, tp, direction, p)
+        t, (hs, te, tp, direction, p), _ = _clean(time, hs, te, tp, direction, p)
+    else:
+        te_src = "Te given (Tm-1,0)"
+        t, (hs, te, direction, p), ok = _clean(time, hs, te, direction, p)
+        tp = None if tp is None else np.asarray(tp, float)[ok]   # gaps handled with the Tp results
     if p is None:
         p = power(hs, te, depth)
     step_h = float(np.median(np.diff(t).astype(float))) if len(t) > 1 else 1.0
@@ -351,8 +356,13 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
         "occurrence": occurrence_table(hs, te, p, hs_edges, te_edges, years=years_span),
     }
     if tp is not None:
-        res["occurrence_hs_tp"] = occurrence_table(hs, tp, p, years=years_span)
-        res["mean_tp"] = float(np.mean(tp))
+        have = np.isfinite(tp)
+        if have.any():
+            res["occurrence_hs_tp"] = occurrence_table(hs[have], tp[have], p[have],
+                                                       years=have.sum() * step_h / HOURS_PER_YEAR)
+            res["mean_tp"] = float(np.mean(tp[have]))
+        if not have.all():
+            res["n_without_tp"] = int((~have).sum())
     na_list = ["spectral_width_eps0", "wec_aep"]
     if direction is not None:
         res["directional"] = directional(p, direction)
@@ -756,6 +766,9 @@ def to_text(res: dict) -> str:
              f"mean Hs / Te          {res['mean_hs']:.2f} m / {res['mean_te']:.2f} s",
              f"CoV hourly / annual   {res['cov_time']:.2f} / {res['cov_annual']:.2f}",
              f"seasonal index        {res['seasonal_index']:.2f} (most / least energetic month mean)"]
+    if "n_without_tp" in res:
+        lines.append(f"peak period           {res['n_without_tp']} of {res['n']} samples have no Tp: "
+                     "left out of the Hs-Tp table and mean Tp only")
     if "trend_kw_per_decade" in res:
         lines.append(f"linear trend          {res['trend_kw_per_decade']:+.2f} kW/m per decade (annual means)")
     if "directional" in res:

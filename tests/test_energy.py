@@ -315,3 +315,69 @@ def test_variability_persistence_and_wec_yield_cli(tmp_path):
     assert 0 < ydata["capacity_factor_pct"] <= 100.0
     assert ydata["capture_width_ratio"] is not None
     assert (out_dir / "wec_yield.md").exists()
+
+
+# ------------------------------------------------------------------ gaps in Tp
+
+GOLDEN = ROOT / "tests" / "fixtures" / "energy_analyse_gapless.json"
+
+
+def gapless_record():
+    """A year and a bit of 3-hourly samples with no gaps and no random numbers."""
+    t = np.arange(np.datetime64("2001-01-01T00", "h"), np.datetime64("2002-03-01T00", "h"), np.timedelta64(3, "h"))
+    i = np.arange(len(t))
+    hs = 1.8 + 0.9 * np.sin(i / 37.0) + 0.3 * np.cos(i / 5.0)
+    te = 9.0 + 2.0 * np.sin(i / 53.0)
+    return t, hs, te, te / 0.88 + 0.5 * np.cos(i / 11.0), (210 + 40 * np.sin(i / 29.0)) % 360
+
+
+def assert_same(new, old, where="res"):
+    if isinstance(old, dict):
+        assert new.keys() == old.keys(), where
+        for k in old:
+            assert_same(new[k], old[k], f"{where}.{k}")
+    elif isinstance(old, list):
+        assert len(new) == len(old), where
+        for i, v in enumerate(old):
+            assert_same(new[i], v, f"{where}[{i}]")
+    elif isinstance(old, float):
+        assert new == pytest.approx(old, rel=1e-12, abs=1e-12, nan_ok=True), where
+    else:
+        assert new == old, where
+
+
+def test_analyse_without_gaps_is_unchanged():
+    """The fixture holds the result analyse() gave at 65208c2, before Tp gaps were handled."""
+    t, hs, te, tp, dr = gapless_record()
+    res = json.loads(json.dumps(EN.analyse(t, hs, te=te, tp=tp, direction=dr, site="golden"), default=float))
+    assert_same(res, json.loads(GOLDEN.read_text(encoding="utf-8")))
+
+
+def test_analyse_keeps_hours_without_tp(tmp_path):
+    t, hs, te, tp, dr = gapless_record()
+    gap = tp.copy(); gap[t >= np.datetime64("2001-11-18T00", "h")] = np.nan
+    have = np.isfinite(gap)
+    full = EN.analyse(t, hs, te=te, direction=dr)
+    res = EN.analyse(t, hs, te=te, tp=gap, direction=dr)
+    for k in ("n", "start", "end", "years", "mean_power_kw", "annual_energy_mwh_per_m", "mean_hs", "mean_te",
+              "annual_mean_kw", "monthly", "seasonal_mean_kw", "occurrence", "exceedance_power", "directional"):
+        assert_same(res[k], full[k], k)
+    # only the Tp results use fewer samples, and they say how many
+    assert res["n_without_tp"] == int((~have).sum()) > 0
+    assert res["mean_tp"] == pytest.approx(gap[have].mean())
+    assert np.sum(res["occurrence_hs_tp"]["hours_per_year"]) == pytest.approx(8766)
+    note = f"{int((~have).sum())} of {len(t)} samples have no Tp"
+    assert note in EN.to_text(res)
+    EN.write_outputs(res, tmp_path, plots=False)
+    assert note in (tmp_path / "energy.md").read_text(encoding="utf-8")
+    # no Tp at all: no Tp table, the rest as without tp
+    none = EN.analyse(t, hs, te=te, tp=np.full(len(t), np.nan), direction=dr)
+    assert "occurrence_hs_tp" not in none and "mean_tp" not in none
+    assert none["n"] == len(t) == none["n_without_tp"]
+
+
+def test_analyse_from_tp_still_drops_hours_without_tp():
+    t, hs, te, tp, _ = gapless_record()
+    gap = tp.copy(); gap[:100] = np.nan
+    res = EN.analyse(t, hs, tp=gap)
+    assert res["n"] == len(t) - 100 and "n_without_tp" not in res
