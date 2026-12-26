@@ -6,7 +6,7 @@ modules: [src/swanagent/energy.py]
 scripts: [scripts/wave_energy.py]
 tests: [tests/test_energy.py]
 related: [swan-runs, forcing, coastal-impact, site-report]
-verified: 2026-12-26 b892c51
+verified: 2026-12-26 6714a96
 ---
 
 # Wave energy resource
@@ -47,8 +47,8 @@ Full CLI examples are in [`../cheatsheet.md`](../cheatsheet.md); request keys ar
 - Python API additions: `energy.iec_parameters(f, S, dirs_deg=..., depth=...)` (full IEC TS 62600-101 set including $\epsilon_0$, $J_{\theta,\max}$, $d$), `energy.directionality_from_series(p, direction)` (attached automatically to `analyse()` when `direction` is present), `seasonal_variability_index` (SVI), and `energy.power_persistence(time, p, cut_in_kw_m=...)`.
 
 **`standards_meta` fields:**
-- `energy.analyse` emits `workflow: "wave_energy_offshore"`, `standards: ["IEC TS 62600-101 Cl. 5, 9, 10"]`, `iec_class` (default `"Class 1 (Reconnaissance)"`, caller-overridable), `not_assessed: ["directionally_resolved_power_J_theta_max", "wec_aep"]`.
-- `scripts/wave_energy.py maps` emits `workflow: "wave_energy_nearshore"`, `standards: ["IEC TS 62600-101 Cl. 5, 7.4, 9, 10"]`, `datum: "bathymetry MSL"`, `iec_class: "Class 1 (Reconnaissance)"`, `not_assessed` including `"tide_and_currents"`, `"directionally_resolved_power_J_theta_max"`, `"wec_aep"`, and `"local_wind"` (unless `--wind`).
+- `energy.analyse` emits `workflow: "wave_energy_offshore"`, `standards: ["IEC TS 62600-101 Cl. 5, 9, 10"]`, `iec_class` (default `"Class 1 (Reconnaissance)"`, caller-overridable), `not_assessed: ["directionally_resolved_power_J_theta_max", "wec_aep"]`, `datum: "deep water"` (with `depth=`, the datum passed as `datum_args`, else `unspecified`).
+- `scripts/wave_energy.py maps` emits `workflow: "wave_energy_nearshore"`, `standards: ["IEC TS 62600-101 Cl. 5, 7.4, 9, 10"]`, `datum` from the template (`datum`, `datum_verified` and the bathymetry and water-level `datum` keys, by `standards.request_datum`; `unspecified` when the template names none; the point `energy.json` files carry the same), `iec_class: "Class 1 (Reconnaissance)"`, `not_assessed` including `"tide_and_currents"`, `"directionally_resolved_power_J_theta_max"`, `"wec_aep"`, and `"local_wind"` (unless `--wind`).
 
 ## Method
 

@@ -480,6 +480,26 @@ def _classify_request_input(val, provider_names: set[str], kind: str) -> dict:
     return provenance_entry("unknown", value=None, detail=f"{kind} source not identifiable")
 
 
+def request_datum(request: dict, provenance: dict | None = None) -> dict:
+    """The ``datum``, ``datum_verified`` and ``datums`` arguments of :func:`standards_meta` that a
+    request gives: the top-level ``datum`` and the ``datum`` of its bathymetry and water level.
+    ``provenance`` is the run's, when already built; else each section is classified here."""
+    sub_datums: dict[str, dict] = {}
+    for sec_key, d_key, names in (("bathymetry", "bathymetry", _PROVIDER_BATHY),
+                                  ("water_level", "water_level", _PROVIDER_FORCING),
+                                  ("tide", "water_level", _PROVIDER_FORCING)):
+        sec = request.get(sec_key)
+        if isinstance(sec, dict) and sec.get("datum"):
+            entry = (provenance or {}).get(d_key) or _classify_request_input(sec, names, d_key)
+            src = "provider" if entry.get("source") == "provider" else "user"
+            sec_verified = _parse_strict_bool(sec.get("datum_verified"), f"{sec_key}.datum_verified")
+            sub_datums[d_key] = provenance_entry(src, value=str(sec["datum"]), verified=sec_verified)
+    datum = request.get("datum")
+    return {"datum": str(datum) if datum else None,
+            "datum_verified": _parse_strict_bool(request.get("datum_verified"), "datum_verified"),
+            "datums": sub_datums or None}
+
+
 def swan_run_meta(spec: dict, request: dict | None = None) -> dict:
     """``standards_meta`` of one SWAN run built from a request: which physics settings are
     SWAN defaults rather than site values (bottom friction, breaking), the vertical datum,
@@ -535,26 +555,15 @@ def swan_run_meta(spec: dict, request: dict | None = None) -> dict:
     else:
         prov["water_level"] = _classify_request_input(wl, _PROVIDER_FORCING, "water_level")
 
-    sub_datums: dict[str, dict] = {}
-    for sec_key, d_key in (("bathymetry", "bathymetry"), ("water_level", "water_level"), ("tide", "water_level")):
-        sec = request.get(sec_key)
-        if isinstance(sec, dict) and sec.get("datum"):
-            src = "provider" if prov.get(d_key, {}).get("source") == "provider" else "user"
-            sec_verified = _parse_strict_bool(sec.get("datum_verified"), f"{sec_key}.datum_verified")
-            sub_datums[d_key] = provenance_entry(src, value=str(sec["datum"]), verified=sec_verified)
-
-    datum = request.get("datum")
-    root_verified = _parse_strict_bool(request.get("datum_verified"), "datum_verified")
-    if not datum:
+    datum_args = request_datum(request, prov)
+    if not datum_args["datum"]:
         defaulted.append(SWAN_DATUM_DEFAULT)
     if defaulted:
         caveats.append(ROCKY_CAVEAT)
     return standards_meta(
         workflow="swan_run",
         standards=[],
-        datum=str(datum) if datum else None,
-        datum_verified=root_verified,
-        datums=sub_datums or None,
+        **datum_args,
         provenance=prov,
         defaulted_inputs=defaulted,
         caveats=caveats,

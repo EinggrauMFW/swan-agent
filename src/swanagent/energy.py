@@ -290,7 +290,7 @@ def directional(p, direction, sectors: int = 16):
 
 def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: str = "jonswap",
             hs_edges=None, te_edges=None, site: str = "", p=None,
-            iec_class: str | None = "Class 1 (Reconnaissance)") -> dict:
+            iec_class: str | None = "Class 1 (Reconnaissance)", datum_args: dict | None = None) -> dict:
     """Full resource statistics for one location's record.
 
     ``te`` (energy period) is used when given; else ``te = alpha * tp``. ``depth`` (m) for
@@ -299,7 +299,9 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
     With ``te`` given, a sample without ``tp`` stays in every result except the Hs-Tp table and
     mean Tp; ``n_without_tp`` (present only then) says how many samples those two leave out.
     ``iec_class`` labels ``standards_meta`` (IEC TS 62600-101 class); pass a higher class only
-    when the record is validated against site measurements.
+    when the record is validated against site measurements. With ``depth``, ``datum_args``
+    (``standards.request_datum(request)``) names the datum it refers to; without it the datum is
+    unspecified.
     """
     if te is None and tp is None:
         raise ValueError("need te (energy period) or tp (peak period)")
@@ -378,7 +380,7 @@ def analyse(time, hs, te=None, tp=None, direction=None, depth=None, spectrum: st
         workflow="wave_energy_offshore",
         defaulted_inputs=[te_src] if "x Tp" in te_src else [],
         standards=["IEC TS 62600-101 Cl. 5, 9, 10"],
-        datum="bathymetry MSL" if depth is not None else "deep water",
+        **({"datum": "deep water"} if depth is None else datum_args or {}),
         iec_class=iec_class,
         not_assessed=na_list,
         caveats=["Omnidirectional wave power evaluated; linear trend is descriptive only"],

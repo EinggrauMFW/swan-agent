@@ -448,3 +448,31 @@ def test_maps_with_every_point_dry_still_writes_the_maps(tmp_path, monkeypatch):
     rc, out, s, _ = fake_maps_run(tmp_path, monkeypatch, {"A": (None, None), "B": (None, None)})
     assert rc == 0 and s["points"] == {} and set(s["dry_points"]) == {"A", "B"}
     assert (out / "power_maps_main_map.npz").exists() and s["grids"]["main:MAP"]["max_mean_kw"] > 0
+
+
+# ------------------------------------------------------------------ vertical datum
+
+@pytest.mark.parametrize("template, datum", [({"datum": "LAT"}, "LAT"), ({}, "unspecified"),
+                                             ({"datum": "unknown"}, "unspecified")])
+def test_maps_writes_the_template_datum(tmp_path, monkeypatch, template, datum):
+    _, out, s, _ = fake_maps_run(tmp_path, monkeypatch, {"WET": (0.5, 0.5)}, template)
+    point = json.loads((out / "points" / "WET" / "energy.json").read_text(encoding="utf-8"))
+    for sm in (s["standards_meta"], point["standards_meta"]):
+        assert sm["datum"] == datum
+        assert sm["provenance"]["datum"]["source"] == ("unknown" if datum == "unspecified" else "user")
+
+
+def test_maps_datum_keeps_verification_and_bathymetry_datum(tmp_path, monkeypatch):
+    _, _, s, _ = fake_maps_run(tmp_path, monkeypatch, {"WET": (0.5, 0.5)},
+                               {"datum": "MSL", "datum_verified": True,
+                                "bathymetry": {"depth": 10, "datum": "LAT"}})
+    sm = s["standards_meta"]
+    assert sm["datum"] == "MSL" and sm["provenance"]["datum"]["verified"] is True
+    assert sm["provenance"]["bathymetry_datum"]["value"] == "LAT"
+    assert sm["datum_alignment"]["status"] == "unresolved" and any("MSL vs LAT" in c for c in sm["caveats"])
+
+
+def test_analyse_at_depth_does_not_claim_msl():
+    t, hs, te, _ = record(1)
+    assert EN.analyse(t, hs, te=te, depth=20.0)["standards_meta"]["datum"] == "unspecified"
+    assert EN.analyse(t, hs, te=te)["standards_meta"]["datum"] == "deep water"

@@ -124,6 +124,9 @@ def maps(a):
     meta = json.loads((runs / "states.json").read_text(encoding="utf-8"))
     rec = np.load(runs / "states.npz")
     states = meta["states"]
+    from swanagent.standards import request_datum, standards_meta
+    # every state request carries the template's datum keys
+    datum_args = request_datum(yaml.safe_load((runs / f"{states[0]['name']}.yaml").read_text(encoding="utf-8-sig")))
     ok_states, fields, pts = [], {}, {}
     for k, s in enumerate(states):
         rd = Path(a.out_runs or runs / "out") / s["name"]
@@ -213,7 +216,8 @@ def maps(a):
         if dropped:
             notes.append(f"Point {nm}: dry in {dropped:g} of {len(t) * step_h:g} record hours; they are left out "
                          "of its statistics, so its means cover wet hours only.")
-        res = EN.analyse(t, hh, te=tt, depth=d["depth"], site=nm, p=np.where(dry, 0.0, pp))
+        res = EN.analyse(t, hh, te=tt, depth=d["depth"], site=nm, p=np.where(dry, 0.0, pp),
+                         datum_args=datum_args)
         res["xy"] = d["xy"]
         EN.write_outputs(res, out / "points" / nm, plots=not a.no_plot)
         # per-state transfer and the transferred series, for scripts/operations.py nearshore
@@ -235,7 +239,6 @@ def maps(a):
         lines.append(f"| {nm} | {d['depth']:.0f} | {res['mean_power_kw']:.1f} | {res['mean_power_kw'] / off_mean:.2f} | "
                      f"{sm['DJF']:.1f} | {sm['MAM']:.1f} | {sm['JJA']:.1f} | {sm['SON']:.1f} | "
                      f"{res['annual_energy_mwh_per_m']:.0f} |")
-    from swanagent.standards import standards_meta
     summary["offshore_mean_kw"] = off_mean
     na = ["tide_and_currents", "directionally_resolved_power_J_theta_max", "wec_aep"]
     if not meta.get("wind"):
@@ -243,7 +246,7 @@ def maps(a):
     summary["standards_meta"] = standards_meta(
         workflow="wave_energy_nearshore",
         standards=["IEC TS 62600-101 Cl. 5, 7.4, 9, 10"],
-        datum="bathymetry MSL",
+        **datum_args,
         iec_class="Class 1 (Reconnaissance)",
         not_assessed=na,
         caveats=["Stationary SWAN sea states represent transformed offshore energy; no local wind unless --wind set"],

@@ -120,7 +120,8 @@ use a finer grid.
   they miss wind growth inside the domain and tide. Say so.
 - For a site report, populate Section 9 of the `swan-site-report` template and preserve
   `"standards_meta"` (`iec_class`, `datum`, `not_assessed`) from `energy.json` and
-  `energy_maps.json`.
+  `energy_maps.json`. The nearshore datum is the template's `datum` key (`unspecified` without it):
+  name it in the template when you know it.
 
 ## Wave energy converter yield
 
