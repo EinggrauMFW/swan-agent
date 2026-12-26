@@ -120,16 +120,61 @@ def _grids(run_dir: Path):
     return out
 
 
+_WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL", *(f"{d}{i}" for d in ("COM", "LPT") for i in range(1, 10))}
+
+
+def check_point_names(lists):
+    """The results of a point go to points/<name>: stop unless every name is a folder of its own
+    there. ``lists``: one list of names per set of output points (grid)."""
+    seen = {}
+    for names in lists:
+        here = set()
+        for nm in map(str, names):
+            why = None
+            if not nm.strip() or nm in (".", ".."):
+                why = "is not a folder name"
+            elif any(c in '<>:"/\\|?*' or c < " " for c in nm):
+                why = 'has a control character or one of < > : " / \\ | ? *'
+            elif nm[-1] in ". ":
+                why = "ends in a dot or a blank, which Windows drops"
+            elif nm.upper() in _WINDOWS_DEVICES:
+                why = "is a Windows device name"
+            elif nm.lower() in here or seen.setdefault(nm.lower(), nm) != nm:
+                why = "gives the same folder as another point (Windows ignores upper and lower case)"
+            if why:
+                raise SystemExit(f"point name {nm!r} {why}; rename the point in the request")
+            here.add(nm.lower())
+
+
+def _request_point_names(req: dict):
+    """The point names of a request and of its nests, as written there."""
+    pts = req.get("points") or []
+    if pts:
+        yield [p.get("name", f"P{i + 1}") for i, p in enumerate(pts)]
+    for nest in req.get("nests") or []:
+        yield from _request_point_names(nest)
+
+
+def _remove_point_folder(points: Path, name: str):
+    """Delete points/<name> only when it is a real folder directly in ``points``: no link or junction."""
+    d = points / name
+    if d.is_dir() and not d.is_symlink() and d.resolve() == points.resolve() / d.name:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def maps(a):
-    runs = Path(a.runs); out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    runs = Path(a.runs); out = Path(a.out)
     meta = json.loads((runs / "states.json").read_text(encoding="utf-8"))
     rec = np.load(runs / "states.npz")
     states = meta["states"]
     from swanagent.standards import request_datum, standards_meta
     # every state request carries the template's datum keys
     request = runs / f"{states[0]['name']}.yaml"
+    named = []                      # every list of point names, checked before anything is written
     try:
-        datum_args = request_datum(yaml.safe_load(request.read_text(encoding="utf-8-sig")))
+        req = yaml.safe_load(request.read_text(encoding="utf-8-sig"))
+        datum_args = request_datum(req)
+        named += _request_point_names(req)
     except FileNotFoundError:
         print(f"{request.name} is missing: vertical datum left unspecified")
         datum_args = {}
@@ -152,6 +197,7 @@ def maps(a):
                 except KeyError:
                     pass
             for pdat in run.points:
+                named.append(pdat.names)
                 pw = EN.power_from_table(pdat.var)[0]
                 for j, nm in enumerate(pdat.names):
                     d = pts.setdefault(nm, {"xy": pdat.xy[j].tolist(), "depth": float(pdat.var["DEP"][0, j]),
@@ -167,6 +213,8 @@ def maps(a):
         ok_states.append(k)
     if not ok_states:
         raise SystemExit("no finished state runs")
+    check_point_names(named)
+    out.mkdir(parents=True, exist_ok=True)
     missing = [s["name"] for k, s in enumerate(states) if k not in ok_states]
     # samples of a missing state go to the nearest finished one
     assign = rec["assign"].copy()
@@ -225,7 +273,7 @@ def maps(a):
         dropped = float(dry.sum()) * step_h
         no_waves = float(calm.sum()) * step_h
         if dry.all():
-            shutil.rmtree(out / "points" / nm, ignore_errors=True)       # an earlier run's results
+            _remove_point_folder(out / "points", nm)                     # an earlier run's results
             summary["dry_points"][nm] = {"xy": d["xy"], "dropped_hours": dropped}
             notes.append(f"Point {nm}: dry in every sea state, so it has no point results "
                          "(move it to deeper water or use a finer grid).")

@@ -1,6 +1,7 @@
 """Wave energy resource: power formulas, occurrence tables, statistics, SWAN states and maps."""
 import copy
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -536,3 +537,56 @@ def test_analyse_at_depth_does_not_claim_msl():
     t, hs, te, _ = record(1)
     assert EN.analyse(t, hs, te=te, depth=20.0)["standards_meta"]["datum"] == "unspecified"
     assert EN.analyse(t, hs, te=te)["standards_meta"]["datum"] == "deep water"
+
+
+@pytest.mark.parametrize("bad", ["", "  ", ".", "..", "../..", "a/b", "a\\b", "C:swanfix_nosuch",
+                                 "/swanfix_nosuch", "A.", "A ", "a?b", "NUL", "good"])
+def test_maps_stops_before_it_touches_anything_for_an_unsafe_point_name(tmp_path, monkeypatch, bad):
+    out = tmp_path / "results"
+    kept = [tmp_path / "keep.txt", out / "keep.txt", out / "points" / "GOOD" / "energy.json"]
+    for f in kept:
+        f.parent.mkdir(parents=True, exist_ok=True); f.write_text("keep")
+    with pytest.raises(SystemExit, match="point name"):           # a message: exit code 1
+        fake_maps_run(tmp_path, monkeypatch, {"GOOD": (0.5, 0.5), bad: (None, None)})
+    assert all(f.read_text() == "keep" for f in kept)
+    assert (tmp_path / "energy" / "states.json").exists()
+    assert sorted(p for p in out.rglob("*") if p.is_file()) == sorted(kept[1:])
+
+
+@pytest.mark.parametrize("request_points", [
+    {"points": [{"name": "A"}, {"name": "A"}]},
+    {"points": [{"name": "A "}]},
+    {"points": [{"name": str(Path("C:/swanfix_nosuch"))}]},
+    {"points": [{"name": "A"}], "nests": [{"points": [{"name": "a"}]}]}])
+def test_maps_checks_the_point_names_as_the_request_writes_them(tmp_path, monkeypatch, request_points):
+    with pytest.raises(SystemExit, match="point name"):
+        fake_maps_run(tmp_path, monkeypatch, {"A": (0.5, 0.5)}, template_extra=request_points)
+    assert not (tmp_path / "results").exists()
+
+
+def test_maps_keeps_working_for_unusual_but_safe_point_names(tmp_path, monkeypatch):
+    names = ["Buoy 1.5 m", "R\u00edo-Grande_2", "PTS#1", ".hidden", "(north)", "A"]
+    rc, out, s, _ = fake_maps_run(
+        tmp_path, monkeypatch, {nm: (0.5, 0.5) for nm in names},
+        template_extra={"points": [{"name": nm} for nm in names], "nests": [{"points": [{"name": "A"}]}]})
+    assert rc == 0 and set(s["points"]) == set(names)
+    assert all((out / "points" / nm / "transfer.npz").exists() for nm in names)
+
+
+def test_only_a_real_point_folder_is_ever_deleted(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import wave_energy as WE
+    points = tmp_path / "results" / "points"
+    (points / "OLD").mkdir(parents=True); (points / "GOOD").mkdir()
+    other = tmp_path / "other"; other.mkdir(); (other / "file").write_text("keep")
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(other), str(points / "LINK"))
+    else:
+        (points / "LINK").symlink_to(other, target_is_directory=True)
+    for nm in ("", ".", "..", "../..", "LINK", str(other), "MISSING"):
+        WE._remove_point_folder(points, nm)
+    assert (other / "file").read_text() == "keep"
+    assert (points / "GOOD").is_dir() and (points / "LINK").exists()
+    WE._remove_point_folder(points, "OLD")
+    assert not (points / "OLD").exists()
