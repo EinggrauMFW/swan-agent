@@ -150,6 +150,40 @@ ol, ul { margin: 3pt 0; padding-left: 18pt; }
 li { margin: 1.5pt 0; }
 """
 
+DEFAULT_FOOTER = "swan-agent formal site report"
+_FOOTER_LINE = f'  @bottom-left {{ content: "{DEFAULT_FOOTER}"; font-size: 7.5pt; color: #666; }}\n'
+
+
+def report_css(footer: str = DEFAULT_FOOTER) -> str:
+    """``CSS`` with ``footer`` as the bottom-left page text (empty: none). In other than the default
+    text, every character except letters and digits becomes a six-digit CSS escape: it cannot end
+    the string, the rule or the style element or name a URL, and holds no space for pandoc's
+    embedding to squeeze."""
+    if footer == DEFAULT_FOOTER:
+        return CSS
+    if not footer:
+        return CSS.replace(_FOOTER_LINE, "")
+    text = "\n".join(footer.splitlines())
+    line = _FOOTER_LINE.replace(DEFAULT_FOOTER,
+                                re.sub(r"[^A-Za-z0-9]", lambda m: f"\\{ord(m[0]):06x}", text))
+    if "\n" in text:
+        line = line.replace("color: #666;", "color: #666; white-space: pre-wrap;")
+    return CSS.replace(_FOOTER_LINE, line)
+
+
+_TOC_BEFORE_H1_RE = re.compile(
+    r'(<nav id="TOC".*?</nav>\s*)((?:<!--.*?-->\s*)*<h1\b.*?</h1>[^\S\n]*\n?)', re.DOTALL)
+
+
+def move_toc_after_title(html: str) -> str:
+    """Put the Contents box below the Markdown's own first heading, when that is a level-1
+    heading and pandoc wrote the box above it. Otherwise ``html`` is returned unchanged."""
+    m = _TOC_BEFORE_H1_RE.search(html)
+    if not m or "<h1" in html[:m.start()]:  # a front-matter title is already above the box
+        return html
+    return html[:m.start()] + m[2] + m[1] + html[m.end():]
+
+
 BROWSERS = [
     "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge",
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -466,6 +500,8 @@ def render(
     fill_missing: bool = False,
     toc: bool = True,
     bibliography: Path | None = DEFAULT_BIB,
+    footer: str = DEFAULT_FOOTER,
+    toc_after_title: bool = False,
 ) -> list[Path]:
     if not shutil.which("pandoc"):
         sys.exit("pandoc not found: install it from https://pandoc.org/installing.html")
@@ -493,7 +529,7 @@ def render(
     embed_flag = _pandoc_embed_flag()
     with tempfile.TemporaryDirectory() as tmp:
         css = Path(tmp) / "report.css"
-        css.write_text(CSS, encoding="utf-8")
+        css.write_text(report_css(footer), encoding="utf-8")
         cmd = [
             "pandoc", "-", "-f", "markdown", "-t", "html5", "-s", embed_flag,
             "--css", str(css), "-o", str(html.resolve()),
@@ -502,6 +538,8 @@ def render(
             cmd.extend(["--toc", "--toc-depth=2", "--metadata=toc-title:Contents"])
         cmd.extend(citation_args(render_text, bibliography))
         subprocess.run(cmd, input=render_text.encode("utf-8"), cwd=md.parent, check=True)
+    if toc and toc_after_title:
+        html.write_bytes(move_toc_after_title(html.read_bytes().decode("utf-8")).encode("utf-8"))
 
     made = [html]
     if pdf:
@@ -525,6 +563,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("-o", "--outdir", type=Path, default=None, help="default: next to the report")
     ap.add_argument("--no-pdf", action="store_true", help="HTML only")
     ap.add_argument("--no-toc", action="store_true", help="omit the automatic table of contents")
+    ap.add_argument("--toc-after-title", action="store_true",
+                    help="put the Contents box below the report's own first '# ' heading")
+    ap.add_argument("--footer", default=DEFAULT_FOOTER, metavar="TEXT",
+                    help='PDF page footer (default: "%(default)s"; "" for none)')
     ap.add_argument("--check", action="store_true", help="validate the 13-section structure and exit")
     ap.add_argument("--strict", action="store_true", help="fail if any required section is missing, out of order, or empty")
     ap.add_argument("--fill-missing", action="store_true", help="insert missing required sections as Not assessed before rendering")
@@ -560,6 +602,8 @@ def main(argv: list[str] | None = None) -> None:
         fill_missing=a.fill_missing,
         toc=not a.no_toc,
         bibliography=None if a.no_citeproc else a.bibliography,
+        footer=a.footer,
+        toc_after_title=a.toc_after_title,
     ):
         print(p)
 

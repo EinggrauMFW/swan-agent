@@ -71,7 +71,7 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
-- **2026-12-26 (Claude, branch `fix/energy-gaps-and-labels`)**: `energy.analyse` with `te` given no
+- **2026-12-26 (Claude, same branch)**: `render_report.py` has `--footer TEXT` (default unchanged,\n  empty for none) and `--toc-after-title`.\n- **2026-12-26 (Claude, branch `fix/energy-gaps-and-labels`)**: `energy.analyse` with `te` given no
   longer drops samples without `tp` from power, Hs, Te, annual, monthly and seasonal results; only
   the Hs-Tp table and mean Tp use fewer, counted in `n_without_tp`. `wave_energy.py maps` no longer
   crashes on an output point that is dry in every state (listed in `energy_maps.json` `dry_points`)

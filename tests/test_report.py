@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import shutil
+from urllib.parse import unquote
 from pathlib import Path
 
 import pytest
@@ -188,3 +189,53 @@ def test_render_resolves_citations_from_kb_bib(tmp_path: Path):
     assert "Hersbach" in html and "[@hersbach2020era5]" not in html
     plain = render_report.render(md, tmp_path / "plain", pdf=False, bibliography=None)[0]
     assert "@hersbach2020era5" in plain.read_text(encoding="utf-8")
+
+
+DEFAULT_FOOTER_LINE = '@bottom-left { content: "swan-agent formal site report"; font-size: 7.5pt; color: #666; }'
+HOSTILE_FOOTER = 'A "quoted" \'x\' \\ </style><script>alert(1)</script> & url(http://example.invalid/a) @import\r\nline 2 é'
+
+
+def _css_string(css: str) -> str:
+    """The @bottom-left string decoded; only letters, digits and six-digit hex escapes may be in it
+    (no spaces: pandoc 2 squeezes them when it embeds the style sheet)."""
+    quoted = re.search(r'@bottom-left *\{ *content: *"((?:[A-Za-z0-9]|\\[0-9a-f]{6})*)";', css)[1]
+    return re.sub(r"\\([0-9a-f]{6})", lambda m: chr(int(m[1], 16)), quoted)
+
+
+def test_footer_default_and_empty():
+    assert render_report.report_css() == render_report.CSS
+    assert DEFAULT_FOOTER_LINE in render_report.CSS
+    none = render_report.report_css("")
+    assert "@bottom-left" not in none and 'counter(page)' in none
+
+
+def test_footer_text_cannot_break_out_of_the_css_string():
+    assert _css_string(render_report.report_css(HOSTILE_FOOTER)) == HOSTILE_FOOTER.replace("\r\n", "\n")
+    css = render_report.report_css(HOSTILE_FOOTER)
+    assert "<" not in css and "url(" not in css and "white-space: pre-wrap; }\n  @bottom-right" in css
+
+
+def test_move_toc_after_title():
+    nav = '<nav id="TOC" role="doc-toc">\n<ul><li><a href="#t">T</a></li></ul>\n</nav>'
+    own = f'<body>\n{nav}\n<!-- note -->\n<h1 id="t">T</h1>\n<p>x</p>\n</body>'
+    moved = render_report.move_toc_after_title(own)
+    assert moved.index("</h1>") < moved.index("<nav") < moved.index("<p>x</p>") and moved.count("<nav") == 1
+    with_header = f'<header id="title-block-header"><h1 class="title">M</h1></header>\n{nav}\n<h1 id="t">T</h1>'
+    assert render_report.move_toc_after_title(with_header) == with_header
+    section_first = f'{nav}\n<h2 id="s">1. Summary</h2>\n<h1 id="t">T</h1>'
+    assert render_report.move_toc_after_title(section_first) == section_first
+
+
+@pytest.mark.skipif(shutil.which("pandoc") is None, reason="pandoc not installed")
+def test_render_footer_and_toc_after_title(tmp_path: Path):
+    md = tmp_path / "report.md"
+    md.write_text("# My own title\n\n## 1. Executive Summary\n\nText.\n", encoding="utf-8")
+    plain = render_report.render(md, tmp_path / "a", pdf=False)[0].read_text(encoding="utf-8")
+    assert plain.index('<nav id="TOC"') < plain.index("My own title</h1>")   # default as before
+    render_report.main([str(md), "-o", str(tmp_path / "b"), "--no-pdf", "--toc-after-title",
+                        "--footer", HOSTILE_FOOTER])
+    html = (tmp_path / "b" / "report.html").read_text(encoding="utf-8")
+    assert html.index("My own title</h1>") < html.index('<nav id="TOC"') < html.index("Executive Summary</h2>")
+    assert "<script>alert" not in html and "example.invalid/a)" not in html
+    # the text survives pandoc's embedding of the style sheet
+    assert _css_string(unquote(html)) == HOSTILE_FOOTER.replace("\r\n", "\n")
