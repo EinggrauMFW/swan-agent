@@ -489,6 +489,27 @@ def test_maps_with_a_wet_point_that_never_gets_waves(tmp_path, monkeypatch):
     assert (out / "points" / "LEE" / "monthly_power.png").exists()
 
 
+def test_maps_rerun_removes_the_folder_of_a_point_that_is_now_dry(tmp_path, monkeypatch):
+    stale = tmp_path / "results" / "points" / "DRY"
+    stale.mkdir(parents=True); (stale / "transfer.npz").write_bytes(b"old")
+    fake_maps_run(tmp_path, monkeypatch, {"DRY": (None, None)})
+    assert not stale.exists()
+
+
+def test_maps_without_the_state_request_files_has_no_datum(tmp_path, monkeypatch, capsys):
+    real = Path.read_text
+
+    def gone(self, *a, **k):
+        if self.name == "e000.yaml":
+            raise FileNotFoundError(self)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", gone)
+    rc, _, s, _ = fake_maps_run(tmp_path, monkeypatch, {"WET": (0.5, 0.5)}, {"datum": "LAT"})
+    assert rc == 0 and s["standards_meta"]["datum"] == "unspecified"
+    assert "e000.yaml is missing: vertical datum left unspecified" in capsys.readouterr().out
+
+
 # ------------------------------------------------------------------ vertical datum
 
 @pytest.mark.parametrize("template, datum", [({"datum": "LAT"}, "LAT"), ({}, "unspecified"),

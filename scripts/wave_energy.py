@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -127,7 +128,11 @@ def maps(a):
     from swanagent.standards import request_datum, standards_meta
     # every state request carries the template's datum keys
     request = runs / f"{states[0]['name']}.yaml"
-    datum_args = request_datum(yaml.safe_load(request.read_text(encoding="utf-8-sig")))
+    try:
+        datum_args = request_datum(yaml.safe_load(request.read_text(encoding="utf-8-sig")))
+    except FileNotFoundError:
+        print(f"{request.name} is missing: vertical datum left unspecified")
+        datum_args = {}
     ok_states, fields, pts = [], {}, {}
     for k, s in enumerate(states):
         rd = Path(a.out_runs or runs / "out") / s["name"]
@@ -220,6 +225,7 @@ def maps(a):
         dropped = float(dry.sum()) * step_h
         no_waves = float(calm.sum()) * step_h
         if dry.all():
+            shutil.rmtree(out / "points" / nm, ignore_errors=True)       # an earlier run's results
             summary["dry_points"][nm] = {"xy": d["xy"], "dropped_hours": dropped}
             notes.append(f"Point {nm}: dry in every sea state, so it has no point results "
                          "(move it to deeper water or use a finer grid).")

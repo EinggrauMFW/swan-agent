@@ -566,7 +566,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--toc-after-title", action="store_true",
                     help="put the Contents box below the report's own first '# ' heading")
     ap.add_argument("--footer", default=DEFAULT_FOOTER, metavar="TEXT",
-                    help='PDF page footer (default: "%(default)s"; "" for none)')
+                    help='PDF page footer (default: "%(default)s"; "" for none; '
+                         "write --footer=-x for a text that starts with '-')")
     ap.add_argument("--check", action="store_true", help="validate the 13-section structure and exit")
     ap.add_argument("--strict", action="store_true", help="fail if any required section is missing, out of order, or empty")
     ap.add_argument("--fill-missing", action="store_true", help="insert missing required sections as Not assessed before rendering")
