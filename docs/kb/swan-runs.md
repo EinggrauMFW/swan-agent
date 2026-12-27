@@ -27,6 +27,7 @@ tests:
   - tests/test_safe_names.py
   - tests/test_plots.py
   - tests/test_swn_inputs_folder.py
+  - tests/test_request_output_folder.py
   - tests/test_request_currents.py
   - tests/test_sweep.py
   - tests/test_zones.py
@@ -145,7 +146,7 @@ None known. (See [`forcing.md`](forcing.md) and [`water-levels.md`](water-levels
 - **`NUM STAT` / `NONSTAT` must follow `STOPC` or `ACCUR`:** in the 41.51 syntax `STAT`/`NONSTAT` are options of `STOPC` (or the legacy `ACCUR`); a bare `NUM STAT 50 0.01` gives "Illegal keyword: STAT" and SWAN does not start (checked with SWAN 41.51AB). `swangen.generator.Generator.numerics()` inserts `STOPC` automatically when neither `stopc` nor `accur` is specified. Guarded by `tests/test_swangen.py`.
 - **A `nan` in an input file zeroes the run without an error:** SWAN reads it, reports `norm_end` and writes $H_s = 0$ everywhere. `pipeline.run_spec()` adds `nan_output` (FAIL on any `nan` token in output tables) and `no_waves` (FAIL when every point and last-step map cell has $H_s = 0$). Guarded by `tests/test_swanagent.py`.
 - **YAML parses bare `OFF`/`ON`/`YES`/`NO` as booleans:** `swangen` uses `physics.switch_off`, and `request._outputs()` rejects boolean point names. Windows UTF-8 BOMs are stripped (`utf-8-sig`) in `pipeline.load_spec()` and `batch.read_list()`.
-- **Clearing `-o` when it holds inputs:** `pipeline.run_spec()` (`_inputs_inside()`) fails at stage `setup`, deleting nothing, if `-o` holds the `.swn`, spec, `--inputs` or reference folder. Guarded by `tests/test_swn_inputs_folder.py`.
+- **Clearing `-o` when it holds inputs:** `pipeline.run_spec()` (`_inputs_inside()`) fails at stage `setup`, deleting nothing, if `-o` holds the `.swn`, spec, `--inputs` or reference folder. `run_request()` does the same at stage `request` for the request and every file it names; a request error leaves a non-empty `-o` as it is. Guarded by `tests/test_swn_inputs_folder.py`, `tests/test_request_output_folder.py`.
 - **SWAN string length limits:** `swangen` enforces project name <= 16 chars, `nr` <= 4, location `SNAME` <= 8, file name `FNAME` <= 36, and line length <= 180 chars (auto-wrapping with ` &`).
 - **SWAN's table $H_s$ includes a diagnostic tail:** SWAN adds an $E \propto f^{-p}$ tail above the top frequency to its integral outputs (user manual, `SET pwtail`; tech. manual eq. 3.77), so $H_s$ from the `.spc` alone is low where energy sits near `fhigh` (45% low at a PPN basin point). `swancheck.spectra.hs_tm01(..., pwtail=)` adds it. Guarded by `tests/test_swancheck.py`.
 - **Debugging a SWAN NaN:** Build SWAN with `gfortran` in debug mode and add a per-grid-point NaN check after `WINDP3` in `SWOMPU`. Do **not** rely on `-ffpe-trap=invalid`: SWAN routinely produces harmless NaNs in `FAC3WW` and in the Ursell-number computation that trip FPE traps before the real failure.

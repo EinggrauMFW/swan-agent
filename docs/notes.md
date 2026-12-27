@@ -71,6 +71,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-27 (Claude, branch `fix/request-output-folder`)**: `run_request` cleared `-o` even when it
+  held the request or a file the request names, and on every request error. It now refuses the first
+  and leaves a non-empty `-o` as it is on the second (no `outcome.json` is written then: read the
+  returned error or the exit code). `tests/test_request_output_folder.py`.
 - **2026-12-26 (Claude, branch `fix/safe-run-names`)**: a nest named `..` made `run_request` clear
   the parent of the `-o` folder, and an operation named `../x` was written outside it. Names that
   become folders are now checked first (`swanagent.names.unsafe_name`), and a nest or spin-up run
