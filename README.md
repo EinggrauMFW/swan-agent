@@ -114,7 +114,7 @@ Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmark
 ## Development Status & Help Wanted 🛠️
 
 > **Stability note (research & demonstration stage):** `swan-agent` is under active development
-> beyond `v0.3.1` and is **not** production-qualified for engineering design. Core workflows run
+> beyond `v0.3.2` and is **not** production-qualified for engineering design. Core workflows run
 > real SWAN 41.51 simulations and pass 1,300+ automated tests plus required real-solver CI checks,
 > but known limitations remain: no real-site nearshore buoy or tide-gauge calibration has been
 > completed yet (only the SWAN test bench, Haringvliet 1982, and offshore satellite altimetry),
@@ -139,6 +139,7 @@ Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmark
 - **v0.2.1** — Safe resumable batch runs with atomic markers and case ledgers, near-dry / surf-zone `swancheck` diagnostics, nonstationary accuracy checks, and design-wave transfer extrapolation guards.
 - **v0.3.0 (Reproducible Scientific Execution)** — required real-SWAN solver CI, split quality record, SHA-256 restore bundles, candidate cross-run tolerances, bounded provider retries, solver identity & reuse policy, structured provenance, offline synthetic reference study, resolved-input run record with batch integration, and output-file integrity checks before batch reuse.
 - **v0.3.1** — Fixes from a full review and a run of every workflow: a run its runner does not trust is FAIL and never reused, storm-consistent environmental contours, working longshore and structure-toe commands, Courant guard as SWAN applies it, EurOtop run-up factors, and UTF-8 names on Windows. Some results need redoing: see the [release notes](https://github.com/EinggrauMFW/swan-agent/releases/tag/v0.3.1).
+- **v0.3.2** — Wave set-up runs with triads no longer fail when set-up floods dry ground, hours without waves count as zero in wave energy, a request never deletes your own files, one-command setup works on Intel Macs, names like "Đà Nẵng" run on Windows, and finished runs convert to NetCDF, GeoTIFF, GeoPackage and Excel. Some results change: see the [release notes](https://github.com/EinggrauMFW/swan-agent/releases/tag/v0.3.2).
 
 ### Roadmap & Help Wanted 🤝
 

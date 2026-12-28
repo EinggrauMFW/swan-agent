@@ -67,6 +67,10 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-28 (Claude, release v0.3.2, branch `release/v0.3.2`)**: version 0.3.2 in
+  `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README lists v0.3.2. Ships PRs
+  143-146 and 149-155. Results change for set-up runs (155) and sheltered wave energy points
+  (152). Tag `v0.3.2` after merge and attach the seven skill zips.
 - **2026-12-26 (Claude, branch `fix/energy-gaps-and-labels`)**: `render_report.py` has `--footer TEXT` (default unchanged,
   empty for none) and `--toc-after-title`.
 - **2026-12-26 (Claude, branch `fix/energy-gaps-and-labels`)**: `energy.analyse` with `te` given no
