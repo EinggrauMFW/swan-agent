@@ -100,8 +100,8 @@ def _file_digest(p: Path) -> str:
 
 
 def _strings(x):
-    if isinstance(x, str):
-        yield x
+    if isinstance(x, (str, Path)):
+        yield str(x)
     elif isinstance(x, dict):
         for v in x.values():
             yield from _strings(v)

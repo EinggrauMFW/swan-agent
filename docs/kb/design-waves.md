@@ -6,7 +6,7 @@ modules: [src/swanagent/extremes.py, src/swanagent/transfer.py, src/swanagent/me
 scripts: [scripts/design_waves.py]
 tests: [tests/test_extremes.py, tests/test_metocean.py, tests/test_design_waves_guards.py]
 related: [water-levels, swan-runs, forcing]
-verified: 2026-12-22 metocean joins record folders
+verified: 2026-12-26 point names in figure files
 ---
 
 # Design waves (return periods)

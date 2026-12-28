@@ -8,7 +8,7 @@ import pytest
 from swanagent import request as RQ
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY_OPENERS = {"zf", "fs", "tarfile", "gzip"}    # archives and fsspec handles: bytes only
+BINARY_OPENERS = {"zf", "fs", "tarfile", "gzip", "rasterio"}    # archives, fsspec handles, GeoTIFF: bytes only
 
 
 def _bare_text_io(path):

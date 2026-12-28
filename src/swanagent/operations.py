@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from swanagent.energy import MONTHS, SEASONS, TE_OVER_TP
+from swanagent.names import unsafe_name
 
 LIMIT_KEYS = ("hs_max", "tp_max", "tp_min", "te_max", "te_min", "wind_max", "dir_from")
 WINDOW_HOURS = (6, 12, 24, 48, 72)      # window lengths always reported, besides the operation's own
@@ -77,6 +78,9 @@ def parse_operation(d: dict) -> Operation:
     if not isinstance(d, dict) or not d.get("name"):
         raise ValueError("every operation needs a name")
     name = str(d["name"])
+    why = unsafe_name(name)             # the results go to <out>/<name>/
+    if why:
+        raise ValueError(f"operation name {name!r} {why}; rename the operation")
     lim = {k: v for k, v in (d.get("limits") or {}).items() if v is not None}
     bad = set(lim) - set(LIMIT_KEYS)
     if bad:
@@ -115,9 +119,9 @@ def load_operations(path) -> dict:
     ops = [parse_operation(o) for o in (raw.get("operations") or [])]
     if not ops:
         raise ValueError(f"{path}: no operations")
-    names = [o.name for o in ops]
+    names = [o.name.lower() for o in ops]
     if len(set(names)) != len(names):
-        raise ValueError(f"{path}: operation names must be unique")
+        raise ValueError(f"{path}: operation names must be unique (upper and lower case are the same)")
     months = raw.get("months", "all")
     if months in (None, "all"):
         months = list(range(1, 13))
