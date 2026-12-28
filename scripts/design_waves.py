@@ -38,6 +38,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from swanagent import extremes as EV          # noqa: E402
 from swanagent import transfer as TR          # noqa: E402
+from swanagent.names import file_tag          # noqa: E402
 
 PERIODS = (1, 2, 5, 10, 25, 50, 100)
 BEFORE_H, AFTER_H = 36, 12
@@ -285,7 +286,7 @@ def nearshore(a):
             r2 = TR.nearshore_extremes(t, tr.predict(hs, tp, dr, np.full_like(hs, z)), tr.sigma, years, PERIODS,
                                        rate=a.rate, n_boot=max(100, a.boot // 5))
             extra.setdefault(key, {})[p] = r2
-        safe = p.lower()
+        safe = file_tag(p)
         EV.return_level_plot(res, out / f"return_levels_{safe}.png",
                              title=f"{p}: Hs design values (ERA5 storms {meta.get('record', ['', ''])[0][:4]}-"
                                    f"{meta.get('record', ['', ''])[1][:4]} through SWAN, transfer scatter "

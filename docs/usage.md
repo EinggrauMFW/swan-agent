@@ -220,8 +220,12 @@ them SWAN's diffraction did not converge in our tests and grew spikes at grid ed
 should be L/10 to L/5 near breakwater tips; the report says when they are coarser. Setup
 adds `SETUP` to every table; SWAN sets it to zero at the deepest grid point, computes it for
 open coasts only (not lakes or closed basins), and not on lon/lat grids, so the builder
-refuses `setup` with `coordinates: spherical`. It runs with the OpenMP build (same result as
-serial in our test) but not with MPI.
+refuses `setup` with `coordinates: spherical`. It runs on OpenMP threads: the manual does not
+support that, but four cases gave results identical to one thread, and the report carries a note
+([coastal structures](kb/coastal-structures.md)); `--threads 1` stays within the manual. It does
+not run with MPI. With triads on (the default physics), SWAN can fail with NaN when setup floods
+a dry grid point; the report then says FAIL. Leave triads out with
+`physics: {gen: {generation: 3}, breaking: true, friction: true}`.
 
 The checker reports Hs on both sides of every obstacle (`obstacle:<name>`, WARN when the line
 has no visible effect, which happens when it misses the wet grid lines) and the setup range
@@ -268,6 +272,11 @@ nests:
     transects: [...]
     map: true
 ```
+
+Run, nest and transect names become folders and files, so a name that is blank, is `.` or `..`,
+has a control character or one of `< > : " / \ | ? *`, or is a Windows device name (`NUL`, ...)
+stops the request before anything in the run folder is written or deleted. A nest name may also not
+end in a dot or a blank, or repeat another run's name in upper or lower case.
 
 For regular grids and rectangular-bounded curvilinear nests on a regular parent, the coarse run
 writes 2D spectra along each nest's outline (`NGRID` + `NESTOUT`); for curved/warped curvilinear

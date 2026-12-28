@@ -1,7 +1,7 @@
 # First-time setup on clean Windows, Linux and macOS runners: `python scripts/setup.py --yes`
 # installs the package, downloads the official SWAN 41.51 build (Windows: installer + MSYS2
-# runtime DLLs), runs the doctor test case and the shoaling benchmark. Runs when the setup
-# code changes, and by hand (Actions tab, "Run workflow").
+# runtime DLLs; Intel macOS: gfortran runtime libraries), runs the doctor test case and the
+# shoaling benchmark. Runs when the setup code changes, and by hand (Actions tab, "Run workflow").
 name: setup
 on:
   workflow_dispatch:
@@ -19,6 +19,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30        # a normal run takes minutes; stops a surprise compile from source
     defaults:
       run:
         shell: bash

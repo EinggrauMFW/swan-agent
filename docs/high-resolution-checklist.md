@@ -23,7 +23,7 @@ See also: [README](../README.md) (request format), [knowledge base](kb/README.md
   - If you need **unstructured/curvilinear meshes**, **custom bottom friction** (`collins`/`madsen`/`ripples`), **alternative `GEN3` formulations**, or **vegetation/mud/ice**, step up from `request` YAML to a `swangen` spec (`swanagent run`) or raw `.swn` (`swanagent swn`).
 - [ ] **Plan compute & parallelism:**
   - OpenMP runs on all cores by default; use `--threads N` if sharing the machine.
-  - Note: `SETUP` does **not** work with MPI. The manual says OpenMP is unsupported too; this project found an OpenMP build gives the same setup as serial (`docs/kb/coastal-structures.md`).
+  - Note: `SETUP` does **not** work with MPI. The manual says OpenMP is unsupported too; four cases gave identical results on 1 to 8 threads, so runs keep their threads with a note in the report (`docs/kb/coastal-structures.md`).
   - For multi-day fine nests or storm batches, use `swanagent batch` (resumable, keep PC awake) or optional GitHub Actions (`run/<name>` branch).
 - [ ] **Dry-run the spec first:** run `python -m swanagent spec REQUEST.yaml -o tmp/` to inspect generated grids, spectral bins, time step, and `assumption:` lines before starting a long run.
 

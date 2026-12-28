@@ -55,6 +55,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .names import file_tag
+
 G = 9.81
 TP_OVER_TM10 = 1.1         # EurOtop: Tp = 1.1 Tm-1,0 for single-peaked spectra
 
@@ -838,7 +840,7 @@ def plot_results(res: dict, out, theme=None) -> list:
     sm = res.get("standards_meta") or {}
     datum = res.get("datum") or sm.get("datum") or "MSL"
     for s in res["structures"]:
-        tag = s["name"].lower().replace(" ", "_")
+        tag = file_tag(s["name"]).replace(" ", "_")
         levels = list(dict.fromkeys(r["level"] for r in s["rows"]))
         guessed = list(s.get("estimated") or [])
         if s["type"] == "beach":
