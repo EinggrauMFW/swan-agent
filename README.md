@@ -8,6 +8,8 @@
 [![licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
 ![python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 
+🇮🇩 **Bahasa Indonesia:** [Panduan mulai cepat (quick-start guide)](docs/mulai-cepat.md) — ditulis untuk v0.3.1; mencakup pemasangan, demo pantai miring, dan cara membaca PASS / WARN / FAIL.
+
 ## Purpose 🎯
 
 swan-agent runs the [SWAN](https://swanmodel.sourceforge.io/) spectral wave model from a short
