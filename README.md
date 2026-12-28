@@ -115,7 +115,7 @@ Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmark
 
 > **Stability note (research & demonstration stage):** `swan-agent` is under active development
 > beyond `v0.3.2` and is **not** production-qualified for engineering design. Core workflows run
-> real SWAN 41.51 simulations and pass 1,300+ automated tests plus required real-solver CI checks,
+> real SWAN 41.51 simulations and pass 1,600+ automated tests plus required real-solver CI checks,
 > but known limitations remain: no real-site nearshore buoy or tide-gauge calibration has been
 > completed yet (only the SWAN test bench, Haringvliet 1982, and offshore satellite altimetry),
 > candidate cross-run tolerances and the offline synthetic reference study await independent
@@ -126,12 +126,12 @@ Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmark
 
 ### Working today vs. planned
 
-| Area | Working today (on `main`) | Planned (`v0.3.0` / `v0.4+`) |
+| Area | Working today (on `main`) | Planned (`v0.4+`) |
 |---|---|---|
 | **SWAN execution** | Stationary & nonstationary runs; regular, rotated, curvilinear, nested, spherical, and flexible unstructured meshes (`domain.type: flexible`); OpenMP & MPI (`--mpi N`, `setup --mpi`, `batch --shard`); batch reuse decided by a resolved-input run record, with required output files checked by SHA-256 against what the run produced | MPI land-mask (`EXCEPTION`) load balancing & OpenMP `SETUP` guard *(planned, `v0.5+`)* |
-| **Forcing & bathymetry** | GMRT, GEBCO, ESRI ASCII; ARCO-ERA5 parametric/wind; ERA5 2D spectra (CDS); WW3 2D spectra; STOFS-2D-Global & GTSM water levels; OSM/Overture coastlines & land cover; bounded provider retries with attempt history | Regional forcing/bathymetry providers and local tide-gauge connectors *(planned, `v0.4`)*; CMIP6 wave-climate projections *(planned, `v0.5+`)* |
+| **Forcing & bathymetry** | GMRT, GEBCO, ESRI ASCII; ARCO-ERA5 parametric/wind; Open-Meteo ERA5 wave and wind records (free API for non-commercial use); ERA5 2D spectra (CDS); WW3 2D spectra; STOFS-2D-Global & GTSM water levels; OSM/Overture coastlines & land cover; bounded provider retries with attempt history | Regional forcing/bathymetry providers and local tide-gauge connectors *(planned, `v0.4`)*; CMIP6 wave-climate projections *(planned, `v0.5+`)* |
 | **Studies & checks** | Design waves (GEV/GPD, IFORM/ISORM, transfer guards), IEC 62600-101 wave energy & WEC yield, port agitation/armour/crest/downtime, CERC/Kamphuis sediment, EurOtop 2018 overtopping, Stockdon run-up, TWL/SLR screening, weather windows, 13-section site reports, split quality record, structured provenance, portable SHA-256 restore bundles, NetCDF / GeoTIFF / GeoPackage / Excel files (`convert`) | Uncertainty propagation beyond extreme-value bootstrap *(planned, `v0.4+`)*; automated vertical datum transforms *(planned, `v0.5+`)*; formal engineering review modes *(planned, `v0.5+`)* |
-| **Validation & reproducibility** | SWAN test bench (12 runs), IMOS satellite altimetry (regular & unstructured grids), in-situ buoy/ADCP/AWAC parser & skill metrics (CSV/NDBC/CMEMS), solver identity capture, required real-SWAN CI, candidate cross-run tolerances & offline synthetic reference study | Independent cross-machine replication of the synthetic reference study to promote candidate tolerances *(planned, `v0.3.0`)*; nearshore in-situ buoy & tide-gauge field validation benchmarks and calibration workflows *(planned, `v0.4`)* |
+| **Validation & reproducibility** | SWAN test bench (12 runs), IMOS satellite altimetry (regular & unstructured grids), in-situ buoy/ADCP/AWAC parser & skill metrics (CSV/NDBC/CMEMS), solver identity capture, required real-SWAN CI, candidate cross-run tolerances & offline synthetic reference study | Independent cross-machine replication of the synthetic reference study to promote candidate tolerances *(open, [#111](https://github.com/EinggrauMFW/swan-agent/issues/111))*; nearshore in-situ buoy & tide-gauge field validation benchmarks and calibration workflows *(planned, `v0.4`)* |
 
 ### Recent release momentum
 
@@ -156,10 +156,12 @@ flowchart LR
     A["v0.2.0<br/>workflows, skills,<br/>flexible mesh, MPI"]:::done
     B["v0.2.1<br/>safe batch resume"]:::done
     C["v0.3.0<br/>reproducible scientific<br/>execution"]:::done
-    D["v0.4<br/>field validation"]:::later
-    E["v0.5 to v0.9<br/>review modes, datums,<br/>refactor, pilot"]:::later
-    F["v1.0"]:::later
-    A --> B --> C --> D --> E --> F
+    D["v0.3.1<br/>review and<br/>workflow fixes"]:::done
+    E["v0.3.2<br/>set-up and energy fixes,<br/>GIS and Excel files"]:::done
+    F["v0.4<br/>field validation"]:::later
+    G["v0.5 to v0.9<br/>review modes, datums,<br/>refactor, pilot"]:::later
+    H["v1.0"]:::later
+    A --> B --> C --> D --> E --> F --> G --> H
     classDef done fill:#2e7d32,stroke:#1b5e20,color:#fff
     classDef now fill:#ef6c00,stroke:#e65100,color:#fff
     classDef later fill:#eceff1,stroke:#90a4ae,color:#37474f
