@@ -19,6 +19,17 @@ import re
 
 import numpy as np
 
+from swangen.generator import ascii_name
+
+
+def _deck_file(src: Path) -> str:
+    """Name of the run folder's copy of a user file: its own when ASCII, else an ASCII one (SWAN
+    on Windows cannot open other names from a UTF-8 deck)."""
+    if src.name.isascii():
+        return src.name
+    ext = ascii_name(src.suffix, 5)
+    return ascii_name(src.stem, 36 - len(ext), tag=True) + ext
+
 
 @dataclass
 class Grid:
@@ -268,11 +279,12 @@ class CurvilinearGrid:
         """Write curvilinear coordinates (idla 3, free format) into ``folder`` and return ``grid.read``."""
         if self.file is not None:
             src = Path(self.file)
-            if src.exists() and len(src.name) <= 36:
-                dst = Path(folder) / src.name
+            fn = _deck_file(src)
+            if src.exists() and len(fn) <= 36:
+                dst = Path(folder) / fn
                 if src.resolve() != dst.resolve():
                     dst.write_bytes(src.read_bytes())
-                rd = {"fac": self.fac, "file": src.name, "idla": self.idla,
+                rd = {"fac": self.fac, "file": fn, "idla": self.idla,
                       "nhedf": self.nhedf, "format": "free"}
                 if self.nhedvec:
                     rd["nhedvec"] = self.nhedvec
@@ -435,14 +447,15 @@ class BottomFile(Bathymetry):
 
     def write(self, grid, folder, stem):
         src = Path(self.file)
-        dst = Path(folder) / src.name
+        fn = _deck_file(src)
+        dst = Path(folder) / fn
         if src.resolve() != dst.resolve():
             dst.write_bytes(src.read_bytes())
         g = {"origin": list(self.origin), "angle": 0, "cells": list(self.cells), "spacing": list(self.spacing)}
         if self.exception is not None:
             g["exception"] = self.exception
         return {"quantity": "bottom", "grid": g,
-                "read": {"fac": self.fac, "file": src.name, "idla": self.idla, "nhedf": self.nhedf, "format": "free"}}
+                "read": {"fac": self.fac, "file": fn, "idla": self.idla, "nhedf": self.nhedf, "format": "free"}}
 
     def depth_at(self, x, y):
         vals = np.loadtxt(self.file, skiprows=self.nhedf).ravel() * self.fac
@@ -1051,13 +1064,14 @@ class ScalarGridFile:
 
     def spec(self, folder: Path, stem: str) -> dict:
         src = Path(self.file)
-        dst = Path(folder) / src.name
+        fn = _deck_file(src)
+        dst = Path(folder) / fn
         if src.resolve() != dst.resolve():
             dst.write_bytes(src.read_bytes())
         g = {"origin": list(self.origin), "angle": 0, "cells": list(self.cells), "spacing": list(self.spacing)}
         if self.exception is not None:
             g["exception"] = self.exception
-        rd: dict = {"fac": self.fac, "file": src.name, "idla": self.idla, "nhedf": self.nhedf, "format": "free"}
+        rd: dict = {"fac": self.fac, "file": fn, "idla": self.idla, "nhedf": self.nhedf, "format": "free"}
         if self.nhedt is not None:
             rd["nhedt"] = self.nhedt
         item: dict = {"quantity": self.quantity, "grid": g, "read": rd}
@@ -1287,8 +1301,9 @@ class SpectrumFile(Boundary):
 
     def conditions(self, sides, folder, stem):
         src = Path(self.file)
-        (Path(folder) / src.name).write_bytes(src.read_bytes())
-        return {"conditions": [{"side": s, "direction": "ccw", "constant": {"file": src.name, "seq": self.seq}}
+        fn = _deck_file(src)
+        (Path(folder) / fn).write_bytes(src.read_bytes())
+        return {"conditions": [{"side": s, "direction": "ccw", "constant": {"file": fn, "seq": self.seq}}
                                for s in sides]}
 
 

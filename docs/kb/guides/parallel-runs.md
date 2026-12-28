@@ -46,7 +46,10 @@ What each system needs first (setup says which piece is missing):
   metis-devel`, then `module load mpi`. MPICH works too. On an HPC cluster, load the site's
   compiler and MPI modules instead (`module load gcc openmpi`); build with the cluster's own MPI,
   not a packaged one, so that its fast network is used.
-- **macOS**: `brew install gcc open-mpi metis`.
+- **macOS**: `brew install gcc open-mpi metis` on Apple Silicon. On Intel Macs Homebrew compiles
+  gcc for hours; use the conda-forge SWAN, which is an MPI build (without Metis): `conda create -n
+  swan-mpi -c conda-forge swan`, then set `SWAN_MPI_EXE` and `SWAN_MPIEXEC` to `bin/swan.exe` and
+  `bin/mpiexec` of that environment.
 - **Windows**: install MSYS2 (https://www.msys2.org, `C:\msys64`, or set `MSYS2_ROOT`). Setup
   installs the packages with pacman (`make perl mingw-w64-ucrt-x86_64-gcc-fortran
   mingw-w64-ucrt-x86_64-msmpi`, add `mingw-w64-ucrt-x86_64-metis` for meshes) and the
@@ -84,9 +87,10 @@ batch workers all use it. In Python: `run_request(req, out, mpi=N)` or
 From the SWAN 41.51 user and implementation manuals:
 
 - **Wave set-up (`SETUP`)** is not supported in parallel runs. A run whose `.swn` has `SETUP`
-  runs as 1 process with a warning in the report (the manual says the same for OpenMP; the
-  setup runs in this project so far used the official OpenMP build, see the open item in
-  `docs/notes.md`).
+  runs as 1 process with a warning in the report. The manual says the same for OpenMP, but
+  four set-up cases gave identical results on 1 to 8 threads, so OpenMP runs keep their threads
+  and the report says so ([coastal structures](../coastal-structures.md); rerun the check with
+  `scripts/check_setup_openmp.py`). Use `--threads 1` to stay within the manual.
 - **Unstructured meshes** need SWAN built with Metis (41.45A and later split the mesh
   themselves; ADCIRC's `adcprep` is no longer needed). `build_swan.sh` links Metis when it finds
   `metis.h` (32-bit Metis, as packaged). Without Metis an MPI run on a mesh stops with a clear

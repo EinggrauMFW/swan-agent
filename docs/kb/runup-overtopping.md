@@ -6,7 +6,7 @@ modules: [src/swanagent/overtopping.py, src/swanagent/onshore.py]
 scripts: []
 tests: [tests/test_coastal_impact.py, tests/test_onshore.py]
 related: [coastal-impact, design-waves, water-levels, coastal-structures]
-verified: 2026-12-22 twl and slr de-shoal Hs
+verified: 2026-12-26 structure names in figure files
 ---
 
 # Run-up, overtopping and coastal flooding

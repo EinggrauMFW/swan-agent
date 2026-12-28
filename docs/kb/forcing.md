@@ -6,7 +6,7 @@ modules: [src/swanagent/providers.py, src/swanagent/fetch.py, src/swanagent/era5
 scripts: [scripts/compare_spectra.py]
 tests: [tests/test_era5spec.py, tests/test_gebco_ww3.py, tests/test_retry.py]
 related: [swan-runs, water-levels, vegetation-mud-ice, coastal-structures]
-verified: 2026-12-17 RUN-06 bounded provider retries
+verified: 2026-12-25 ASCII copies of user files with accented names
 ---
 
 # Boundary, wind, current, and bathymetry forcing
