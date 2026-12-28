@@ -33,7 +33,7 @@ from swancheck import parsers as P
 FORMAT = "swanagent-results/1"
 FIXED = ["grid", "kind", "location", "name", "time"]
 KINDS = {"POIN": "point", "CURV": "transect", "FRAM": "map"}
-UNITS = {"xp": "m or deg lon", "yp": "m or deg lat", "dist": "m or deg", "dep": "m", "watlev": "m",
+UNITS = {"xp": "m or deg lon", "yp": "m or deg lat", "dist": "m", "dep": "m", "watlev": "m",
          "setup": "m", "botlev": "m", "hs": "m", "hswe": "m", "hsig": "m", "tps": "s", "rtp": "s",
          "tm01": "s", "tm02": "s", "tmm10": "s", "per": "s", "rper": "s", "dir": "deg", "pdir": "deg",
          "tdir": "deg", "dspr": "deg", "wind_x": "m/s", "wind_y": "m/s", "vel_x": "m/s", "vel_y": "m/s",
@@ -53,7 +53,7 @@ def _names(folder: Path, sname: str, n: int) -> list[str]:
     p = folder / f"{sname}.names"
     if p.exists():
         names = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        if len(names) == n:
+        if n in (0, len(names)):              # 0: the number of points is not known yet
             return names
     return [f"{sname}#{i + 1}" for i in range(n)]
 
@@ -93,8 +93,9 @@ def _parent_map(top: dict) -> dict:
     return par
 
 
-def collect(rundir: str | Path) -> tuple[list[dict], dict]:
-    """Rows (one dict per location and time) and metadata of a finished run folder."""
+def collect(rundir: str | Path, kinds: tuple[str, ...] | None = None) -> tuple[list[dict], dict]:
+    """Rows (one dict per location and time) and metadata of a finished run folder. ``kinds``
+    reads only those tables, e.g. ``("point", "transect")`` to leave out large maps."""
     rundir = Path(rundir)
     grids = _grids(rundir)
     if not grids:
@@ -116,12 +117,14 @@ def collect(rundir: str | Path) -> tuple[list[dict], dict]:
             for t in swn.tables:
                 if not t.fname or not (folder / t.fname).exists():
                     continue
+                info = swn.points.get(t.sname, {})
+                kind = KINDS.get(str(info.get("type", ""))[:4].upper(), "map")
+                if kinds is not None and kind not in kinds:
+                    continue
                 try:
                     tab = P.parse_table(folder / t.fname, None if t.header else P.expand_quantities(t.quantities))
                 except Exception:  # noqa: BLE001
                     continue
-                info = swn.points.get(t.sname, {})
-                kind = KINDS.get(str(info.get("type", ""))[:4].upper(), "map")
                 cols = [c.lower() for c in tab.columns]
                 ti = cols.index("time") if "time" in cols else None
                 npts = None
@@ -197,8 +200,8 @@ def write(rundir: str | Path, fmt: str = "auto") -> Path:
             w = csv.writer(fh)
             w.writerow(cols)
             for r in rows:
-                w.writerow(["" if r.get(c) is None else (f"{r[c]:.6g}" if isinstance(r.get(c), float) else r[c])
-                            for c in cols])
+                # floats unrounded: 6 significant figures move a UTM northing by metres
+                w.writerow(["" if r.get(c) is None else r[c] for c in cols])
     else:
         raise ValueError(f"format {fmt!r}: use csv, parquet or auto")
     meta["file"] = path.name

@@ -15,8 +15,8 @@ description: >-
 **Knowledge base.** Before running or changing this workflow, read `docs/kb/setup.md`,
 `docs/kb/swan-runs.md`, `docs/kb/forcing.md`, `docs/kb/water-levels.md`,
 `docs/kb/vegetation-mud-ice.md`, `docs/kb/coastal-structures.md`, `docs/kb/meshing.md` and
-`docs/kb/run-checks.md` (what each check means; installed copies:
-`kb/` next to this file). Take methods, defaults, limits and references from there. If
+`docs/kb/run-checks.md` (what each check means), and `docs/kb/convert.md` before converting a
+run to other file formats (installed copies: `kb/` next to this file). Take methods, defaults, limits and references from there. If
 the code and the page disagree, the code is right and the page needs a fix: say so to
 the user.
 If a run fails or a result looks wrong, read `docs/kb/guides/troubleshooting.md` before
@@ -265,6 +265,12 @@ Redraw figures anytime with `python -m swanagent plot RUNDIR` (or re-print a
 report with `python -m swanagent summary RUNDIR`). For accuracy scoring against
 satellite altimetry or A/B comparisons (`compare_tide.py`,
 `compare_obstacles.py`, `compare_spectra.py`), use the `swan-validate` skill.
+
+For files other programs open, run
+`python -m swanagent convert RUNDIR --to netcdf,geotiff,gpkg,xlsx` (pick what the user needs:
+QGIS/ArcGIS `geotiff,gpkg`; MATLAB/Python `netcdf`; Excel `xlsx`). For a run in metres ask the user
+for the projection and pass `--epsg CODE`; never guess a UTM zone. Say so when a GeoTIFF is
+interpolated (rotated, curvilinear or triangular grid), and pass on every `note:` it prints.
 
 In your final response to the user, include:
 - Status (`PASS` / `WARN` / `FAIL`) and the run folder path.

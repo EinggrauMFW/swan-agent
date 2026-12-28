@@ -60,6 +60,7 @@ extremes = ["scipy"]
 landcover = ["pyarrow", "shapely>=2"]
 validate = ["xarray", "netCDF4"]
 mesh = ["triangle", "shapely>=2", "pyarrow", "scipy", "pyshp"]
+convert = ["netCDF4", "rasterio", "pyproj", "pyogrio", "shapely>=2", "openpyxl"]
 test = ["pytest"]
 
 [project.scripts]

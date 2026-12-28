@@ -50,8 +50,14 @@ LAND = style.color("land", _DEFAULT_THEME)
 COAST = style.color("coast", _DEFAULT_THEME)
 NEST = style.color("nest", _DEFAULT_THEME)
 OBST = style.color("structure", _DEFAULT_THEME)
-HS_CMAP = style.cmap("hs", _DEFAULT_THEME)
 DEPTH_LEVELS = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 4000]
+
+
+def __getattr__(name):
+    """HS_CMAP on first use: building it needs matplotlib, reading a run folder does not."""
+    if name == "HS_CMAP":
+        return style.cmap("hs", _DEFAULT_THEME)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _mpl(theme=None):
@@ -157,17 +163,19 @@ def _nums(args):
 
 def _split_times(tab: P.Table):
     """Distinct output times and the time level of each row. A last time level with fewer
-    rows than the first (a run still writing, or cut short) is dropped from ``tab``."""
+    rows than the first (a run still writing, or cut short) is dropped from ``tab``. The times
+    are cut to the minute, so two outputs in one minute are two levels with the same time."""
     if not tab.has("TIME"):
         return [], np.zeros(tab.data.shape[0], int)
-    tv = np.round(tab["TIME"], 4)
+    from .summary import minutes
+    tv = tab["TIME"]
     n0 = int(np.sum(tv == tv[0]))
     if tab.data.shape[0] % n0:
         tab.data = tab.data[:tab.data.shape[0] // n0 * n0]
         tv = tv[:tab.data.shape[0]]
     uniq = list(dict.fromkeys(tv.tolist()))
     pos = {t: i for i, t in enumerate(uniq)}
-    return [swan_datetime(t) for t in uniq], np.array([pos[t] for t in tv])
+    return [swan_datetime(t) for t in minutes(uniq)], np.array([pos[t] for t in tv])
 
 
 def read_adcirc_fort14(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -293,8 +301,12 @@ def _read_map(tab: P.Table, frame_args, name, swn: P.SwnInput | None = None,
     xp = first[:, tab.columns.index("XP")]
     yp = first[:, tab.columns.index("YP")]
     v = _nums(frame_args or [])
+    cg = getattr(swn, "cgrid", None) or {}
+    if name == "COMPGRID" and cg.get("type") == "regular":
+        # the command has the exact nodes; the table prints few digits, and -9 like a missing value
+        v = [*cg["origin"], cg["angle"], *cg["length"], *cg["cells"]]
 
-    # 1. Explicit FRAME with known origin, angle, length, cells
+    # 1. FRAME, or regular computational grid, with known origin, angle, length, cells
     if len(v) >= 7 and (int(v[5]) + 1) * (int(v[6]) + 1) == n:
         mx, my = int(v[5]), int(v[6])
         ang = float(v[2])
@@ -463,7 +475,7 @@ def load_run(folder) -> Run:
     text = swn_path.read_text(errors="replace", encoding="utf-8")
     swn = P.parse_swn(swn_path)
     run = Run(folder, swn_path.stem, swn, text,
-              nautical=bool(re.search(r"^\s*SET\b.*\bNAUT", text, re.I | re.M)),
+              nautical=swn.nautical,
               spherical=bool(re.search(r"^\s*COORD\w*\s+SPHE", text, re.I | re.M)))
     from .summary import _point_coords, _point_names
     for t in swn.tables:
