@@ -32,7 +32,7 @@ Choices the builder makes (all written to ``assumptions`` so the user can see th
     periods) to 1 Hz, about 10% frequency steps;
   - physics preset 'coastal': GEN3 (41.51 default: Van der Westhuysen whitecapping,
     Yan wind input), depth-induced breaking, bottom friction (JONSWAP 0.038), triads
-    (41.51 default DCTA); without wind, quadruplets are switched off.
+    (LTA with wave setup, otherwise SWAN 41.51 DCTA); without wind, quadruplets are switched off.
   - time-varying runs: a stationary run at the start time first (time.spinup), outputs
     every hour with a TIME column, the map every 3 h; first-order PROP BSBT when the
     Courant number (group speed of the lowest frequency x step / cell) is above 10, where
@@ -2040,6 +2040,17 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         if not isinstance(ph, dict):
             raise RequestError("obstacles, setup and diffraction need a physics preset or dict")
         ph = dict(ph) | coastal
+    if isinstance(ph, dict) and ph.get("setup"):
+        triad = ph.get("triad")
+        if triad is True:
+            triad = {"method": "lta"}
+            ph = dict(ph, triad=triad)
+        method = str(triad.get("method", "")).upper() if isinstance(triad, dict) else None
+        if method == "LTA":
+            notes.append("wave setup on: triads use TRIAD LTA instead of SWAN 41.51's DCTA, which can give NaN "
+                         "when setup floods a dry point. Nearshore Hs and mean periods can differ even without flooding.")
+        elif method == "DCTA":
+            notes.append("wave setup on: explicit TRIAD DCTA can give NaN when setup floods a dry point")
     is_nest = nest_file is not None
     veg = req["vegetation"] if (is_nest and "vegetation" in req) else base.get("vegetation")
     mud = req["mud"] if (is_nest and "mud" in req) else base.get("mud")

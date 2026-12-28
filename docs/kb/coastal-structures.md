@@ -6,7 +6,7 @@ modules: [src/swanagent/bathyedit.py, src/swancheck/coastal.py, src/swanagent/po
 scripts: [scripts/validate_coastal.py, scripts/check_setup_openmp.py, scripts/compare_obstacles.py, scripts/port_design.py]
 tests: [tests/test_coastal.py, tests/test_obstacles_trans.py, tests/test_bathyedit.py, tests/test_port.py, tests/test_compare_scripts.py]
 related: [swan-runs, forcing, validation, coastal-impact]
-verified: 2026-12-25 SETUP on several OpenMP threads
+verified: 2026-12-28 SETUP triad selection
 ---
 
 # Coastal structures, diffraction, wave setup and harbour bathymetry edits
@@ -129,7 +129,7 @@ All edits are engineering adjustments with no literature formula; every edit is 
 - **`FREEBOARD` with `TRANS1D`/`TRANS2D`:** SWAN warns because freeboard modifiers only apply to constant transmission; `swangen` emits a generator warning. Guarded by `tests/test_obstacles_trans.py::test_swangen_obstacle_validation_and_freeboard_warning`.
 - **`SETUP` on spherical grids and MPI:** SWAN 41.51 does not compute setup correctly on lon/lat grids and flags it as an error (level 2: "setup will not be compute correctly with spherical coordinates"), so with the default `SET MAXERR 1` it does not start the computation (checked with SWAN 41.51AB); so `request.py` refuses `setup` with `coordinates: spherical` (`tests/test_coastal.py::test_setup_request`).
 - **`SETUP` on several OpenMP threads:** the manual says set-up is not supported in parallel runs (MPI or OpenMP), but the 41.51 source only refuses it under MPI, and computes set-up on one thread while the others wait. Checked 2026-12-25 with `scripts/check_setup_openmp.py`: no difference on 2, 3, 4 and 8 threads (table below), so runs keep their threads and the report carries a note (`swan_runner.setup_threads_note`). `--threads 1` stays within the manual.
-- **`SETUP` with `TRIAD` can turn the whole run into NaN, on one thread too:** SWAN's default triads (DCTA) prepare their factors before set-up is known and store NaN at dry points; when set-up floods such a point, the NaN spreads. The report FAILs (`accuracy`, `nan_output`). The `coastal` and `swell` presets switch `TRIAD` on. Use `TRIAD LTA` in a raw `.swn`, or leave triads out.
+- **`SETUP` with `TRIAD`:** SWAN 41.51 DCTA [@booij2009distributed] stores NaN factors at dry points before setup. Flooding can spread NaN even on one thread (`accuracy`, `nan_output`). Requests with setup and triads on use `TRIAD LTA` [@eldeberky1996nonlinear] unless a method is specified. Explicit DCTA gets a warning.
 - **Obstacles past grid edge or shorter than one cell:** SWAN ignores reflection at the grid edge and may miss obstacles shorter than one cell; `_coastal` logs warnings for both.
 
 ## Checks and validation
@@ -170,6 +170,8 @@ Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`,
 
 ## Decisions
 
+- `2026-12-28 (Codex)`: Select LTA per setup grid to avoid NaN. Nearshore Hs, mean periods and setup can change even on a bed that stays wet.
+
 - `2026-12-22 (Claude)`: `compare_obstacles.py` maps the storm peak; it mapped the first output hour next to a table of the peak, and took each run's own peak hour. Redo such figures of time-varying runs.
 - `2026-12-22 (Claude)`: `agitation` takes the offshore wave of a run folder from its `request.yaml` and stops when there is none; it assumed 1 m, 10 s, 0 deg, so $K_d$ was the local $H_s$. Recompute $K_d$ tables made from run folders before this date. `crest_design.json` is no longer overwritten by its figure's sidecar.
 - `2026-12-17 (Claude)`: the CLIs call `swanagent.console.safe_console()` first, so a Windows cp1252 console cannot crash them (see `setup.md`). No change to methods or outputs.
@@ -184,7 +186,9 @@ Full synthetic validation (`python scripts/validate_coastal.py -o runs/coastal`,
 ## References
 
 - [@battjes1978energy]
+- [@booij2009distributed]
 - [@dangremond1996wave]
+- [@eldeberky1996nonlinear]
 - [@goda1967laboratory]
 - [@goda2010random]
 - [@hasselmann1973jonswap]

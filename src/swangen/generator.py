@@ -920,8 +920,19 @@ class Generator:
             elif t == "MADSEN" and "kn" in fr:
                 w.append(R(fr["kn"]))
             lines.append(" ".join(w))
-        if ph.get("triad"):
+        triad = ph.get("triad")
+        if isinstance(triad, dict):
+            bad = set(triad) - {"method"}
+            if bad:
+                raise SpecError(f"physics.triad: unknown keys {sorted(bad)}")
+            method = str(triad.get("method", "")).upper()
+            if method not in ("LTA", "DCTA"):
+                raise SpecError(f"physics.triad.method {method!r} unknown; use LTA or DCTA")
+            lines.append(f"{self.kw('TRIAD')} {method}")
+        elif triad is True:
             lines.append(self.kw("TRIAD"))
+        elif triad is not False and triad is not None:
+            raise SpecError("physics.triad: use true, false or a method mapping")
         def _key(ln):
             w = ln.split()[0].upper()
             return ("gen" if w.startswith("GEN") else "breaking" if w.startswith("BRE")

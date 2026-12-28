@@ -224,9 +224,11 @@ open coasts only (not lakes or closed basins), and not on lon/lat grids, so the 
 refuses `setup` with `coordinates: spherical`. It runs on OpenMP threads: the manual does not
 support that, but four cases gave results identical to one thread, and the report carries a note
 ([coastal structures](kb/coastal-structures.md)); `--threads 1` stays within the manual. It does
-not run with MPI. With triads on (the default physics), SWAN can fail with NaN when setup floods
-a dry grid point; the report then says FAIL. Leave triads out with
-`physics: {gen: {generation: 3}, breaking: true, friction: true}`.
+not run with MPI. With setup on, `coastal`, `swell` and `triad: true` use `TRIAD LTA` on that grid.
+The report names the method. Nearshore Hs, mean periods and setup can change even if the bed
+stays wet. In a physics mapping, `triad: {method: lta}` or `triad: {method: dcta}` selects
+the method explicitly. With DCTA the report warns that flooding a dry point can cause NaN.
+Without setup, `triad: true` still writes bare `TRIAD` (DCTA in SWAN 41.51).
 
 The checker reports Hs on both sides of every obstacle (`obstacle:<name>`, WARN when the line
 has no visible effect, which happens when it misses the wet grid lines) and the setup range

@@ -35,6 +35,19 @@ def load(name):
 
 
 class TestBench(unittest.TestCase):
+    def test_triad_methods(self):
+        spec = load("f31har01")
+        self.assertIn("TRIADS", generate(spec)[0].splitlines())
+        spec.pop("layout")
+        self.assertIn("TRIAD", generate(spec)[0].splitlines())
+        for method in ("LtA", "dcta"):
+            spec["physics"]["triad"] = {"method": method}
+            self.assertIn(f"TRIAD {method.upper()}", generate(spec)[0].splitlines())
+        for bad in ({"method": "unknown"}, {"method": "lta", "trfac": 1}, {}):
+            with self.subTest(bad=bad), self.assertRaises(SpecError):
+                spec["physics"]["triad"] = bad
+                generate(spec)
+
     def test_byte_exact(self):
         for name, ref in CASES.items():
             path = REPO / ref

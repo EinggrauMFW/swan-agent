@@ -82,13 +82,13 @@ def cases(out: Path) -> dict[str, dict]:
 
 
 def write_deck(folder: Path, req: dict, setup: bool) -> Path:
-    """The deck swanagent writes, plus every field on the computational grid and a hotfile.
-
-    ``TRIAD`` becomes ``TRIAD LTA``: SWAN 41.51's default (DCTA) turns the whole run into NaN, on
-    one thread too, as soon as set-up floods a dry grid point (docs/kb/coastal-structures.md)."""
+    """The deck swanagent writes, plus every field on the computational grid and a hotfile."""
     folder.mkdir(parents=True, exist_ok=True)
     spec, _ = RQ.build(dict(req, name="c", map=False, setup=setup,
                             points=[{"name": "P", "x": 500, "y": 600}]), folder)
+    # Keep the same triad method in the no-setup control so only SETUP changes.
+    if not setup and spec["physics"].get("triad") is True:
+        spec["physics"]["triad"] = {"method": "lta"}
     q = " ".join(k for k in FIELDS if setup or k != "SETUP")
     when = " OUTPUT 20240101.000000 1 HR" if "time" in req else ""
     lines, done = [], False
@@ -98,7 +98,7 @@ def write_deck(folder: Path, req: dict, setup: bool) -> Path:
             done = True
         if ln.startswith("STOP"):
             lines.append("HOTFILE 'end.hot'")
-        lines.append("TRIAD LTA" if ln.strip() == "TRIAD" else ln)
+        lines.append(ln)
     deck = folder / "deck.swn"
     deck.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return deck

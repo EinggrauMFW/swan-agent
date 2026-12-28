@@ -34,7 +34,7 @@ Then invoke helper scripts as `python "$SWAN_ROOT/scripts/compare_tide.py" ...` 
 - **Obstacles on grid lines**: SWAN applies transmission twice along a grid line (`0.2 -> 0.04`); the builder nudges corners a quarter-cell off grid lines.
 - **Diffraction instability**: `diffraction: true` automatically adds smoothing (`DIFFRAC 1 0.2 n 1`) and stationary under-relaxation (`NUM STOPC STAT 50 0.01`). Keep cells `L/10` to `L/5` near breakwater tips.
 - **`SETUP` restrictions**: Works with serial and OpenMP on Cartesian regular/curvilinear grids only (SWAN stops before computing on spherical grids, switches it off on unstructured meshes, and refuses it under MPI). The manual does not support OpenMP either; four cases gave identical results on 1 to 8 threads, and the report carries a note.
-- **`SETUP` run FAILs with NaN**: with triads on (the `coastal` preset), SWAN's default `TRIAD` breaks down when setup floods a dry grid point, on one thread too. Leave triads out with `physics: {gen: {generation: 3}, breaking: true, friction: true}` or use `TRIAD LTA` in a raw `.swn`; see `docs/kb/coastal-structures.md`.
+- **`SETUP` run FAILs with NaN**: check the deck for bare `TRIAD` or `TRIAD DCTA`. SWAN 41.51 can spread NaN when setup floods a dry point, even on one thread. Rebuild the request with `triad: true` or use `TRIAD LTA` in a raw deck. Check the report for the method. Nearshore Hs and periods may change. See `docs/kb/coastal-structures.md`.
 - **Hs = 0 everywhere but SWAN "normal end"**: a `nan` in an input (e.g. a TPAR boundary file) or
   NaN from the mud model. The report now FAILs this as `no_waves`. Causes fixed in the builder:
   ERA5 cells without a peak period (shallow seas such as the Java Sea; filled from the mean

@@ -55,9 +55,6 @@ Workflow-specific open work lives under `## Limitations and open issues` on each
   bathymetry, and forcing is not yet propagated across workflows.
 - **Climate scenarios**: sea-level rise allowances and CMIP6 wave-climate projections are not
   implemented.
-- **Wave set-up with SWAN's default triads**: `SETUP` plus `TRIAD` (DCTA) turns a run into NaN
-  when set-up floods a dry grid point, on one thread too; the report FAILs. The `coastal` preset
-  has triads on. Not worked around yet (`docs/kb/coastal-structures.md`).
 - **MPI load balance on land-heavy grids**: requests write no bottom exception value, which
   the manual asks for in MPI runs so land is left out of the strip split
   (`docs/kb/guides/parallel-runs.md`).
@@ -87,6 +84,14 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   Sumba (40 hours): Hs within 0.01 m, Te and Tp within 0.03 s, direction within 0.5 degrees,
   wind within 0.53 m/s (measured with Open-Meteo's default wind
   cell, before the code used `cell_selection=sea`). Details in [`forcing.md`](kb/forcing.md).
+- **2026-12-28 (Codex, v0.3.2 release note)**: requests with wave setup and triads enabled
+  (`coastal`, `swell`, or `triad: true`) now use `TRIAD LTA` per grid. This avoids NaN when setup
+  floods a dry point. The report names LTA or warns about explicitly selected DCTA.
+  **Existing setup runs can change even when the bed stays wet.** In the supplied SWAN 41.51AB
+  comparison on a permanently wet bed, the largest nearshore changes were -7% in Hs and -30%
+  in Tm01. Peak setup rose from 0.024 m to 0.030 m. Neither method was tested against observations
+  in that comparison. Requests without setup keep their previous physics. See
+  `docs/kb/coastal-structures.md` and `scripts/check_setup_openmp.py`.
 - **2026-12-25 (Claude, branch `feat/convert`, issue #148)**: new command `swanagent convert RUNDIR
   --to netcdf,geotiff,gpkg,xlsx [--epsg CODE]` (`src/swanagent/convert.py`, page
   `docs/kb/convert.md`, optional extra `convert`). One reader, one small writer per format, each
@@ -123,7 +128,7 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   threads. New `scripts/check_setup_openmp.py` compares 1 thread with 2, 3, 4 and 8 on four
   cases; every grid value and the hotfile were identical with the official Linux build. Set-up
   runs keep their threads (the manual says this is unsupported) and the report carries a note
-  (`swan_runner.setup_threads_note`). Found on the way: `SETUP` + `TRIAD` (DCTA) NaN, see section 5.
+  (`swan_runner.setup_threads_note`). Found on the way: `SETUP` + `TRIAD` (DCTA) NaN, addressed in the 2026-12-28 entry.
 - **2026-12-26 (Claude, branch `fix/safe-run-names`)**: a nest named `..` made `run_request` clear
   the parent of the `-o` folder, and an operation named `../x` was written outside it. Names that
   become folders are now checked first (`swanagent.names.unsafe_name`), and a nest or spin-up run
