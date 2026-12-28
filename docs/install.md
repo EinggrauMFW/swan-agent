@@ -27,8 +27,9 @@ It pip-installs the package with its extras, then runs `python -m swanagent setu
    is found (asks first; `--yes` skips the question): the Windows installer
    (`SWAN-41.51-Windows.exe`, then the gfortran/OpenMP runtime DLLs it lacks, from MSYS2),
    or the prebuilt Linux x86-64 / macOS Intel / macOS Apple Silicon tarball, unpacked to
-   `~/.local/share/swanagent` (where swanagent looks; on macOS it also needs Homebrew's gcc
-   runtime, which setup adds with `brew install gcc`);
+   `~/.local/share/swanagent` (where swanagent looks). macOS also needs the gfortran runtime:
+   on Apple Silicon setup adds it with `brew install gcc`, on Intel Macs it copies four
+   libraries next to `swan.exe` (see [Intel Macs](#intel-macs));
 2. runs a 2-second test case and a small benchmark with a known answer (SWAN test A21:
    shoaling on a slope, Hs against linear wave theory, a few seconds);
 3. checks your Copernicus CDS key if you have one (`~/.cdsapirc` or `CDSAPI_KEY`): that
@@ -76,7 +77,7 @@ for you. By hand:
 - **Linux / macOS:** `swanagent setup` unpacks the official prebuilt tarball (Linux x86-64,
   macOS Intel or Apple Silicon). On other systems, or to build it yourself, build from the
   source `swan4151.tar.gz` with `gfortran`, `make` and `perl` (`apt install gfortran make
-  perl`, or `brew install gcc`):
+  perl`, or `brew install gcc` on Apple Silicon):
 
   ```bash
   scripts/build_swan.sh swan4151.tar.gz omp      # OpenMP; no 2nd argument = serial, 'mpi' = MPI
@@ -85,6 +86,28 @@ for you. By hand:
   This installs `swan.exe` to `~/.local/share/swanagent/bin/` (or `$SWANAGENT_HOME/bin`).
   The runtime libraries come with gfortran.
 - Anywhere: a `swan.exe` on your `PATH`, or `SWAN_EXE=/path/to/swan.exe`.
+
+### Intel Macs
+
+The official Intel build of SWAN was compiled with gfortran 12.1 and does not start without that
+compiler's runtime libraries (`Library not loaded: @rpath/libgfortran.5.dylib`). `python
+scripts/setup.py --yes` downloads the matching
+[gfortran 12.1 installer](https://github.com/fxcoudert/gfortran-for-macOS/releases/tag/12.1-monterey)
+(189 MB, checked by SHA-256), copies `libgfortran`, `libgomp`, `libgcc_s` and `libquadmath` next to
+`swan.exe` and deletes the download. It installs nothing system-wide and needs no administrator.
+
+Do not run `brew install gcc` for this: Homebrew has no prebuilt gcc for Intel Macs any more, so it
+compiles gcc for about two hours, and `swan.exe` does not look in Homebrew's folder anyway.
+
+If the download is blocked, use the conda-forge build (needs conda or mamba):
+
+```bash
+conda create -n swan -c conda-forge swan
+conda activate swan          # then run python -m swanagent from this shell, or set SWAN_EXE
+```
+
+It is an MPI build without OpenMP: `--threads` has no effect and a normal run uses one core.
+Use `--mpi N` for more; the environment brings its own `mpiexec`.
 
 Tested with SWAN 41.51AB built with gfortran 13 on Ubuntu 24.04, and with the official
 Windows installer plus the MSYS2 gcc 16 runtime on Windows 11.
@@ -97,7 +120,7 @@ builds SWAN with MPI (none of the official downloads is) into
 `~/.local/share/swanagent/mpi/bin/`, linked with Metis when found so unstructured meshes run in
 parallel too, and tests it on 2 processes. Needs gfortran and Open MPI or MPICH on Linux
 (`sudo apt install gfortran make perl openmpi-bin libopenmpi-dev libmetis-dev`), `brew install
-gcc open-mpi metis` on macOS, MSYS2 + Microsoft MPI on Windows (setup installs the packages).
+gcc open-mpi metis` on macOS (Apple Silicon; Intel Macs use the conda-forge build above), MSYS2 + Microsoft MPI on Windows (setup installs the packages).
 Then add `--mpi N` to any run command (`--machinefile HOSTS` for several machines). Many
 separate runs over several servers: `swanagent batch LIST -o OUT --shard K/N` on server K.
 See [kb/guides/parallel-runs.md](kb/guides/parallel-runs.md).
