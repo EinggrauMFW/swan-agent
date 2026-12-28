@@ -220,8 +220,12 @@ them SWAN's diffraction did not converge in our tests and grew spikes at grid ed
 should be L/10 to L/5 near breakwater tips; the report says when they are coarser. Setup
 adds `SETUP` to every table; SWAN sets it to zero at the deepest grid point, computes it for
 open coasts only (not lakes or closed basins), and not on lon/lat grids, so the builder
-refuses `setup` with `coordinates: spherical`. It runs with the OpenMP build (same result as
-serial in our test) but not with MPI.
+refuses `setup` with `coordinates: spherical`. It runs on OpenMP threads: the manual does not
+support that, but four cases gave results identical to one thread, and the report carries a note
+([coastal structures](kb/coastal-structures.md)); `--threads 1` stays within the manual. It does
+not run with MPI. With triads on (the default physics), SWAN can fail with NaN when setup floods
+a dry grid point; the report then says FAIL. Leave triads out with
+`physics: {gen: {generation: 3}, breaking: true, friction: true}`.
 
 The checker reports Hs on both sides of every obstacle (`obstacle:<name>`, WARN when the line
 has no visible effect, which happens when it misses the wet grid lines) and the setup range

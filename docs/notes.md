@@ -55,10 +55,9 @@ Workflow-specific open work lives under `## Limitations and open issues` on each
   bathymetry, and forcing is not yet propagated across workflows.
 - **Climate scenarios**: sea-level rise allowances and CMIP6 wave-climate projections are not
   implemented.
-- **Wave set-up under OpenMP**: the SWAN 41.51 manual (SETUP) says set-up "is not supported in
-  case of parallel runs using either MPI or OpenMP". MPI runs with `SETUP` now fall back to 1
-  process, but OpenMP runs (the official build, all threads by default) still use threads.
-  Check a set-up case with `--threads 1` against the default before relying on set-up numbers.
+- **Wave set-up with SWAN's default triads**: `SETUP` plus `TRIAD` (DCTA) turns a run into NaN
+  when set-up floods a dry grid point, on one thread too; the report FAILs. The `coastal` preset
+  has triads on. Not worked around yet (`docs/kb/coastal-structures.md`).
 - **MPI load balance on land-heavy grids**: requests write no bottom exception value, which
   the manual asks for in MPI runs so land is left out of the strip split
   (`docs/kb/guides/parallel-runs.md`).
@@ -75,11 +74,27 @@ Short dated log so Claude and Antigravity stay in sync across sessions.
   held the request or a file the request names, and on every request error. It now refuses the first
   and leaves a non-empty `-o` as it is on the second (no `outcome.json` is written then: read the
   returned error or the exit code). `tests/test_request_output_folder.py`.
+- **2026-12-25 (Claude, branch `fix/windows-names-137`, issue #137)**: names like "Đà Nẵng" run on a
+  real Windows (GitHub runner, code page 1252). Point and folder names already worked; site, nest
+  and transect names did not, because SWAN opens file names in the ANSI code page. File names in a
+  deck are now ASCII (`swangen.generator.ascii_name`); results keep the user's names. Use it for any
+  new file name built from a user's name. CI job `windows-names` in `tests.yml`. Not tried: MS-MPI
+  runs from such folders.
+- **2026-12-25 (Claude, branch `fix/issue-135-intel-mac-setup`)**: one-command setup on Intel Macs
+  (issue #135). Setup no longer calls Homebrew there; `setup.fix_dylibs` copies the four libraries
+  of gfortran 12.1, the compiler of the official build, next to `swan.exe`. The conda-forge SWAN is
+  the fallback: it runs, but has no OpenMP. The setup workflow has a 30-minute limit.
+- **2026-12-25 (Claude, issue #136, branch `fix/setup-openmp`)**: wave set-up on several OpenMP
+  threads. New `scripts/check_setup_openmp.py` compares 1 thread with 2, 3, 4 and 8 on four
+  cases; every grid value and the hotfile were identical with the official Linux build. Set-up
+  runs keep their threads (the manual says this is unsupported) and the report carries a note
+  (`swan_runner.setup_threads_note`). Found on the way: `SETUP` + `TRIAD` (DCTA) NaN, see section 5.
 - **2026-12-26 (Claude, branch `fix/safe-run-names`)**: a nest named `..` made `run_request` clear
   the parent of the `-o` folder, and an operation named `../x` was written outside it. Names that
   become folders are now checked first (`swanagent.names.unsafe_name`), and a nest or spin-up run
   clears only a folder directly in `-o`. `scripts/wave_energy.py` has the same rules for point
   names on `fix/energy-gaps-and-labels`: let it call `unsafe_name` once both are merged.
+  With #137 merged, the check looks at the ASCII folder a name really gets ("cọn" becomes `con`).
 - **2026-12-22 (Claude, release v0.3.1, branch `release/v0.3.1`)**: version 0.3.1 in
   `pyproject.toml`, `src/swanagent/__init__.py`, `CITATION.cff`; README lists v0.3.1. Ships the
   review and workflow-check fixes (PRs 129-133). Schema and policy versions that start with 0.3.0

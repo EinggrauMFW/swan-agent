@@ -100,13 +100,30 @@ def test_build_runs_and_mesh_build_write_nothing_for_an_unsafe_name(tmp_path):
 
 
 @pytest.mark.parametrize("name, folder", [
-    ("Reef 1.5 m", "reef 1.5 m"), ("R\u00edo-Grande_2", "r\u00edo-grande_2"), ("(north)", "(north)"), (".hidden", ".hidden"),
+    ("Reef 1.5 m", "reef 1.5 m"), ("R\u00edo-Grande_2", "rio-grande_2"), ("(north)", "(north)"), (".hidden", ".hidden"),
     ("outer reef b east", "outer reef b"), ("north beach. east", "north beach")])   # cut at 12, no dot or blank left
 def test_safe_nest_names_keep_working(out, main_run_done, name, folder):
     res = PL.run_request(_request(nests=[_nest(name)]), out)
     assert res.nests[0].workdir == out / folder and (out / folder / "outcome.json").exists()
     assert "no SWAN in this test" in res.nests[0].error            # reached the solver
     assert (out.parent / "keep.txt").exists()
+
+
+@pytest.mark.parametrize("nests, folders", [
+    (["R\u00edo", "Rio"], None), (["\u0110\u00e0 N\u1eb5ng", "\u0110\u00e0 N\u1eb5ng"], "repeats"), (["c\u1ecdn"], "device")])
+def test_accented_nest_names_are_checked_as_their_ascii_folder(tmp_path, nests, folders):
+    """Folders are ASCII (``ascii_name``): the check looks at the folder that is really made."""
+    req = _request(nests=[_nest(n) for n in nests])
+    if folders:
+        with pytest.raises(RQ.RequestError, match=folders):
+            RQ.build_runs(req, tmp_path / "build")
+        assert _files(tmp_path) == []
+        return
+    with pytest.raises(RQ.RequestError, match="repeats"):          # "Rio" comes second and keeps its plain name
+        RQ.build_runs(req, tmp_path / "build")
+    runs = RQ.build_runs(_request(nests=[_nest(n) for n in reversed(nests)]), tmp_path / "ok")
+    names = [r.folder.name for r in runs[1:]]
+    assert names[0] == "rio" and names[1].startswith("rio_") and len(set(names)) == 2
 
 
 def test_long_free_text_request_name_keeps_working(tmp_path):

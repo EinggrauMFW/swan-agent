@@ -96,6 +96,7 @@ Verify breakwater transmission, reflection, diffraction, and wave setup against
 textbook analytical solutions (~5 min; reference: `docs/kb/coastal-structures.md`):
 ```bash
 python scripts/validate_coastal.py -o runs/coastal
+python scripts/check_setup_openmp.py -o runs/setup-omp   # SETUP: 1 thread vs 2-8, about 10 min
 ```
 Read the summary output and inspect the generated figures in `runs/coastal/`.
 

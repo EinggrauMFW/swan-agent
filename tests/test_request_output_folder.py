@@ -124,13 +124,14 @@ def test_batch_leaves_the_case_folder_alone_on_a_request_error(tmp_path):
     assert _content(root / "a") == {"mine.txt": b"keep"}
 
 
-def test_batch_rerun_still_works(tmp_path):
+def test_batch_rerun_still_works(tmp_path, monkeypatch):
     """The old case folder is moved aside, so the rerun starts in a new one."""
     from swanagent.paths import swan_exe
     try:
         swan_exe()
     except FileNotFoundError:
         pytest.skip("SWAN executable not available")
+    monkeypatch.setattr(PL, "swan_exe", swan_exe)               # this test runs SWAN: undo no_swan
     req, root = _write(tmp_path / "a.yaml", points=[{"name": "C", "x": 5000, "y": 3000}]), tmp_path / "root"
     for redo in (False, True):
         case = _batch(req, root, redo=redo)

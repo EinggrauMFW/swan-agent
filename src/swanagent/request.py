@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from swangen.generator import SpecError, resolve_obstacle_transmission
+from swangen.generator import SpecError, ascii_name, resolve_obstacle_transmission
 
 from . import providers as PV
 from .names import unsafe_name
@@ -1823,8 +1823,9 @@ def _zones(req: dict, g: PV.Grid, folder: Path, notes: list[str]) -> bool:
 
 def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, has_wind: bool,
              has_wlev: bool = False, has_setup: bool = False, has_cur: bool = False,
-             extra_cols: tuple[str, ...] = ()) -> list:
+             extra_cols: tuple[str, ...] = (), notes: list[str] | None = None) -> list:
     outs = []
+    notes = [] if notes is None else notes
     tq = ["TIME"] if tm else []
     wq = (["WATLEV"] if has_wlev else []) + (["SETUP"] if has_setup else [])
     cq = ["VEL"] if has_cur else []
@@ -1854,10 +1855,18 @@ def _outputs(req: dict, g: PV.Grid, stem: str, folder: Path, tm: dict | None, ha
                                              **_out_times(tm, "output")}},
                                   {"specout": {"dim": _spec_dim(req), "file": f"{stem}_pts.spc",
                                                **_out_times(tm, "output")}}]})
+    # plain names keep their file; an accented one that would share it gets a hash
+    tstems = {nm.lower() for t in req.get("transects") or [] if (nm := str(t.get("name", ""))[:8]).isascii()}
     for i, t in enumerate(req.get("transects") or []):
-        nm = str(t.get("name", f"T{i + 1}"))[:8]
+        full = str(t.get("name", f"T{i + 1}"))
+        nm = full[:8]
+        if len(nm.encode("utf-8")) > 8:      # SWAN's limit is 8 bytes, not 8 letters
+            nm = ascii_name(full, 8, tstems)
+            notes.append(f"transect '{full}' is called '{nm}' in the results (SWAN set names hold 8 bytes)")
+        tstem = ascii_name(nm.lower(), 8, tstems)
+        tstems.add(tstem)
         outs.append({"curve": {"name": nm, "start": list(t["start"]), "segments": [[int(t.get("n", 50)), *t["end"]]]},
-                     "requests": [{"table": {"header": True, "file": f"{stem}_{nm.lower()}.tab",
+                     "requests": [{"table": {"header": True, "file": f"{stem}_{tstem}.tab",
                                              "quantities": tq + ["XP", "YP", "DIST", "DEP"] + wq + ["HS", "TPS", "TM01", "DIR"] + cq + eq,
                                              **_out_times(tm, "output")}}]})
     if req.get("map", True):
@@ -1882,7 +1891,8 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
     coords = base.get("coordinates", "cartesian")
     # R01C-05: the request title is presentation only; it is kept out of the deck so a title edit
     # never changes what SWAN runs (and never forces a rerun)
-    spec: dict = {"project": {"name": name, "nr": "A1", "titles": []}}
+    pname = name if len(name.encode("utf-8")) <= 16 else ascii_name(name, 16)     # 16 bytes in SWAN
+    spec: dict = {"project": {"name": pname, "nr": "A1", "titles": []}}
     st = {"convention": "nautical"}
     wl = base.get("water_level")
     wlp = None
@@ -2089,7 +2099,7 @@ def _one_grid(req: dict, base: dict, g: PV.Grid, bathy, folder: Path, stem: str,
         req = dict(req, map=True)
         notes.append("map output switched on for this grid: zone statistics are computed from it")
     spec["outputs"] = _outputs(req, g, stem, folder, tm, bool(w), wlp is not None,
-                               bool(ph.get("setup")), has_cur, tuple(extra_cols))
+                               bool(ph.get("setup")), has_cur, tuple(extra_cols), notes)
     if tm:
         v, u = PV.swan_step(tm["step"])
         spec["compute"] = {"nonstationary": True, "start": PV.swan_time(tm["start"]), "step": v, "unit": u,
@@ -2191,10 +2201,12 @@ def _cut(name, n: int) -> str:
     return s if len(s) <= n else s[:n].rstrip(". ")
 
 
-def _nest_name(nest: dict, parent: str, i: int) -> tuple[str, str]:
-    """(run name, folder and file stem) of nest ``i`` of the run ``parent``."""
+def _nest_name(nest: dict, parent: str, i: int, taken=()) -> tuple[str, str]:
+    """(run name, folder and file stem) of nest ``i`` of the run ``parent``. The stem is ASCII
+    (``ascii_name``) and differs from the stems in ``taken`` when the name has other letters."""
     name = _cut(nest.get("name", f"{parent[:12]}_n{i + 1}"), 16)
-    return name, _cut(name.lower(), 12)
+    low = name.lower()
+    return name, _cut(low, 12) if low.isascii() else ascii_name(low, 12, taken).rstrip(". ")
 
 
 def _main_folder(stem: str) -> str:
@@ -2219,19 +2231,22 @@ def check_names(request: dict) -> None:
         for i, n in enumerate(req.get("nests") or []):
             if not isinstance(n, dict):
                 continue                    # build_runs says what is wrong
-            name, stem = _nest_name(n, parent, i)
+            name, stem = _nest_name(n, parent, i, seen)
             check("nest name", name)
             check("nest name", stem)
-            if stem in seen:
+            if stem in seen or name.lower() in names:
                 raise UnsafeNameError(f"nest name {name!r} repeats another run's name (upper and lower "
                                       "case are the same); rename it in the request")
             seen.add(stem)
+            names.add(name.lower())
             transects(n)
             nests(n, name)
 
     main = str(request.get("name", "site"))[:16]
     check("request name", main.rstrip(". ") or main)        # <name>.swn: a dot or blank at the end is fine
-    seen = {_main_folder(main.lower()[:12])}
+    stem = _main_folder(ascii_name(main.lower(), 12))
+    check("request name", stem)
+    seen, names = {stem}, {main.lower()}
     transects(request)
     nests(request, main)
 
@@ -2251,7 +2266,7 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
         raise RequestError("coordinates must be cartesian (metres) or spherical (lon/lat degrees)")
     sph = coords == "spherical"
     name = str(request.get("name", "site"))[:16]
-    stem = name.lower()[:12]
+    stem = ascii_name(name.lower(), 12)
     nests = request.get("nests") or []
     notes: list[str] = []
     request = _flexible(request, notes)
@@ -2288,6 +2303,8 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
         notes.append(f"unstructured mesh: the stationary start runs separately (folder spinup/) and the time "
                      f"loop starts from its hot file {hot} (SWAN 41.51 allows one COMPUTE per mesh run)")
 
+    seen = {_main_folder(stem)}
+
     def _perimeter_samples(ng, pg) -> list[tuple[float, float]]:
         if getattr(ng, "is_curvilinear", False):
             return ng.boundary_points()
@@ -2307,7 +2324,10 @@ def build_runs(request: dict, folder: str | Path) -> list[PlannedRun]:
             bad = set(n) - NEST_KEYS
             if bad:
                 raise RequestError(f"nest {i + 1} of {pname}: unknown keys {sorted(bad)}; allowed {sorted(NEST_KEYS)}")
-            nname, nstem = _nest_name(n, pname, i)
+            nname, nstem = _nest_name(n, pname, i, seen)
+            if nstem in seen or nname.lower() in [r.name.lower() for r in runs]:
+                raise RequestError(f"nest name {nname!r} repeats another run's name")
+            seen.add(nstem)
             if "domain" not in n:
                 raise RequestError(f"nest {nname}: domain is required")
             ng = _grid(n["domain"], sph)
@@ -2368,7 +2388,7 @@ def build_mesh_only(request: dict, folder: str | Path):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     notes: list[str] = list(fnotes)
-    stem = str(request.get("name", "site"))[:16].lower()[:12]
+    stem = ascii_name(str(request.get("name", "site"))[:16].lower(), 12)
     mg = _mesh_grid(request, dom, coords, bathy, folder, stem, notes)
     for n in notes:
         print(f"  {n}")
