@@ -11,7 +11,8 @@ What it needs (it says what is missing and how to get it):
 * Linux: gfortran, make, perl and an MPI library with its Fortran wrapper
   (`sudo apt install gfortran make perl openmpi-bin libopenmpi-dev`, or MPICH;
   `sudo dnf install gcc-gfortran openmpi-devel` and `module load mpi` on Fedora/RHEL).
-* macOS: `brew install gcc open-mpi`.
+* macOS: `brew install gcc open-mpi` (Apple Silicon). Intel Macs: Homebrew would compile gcc
+  for hours, so use the conda-forge SWAN, which is an MPI build (see `INTEL_MAC_HINT`).
 * Windows: MSYS2 (https://www.msys2.org, default C:\\msys64, or set MSYS2_ROOT) with
   `pacman -S make perl mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-msmpi`
   (setup runs pacman when MSYS2 is there), and the Microsoft MPI runtime (msmpisetup.exe,
@@ -59,7 +60,16 @@ def unix_missing() -> list[str]:
     return miss
 
 
+INTEL_MAC_HINT = (
+    "on an Intel Mac use the conda-forge SWAN, which is built with MPI: conda create -n swan-mpi "
+    "-c conda-forge swan, then set SWAN_MPI_EXE and SWAN_MPIEXEC to bin/swan.exe and bin/mpiexec "
+    "of that environment (`brew install gcc` would compile for hours there)")
+
+
 def unix_hint() -> str:
+    from .setup import intel_mac
+    if intel_mac():
+        return INTEL_MAC_HINT
     if sys.platform == "darwin":
         return "brew install gcc open-mpi"
     return ("sudo apt install gfortran make perl openmpi-bin libopenmpi-dev  (Debian/Ubuntu), "

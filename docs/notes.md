@@ -70,6 +70,16 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-25 (Claude, branch `fix/windows-names-137`, issue #137)**: names like "Đà Nẵng" run on a
+  real Windows (GitHub runner, code page 1252). Point and folder names already worked; site, nest
+  and transect names did not, because SWAN opens file names in the ANSI code page. File names in a
+  deck are now ASCII (`swangen.generator.ascii_name`); results keep the user's names. Use it for any
+  new file name built from a user's name. CI job `windows-names` in `tests.yml`. Not tried: MS-MPI
+  runs from such folders.
+- **2026-12-25 (Claude, branch `fix/issue-135-intel-mac-setup`)**: one-command setup on Intel Macs
+  (issue #135). Setup no longer calls Homebrew there; `setup.fix_dylibs` copies the four libraries
+  of gfortran 12.1, the compiler of the official build, next to `swan.exe`. The conda-forge SWAN is
+  the fallback: it runs, but has no OpenMP. The setup workflow has a 30-minute limit.
 - **2026-12-25 (Claude, issue #136, branch `fix/setup-openmp`)**: wave set-up on several OpenMP
   threads. New `scripts/check_setup_openmp.py` compares 1 thread with 2, 3, 4 and 8 on four
   cases; every grid value and the hotfile were identical with the official Linux build. Set-up

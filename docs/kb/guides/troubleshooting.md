@@ -17,7 +17,7 @@ First steps for any failed run:
 | Symptom | Cause | What to do | Page |
 |---|---|---|---|
 | `swan.exe` exits at once with `0xC0000135` (or `0xC0000139`) on Windows | The official 41.51 Windows installer does not ship the MinGW runtime DLLs (`libgfortran-5`, `libgomp-1`, `libwinpthread-1`); `0xC0000139` means an incompatible `libgfortran` on `PATH` | `python -m swanagent doctor --fix-dlls` copies the MSYS2 `ucrt64` DLLs next to `swan.exe` | [setup](../setup.md#swan-quirks-and-workarounds) |
-| `Library not loaded` on macOS | Prebuilt macOS binaries link Homebrew's `libgfortran` | `brew install gcc` (setup offers it) | [setup](../setup.md#swan-quirks-and-workarounds) |
+| `Library not loaded` on macOS | The official SWAN build lacks its gfortran runtime | Run `python -m swanagent setup --yes`: `brew install gcc` on Apple Silicon, four libraries copied next to `swan.exe` on Intel Macs (do not use Homebrew there, it compiles gcc for hours) | [setup](../setup.md#swan-quirks-and-workarounds) |
 | SWAN download returns 404 | Only `https://swanmodel.sourceforge.io/download/zip/<file>` serves the 41.51 files; other SourceForge paths 404 | Setup tries that URL first; `--swan-from FILE` installs from a file you downloaded | [setup](../setup.md#data-sources-and-access) |
 | No conda package on Windows or Apple Silicon | conda-forge `swan` exists for `linux-64`, `linux-aarch64` and `osx-64` only | Use the official binaries on those platforms | [setup](../setup.md#data-sources-and-access) |
 | CI checkout fails on this repository | The repository uses SHA-256 git objects, which `actions/checkout` does not support | CI fetches by hand; clone locally with plain `git` | [setup](../setup.md#swan-quirks-and-workarounds) |
@@ -66,6 +66,9 @@ First steps for any failed run:
 |---|---|---|---|
 | A switch or point name turns into `True`/`False` | YAML reads bare `OFF`, `ON`, `YES`, `NO` as booleans | `swangen` uses `physics.switch_off`; point names that parse as booleans are refused | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
 | First key not found on Windows | PowerShell 5.1 and Notepad write a UTF-8 byte-order mark | Specs and batch lists are read as `utf-8-sig` | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
+| `SWAN on Windows cannot open file names with accented or non-Latin letters` from `swanagent swn` or `run` | SWAN opens file names in the Windows ANSI code page, not UTF-8 | Rename the files with plain letters in the deck or spec and on disk. `swanagent request` does this itself: a site "Đà Nẵng" gives `da nang_map.tab`, and reports keep "Đà Nẵng". Folders and point names may have any letters | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
+| A transect "Đà Nẵng" is called "Da Nang" in the results | SWAN set names hold 8 bytes, and accented letters take 2 or 3 | The report notes the new name; names of 8 bytes or less are kept | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
+| Names show `?` in piped or redirected output on Windows | Python writes pipes in the ANSI code page; letters outside it are replaced so the command does not stop | Read `report.txt` or `outcome.json` (always UTF-8), or set `PYTHONUTF8=1` | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
 | Run refuses to start at stage `setup` | `-o` holds the `.swn`, spec, `--inputs` or reference folder, which would be deleted | Choose an empty output folder | [swan-runs](../swan-runs.md#swan-quirks-and-workarounds) |
 | Time-varying water level refused | `NONSTAT` input needs regular time steps | Inline and CSV series are resampled; irregular NetCDF time axes are refused | [water-levels](../water-levels.md#swan-quirks-and-workarounds) |
 
