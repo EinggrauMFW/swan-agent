@@ -36,12 +36,12 @@ tests:
   - tests/test_solver_identity.py
   - tests/test_runrecord.py
 related: [setup, forcing, water-levels, vegetation-mud-ice, coastal-structures, validation, run-checks]
-verified: 2026-12-28 output folder, results.csv digits, collect(kinds=), SETUP triads
+verified: 2026-12-29 issue 159
 ---
 
 # SWAN runs (request, generator, runner, checks, plots)
 
-Turns a YAML site request (or `swangen` spec or raw `.swn`) into SWAN 41.51 inputs, runs SWAN locally (single, nested, or resumable batch), checks the run, summarizes wave parameters, and draws maps, transects, spectra and 3D figures. Use this page for core SWAN modelling, physics presets, grids, nesting, numerics, and run diagnostics; use [`forcing.md`](forcing.md) for data providers, [`water-levels.md`](water-levels.md) for tides/surge, [`vegetation-mud-ice.md`](vegetation-mud-ice.md) for canopies/mud/ice, and [`coastal-structures.md`](coastal-structures.md) for breakwaters, diffraction, and setup.
+Turns a YAML site request (or `swangen` spec or raw `.swn`) into SWAN 41.51 inputs, runs SWAN locally (single, nested, or resumable batch), checks the run, summarizes wave parameters, and draws maps, transects, spectra and 3D figures. For other workflows see [`forcing.md`](forcing.md) for data providers, [`water-levels.md`](water-levels.md) for tides/surge, [`vegetation-mud-ice.md`](vegetation-mud-ice.md) for canopies/mud/ice, and [`coastal-structures.md`](coastal-structures.md) for breakwaters, diffraction, and setup.
 
 ## Scope
 
@@ -71,7 +71,7 @@ Entry points (full request schema in [`.agents/skills/swan-wave-model/references
 - `swanagent plot RUNDIR` -> `plots.plot_run()`; `swanagent summary RUNDIR` -> reprints stored report (does not re-run checks).
 
 Per-run outputs in `<workdir>` (and `<workdir>/<nest>/` for each nest):
-- `<name>.swn`, `spec.yaml`, `request.yaml` (top-level), `<name>.prt`, `norm_end`, `<name>_pts.tab`, `<name>_pts.spc`, `<name>_<transect>.tab`, `<name>_map.tab`. Point tables carry `QB` and map tables `QB` and `DISSURF` (for the near-dry and point checks, [`run-checks.md`](run-checks.md)).
+- `<name>.swn`, `spec.yaml`, `request.yaml` (top-level), `<name>.prt`, `norm_end`, `<name>_pts.tab`, `<name>_pts.spc`, `<name>_<transect>.tab`, `<name>_map.tab`. `parse_spec` preserves NDIR/CDIR in `dir_type` for [conversion](convert.md). Point tables carry `QB` and map tables `QB` and `DISSURF` (for the near-dry and point checks, [`run-checks.md`](run-checks.md)).
 - `outcome.json`: machine-readable `RunOutcome` (`status` in `PASS|WARN|FAIL`, `stage`, `run`, `checks`, `summary`, `notes`, `nests`, `figures`, `standards_meta`). Request runs set `standards_meta` with `standards.swan_run_meta`: `defaulted_inputs` lists SWAN's default friction (JONSWAP 0.038) and breaking ($\gamma$ 0.73) when the request does not set them, and the vertical datum unless the request names it (`datum:`); `report.txt` prints them as `default:` lines. Reports citing `outcome.json` must disclose them (`numcheck`).
 - `run_record.json` and `batch_done.json` (batch and sweep cases only; `request`, `run` and `swn` write neither): `batchrecord.publish` writes the record (`swanagent.run_record/1`: request, inputs, solver, output inventory) first and the v3 marker last; the marker pins the record's SHA-256. Reuse needs a compatible PASS/WARN and every required output (`outcome.json`, SWAN result files, files the deck names) at its recorded size and SHA-256; an unsafe path or a missing or changed file reruns the case. Plots and logs are optional and never force a rerun; hotfiles are recorded as `restart`. Older markers and records rerun once. Details: [run-checks](run-checks.md#is-an-earlier-run-still-valid-batch-reuse). Schema fixtures: `tests/fixtures/runrecord/`.
 - `outcome.json` `run.solver` (RUN-08, `swan_runner.identity`): the exe that ran (SHA-256 of its bytes), the version from `<name>.prt`, requested vs effective MPI processes and `OMP_NUM_THREADS`, fallback reason, MPI launcher digest. Exe and launcher are hashed before launch and after exit; a change makes the run not `ok`. `identity.compare` (policy `swan_runner.solver_compat/2`) validates each side, then reruns on invalid or unknown evidence (unknown `OMP_NUM_THREADS` included) or any digest or effective-mode change; fixtures in `tests/fixtures/solver_identity/`.

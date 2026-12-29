@@ -67,6 +67,9 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
 
+- **2026-12-29 (Codex, issue 159)** added `convert --to spectra` for point spectra on all grids.
+  Check the manifest for Parseval error and notices about table Hsig. CSV defaults to each site's
+  peak Hm0. Use `--spectra-all-times` for every record and `--spectra-csv-only` without netCDF4.
 - **2026-12-28 (Claude, release v0.3.3, branch `release/v0.3.3`)**: version 0.3.3. The tag
   `v0.3.2` (0f82141) was made before PR 156, so that release and its Zenodo archive report 0.3.1.
   Same code otherwise. Make the tag only after the version PR is merged, on its merge commit.

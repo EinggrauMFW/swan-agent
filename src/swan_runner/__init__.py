@@ -790,6 +790,7 @@ def parse_spec(path) -> dict:
             i += 2 + n
         elif ku in ("CDIR", "NDIR"):
             n = count(i + 1)
+            out["dir_type"] = ku
             out["dirs"] = [_num(tok(i + 2 + k)[0]) for k in range(n)]
             i += 2 + n
         elif ku == "QUANT":
