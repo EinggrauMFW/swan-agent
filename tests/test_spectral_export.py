@@ -37,7 +37,7 @@ def test_verified(tmp_path, frame, expected):
     d = tmp_path / "r"
     xy = spectra(d, frame, T3, sph=True)
     before = snapshot(d)
-    assert cli(d, "--to", "netcdf,spectra") == 0
+    assert cli(d, "--to", "spectra") == 0
     assert snapshot(d) == before
     out = d / "converted"
     manifest = json.loads((out / "convert_manifest.json").read_text(encoding="utf-8"))
@@ -66,6 +66,15 @@ def test_verified(tmp_path, frame, expected):
     csv = (out / "spectra_1d/r_Đà Nẵng.csv").read_text(encoding="utf-8")
     assert "2024-03-08T03:00:00Z" in csv and "bed slope guessed" in csv
     assert '% point_name: "=1+1"' in (out / "spectra_1d/r_=1+1.csv").read_text(encoding="utf-8")
+
+
+def test_combined_map_and_spectra(tmp_path):
+    pytest.importorskip("netCDF4")
+    pytest.importorskip("pyproj")
+    d = tmp_path / "r"
+    spectra(d, sph=True)
+    assert cli(d, "--to", "netcdf,spectra") == 0
+    assert {p.name for p in (d / "converted").glob("*.nc")} == {"r.nc", "r_spectra.nc"}
 
 
 def test_csv_nested_and_rollback(tmp_path, monkeypatch):
