@@ -382,6 +382,15 @@ swanagent convert runs/beach --to geotiff,gpkg --epsg 32748    # run in metres: 
 | `geotiff` | Hs at the peak time, highest Hs, peak period, direction, depth, one file per grid | QGIS, ArcGIS |
 | `gpkg` | points, transects, zones, obstacles, grid outlines | QGIS, ArcGIS |
 | `xlsx` | summary, points, time series, transects, warnings and assumptions | Excel |
+| `spectra` | point spectra in NetCDF and one frequency CSV per point | xarray, wavespectra, MATLAB |
+
+Run `swanagent convert runs/storm --to spectra` on a run with point spectra, or combine formats with
+`--to netcdf,spectra,xlsx`. Open `<grid>_spectra.nc` for every time and site. Use `efth` for directional
+density per Hz per degree or `ef` for density per Hz. Directions come from nautical bearings.
+`dir_going_to_cartesian_deg` gives propagation angles counterclockwise from East.
+Each `spectra_1d/<grid>_<point>.csv` gives densities per Hz and per rad/s at that point's peak Hm0.
+Skip the % metadata lines when reading the columns. Use `--spectra-all-times` for all records or
+`--spectra-csv-only` without netCDF4. Check notices for differences from Hsig above 2%.
 
 The files go to `RUNDIR/converted/` (or `-o`), with `convert_manifest.json` (SHA-256 and check
 results); the run itself does not change. Each file is reopened and compared with the run

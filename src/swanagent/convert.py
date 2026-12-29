@@ -117,6 +117,7 @@ class Data:
     epsg: int | None                # None: a run in metres whose projection was not given
     crs: object = None              # pyproj CRS of --epsg
     maps: list = field(default_factory=list)
+    spectral_sources: list = field(default_factory=list)
     points: list = field(default_factory=list)
     transects: list = field(default_factory=list)
     zones: list = field(default_factory=list)         # (grid, name, [ring, ...])
@@ -447,6 +448,7 @@ def read(rundir, epsg: int | None = None, allow_fail: bool = False) -> Data:
         run = runs.get(name)
         if run is None:
             continue
+        d.spectral_sources.append((name, run.folder, run.swn))
         for m in run.maps:
             label = name if m is run.maps[0] else f"{name}_{m.name}"
             try:
@@ -1090,20 +1092,28 @@ def _file_name(name: str, suffix: str) -> str:
     return (re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(". ") or "run") + suffix
 
 
+def _file_entry(tmp, name, fmt, grid, source, settings, check):
+    return {"file": name, "format": fmt, "grid": grid, "bytes": tmp.stat().st_size,
+            "sha256": _sha256(tmp), "created_utc": _now(), "source_outcome_sha256": source,
+            "settings": settings, "check": {"ok": True, **check}}
+
+
 def convert(rundir, formats, epsg: int | None = None, outdir=None, overwrite: bool = False,
-            allow_fail: bool = False) -> dict:
+            allow_fail: bool = False, *, spectra_all_times=False, spectra_csv_only=False) -> dict:
     """Write the formats; returns the manifest (``failed`` names the formats that were not)."""
     rundir = Path(rundir)
     formats = list(dict.fromkeys(formats))
-    unknown = [f for f in formats if f not in FORMATS]
+    unknown = [f for f in formats if f not in FORMATS and f != "spectra"]
     if unknown or not formats:
-        raise ConvertError(f"unknown format {', '.join(unknown) or '(none)'}: use {', '.join(FORMATS)}")
+        raise ConvertError(f"unknown format {', '.join(unknown) or '(none)'}: use {', '.join(FORMATS)}, spectra")
     out = Path(outdir) if outdir else rundir / "converted"
     if (out / "outcome.json").exists() or any(out.glob("*.swn")):
         raise ConvertError(f"{out} is a run folder: choose another output folder, so no run file is replaced")
     d = read(rundir, epsg, allow_fail)
     jobs = []                                       # (format, file name, grid or None)
     for f in formats:
+        if f == "spectra":
+            continue
         suffix, per_grid = FORMATS[f][:2]
         jobs += [(f, _file_name(g.name, suffix), g) for g in d.maps] if per_grid else [(f, _file_name(d.run, suffix), None)]
     names = [n.casefold() for _, n, _ in jobs]
@@ -1117,7 +1127,14 @@ def convert(rundir, formats, epsg: int | None = None, outdir=None, overwrite: bo
     source = _sha256(rundir / "outcome.json")
     files, failed = [], []
     for f in formats:
-        if FORMATS[f][1] and not d.maps:
+        if f == "spectra":
+            from . import spectral_export
+            try:
+                files.extend(spectral_export.export(d, out, source, settings, names, overwrite,
+                                                    spectra_all_times, spectra_csv_only))
+            except Exception as e:  # keep independent formats available
+                failed.append({"format": f, "error": str(e)})
+        elif FORMATS[f][1] and not d.maps:
             failed.append({"format": f, "error": "the run has no usable map output" + (
                 f" ({'; '.join(d.skipped)})" if d.skipped else " (request key map: true)")})
     for f, name, g in jobs:
@@ -1127,9 +1144,7 @@ def convert(rundir, formats, epsg: int | None = None, outdir=None, overwrite: bo
             args = (d,) if g is None else (d, g)
             write(tmp, *args)
             res = check(tmp, *args)
-            entry = {"file": name, "format": f, "grid": g.name if g else None, "bytes": tmp.stat().st_size,
-                     "sha256": _sha256(tmp), "created_utc": _now(), "source_outcome_sha256": source,
-                     "settings": settings, "check": {"ok": True, **res}}
+            entry = _file_entry(tmp, name, f, g.name if g else None, source, settings, res)
             os.replace(tmp, out / name)
             files.append(entry)
         except Exception as e:  # noqa: BLE001 - one format must not stop the others
@@ -1171,7 +1186,8 @@ def command(a) -> int:
     import sys
     try:
         res = convert(a.rundir, [f.strip().lower() for f in a.to.split(",") if f.strip()], a.epsg, a.out,
-                      a.overwrite, a.allow_fail)
+                      a.overwrite, a.allow_fail, spectra_all_times=a.spectra_all_times,
+                      spectra_csv_only=a.spectra_csv_only)
     except (ConvertError, FileNotFoundError) as e:
         print(f"convert: {e}", file=sys.stderr)
         return 1

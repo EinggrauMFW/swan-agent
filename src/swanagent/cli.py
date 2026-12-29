@@ -6,7 +6,7 @@
   swanagent bench [-o ROOT] [--case refrac ...]      all benchmark runs, pass/fail table
   swanagent summary RUNDIR                           re-print the report of a finished run
   swanagent results RUNDIR [--format csv|parquet]    (re)build the run's tidy results file
-  swanagent convert RUNDIR --to netcdf,geotiff,gpkg,xlsx [--epsg CODE] [-o OUTDIR]
+  swanagent convert RUNDIR --to netcdf,geotiff,gpkg,xlsx,spectra [--epsg CODE] [-o OUTDIR]
                                                      finished run -> files for GIS, Excel, NetCDF readers
   swanagent spec REQUEST.yaml [-o DIR]               only build the spec + inputs (no run)
   swanagent plot RUNDIR [-o FIGDIR]                  (re)draw the figures of a finished run
@@ -173,11 +173,13 @@ def main(argv=None) -> int:
                    help="auto: parquet when pyarrow is installed, else csv")
     p = sub.add_parser("convert", help="convert a finished run to NetCDF, GeoTIFF, GeoPackage or Excel")
     p.add_argument("rundir")
-    p.add_argument("--to", required=True, metavar="FORMAT[,FORMAT...]", help="netcdf, geotiff, gpkg, xlsx")
+    p.add_argument("--to", required=True, metavar="FORMAT[,FORMAT...]", help="netcdf, geotiff, gpkg, xlsx, spectra")
     p.add_argument("--epsg", type=int, default=None, metavar="CODE",
                    help="projection of a run in metres (needed for geotiff and gpkg; never guessed)")
     p.add_argument("-o", "--out", default=None, help="output folder (default RUNDIR/converted)")
     p.add_argument("--overwrite", action="store_true", help="replace files an earlier convert wrote")
+    p.add_argument("--spectra-all-times", action="store_true", help="include every UTC time in spectral CSVs")
+    p.add_argument("--spectra-csv-only", action="store_true", help="skip spectral NetCDF (no netCDF4 needed)")
     p.add_argument("--allow-fail", action="store_true", help="convert a run whose status is FAIL, marked FAIL")
     p = sub.add_parser("summary"); p.add_argument("rundir"); p.add_argument("-v", "--verbose", action="store_true")
     p = sub.add_parser("spec"); p.add_argument("request"); p.add_argument("-o", "--out", default=".")
