@@ -538,12 +538,14 @@ availability in that order. Both efficiencies are 1 unless supplied. The referen
 `power_matrix.yaml` uses aligned JONSWAP waves. Positive bias means the matrix overpredicts.
 
 The point's `transfer.npz` supplies the time series. Use `--record` for a different NPZ or CSV
-with regular UTC `time,hs,te` and optional `dry` (0/1). Spectral records also need matching
-`states.npz` times or NPZ arrays `assign,p_off`. Rerun `maps` for older transfers with
-reassigned states. Reports include complete-year AEP, monthly MWh and empirical exceedance
-estimates. P90 is the lower estimate. Check the year count before interpreting it.
-The SAM resource CSV normalises only hours with Hs and Te bins. Retain zero-yield calm hours
-when estimating annual production. No JPD is available when every bin is empty.
+with regular UTC `time,hs,te` and optional `dry` (0/1). Spectral CSV times must match the point transfer
+to reuse reassigned states. Otherwise supply NPZ arrays `assign,p_off`. Rerun `maps` to refresh older
+transfers. The cosine-squared model accepts rear waves equally. Use a directional curve for a one-sided device.
+Records weight each represented month's mean by calendar days. Missing months may bias annual production.
+Exceedance requires two qualifying years. Treat fewer than ten with caution. The lower P90 exceedance
+estimate is `p90_exceedance_mwh`. Legacy `p90_mwh` is the ordinary 90th percentile.
+SAM includes wet calm hours without Te in the first standard cell. Set its power to zero.
+Match device dimensions to the resource grid when storms extend beyond the standard 20 by 21 bins.
 
 ### Coastal impact: sediment transport, run-up, overtopping
 

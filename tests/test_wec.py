@@ -34,14 +34,19 @@ def test_matrix_years_and_sam(tmp_path):
     cli.main(["yield", str(tmp_path), "--matrix", str(matrix), "--availability", "0.5", "-o", str(tmp_path)])
     data = json.loads((tmp_path / "wec_yield.json").read_text(encoding="utf-8"))
     a = data["interannual"]
-    assert a["n_years"] == 2 and a["p90_mwh"] < a["p50_mwh"] < a["p10_mwh"]
+    assert a["n_years"] == 2 and a["p10_mwh"] < a["p50_mwh"] < a["p90_mwh"]
+    assert a["p90_exceedance_mwh"] == a["p10_mwh"]
+    assert a["p10_exceedance_mwh"] == a["p90_mwh"]
+    assert "10 years" in a["caveat"]
+    assert en.interannual_yield([123]) is None
     assert a["mean_mwh"] == pytest.approx(150 * .5 * 8.766 * 98 / 99, rel=.001)
     res = en.analyse(t, h, te=te, p=np.where(h > 0, 1., 0.))
     en.write_outputs(res, tmp_path, plots=False)
     jpd = np.loadtxt(tmp_path / "sam_jpd_hs_te.csv", delimiter=",", skiprows=3)
     assert jpd.shape == (20, 22)
     assert abs(jpd[:, 1:].sum() - 100) < 1e-6
-    assert jpd[2, 9] + jpd[4, 9] == pytest.approx(100)
+    assert jpd[0, 1] == pytest.approx(100 * calm.sum() / (~dry).sum())
+    assert jpd[2, 9] + jpd[4, 9] == pytest.approx(100 - jpd[0, 1])
 
 
 def climate(root, f, e, dirs=None):
@@ -113,6 +118,7 @@ def test_heading_and_clipping(tmp_path):
     omni = run_curve(tmp_path, point, curve)
     assert omni["warnings"] and "bound" in str(omni["warnings"])
     aligned = run_curve(tmp_path, point, curve, "--axis-deg", "10")
+    assert "180-degree symmetry" in str(aligned["standards_meta"]["caveats"])
     assert aligned["net_aep_mwh"] == omni["net_aep_mwh"]
     e[1, :2] = .5 / 90
     point = climate(tmp_path, f, e, [10, 100, 190, 280])
@@ -164,3 +170,58 @@ def test_csv_record_and_missing_coverage(tmp_path):
     assert data["valid_hours"] == 6
     assert data["monthly_aep_mwh"]["Jan"] == pytest.approx(4 * 8.766)
     assert data["interannual"] is None
+
+
+def test_sam_rounding_and_storm_tail(tmp_path):
+    path = tmp_path / "jpd.csv"
+    t = np.arange(4, dtype=float) + 12
+    t[-1] = np.nextafter(15., 0.)
+    res = {"mean_power_kw": 1., "occurrence": en.occurrence_table([1], [14.5], te_edges=t)}
+    en.write_sam_jpd(res, path)
+    assert np.loadtxt(path, delimiter=",", skiprows=3)[2, 15] == 100
+    res["occurrence"] = en.occurrence_table([11], [22.5])
+    with pytest.warns(UserWarning, match="matching"):
+        en.write_sam_jpd(res, path)
+    assert np.loadtxt(path, delimiter=",", skiprows=3)[22, 23] == 100
+
+
+def test_month_weights(tmp_path):
+    from swanagent import wec
+    time = np.arange("2019-01", "2021-03", dtype="datetime64[h]")
+    power = np.where(en._months(time) == 1, 100., 0.)
+    record(tmp_path, time, power, np.full(len(time), 5.5))
+    stats = wec.read_record(tmp_path / "transfer.npz")
+    res = wec.matrix_record_yield(stats, en.occurrence_table(power, stats["te"]),
+                                  {"power_kw": [[100]], "hs_centres": [100], "te_centres": [5.5]}, 1.)
+    assert res["monthly_aep_mwh"]["Jan"] == pytest.approx(74.4)
+    assert res["gross_aep_mwh"] == pytest.approx(74.4)
+
+
+def test_csv_assignments_and_step(tmp_path):
+    from swanagent import wec
+    path, transfer = tmp_path / "a.csv", tmp_path / "transfer.npz"
+    t = np.arange("2020-01-01T00", "2020-01-01T03", dtype="datetime64[h]")
+    path.write_text("time,hs,te\n" + "".join(f"{v},1,8\n" for v in t))
+    np.savez(transfer, time=t, assign=[1, 1, 1], p_off=[1., 2., 3.])
+    assert wec.read_record(path, transfer)["assign"].tolist() == [1, 1, 1]
+    path.write_text(path.read_text().replace("T02", "T03"))
+    with pytest.raises(ValueError, match="regular"):
+        wec.read_record(path)
+
+
+@pytest.mark.parametrize("header,xy", [("LONLAT", "1.0004 1.0004"), ("LOCATIONS", "1.4 1.4")])
+def test_point_set_and_nested_grid(tmp_path, header, xy):
+    from swanagent import wec
+    climate(tmp_path, np.array([.05, .1, .15]), np.array([0., 2., 0.]))
+    outer = tmp_path / "out/e000"
+    nest = outer / "inner"
+    nest.mkdir()
+    raw = (outer / "e000_pts.spc").read_text().replace("LOCATIONS", header).replace("1 1", xy)
+    (nest / "buoy.spc").write_text(raw)
+    (nest / "other.spc").write_text("not the selected point set")
+    (nest / "PTS.names").write_text("B\nA\nC\n")
+    (nest / "inner.swn").write_text("SPEC 'PTS' SPEC1D 'other.spc'\nSPEC 'BUOYS' SPEC1D 'buoy.spc'\n")
+    source = dict(grid="inner", set="BUOYS", xy=[1, 1], spherical=header == "LONLAT")
+    assert wec.point_spectrum(outer, "A", None, source)[1][1] == 2
+    (nest / "BUOYS.names").write_text("A\nB\n")
+    assert wec.point_spectrum(outer, "A", None, source)[1][1] == 0

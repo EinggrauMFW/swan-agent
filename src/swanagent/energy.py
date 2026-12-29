@@ -610,21 +610,21 @@ def spectral_yield_assessment(point, capture_curve, *, states_dir=None, record=N
     if root is None:
         raise ValueError("provide --states-dir pointing to the folder containing states.json")
     return wec.spectral_yield(json.loads(path.read_text(encoding="utf-8")),
-                              wec.read_record(record or path.parent / "transfer.npz"),
+                              wec.read_record(record or path.parent / "transfer.npz", path.parent / "transfer.npz"),
                               root, wec.load_capture_curve(capture_curve), **options)
 
 
 def interannual_yield(net_mwh):
-    """Exceedance convention for AEP: P90 is the empirical 10th percentile."""
+    """Keep legacy percentiles separate from exceedance probabilities."""
     a = np.asarray(net_mwh, float)
-    if not a.size:
+    if a.size < 2:
         return None
-    mean = float(a.mean())
-    std = float(a.std(ddof=1)) if a.size > 1 else None
+    mean, std = float(a.mean()), float(a.std(ddof=1))
+    low, mid, high = map(float, np.percentile(a, [10, 50, 90]))
     return dict(n_years=int(a.size), mean_mwh=mean, std_mwh=std,
-                cov=std / mean if mean and std is not None else None,
-                convention="exceedance", p10_mwh=float(np.percentile(a, 90)),
-                p50_mwh=float(np.median(a)), p90_mwh=float(np.percentile(a, 10)))
+                cov=std / mean if mean else None, p10_mwh=low, p50_mwh=mid, p90_mwh=high,
+                p10_exceedance_mwh=high, p50_exceedance_mwh=mid, p90_exceedance_mwh=low,
+                caveat="Fewer than 10 years. Empirical tail estimates are uncertain." if a.size < 10 else None)
 
 
 def wec_yield_assessment(
@@ -660,6 +660,19 @@ def wec_yield_assessment(
     mat = np.asarray(pm["power_kw"], dtype=float)
     raw = device_yield(table, mat, matrix_hs=pm.get("hs_centres"), matrix_te=pm.get("te_centres"))
     avail = float(availability)
+    stats = {"interannual": None}
+    if annual_aep_mwh is not None:
+        stats["interannual"] = interannual_yield(np.asarray(annual_aep_mwh, float) * avail)
+    else:
+        if record is None and folder and (folder / "transfer.npz").exists():
+            record = folder / "transfer.npz"
+        if record is not None:
+            from .wec import matrix_record_yield, read_record
+            stats = matrix_record_yield(read_record(record), table, pm, avail)
+            raw["annual_energy_mwh"] = stats.pop("gross_aep_mwh")
+            raw["mean_power_kw"] = raw["annual_energy_mwh"] * 1000 / HOURS_PER_YEAR
+            raw["operating_hours"] = stats.pop("operating_hours_per_yr")
+
     aep_net = raw["annual_energy_mwh"] * avail
     mean_kw = raw["mean_power_kw"] * avail
 
@@ -673,16 +686,6 @@ def wec_yield_assessment(
     mean_j = e_obj.get("mean_power_kw")
     if cw is not None and mean_j and mean_j > 0:
         cwr = round(mean_kw / (float(mean_j) * float(cw)), 4)
-
-    stats = {"interannual": None}
-    if annual_aep_mwh is not None:
-        stats["interannual"] = interannual_yield(np.asarray(annual_aep_mwh, float) * avail)
-    else:
-        if record is None and folder and (folder / "transfer.npz").exists():
-            record = folder / "transfer.npz"
-        if record is not None:
-            from .wec import matrix_record_yield, read_record
-            stats = matrix_record_yield(read_record(record), table, pm, avail)
 
     from .standards import standards_meta
     defaulted = []
@@ -870,26 +873,41 @@ def occurrence_markdown(tab: dict, what: str = "hours_per_year", tlabel: str = "
 def write_sam_jpd(res, path):
     """SAM wave resource file: metadata then Hs rows and Te columns in percent."""
     import csv
+    import warnings
     table = res["occurrence"]
     h, t = (np.asarray(table[k], float) for k in ("hs_edges", "te_edges"))
     hours = np.asarray(table["hours_per_year"], float)
     if not np.all(np.isfinite(hours) & (hours >= 0)):
         raise ValueError("invalid occurrence hours")
-    # Pad the usual 0.5 m x 1 s bins to SAM's standard grid. Retain custom centres.
+    if hours.shape != (len(h) - 1, len(t) - 1):
+        raise ValueError("occurrence hours and bin edges disagree")
+    notes = "UTC."
+    calm = res.get("n_without_waves", 0) * HOURS_PER_YEAR / max(res.get("n", 0), 1)
     hc, tc = (h[:-1] + h[1:]) / 2, (t[:-1] + t[1:]) / 2
-    if (np.allclose(np.diff(h), .5) and np.allclose(np.diff(t), 1) and h[0] == 0
-            and t[0] == int(t[0]) and t[0] >= 0):
-        hc = np.arange(.25, max(10, h[-1]), .5)
-        tc = np.arange(.5, max(21, t[-1]))
-        grid = np.zeros((len(hc), len(tc)))
-        grid[:len(hours), int(t[0]):int(t[-1])] = hours
+    i0 = int(round(t[0]))
+    if (np.allclose(np.diff(h), .5) and np.allclose(np.diff(t), 1) and np.isclose(h[0], 0)
+            and np.isclose(t[0], i0) and i0 >= 0):
+        nh, nt = max(20, hours.shape[0]), max(21, i0 + hours.shape[1])
+        hc, tc = .25 + .5 * np.arange(nh), .5 + np.arange(nt)
+        grid = np.zeros((nh, nt))
+        grid[:hours.shape[0], i0:i0 + hours.shape[1]] = hours
+        grid[0, 0] += calm
         hours = grid
+        if calm:
+            notes += " Calm hours included. Set first cell of device matrix to zero kW."
+    if hours.shape != (20, 21):
+        msg = f"SAM JPD needs a matching {len(hc)} x {len(tc)} device matrix instead of 20 x 21."
+        warnings.warn(msg, stacklevel=2)
+        notes += " " + msg
+    if hours.sum() < .99 * HOURS_PER_YEAR:
+        msg = "SAM JPD covers under 99% of wet hours. Normalising covered bins can inflate AEP."
+        warnings.warn(msg, stacklevel=2)
+        notes += " " + msg
     if hours.sum() <= 0:
         raise ValueError("no occupied Hs-Te bins")
     pct = 100 * hours / hours.sum()
     loc = res.get("era5_cell") or res.get("location") or {}
     site = " ".join(str(res.get("site") or "SWAN").replace(",", " ").split())
-    notes = "Binned hours only. UTC."
     if not loc:
         notes += " Coordinates unavailable."
     keys = ["Name", "City", "State", "Country", "Latitude", "Longitude", "Nearby Buoy Number",
@@ -913,7 +931,7 @@ def write_outputs(res: dict, out, plots: bool = True) -> list[Path]:
     files = []
     txt = to_text(res)
     sam = out / "sam_jpd_hs_te.csv"
-    if np.sum(res["occurrence"]["hours_per_year"]) > 0:
+    if np.sum(res["occurrence"]["hours_per_year"]) > 0 or res.get("n_without_waves"):
         write_sam_jpd(res, sam)
         files.append(sam)
     else:

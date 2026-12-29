@@ -6,7 +6,7 @@ modules: [src/swanagent/energy.py, src/swanagent/wec.py]
 scripts: [scripts/wave_energy.py]
 tests: [tests/test_energy.py, tests/test_wec.py]
 related: [swan-runs, forcing, coastal-impact, site-report]
-verified: 2026-12-29 spectral yield and SAM JPD
+verified: 2026-12-29 issue 160 review
 ---
 
 # Wave energy resource
@@ -45,8 +45,8 @@ Full CLI examples are in [`../cheatsheet.md`](../cheatsheet.md); request keys ar
 **Step 4 — WEC device yield (`scripts/wave_energy.py yield`):**
 - `python scripts/wave_energy.py yield ENERGY_JSON --matrix POWER_MATRIX.yaml|csv [--rated-kw P] [--availability 0.95] [--capture-width W] -o OUT`: computes gross/net AEP (MWh/yr), mean electrical power (kW), capacity factor (%), optional capture width ratio, and writes `wec_yield.json` (with `standards_meta` citing IEC TS 62600-101 Annex A) and `wec_yield.md`.
 - For a measured or modelled response use `python scripts/wave_energy.py yield POINT --capture-curve device.yaml --states-dir ENERGY -o OUT`. Point is a nearshore directory or its `energy.json`. See [usage](../usage.md#wave-energy-resource) for the schema. The CLI writes `wec_yield.json`, `wec_yield.md` and an aligned JONSWAP `power_matrix.yaml`.
-- Both modes read adjacent `transfer.npz` or `--record`. Monthly net MWh sum to long-run AEP. For years covering at least 90% of 8766 h, annualise each valid mean over 8766 h. P10/P50/P90 are exceedance estimates (90th/50th/10th percentiles). Sample standard deviation and CoV need two years. Interannual spread alone cannot establish financial confidence.
-- `sam_jpd_hs_te.csv` follows the [SAM wave resource example](https://github.com/NatLabRockies/SAM/blob/develop/deploy/wave_resource/CalWave_California_Wave-Resource.csv). Two metadata rows precede Hs rows and Te columns at bin centres. Default bins are padded to at least 20 by 21. Percentages use binned hours only and are checked on readback. Dry samples and calm hours without Te have no bin. AEP still counts calm hours as zero. An all-calm record has no JPD. Unknown coordinates are NaN, time zone UTC.
+- Both modes read adjacent `transfer.npz` or `--record`. Require regular UTC steps. CSV reuses reassigned states from the matching transfer. Each state records its selected grid and point set in `spectrum_sources`. Match SPECOUT by set and name or rounded coordinates. The cosine-squared response is bilateral. Monthly mean power is weighted by calendar days (February 28.25), normalised over represented months. Missing seasons make this estimate provisional. For years covering at least 90% of 8766 h, annualise each valid mean over 8766 h. With two or more years, `p90_exceedance_mwh` is the 10th percentile and `p10_exceedance_mwh` the 90th. Legacy `p10_mwh` and `p90_mwh` remain ordinary percentiles. Below ten years flag uncertain tails. Interannual spread alone cannot establish financial confidence.
+- `sam_jpd_hs_te.csv` follows the [SAM wave resource example](https://github.com/NatLabRockies/SAM/blob/develop/deploy/wave_resource/CalWave_California_Wave-Resource.csv). Two metadata rows precede Hs rows and Te columns at bin centres. Default bins are padded to at least 20 by 21. Exclude dry samples. For default bins, place wet calm hours without Te in the first cell (set device power there to zero). Retain storm bins and warn for nonstandard dimensions or coverage under 99%. Unknown coordinates are NaN, time zone UTC.
 - Python API additions: `energy.iec_parameters(f, S, dirs_deg=..., depth=...)` (full IEC TS 62600-101 set including $\epsilon_0$, $J_{\theta,\max}$, $d$), `energy.directionality_from_series(p, direction)` (attached automatically to `analyse()` when `direction` is present), `seasonal_variability_index` (SVI), and `energy.power_persistence(time, p, cut_in_kw_m=...)`.
 
 **`standards_meta` fields:**

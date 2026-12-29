@@ -114,12 +114,44 @@ def absorbed_kw(curve, freq, density, depth=None, dirs=None, axis=None):
     return float(.002 * np.trapezoid(e, f))
 
 
-def point_spectrum(folder, name, xy):
-    """Match PTS.names in each grid. Never guess the first point of a multipoint file."""
+def _spectra(folder, source):
+    """Resolve SPECOUT point sets within the grid selected by maps."""
+    from swancheck.parsers import parse_swn
+    if source:
+        grid = source["grid"]
+        if unsafe_name(grid):
+            raise ValueError("invalid SWAN grid folder name")
+        grids = [folder if grid == "main" else folder / grid]
+    else:
+        grids = sorted({p.parent for p in folder.rglob("*.spc")})
+    for grid in grids:
+        decks = sorted(grid.glob("*.swn"))
+        if decks:
+            deck = parse_swn(decks[0])
+            for cmd in deck.specs:
+                if source and cmd.sname != source["set"]:
+                    continue
+                if deck.points.get(cmd.sname, {}).get("type", "POIN") != "POIN":
+                    continue
+                path = grid / cmd.fname
+                if path.suffix.lower() == ".spc" and path.is_file():
+                    yield path, grid / f"{cmd.sname}.names"
+        else:
+            # Legacy standalone spectra have no deck. Never apply PTS names to unrelated sets.
+            files = sorted(grid.glob("*.spc"))
+            for path in files:
+                names = "PTS" if len(files) == 1 or path.stem.lower().endswith("_pts") else path.stem
+                yield path, grid / f"{names}.names"
+
+
+def point_spectrum(folder, name, xy, source=None):
+    """Match by point set and name, then by coordinates at SWAN table precision."""
     from swan_runner import parse_spec
+    from .convert import _print_error
     matches = []
-    for path in sorted(folder.rglob("*.spc")):
-        names_file = path.parent / "PTS.names"
+    if source:
+        xy = source["xy"]
+    for path, names_file in _spectra(folder, source):
         names = names_file.read_text(encoding="utf-8").splitlines() if names_file.exists() else []
         if names and name not in names:
             continue
@@ -127,10 +159,13 @@ def point_spectrum(folder, name, xy):
         loc = np.asarray(spec["locations"])
         if names:
             if len(names) != len(loc):
-                raise ValueError(f"{path}: point count differs from PTS.names")
+                raise ValueError(f"{path}: point count differs from {names_file.name}")
             ids = [j for j, n in enumerate(names) if n == name]
         elif xy is not None:
-            ids = np.flatnonzero(np.isclose(loc, xy, rtol=0, atol=1e-4).all(axis=1))
+            spherical = source["spherical"] if source else any(
+                line.strip().upper().startswith("LONLAT") for line in path.read_text(encoding="utf-8").splitlines())
+            tol = [_print_error(np.asarray([v]), spherical) for v in xy]
+            ids = np.flatnonzero((np.abs(loc - xy) <= tol).all(axis=1))
         else:
             ids = [0] if len(loc) == 1 else []
         matches.extend((path, spec, j) for j in ids)
@@ -146,7 +181,11 @@ def point_spectrum(folder, name, xy):
     if block is None:
         raise ValueError(f"{path}: NODATA for wet point {name}")
     dirs = spec["dirs"] or None
-    if dirs and any(line.strip().upper().startswith("CDIR") for line in path.read_text(encoding="utf-8").splitlines()):
+    frame = spec.get("dir_type")
+    if dirs and frame is None:  # compatible with runners before #162
+        frame = next((line.split()[0].upper() for line in path.read_text(encoding="utf-8").splitlines()
+                      if line.strip().upper().startswith(("NDIR", "CDIR"))), None)
+    if dirs and frame == "CDIR":
         raise ValueError(f"{path}: use nautical NDIR, not CDIR")
     density = np.asarray(block["density" if dirs else q["name"]], float)
     # SWAN 41.51 writes the VaDens exception below the low-frequency cutoff.
@@ -212,7 +251,8 @@ def _states(root, point, record, curve, depth, axis, active):
             raise ValueError(f"{folder}: failed SWAN run")
         if not np.isfinite(s["p_off"]) or s["p_off"] <= 0:
             raise ValueError("state offshore power must be positive")
-        f, e, d = point_spectrum(folder, point["site"], point.get("xy"))
+        source = point.get("spectrum_sources", {}).get(s["name"])
+        f, e, d = point_spectrum(folder, point["site"], point.get("xy"), source)
         absorbed = absorbed_kw(curve, f, e, depth, d, axis)
         scale[k] = absorbed / s["p_off"]
         details.append(dict(name=s["name"], mechanical_kw=absorbed))
@@ -221,7 +261,7 @@ def _states(root, point, record, curve, depth, axis, active):
     return result, details
 
 
-def read_record(path):
+def read_record(path, transfer=None):
     """A transferred NPZ or a CSV with time, hs, te and optional dry (0/1)."""
     path = Path(path)
     if path.suffix.lower() == ".csv":
@@ -241,11 +281,30 @@ def read_record(path):
         raise ValueError("record needs matching time, hs, te and optional dry vectors")
     if np.isnat(t).any() or np.any(np.diff(t).astype(float) <= 0):
         raise ValueError("record timestamps must increase strictly")
+    if t.size > 2 and not np.all(np.diff(t) == t[1] - t[0]):
+        raise ValueError("record requires a regular UTC time step")
+    if transfer is not None and path.suffix.lower() == ".csv" and Path(transfer).is_file():
+        with np.load(transfer) as saved:
+            if not np.array_equal(saved["time"], t):
+                raise ValueError("CSV and transfer.npz times differ; supply NPZ with assign and p_off")
+            for key in ("assign", "p_off", "ran", "state_hs", "state_te", "state_dir"):
+                if key in saved:
+                    data[key] = saved[key]
+            if ("assign" in data) != ("p_off" in data):
+                raise ValueError("incomplete transfer assignments; rerun maps")
     valid = ~dry & np.isfinite(h) & ((h == 0) | ((h > 0) & np.isfinite(te) & (te > 0)))
     if not valid.any():
         raise ValueError("record has no valid wet hours")
     data.update(time=t, hs=h, te=te, valid=valid)
     return data
+
+
+def _weights(record):
+    """Give each observed month its share of a 365.25-day year across all valid samples."""
+    months = en._months(record["time"][record["valid"]]) - 1
+    days = np.array([31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
+    weights = days[months] / np.bincount(months)[months]
+    return weights / weights.sum()
 
 
 def record_yield(record, power_kw, availability):
@@ -258,8 +317,11 @@ def record_yield(record, power_kw, availability):
     factor = en.HOURS_PER_YEAR / 1000
     annual = {str(y): float(p[year == y].mean() * factor) for y in np.unique(year)
               if (year == y).sum() * step >= .9 * en.HOURS_PER_YEAR}
-    monthly = {m: float(p[month == j].sum() * factor / len(t)) for j, m in enumerate(en.MONTHS, 1)}
+    weights = _weights(record)
+    weighted = p * weights
+    monthly = {m: float(weighted[month == j].sum() * factor) for j, m in enumerate(en.MONTHS, 1)}
     return dict(annual_aep_mwh=annual, monthly_aep_mwh=monthly,
+                missing_months=[m for j, m in enumerate(en.MONTHS, 1) if j not in month],
                 interannual=en.interannual_yield(list(annual.values())),
                 valid_hours=float(len(t) * step), excluded_hours=float((~valid).sum() * step))
 
@@ -276,7 +338,12 @@ def matrix_record_yield(record, table, pm, availability):
         indices.append(np.minimum(np.searchsorted(edges, v, side="right") - 1, len(edges) - 2))
     p = np.zeros(len(active))
     p[active] = matrix[indices[0][active], indices[1][active]]
-    return record_yield(record, p, availability)
+    stats = record_yield(record, p, availability)
+    valid = record["valid"]
+    weights = _weights(record)
+    stats["gross_aep_mwh"] = float(np.average(p[valid], weights=weights)) * en.HOURS_PER_YEAR / 1000
+    stats["operating_hours_per_yr"] = float(np.average(p[valid] > 0, weights=weights)) * en.HOURS_PER_YEAR
+    return stats
 
 
 def spectral_yield(point, record, states_dir, curve, *, axis_deg=None, pto_eff=1., availability=1.,
@@ -308,6 +375,8 @@ def spectral_yield(point, record, states_dir, curve, *, axis_deg=None, pto_eff=1
         defaults.append("kl_limit=1 (axisymmetric heave screening)")
     if axis_deg is not None and not curve["dirs"].size:
         defaults.append("directional projection exponent=2")
+        warnings.append("Bilateral cos^2 projection has 180-degree symmetry. Rear waves receive full "
+                        "on-axis response. Supply a directional curve for one-sided devices.")
     if depth is None:
         defaults.append("depth=deep water")
     if axis_deg is None:
@@ -337,13 +406,15 @@ def spectral_yield(point, record, states_dir, curve, *, axis_deg=None, pto_eff=1
         warnings.append("Dry or missing samples excluded. Annualising wet hours can overstate whole-year output.")
     mech, states = _states(Path(states_dir), point, record, curve, depth, axis_deg, valid & (h > 0))
     p = electrical(mech, h)
-    gross = float(p[valid].mean()) * en.HOURS_PER_YEAR / 1000
-    net_kw = float(p[valid].mean()) * availability
+    weights = _weights(record)
+    gross_kw = float(np.average(p[valid], weights=weights))
+    gross = gross_kw * en.HOURS_PER_YEAR / 1000
+    net_kw = gross_kw * availability
     matrix = _reference(curve, point["occurrence"], depth, axis_deg, electrical)
     if rated_kw is not None:
         matrix["rated_power_kw"] = rated_kw
     # Compare both methods on the same hours, including an explicit --record override.
-    ref = sum(matrix_record_yield(record, point["occurrence"], matrix, 1.)["monthly_aep_mwh"].values())
+    ref = matrix_record_yield(record, point["occurrence"], matrix, 1.)["gross_aep_mwh"]
     if gross == 0:
         warnings.append("Matrix bias is undefined at zero spectral yield.")
     settings = dict(axis_deg=axis_deg, pto_eff=pto_eff, availability=availability, rated_kw=rated_kw,
@@ -361,8 +432,8 @@ def spectral_yield(point, record, states_dir, curve, *, axis_deg=None, pto_eff=1
     result = dict(device=name or curve["name"], capture_source=curve["source"], states=states,
                   rated_power_kw=rated_kw, availability=availability, gross_aep_mwh=gross,
                   net_aep_mwh=gross * availability, mean_power_kw=net_kw,
-                  mean_mechanical_kw=float(mech[valid].mean()), capacity_factor_pct=100 * net_kw / rated_kw if rated_kw else None,
-                  operating_hours_per_yr=float((p[valid] > 0).mean() * en.HOURS_PER_YEAR),
+                  mean_mechanical_kw=float(np.average(mech[valid], weights=weights)), capacity_factor_pct=100 * net_kw / rated_kw if rated_kw else None,
+                  operating_hours_per_yr=float(np.average(p[valid] > 0, weights=weights)) * en.HOURS_PER_YEAR,
                   matrix_net_aep_mwh=ref * availability,
                   spectral_vs_matrix_bias_pct=100 * (ref - gross) / gross if gross else None,
                   warnings=warnings, standards_meta=meta, **record_yield(record, p, availability))

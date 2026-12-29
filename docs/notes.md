@@ -65,13 +65,12 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 ## 6. Skill & agent handoff log (Claude <-> Antigravity)
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
-`CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+`CLAUDE.md` imports `AGENTS.md` and links to this log.
 
-- **2026-12-29 (Codex, #160)**: Wave energy yield accepts capture curves and stationary point
-  spectra. The JONSWAP comparison includes heading and binning effects. Both device paths
-  report empirical exceedance AEP (P90 is the lower estimate, including for supplied annual
-  samples). New transfers retain state assignments and offshore power. The SAM JPD uses
-  binned hours only. See `docs/kb/wave-energy.md` for limits and `docs/usage.md` for inputs.
+- **2026-12-29 (Codex, #160)** added spectral WEC yield and SAM export. Use explicit
+  exceedance keys for AEP. Transfers record state assignments and selected grids.
+  SAM includes wet calm hours in the first standard bin. See `docs/kb/wave-energy.md`.
+
 - **2026-12-28 (Claude, release v0.3.3, branch `release/v0.3.3`)**: version 0.3.3. The tag
   `v0.3.2` (0f82141) was made before PR 156, so that release and its Zenodo archive report 0.3.1.
   Same code otherwise. Make the tag only after the version PR is merged, on its merge commit.

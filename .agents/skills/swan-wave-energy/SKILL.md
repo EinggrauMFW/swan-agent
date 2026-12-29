@@ -133,8 +133,8 @@ Ask for measured or modelled capture widths or absorbed W/m², frequency units, 
 PTO efficiency, rating, operating limits and availability. Never invent a curve. Use SPEC2D
 for directional response. Check bound warnings and the aligned JONSWAP bias. Explain that
 the underlying SWAN forcing may already omit crossing seas. Report defaults and complete-year
-count alongside P90 (lower estimate). Treat this as screening. SAM percentages use occupied
-Hs-Te bins only. Mention excluded dry hours and calm hours without Te.
+count alongside P90 (lower estimate). Treat this as screening. Report missing months and bilateral heading assumptions.
+SAM excludes dry hours. Set first-cell power to zero for calm hours and check matrix dimensions.
 
 ```bash
 python scripts/wave_energy.py yield energy/results/points/<NAME>/energy.json --matrix device.yaml --availability 0.95 -o energy/yield

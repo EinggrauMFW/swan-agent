@@ -203,12 +203,15 @@ def maps(a):
                 named.append(pdat.names)
                 pw = EN.power_from_table(pdat.var)[0]
                 for j, nm in enumerate(pdat.names):
-                    d = pts.setdefault(nm, {"xy": pdat.xy[j].tolist(), "depth": float(pdat.var["DEP"][0, j]),
+                    d = pts.setdefault(nm, {"spectrum_sources": {}, "depths": {},
                                             "wet": {}, "p": {}, "hs": {}, "te": {}, "dir": {}})
+                    # Later grids replace earlier samples. Keep their provenance with the values.
+                    d["xy"] = pdat.xy[j].tolist()
+                    d["spectrum_sources"][s["name"]] = {
+                        "grid": label, "set": pdat.name, "xy": d["xy"], "spherical": run.spherical}
                     dep = float(pdat.var["DEP"][0, j])
                     d["wet"][k] = dep > 0 and bool(np.isfinite(pdat.var["HS"][0, j]))     # NaN: dry
-                    if d["wet"][k] and not np.isfinite(d["depth"]):
-                        d["depth"] = dep
+                    d["depths"][k] = dep
                     d["p"][k] = float(pw[j]); d["hs"][k] = float(pdat.var["HS"][0, j])
                     d["te"][k] = float(pdat.var["TMM10"][0, j])
                     if "DIR" in pdat.var:
@@ -288,8 +291,10 @@ def maps(a):
         if no_waves:
             notes.append(f"Point {nm}: no waves reach it in {no_waves:g} of {len(t) * step_h:g} record hours; they "
                          "count as zero power and zero Hs (mean Te uses the other hours).")
+        d["depth"] = next(d["depths"][k] for k in ks if d["wet"][k])
         res = EN.analyse(t, hh, te=tt, depth=d["depth"], site=nm, p=pp, datum_args=datum_args)
         res["xy"] = d["xy"]
+        res["spectrum_sources"] = d["spectrum_sources"]
         if req.get("coordinates") == "spherical":
             res["location"] = {"lon": d["xy"][0], "lat": d["xy"][1]}
         EN.write_outputs(res, out / "points" / nm, plots=not a.no_plot)
@@ -441,12 +446,16 @@ def yield_cmd(a):
         lines.append(f"- Record coverage {res['valid_hours']:g} valid hours, {res['excluded_hours']:g} excluded.")
         lines += ["", "## Monthly contributions to net AEP (MWh)", "",
                   " | ".join(f"{m} {v:.2f}" for m, v in res["monthly_aep_mwh"].items()), ""]
+        if res.get("missing_months"):
+            lines.append("- Annualised over represented months only. Missing " + ", ".join(res["missing_months"]))
         stats = res["interannual"]
         if stats:
             lines += [f"- Net AEP exceedance estimates over {stats['n_years']} complete years (MWh).",
-                      f"- P10 {stats['p10_mwh']:.2f}, P50 {stats['p50_mwh']:.2f}, P90 {stats['p90_mwh']:.2f}."]
+                      f"- P10 {stats['p10_exceedance_mwh']:.2f}, P50 {stats['p50_mwh']:.2f}, P90 {stats['p90_exceedance_mwh']:.2f}."]
+            if stats.get("caveat"):
+                lines.append("- " + stats["caveat"])
         else:
-            lines.append("- No year met the 90% coverage threshold.")
+            lines.append("- Exceedance estimates require two years with at least 90% coverage each.")
     meta = res["standards_meta"]
     for note in res.get("warnings", []) + meta["defaulted_inputs"] + meta["caveats"] + meta["extrapolated"]:
         if f"- {note}" not in lines:
