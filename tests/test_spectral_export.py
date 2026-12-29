@@ -57,6 +57,8 @@ def test_verified(tmp_path, frame, expected):
             assert np.all(np.diff(ds["dir"][:]) > 0)
             np.testing.assert_equal(ds["dir_going_to_cartesian_deg"][:], (270 - ds["dir"][:]) % 360)
             data = ds["efth"][:]
+            np.testing.assert_allclose(ds["ef"][:], data.sum(axis=-1) * 90)
+            assert ds["ef"].grid_mapping == "crs" and ds["crs"].epsg_code == "EPSG:4326"
             assert ds["dir"][data[1, 0, 1].argmax()] == expected
         else:
             data = ds["ef"][:]
@@ -89,7 +91,10 @@ def test_csv_nested_and_rollback(tmp_path, monkeypatch):
     assert len(rows) == 10
     f, sf, w, sw = map(float, rows[5].split(",")[1:])
     np.testing.assert_allclose([f, sf, w, sw], [.2, 3, .4*np.pi, 3/(2*np.pi)])
+    manifest = d / "converted/convert_manifest.json"
+    stamp = manifest.stat().st_mtime_ns
     assert cli(*args) == 1
+    assert manifest.stat().st_mtime_ns == stamp
     save = np.savetxt
 
     def corrupt(stream, values, **kw):
@@ -134,3 +139,56 @@ def test_publish_restores_existing_files(tmp_path, monkeypatch):
     assert cli(*args, "--overwrite") == 1
     assert first.read_text() == "previous export"
     assert len(list(folder.glob("*.csv"))) == 3
+
+
+def test_minute_crs_and_boundary(tmp_path):
+    nc = pytest.importorskip("netCDF4")
+    pytest.importorskip("pyproj")
+    d = tmp_path / "r"
+    xy = spectra(d, times=["20240308.005950", "20240308.025950"])
+    deck = d / "r.swn"
+    deck.write_text(deck.read_text().replace("SPEC 'PTS'", "SPEC 'NEST1' SPEC2D 'edge.nst'\nSPEC 'PTS'"))
+    sp = d / "test.spc"
+    sp.write_text(sp.read_text().replace(".4000 ", ".0000 "))
+    assert cli(d, "--to", "spectra", "--epsg", 32748) == 0
+    with nc.Dataset(d / "converted/r_spectra.nc") as ds:
+        assert ds["dep"][0, 0] == 9
+        assert ds["time"][0] % 3600 == 59 * 60
+        assert ds["time"].calendar == "standard"
+        assert ds["freq"].standard_name == "wave_frequency"
+        assert ds["x"].standard_name == "projection_x_coordinate"
+        np.testing.assert_array_equal(ds["x"][:], xy[:, 0])
+        assert ds["crs"].epsg_code == "EPSG:32748"
+
+
+def test_curve_and_duplicate_minutes(tmp_path):
+    d = tmp_path / "r"
+    xy = spectra(d, times=T3)
+    deck = d / "r.swn"
+    x, y = xy[0]
+    deck.write_text(deck.read_text().replace("SPEC 'PTS'", f"CURVE 'C' {x} {y} 2 {x+2} {y}\nSPEC 'C'"))
+    sp = d / "test.spc"
+    lines = sp.read_text().splitlines()
+    lines[3:6] = [f"{x+i:.0f} {y:.0f}" for i in range(3)]
+    sp.write_text("\n".join(lines))
+    res = se.cv.convert(d, ["spectra"], spectra_csv_only=True)
+    assert len(res["written"]) == 3
+    assert res["written"][0]["check"]["file"]["hs_max_x"] == x
+    sp.write_text(sp.read_text().replace(T3[1], "20240308.000030"))
+    res = se.cv.convert(d, ["spectra"], spectra_csv_only=True)
+    assert not res["written"] and any("one minute" in n for n in res["notices"])
+
+
+def test_missing_netcdf(tmp_path, monkeypatch):
+    d = tmp_path / "r"
+    spectra(d)
+    original = se.cv.importlib.import_module
+
+    def missing(name, *args):
+        if name == "netCDF4":
+            raise ModuleNotFoundError(name)
+        return original(name, *args)
+
+    monkeypatch.setattr(se.cv.importlib, "import_module", missing)
+    error = se.cv.convert(d, ["spectra"])["failed"][0]["error"]
+    assert "spectra needs netCDF4" in error and "--spectra-csv-only" in error

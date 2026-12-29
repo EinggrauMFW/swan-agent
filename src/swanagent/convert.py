@@ -1116,21 +1116,36 @@ def convert(rundir, formats, epsg: int | None = None, outdir=None, overwrite: bo
             continue
         suffix, per_grid = FORMATS[f][:2]
         jobs += [(f, _file_name(g.name, suffix), g) for g in d.maps] if per_grid else [(f, _file_name(d.run, suffix), None)]
-    names = [n.casefold() for _, n, _ in jobs]
+    failed, spectral_jobs = [], []
+    if "spectra" in formats:
+        from . import spectral_export
+        sub = out / "spectra_1d"
+        if sub.resolve() != out.resolve() / sub.name or (sub / "outcome.json").exists():
+            raise ConvertError("unsafe spectra_1d output folder")
+        try:
+            spectral_jobs = spectral_export.plan(d, spectra_csv_only)
+        except Exception as e:  # a malformed spectrum must not block other formats
+            failed.append({"format": "spectra", "error": str(e)})
+        for name, _, _ in spectral_jobs:
+            if (out / name).is_symlink() or (out / name).is_dir():
+                raise ConvertError(f"cannot replace {out / name}")
+    targets = [n for _, n, _ in jobs] + [n for n, _, _ in spectral_jobs]
+    names = [n.casefold() for n in targets]
     if len(set(names)) != len(names):
         raise ConvertError("two grids of this run would get the same file name")
-    there = [n for _, n, _ in jobs if (out / n).exists()]
+    there = [n for n in targets if (out / n).exists()]
     if there and not overwrite:
         raise ConvertError(f"{out} already holds {', '.join(there)}: use --overwrite to replace")
     out.mkdir(parents=True, exist_ok=True)
     settings = {"epsg": d.epsg, "epsg_given": epsg is not None, "allow_fail": allow_fail}
     source = _sha256(rundir / "outcome.json")
-    files, failed = [], []
+    files = []
     for f in formats:
         if f == "spectra":
-            from . import spectral_export
+            if not spectral_jobs:
+                continue
             try:
-                files.extend(spectral_export.export(d, out, source, settings, names, overwrite,
+                files.extend(spectral_export.export(d, out, source, settings, spectral_jobs,
                                                     spectra_all_times, spectra_csv_only))
             except Exception as e:  # keep independent formats available
                 failed.append({"format": f, "error": str(e)})

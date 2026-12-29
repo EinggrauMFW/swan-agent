@@ -6,7 +6,7 @@ modules: [src/swanagent/convert.py, src/swanagent/spectral_export.py]
 scripts: []
 tests: [tests/test_convert.py, tests/test_spectral_export.py]
 related: [swan-runs, site-report, meshing]
-verified: 2026-12-29 issue 159
+verified: 2026-12-29 issue 159 review
 ---
 
 # Convert a finished run to NetCDF, GeoTIFF, GeoPackage and Excel
@@ -46,7 +46,9 @@ Every file carries the run name, status, swan-agent and SWAN versions, projectio
 
 ### Point spectra
 
-Use `--to spectra` for SPEC1D or SPEC2D outputs on the outer grid and nests. Further SPECOUT files on a grid get numbered suffixes. `--spectra-csv-only` skips NetCDF and needs no conversion extra. CSV selects each site's first peak Hm0, or the first record if all are missing. `--spectra-all-times` includes every sample with a UTC column for multiple records. Read the UTF-8 metadata lines starting with % before the column header. Stationary records have no date.
+Use `--to spectra` for SPEC1D or SPEC2D outputs on the outer grid and nests. Further SPECOUT files on a grid get numbered suffixes. `--spectra-csv-only` skips NetCDF and needs no conversion extra. CSV selects each site's first peak Hm0, or the first record if all are missing. `--spectra-all-times` includes every sample with a UTC column for multiple records. Read the UTF-8 metadata lines starting with % before the column header. Stationary records have no date. All-dry sites retain a CSV with NaN densities. Exclude those rows before passing data to tools that require finite values. ZERO is valid calm water.
+
+Spectra follow the same UTC minute rule as tables. Multiple records within a minute skip that spectrum with a notice. Internal .nst nesting boundaries are excluded. For POINTS and CURVE, keep spectral coordinates if the command does not match, and ignore mismatched tables. Directional NetCDF includes both efth and its integral ef. Existing spectral targets require --overwrite before any format or manifest is written.
 
 `swan_runner.parse_spec` applies FACTOR. POINTS supplies coordinates after a rounding check. The spectral header determines the direction frame. Convert CDIR with NOR as below and sort both nautical angles and density columns together. For uniform full circles sum efth over direction times 360 / bin count in degrees. For SPEC1D use VaDens directly. A wholly missing spectrum stays missing, isolated exception bins count as empty, and ZERO stays zero. Going-to angles are (270 - coming-from) modulo 360, counterclockwise from East. The mean uses the first directional moment where available.
 

@@ -49,27 +49,36 @@ def _read(d, grid, folder, deck, spec):
     f = np.asarray(raw["freq"], float)
     loc = spec.sname
     xy = np.asarray(raw["locations"], float)
-    times = [datetime.strptime(t, "%Y%m%d.%H%M%S") for t in raw["times"]] or [None]
+    times = [datetime.strptime(t, "%Y%m%d.%H%M%S").replace(second=0) for t in raw["times"]] or [None]
+    if len(set(times)) != len(times):
+        d.notices.append(f"{grid}: skipped {spec.fname} (several spectra in one minute)")
+        return None
     nt, ns = len(times), len(xy)
     if (not ns or xy.shape != (ns, 2) or not np.isfinite(xy).all()
             or len(f) < 2 or not np.isfinite(f).all() or min(f) <= 0 or min(np.diff(f)) <= 0
             or len(raw["spectra"]) != nt or any(len(row) != ns for row in raw["spectra"])
             or any(b <= a for a, b in zip(times, times[1:]))):
         raise cv.ConvertError(f"{spec.fname}: invalid locations, frequencies or time blocks")
-    points = _point_coords(folder, deck.points.get(loc, {}))
-    if points:
-        exact = cv._exact(xy, points, d.spherical)
-        # SPC prints four decimals, finer than TABLE. Allow single-precision coordinates too.
-        if exact is None or np.any(abs(xy - exact) > 0.000051 + 2e-7 * abs(xy)):
-            raise cv.ConvertError(f"{spec.fname}: locations disagree with POINTS {loc}")
-        xy = exact
+    info = deck.points.get(loc, {})
+    points = None
+    if info.get("type") == "POIN":
+        points = _point_coords(folder, info)
+    elif info.get("type") == "CURV":
+        points = cv._deck_line(info.get("args"))
+    exact = [cv._exact(axis, nodes, d.spherical) for axis, nodes in
+             zip(xy.T, np.asarray(points).T)] if points is not None and np.size(points) else []
+    if len(exact) == 2 and all(axis is not None for axis in exact):
+        xy = np.column_stack(exact)
+    elif points is not None:
+        d.notices.append(f"{spec.fname}: using spectral coordinates, cannot match {loc} in deck")
     names = _point_names(folder, loc, ns)
-    tab = next((p for p in d.points if p.grid == grid and p.location == loc), None)
+    tab = next((p for p in [*d.points, *d.transects] if p.grid == grid and p.location == loc), None)
     table = {}
+    if tab is not None and any(cv._exact(axis, values, d.spherical) is None
+                               for axis, values in zip(xy.T, (tab.x, tab.y))):
+        d.notices.append(f"{spec.fname}: ignoring table with different coordinates")
+        tab = None
     if tab is not None:
-        for axis, values in zip(xy.T, (tab.x, tab.y)):
-            if cv._exact(axis, values, d.spherical) is None:
-                raise cv.ConvertError(f"{spec.fname}: point table coordinates disagree")
         indices = {t: i for i, t in enumerate(tab.times)}
         for key in ("dep", "watlev", "hs", "dir"):
             if key in tab.var:
@@ -164,35 +173,46 @@ def _verify(s, heights, xy, freq, sf, omega, sw):
             "file": cv._stats(from_f, *np.tile(xy, (len(heights), 1)).T)}
 
 
-def _variables(s, spherical):
+def _variables(s, d):
+    spherical = d.spherical
     if s.times[0] is None:
         yield "time", ("time",), [0], "1", {"long_name": "stationary sample index"}
     else:
         seconds = [(t - cv._EPOCH).total_seconds() for t in s.times]
-        yield "time", ("time",), seconds, "seconds since 1970-01-01 00:00:00 UTC", {"standard_name": "time"}
+        yield "time", ("time",), seconds, "seconds since 1970-01-01 00:00:00 UTC", {"standard_name": "time", "calendar": "standard"}
     yield "site", ("site",), np.arange(1, len(s.names) + 1), "1", {}
-    yield "freq", ("freq",), s.freq, "Hz", {"standard_name": "sea_surface_wave_frequency"}
+    yield "freq", ("freq",), s.freq, "Hz", {"standard_name": "wave_frequency"}
     coords = "lon lat" if spherical else "x y"
     for i, name in enumerate(coords.split()):
         unit = ("degrees_east", "degrees_north")[i] if spherical else "m"
         attrs = {"standard_name": ("longitude", "latitude")[i]} if spherical else {}
+        if d.epsg and not spherical:
+            attrs["standard_name"] = f"projection_{name}_coordinate"
         yield name, ("site",), s.xy[:, i], unit, attrs
+    mapping = {"grid_mapping": "crs"} if d.epsg else {}
     for key, arr in s.fields.items():
-        yield key, ("time", "site"), arr, UNITS[key], {"coordinates": coords}
+        yield key, ("time", "site"), arr, UNITS[key], {"coordinates": coords, **mapping}
     dims = ("time", "site", "freq")
     if len(s.dirs):
         yield "dir", ("dir",), s.dirs, "degree", {"standard_name": "sea_surface_wave_from_direction"}
         beta = "dir_going_to_cartesian_deg"
         yield beta, ("dir",), (270 - s.dirs) % 360, "degree", {"long_name": "going to, CCW from East"}
-        yield "efth", (*dims, "dir"), s.density, "m2 Hz-1 degree-1", {"coordinates": f"{coords} {beta}"}
-    else:
-        yield "ef", dims, s.density, "m2 Hz-1", {"coordinates": coords}
+        yield "efth", (*dims, "dir"), s.density, "m2 Hz-1 degree-1", {"coordinates": f"{coords} {beta}", **mapping}
+    yield "ef", dims, s.sf, "m2 Hz-1", {"coordinates": coords, **mapping}
 
 
 def _netcdf(path, d, s):
     with cv._nc_open(path, "w") as ds:
         ds.setncatts(dict(s.meta, Conventions="CF-1.11"))
-        for key, dims, values, unit, attrs in _variables(s, d.spherical):
+        if d.epsg:
+            crs = ds.createVariable("crs", "i4")
+            if d.spherical:
+                crs.setncatts(dict(grid_mapping_name="latitude_longitude", semi_major_axis=6378137.,
+                                   inverse_flattening=298.257223563))
+            else:
+                crs.setncatts(d.crs.to_cf())
+            crs.epsg_code = f"EPSG:{d.epsg}"
+        for key, dims, values, unit, attrs in _variables(s, d):
             if dims == (key,):
                 ds.createDimension(key, len(values))
             options = {} if dims == (key,) else {"fill_value": np.nan}
@@ -201,9 +221,11 @@ def _netcdf(path, d, s):
             var[:] = values
         ds.createVariable("point_name", str, ("site",))[:] = np.asarray(s.names, object)
     with cv._nc_open(path) as ds:
+        if d.epsg and ds["crs"].epsg_code != f"EPSG:{d.epsg}":
+            raise cv.ConvertError("spectral CRS mismatch")
         if list(ds["point_name"][:]) != s.names:
             raise cv.ConvertError("point names changed in NetCDF")
-        for key, dims, values, unit, attrs in _variables(s, d.spherical):
+        for key, dims, values, unit, attrs in _variables(s, d):
             var = ds[key]
             got = np.ma.filled(var[:], np.nan)
             if (var.dimensions != dims or var.units != unit or np.isinf(got).any()
@@ -211,7 +233,8 @@ def _netcdf(path, d, s):
                 raise cv.ConvertError(f"invalid spectral variable {key}")
             cv._same(key, got, values, 0)
             if key == "efth":
-                sf = got.sum(axis=-1) * (360 / len(ds["dir"]))
+                integrated = got.sum(axis=-1) * (360 / len(ds["dir"]))
+                cv._same("direction integral", integrated, s.sf, 1e-12)
             elif key == "ef":
                 sf = got
         f = ds["freq"][:].data
@@ -278,35 +301,40 @@ def _publish(stage, out, entries):
         raise
 
 
-def export(d, out, source, settings, reserved, overwrite, all_times, csv_only):
+def plan(d, csv_only):
+    """Resolve every destination before any format writes to the output folder."""
+    jobs = []
+    for grid, folder, deck in d.spectral_sources:
+        specs = (sp for sp in deck.specs if not sp.fname.lower().endswith(".nst"))
+        for i, spec in enumerate(specs):
+            s = _read(d, grid, folder, deck, spec)
+            if s is None:
+                continue
+            stem = grid if i == 0 else f"{grid}_{i + 1}"
+            if not csv_only:
+                jobs.append((cv._file_name(stem, "_spectra.nc"), s, None))
+            for j, point in enumerate(s.names):
+                filename = cv._file_name(f"{stem}_{point}", ".csv")
+                jobs.append((f"spectra_1d/{filename}", s, j))
+    if not jobs:
+        raise cv.ConvertError("no usable point spectra (request SPEC1D or SPEC2D)")
+    return jobs
+
+
+def export(d, out, source, settings, jobs, all_times, csv_only):
+    if not csv_only:
+        try:
+            cv._need("netCDF4", "spectra")
+        except cv.ConvertError as exc:
+            raise cv.ConvertError(f"{exc} (or use --spectra-csv-only)") from exc
     settings = dict(settings, spectra_all_times=all_times, spectra_csv_only=csv_only)
     entries = []
-    seen = set(reserved)
-    sub = "spectra_1d"
-    if (out / sub).resolve() != out.resolve() / sub or (out / sub / "outcome.json").exists():
-        raise cv.ConvertError("unsafe spectra_1d output folder")
     with TemporaryDirectory(dir=out) as tmp:
         stage = Path(tmp)
-        (stage / sub).mkdir()
-        for grid, folder, deck in d.spectral_sources:
-            for i, spec in enumerate(deck.specs):
-                s = _read(d, grid, folder, deck, spec)
-                stem = grid if i == 0 else f"{grid}_{i + 1}"
-                jobs = [] if csv_only else [(cv._file_name(stem, "_spectra.nc"), None)]
-                for j, point in enumerate(s.names):
-                    filename = cv._file_name(f"{stem}_{point}", ".csv")
-                    jobs.append((f"{sub}/{filename}", j))
-                for name, j in jobs:
-                    if name.casefold() in seen:
-                        raise cv.ConvertError(f"duplicate spectral destination {name}")
-                    seen.add(name.casefold())
-                    target = out / name
-                    if target.is_symlink() or target.is_dir() or (target.exists() and not overwrite):
-                        raise cv.ConvertError(f"cannot replace {target} (use --overwrite for existing files)")
-                    path = stage / name
-                    check = _netcdf(path, d, s) if j is None else _csv(path, d, s, j, all_times)
-                    entries.append(cv._file_entry(path, name, "spectra", grid, source, settings, check))
-        if not entries:
-            raise cv.ConvertError("no point spectra (request SPEC1D or SPEC2D)")
+        (stage / "spectra_1d").mkdir()
+        for name, s, j in jobs:
+            path = stage / name
+            check = _netcdf(path, d, s) if j is None else _csv(path, d, s, j, all_times)
+            entries.append(cv._file_entry(path, name, "spectra", s.grid, source, settings, check))
         _publish(stage, out, entries)
     return entries
