@@ -2,16 +2,16 @@
 workflow: convert
 title: Convert a finished run to NetCDF, GeoTIFF, GeoPackage and Excel
 skills: [swan-wave-model]
-modules: [src/swanagent/convert.py]
+modules: [src/swanagent/convert.py, src/swanagent/spectral_export.py]
 scripts: []
-tests: [tests/test_convert.py]
+tests: [tests/test_convert.py, tests/test_spectral_export.py]
 related: [swan-runs, site-report, meshing]
-verified: 2026-12-25 issue 148
+verified: 2026-12-29 issue 159 review
 ---
 
 # Convert a finished run to NetCDF, GeoTIFF, GeoPackage and Excel
 
-`python -m swanagent convert RUNDIR --to netcdf,geotiff,gpkg,xlsx [--epsg CODE] [-o OUTDIR]` turns a finished SWAN 41.51 [@swanteam2024manual] run folder into files that QGIS, ArcGIS, MATLAB, Python and Excel open directly. It does not run SWAN and changes nothing in the run. For a folder that lets someone repeat the run, use `swanagent export` ([`site-report`](site-report.md)).
+`python -m swanagent convert RUNDIR --to netcdf,geotiff,gpkg,xlsx,spectra [--epsg CODE] [-o OUTDIR]` turns a finished SWAN 41.51 [@swanteam2024manual] run folder into files that QGIS, ArcGIS, MATLAB, Python and Excel open directly. It does not run SWAN and changes nothing in the run. For a folder that lets someone repeat the run, use `swanagent export` ([`site-report`](site-report.md)).
 
 ## Scope
 
@@ -20,13 +20,13 @@ Questions it answers:
 - Can my colleague have the whole storm for MATLAB or Python? (`netcdf`)
 - Can I have the point results in Excel? (`xlsx`)
 
-Questions it does **not** answer: other models' input files (XBeach, SWASH, OpenFOAM, WEC-Sim), spectra, DXF, KMZ, Shapefile and `.mat`. MATLAB reads the NetCDF file.
+Questions it does **not** answer: other models' input files (XBeach, SWASH, OpenFOAM, WEC-Sim), DXF, KMZ, Shapefile and `.mat`. MATLAB reads the NetCDF file.
 
 ## Inputs and outputs
 
 | Option | Meaning |
 |---|---|
-| `--to` | any of `netcdf`, `geotiff`, `gpkg`, `xlsx`, separated by commas |
+| `--to` | any of `netcdf`, `geotiff`, `gpkg`, `xlsx`, `spectra`, separated by commas |
 | `--epsg CODE` | projection of a run in metres; a lon/lat run always uses EPSG:4326 and refuses another code |
 | `-o OUTDIR` | output folder; default `RUNDIR/converted` |
 | `--overwrite` | replace files that are already there |
@@ -38,9 +38,21 @@ Questions it does **not** answer: other models' input files (XBeach, SWASH, Open
 | `<grid>.tif`, one per map | bands, those the run has: Hs at the grid's peak time, highest Hs, peak period, direction and depth at the peak time |
 | `<run>.gpkg` | layers `points`, `transects`, `zones`, `obstacles`, `grid_outlines` and the table `run_info` |
 | `<run>.xlsx` | sheets Summary, Points, Time series, Transects, Warnings and assumptions |
+| `<grid>_spectra.nc` | every point spectrum and time on this grid |
+| `spectra_1d/<grid>_<point>.csv` | frequency and angular frequency densities for one site |
 | `convert_manifest.json` | each file with its SHA-256, the settings, and the check result. Formats added later for the same `outcome.json` join the list; files of another run in the same folder stay on disk but leave the list, with a note |
 
 Every file carries the run name, status, swan-agent and SWAN versions, projection, vertical datum (or "not given"), UTC, units, direction convention, the rule for missing values, and the guessed, defaulted and extrapolated inputs of `standards_meta`. Runs older than `standards_meta` say "not recorded by this run". The libraries are the optional extra `convert`; exit code 1 when any format was not written, and the others are still written.
+
+### Point spectra
+
+Use `--to spectra` for SPEC1D or SPEC2D outputs on the outer grid and nests. Further SPECOUT files on a grid get numbered suffixes. `--spectra-csv-only` skips NetCDF and needs no conversion extra. CSV selects each site's first peak Hm0, or the first record if all are missing. `--spectra-all-times` includes every sample with a UTC column for multiple records. Read the UTF-8 metadata lines starting with % before the column header. Stationary records have no date. All-dry sites retain a CSV with NaN densities. Exclude those rows before passing data to tools that require finite values. ZERO is valid calm water.
+
+Spectra follow the same UTC minute rule as tables. Multiple records within a minute skip that spectrum with a notice. Internal .nst nesting boundaries are excluded. For POINTS and CURVE, keep spectral coordinates if the command does not match, and ignore mismatched tables. Directional NetCDF includes both efth and its integral ef. Existing spectral targets require --overwrite before any format or manifest is written.
+
+`swan_runner.parse_spec` applies FACTOR. POINTS supplies coordinates after a rounding check. The spectral header determines the direction frame. Convert CDIR with NOR as below and sort both nautical angles and density columns together. For uniform full circles sum efth over direction times 360 / bin count in degrees. For SPEC1D use VaDens directly. A wholly missing spectrum stays missing, isolated exception bins count as empty, and ZERO stays zero. Going-to angles are (270 - coming-from) modulo 360, counterclockwise from East. The mean uses the first directional moment where available.
+
+Use `energy.iec_parameters` for energy period, bandwidth and power with matching table depth or deep water. Hm0 uses unrounded trapezoidal variance. Reopen every staged spectrum and check axes, masks and values. With omega = 2 pi f and S_omega = Sf / (2 pi), the maximum Hm0 difference between source, frequency and angular frequency must be below 1e-6 m. See `parseval_max_abs_hm0_m` per file. A failed check blocks the whole spectral set. A difference above 2% of table Hsig produces a notice because SWAN can include a diagnostic tail beyond the exported band.
 
 ## Method
 

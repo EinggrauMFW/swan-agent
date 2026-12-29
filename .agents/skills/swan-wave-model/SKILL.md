@@ -268,7 +268,9 @@ satellite altimetry or A/B comparisons (`compare_tide.py`,
 
 For files other programs open, run
 `python -m swanagent convert RUNDIR --to netcdf,geotiff,gpkg,xlsx` (pick what the user needs:
-QGIS/ArcGIS `geotiff,gpkg`; MATLAB/Python `netcdf`; Excel `xlsx`). For a run in metres ask the user
+QGIS/ArcGIS `geotiff,gpkg`; MATLAB/Python `netcdf`; Excel `xlsx`). For SPEC1D or SPEC2D use
+`--to spectra` for NetCDF and peak-Hm0 CSVs. Add `--spectra-all-times` for full CSV time series.
+Report Parseval checks and any Hsig differences above 2%. For a run in metres ask the user
 for the projection and pass `--epsg CODE`; never guess a UTM zone. Say so when a GeoTIFF is
 interpolated (rotated, curvilinear or triangular grid), and pass on every `note:` it prints.
 
