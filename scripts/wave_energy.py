@@ -180,6 +180,7 @@ def maps(a):
     except FileNotFoundError:
         print(f"{request.name} is missing: vertical datum left unspecified")
         datum_args = {}
+        req = {}
     ok_states, fields, pts = [], {}, {}
     for k, s in enumerate(states):
         rd = Path(a.out_runs or runs / "out") / s["name"]
@@ -289,6 +290,8 @@ def maps(a):
                          "count as zero power and zero Hs (mean Te uses the other hours).")
         res = EN.analyse(t, hh, te=tt, depth=d["depth"], site=nm, p=pp, datum_args=datum_args)
         res["xy"] = d["xy"]
+        if req.get("coordinates") == "spherical":
+            res["location"] = {"lon": d["xy"][0], "lat": d["xy"][1]}
         EN.write_outputs(res, out / "points" / nm, plots=not a.no_plot)
         # per-state transfer and the transferred series, for scripts/operations.py nearshore
         kd = np.full(len(states), np.nan)
@@ -300,7 +303,8 @@ def maps(a):
                             state_dir=np.array([s["dir"] for s in states]),
                             kh=kh, kt=kt, near_dir=kd, ran=np.isin(np.arange(len(states)), ks), depth=d["depth"],
                             state_dry=np.isin(np.arange(len(states)), ks) & ~wet,
-                            time=t, hs=hh, te=tt, dir=kd[assign], dry=dry)
+                            time=t, hs=hh, te=tt, dir=kd[assign], dry=dry,
+                            assign=assign, p_off=p_off)
         summary["points"][nm] = {k: res[k] for k in ("mean_power_kw", "median_power_kw", "p90_kw",
                                                     "annual_energy_mwh_per_m", "seasonal_mean_kw",
                                                     "mean_hs", "mean_te", "cov_annual")}
@@ -395,23 +399,58 @@ def _plot_maps(run, m, wm, out: Path, tag: str, site: str):
 
 
 def yield_cmd(a):
-    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    res = EN.wec_yield_assessment(
-        a.energy_json, a.matrix,
-        rated_power_kw=a.rated_kw,
-        availability=a.availability,
-        capture_width_m=a.capture_width,
-        device_name=a.name,
-    )
-    (out / "wec_yield.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    path = Path(a.energy_json)
+    if path.is_dir():
+        path = path / "energy.json"
+    out = Path(a.out)
+    matrix = None
+    if a.capture_curve:
+        if a.capture_width is not None:
+            raise ValueError("--capture-width is only for --matrix")
+        res, matrix = EN.spectral_yield_assessment(
+            path, a.capture_curve, states_dir=a.states_dir, record=a.record,
+            axis_deg=a.axis_deg, pto_eff=a.pto_eff, availability=a.availability, rated_kw=a.rated_kw,
+            cut_in_hs=a.cut_in_hs, cut_out_hs=a.cut_out_hs, name=a.name)
+    else:
+        if a.states_dir or a.axis_deg is not None or a.pto_eff != 1 or a.cut_in_hs or a.cut_out_hs is not None:
+            raise ValueError("state, axis, PTO and cut options require --capture-curve")
+        res = EN.wec_yield_assessment(path, a.matrix, rated_power_kw=a.rated_kw, availability=a.availability,
+                                      capture_width_m=a.capture_width, device_name=a.name, record=a.record)
+    out.mkdir(parents=True, exist_ok=True)
+    if matrix is not None:
+        if (out / "power_matrix.yaml").resolve() == Path(a.capture_curve).resolve():
+            raise ValueError("choose another output folder to avoid overwriting the capture curve")
+        (out / "power_matrix.yaml").write_text(yaml.safe_dump(matrix, sort_keys=False), encoding="utf-8")
+    (out / "wec_yield.json").write_text(json.dumps(res, indent=1, allow_nan=False), encoding="utf-8")
+    rating = f"{res['rated_power_kw']:g} kW" if res["rated_power_kw"] is not None else "unrated"
+    cf = f"{res['capacity_factor_pct']:.1f}%" if res["capacity_factor_pct"] is not None else "unavailable"
     lines = [
-        f"# WEC Device Yield: {res['device']}",
-        "",
-        f"- Power matrix source: `{res['matrix_source']}` (rated power: {res['rated_power_kw']:.1f} kW, availability: {100 * res['availability']:.1f}%).",
-        f"- **Net AEP:** {res['net_aep_mwh']:.1f} MWh/yr (gross: {res['gross_aep_mwh']:.1f} MWh/yr).",
-        f"- **Mean electrical power:** {res['mean_power_kw']:.1f} kW (capacity factor: **{res['capacity_factor_pct']:.1f}%**).",
-        f"- **Operating hours:** {res['operating_hours_per_yr']:.0f} h/yr.",
+        f"# WEC device yield for {res['device']}", "",
+        f"- Source `{res.get('capture_source', res.get('matrix_source'))}`, {rating}, availability {res['availability']:.1%}.",
+        f"- Net AEP **{res['net_aep_mwh']:.2f} MWh/yr** (gross {res['gross_aep_mwh']:.2f} MWh/yr).",
+        f"- Mean electrical power {res['mean_power_kw']:.2f} kW, capacity factor {cf}.",
+        f"- Operating hours {res['operating_hours_per_yr']:.0f} h/yr.",
     ]
+    if matrix is not None:
+        bias = res["spectral_vs_matrix_bias_pct"]
+        text = "undefined at zero spectral power" if bias is None else f"{bias:+.2f}%"
+        lines += [f"- Aligned JONSWAP matrix AEP {res['matrix_net_aep_mwh']:.2f} MWh/yr.",
+                  f"- `spectral_vs_matrix_bias_pct` {text} (positive means the matrix overpredicts).",
+                  "- Model settings " + ", ".join(f"{k}={v}" for k, v in res["standards_meta"]["settings"].items())]
+    if "monthly_aep_mwh" in res:
+        lines.append(f"- Record coverage {res['valid_hours']:g} valid hours, {res['excluded_hours']:g} excluded.")
+        lines += ["", "## Monthly contributions to net AEP (MWh)", "",
+                  " | ".join(f"{m} {v:.2f}" for m, v in res["monthly_aep_mwh"].items()), ""]
+        stats = res["interannual"]
+        if stats:
+            lines += [f"- Net AEP exceedance estimates over {stats['n_years']} complete years (MWh).",
+                      f"- P10 {stats['p10_mwh']:.2f}, P50 {stats['p50_mwh']:.2f}, P90 {stats['p90_mwh']:.2f}."]
+        else:
+            lines.append("- No year met the 90% coverage threshold.")
+    meta = res["standards_meta"]
+    for note in res.get("warnings", []) + meta["defaulted_inputs"] + meta["caveats"] + meta["extrapolated"]:
+        if f"- {note}" not in lines:
+            lines.append(f"- {note}")
     if res.get("capture_width_ratio") is not None:
         lines.append(f"- **Capture width ratio:** {res['capture_width_ratio']:.3f}.")
     md = "\n".join(lines) + "\n"
@@ -443,9 +482,17 @@ def main(argv=None):
     m.add_argument("--no-plot", action="store_true")
     m.add_argument("--style", default=None, help="figure style theme name or YAML path")
     m.add_argument("-o", "--out", required=True)
-    y = sub.add_parser("yield", help="WEC annual energy yield (AEP) & capacity factor from energy.json + power matrix")
-    y.add_argument("energy_json", help="energy.json written by `offshore` or `maps`")
-    y.add_argument("--matrix", required=True, help="WEC power matrix YAML or CSV file")
+    y = sub.add_parser("yield", help="WEC annual energy yield (AEP) & capacity factor from energy.json + matrix or spectral response")
+    y.add_argument("energy_json", help="energy.json or its point directory")
+    device = y.add_mutually_exclusive_group(required=True)
+    device.add_argument("--matrix", help="electrical power matrix YAML or CSV")
+    device.add_argument("--capture-curve", help="mechanical capture curve YAML or CSV")
+    y.add_argument("--states-dir", help="offshore folder containing states.json and out/")
+    y.add_argument("--record", help="point NPZ or CSV with time, hs, te (default adjacent transfer.npz)")
+    y.add_argument("--axis-deg", type=float, help="nautical device heading in degrees")
+    y.add_argument("--pto-eff", type=float, default=1., help="PTO efficiency 0..1")
+    y.add_argument("--cut-in-hs", type=float, default=0., help="minimum operating Hs in m")
+    y.add_argument("--cut-out-hs", type=float, help="shutdown Hs in m")
     y.add_argument("--rated-kw", type=float, default=None, help="device rated electrical power (kW)")
     y.add_argument("--availability", type=float, default=1.0, help="availability factor 0..1 (default 1.0 = gross)")
     y.add_argument("--capture-width", type=float, default=None, help="characteristic device width (m) for capture width ratio")
@@ -458,7 +505,10 @@ def main(argv=None):
     if a.cmd == "offshore":
         return offshore(a)
     if a.cmd == "yield":
-        return yield_cmd(a)
+        try:
+            return yield_cmd(a)
+        except (ValueError, KeyError, OSError, yaml.YAMLError) as exc:
+            ap.error(str(exc))
     return maps(a)
 
 

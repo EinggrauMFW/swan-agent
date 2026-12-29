@@ -262,6 +262,14 @@ def test_wave_energy_script_end_to_end(tmp_path):
     assert s["states_run"] == 4 and set(s["points"]) == {"OFF", "NEAR"}
     assert s["points"]["NEAR"]["mean_power_kw"] < s["points"]["OFF"]["mean_power_kw"]
     assert (work / "results" / "power_map_year_main_map.png").exists()
+    curve = tmp_path / "curve.csv"
+    curve.write_text("freqs_hz,capture_width_m\n0.01,1\n2,1\n", encoding="utf-8")
+    point = work / "results" / "points" / "NEAR"
+    subprocess.run([sys.executable, script, "yield", str(point), "--capture-curve", str(curve),
+                    "--axis-deg", "270", "-o", str(work / "device")], check=True)
+    device = json.loads((work / "device" / "wec_yield.json").read_text(encoding="utf-8"))
+    assert device["net_aep_mwh"] > 0 and device["interannual"]["n_years"] == 2
+    assert len(device["states"]) == 4
 
 
 def test_iec_parameters_1d_and_2d_spectra():

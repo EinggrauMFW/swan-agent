@@ -246,6 +246,15 @@ def device_yield(table: dict, matrix, matrix_hs=None, matrix_te=None) -> dict:
     matrix gives 0, i.e. the device is shut down). NaN cells count as 0.
     """
     hours = np.asarray(table["hours_per_year"], float)
+    m = _matrix_on_bins(table, matrix, matrix_hs, matrix_te)
+    e = float((m * hours).sum()) / 1000.0           # MWh/yr
+    return {"annual_energy_mwh": e, "mean_power_kw": e * 1000.0 / HOURS_PER_YEAR,
+            "operating_hours": float(hours[m > 0].sum())}
+
+
+def _matrix_on_bins(table, matrix, matrix_hs, matrix_te):
+    """Use identical centres and outside-bin treatment for bulk and per-year yields."""
+    hours = np.asarray(table["hours_per_year"], float)
     he, te = np.asarray(table["hs_edges"]), np.asarray(table["te_edges"])
     m = np.nan_to_num(np.asarray(matrix, float))
     if matrix_hs is not None and matrix_te is not None:
@@ -263,9 +272,7 @@ def device_yield(table: dict, matrix, matrix_hs=None, matrix_te=None) -> dict:
     if m.shape != hours.shape:
         raise ValueError(f"power matrix shape {m.shape} != occurrence table {hours.shape}; "
                          "pass matrix_hs/matrix_te bin centres")
-    e = float((m * hours).sum()) / 1000.0           # MWh/yr
-    return {"annual_energy_mwh": e, "mean_power_kw": e * 1000.0 / HOURS_PER_YEAR,
-            "operating_hours": float(hours[m > 0].sum())}
+    return m
 
 
 def exceedance(x, levels=None):
@@ -592,6 +599,34 @@ def load_power_matrix(path: str | Path) -> dict:
     }
 
 
+def spectral_yield_assessment(point, capture_curve, *, states_dir=None, record=None, **options):
+    """Assess a SWAN point. Return the spectral result and a reusable JONSWAP power matrix."""
+    from . import wec
+    path = Path(point)
+    if path.is_dir():
+        path = path / "energy.json"
+    root = Path(states_dir) if states_dir else next(
+        (p for p in path.parents if (p / "states.json").exists()), None)
+    if root is None:
+        raise ValueError("provide --states-dir pointing to the folder containing states.json")
+    return wec.spectral_yield(json.loads(path.read_text(encoding="utf-8")),
+                              wec.read_record(record or path.parent / "transfer.npz"),
+                              root, wec.load_capture_curve(capture_curve), **options)
+
+
+def interannual_yield(net_mwh):
+    """Exceedance convention for AEP: P90 is the empirical 10th percentile."""
+    a = np.asarray(net_mwh, float)
+    if not a.size:
+        return None
+    mean = float(a.mean())
+    std = float(a.std(ddof=1)) if a.size > 1 else None
+    return dict(n_years=int(a.size), mean_mwh=mean, std_mwh=std,
+                cov=std / mean if mean and std is not None else None,
+                convention="exceedance", p10_mwh=float(np.percentile(a, 90)),
+                p50_mwh=float(np.median(a)), p90_mwh=float(np.percentile(a, 10)))
+
+
 def wec_yield_assessment(
     energy_or_table: dict | str | Path,
     power_matrix: dict | str | Path,
@@ -600,12 +635,25 @@ def wec_yield_assessment(
     availability: float = 1.0,
     capture_width_m: float | None = None,
     annual_aep_mwh: list[float] | None = None,
+    record: str | Path | None = None,
     device_name: str | None = None,
 ) -> dict:
-    """Full WEC device yield assessment: AEP, mean power, capacity factor, and uncertainty."""
-    import json
+    """Bulk AEP from occurrence. An adjacent transfer or explicit record adds annual statistics.
 
-    e_obj = json.loads(Path(energy_or_table).read_text(encoding="utf-8")) if isinstance(energy_or_table, (str, Path)) else dict(energy_or_table)
+    Explicit annual_aep_mwh values are gross. P90 denotes the lower exceedance estimate.
+    """
+
+    if not 0 <= availability <= 1:
+        raise ValueError("availability must be in [0, 1]")
+    folder = None
+    if isinstance(energy_or_table, (str, Path)):
+        path = Path(energy_or_table)
+        if path.is_dir():
+            path = path / "energy.json"
+        folder = path.parent
+        e_obj = json.loads(path.read_text(encoding="utf-8"))
+    else:
+        e_obj = dict(energy_or_table)
     table = e_obj["occurrence"] if "occurrence" in e_obj else e_obj
     pm = load_power_matrix(power_matrix) if isinstance(power_matrix, (str, Path)) else dict(power_matrix)
 
@@ -626,18 +674,15 @@ def wec_yield_assessment(
     if cw is not None and mean_j and mean_j > 0:
         cwr = round(mean_kw / (float(mean_j) * float(cw)), 4)
 
-    interannual = None
-    if annual_aep_mwh and len(annual_aep_mwh) > 1:
-        arr = np.asarray(annual_aep_mwh, dtype=float) * avail
-        interannual = {
-            "n_years": int(arr.size),
-            "mean_mwh": round(float(np.mean(arr)), 1),
-            "std_mwh": round(float(np.std(arr, ddof=1)), 1),
-            "cov": round(float(np.std(arr, ddof=1) / max(np.mean(arr), 1e-9)), 3),
-            "p10_mwh": round(float(np.percentile(arr, 10)), 1),
-            "p50_mwh": round(float(np.percentile(arr, 50)), 1),
-            "p90_mwh": round(float(np.percentile(arr, 90)), 1),
-        }
+    stats = {"interannual": None}
+    if annual_aep_mwh is not None:
+        stats["interannual"] = interannual_yield(np.asarray(annual_aep_mwh, float) * avail)
+    else:
+        if record is None and folder and (folder / "transfer.npz").exists():
+            record = folder / "transfer.npz"
+        if record is not None:
+            from .wec import matrix_record_yield, read_record
+            stats = matrix_record_yield(read_record(record), table, pm, avail)
 
     from .standards import standards_meta
     defaulted = []
@@ -657,7 +702,7 @@ def wec_yield_assessment(
         "capacity_factor_pct": round(cf_pct, 2),
         "operating_hours_per_yr": round(raw["operating_hours"], 1),
         "capture_width_ratio": cwr,
-        "interannual": interannual,
+        **stats,
         "standards_meta": standards_meta(
             workflow="wec_device_yield",
             standards=["IEC TS 62600-101 Cl. 9 & Annex A (Ed. 2)"],
@@ -822,12 +867,60 @@ def occurrence_markdown(tab: dict, what: str = "hours_per_year", tlabel: str = "
     return "\n".join(out)
 
 
+def write_sam_jpd(res, path):
+    """SAM wave resource file: metadata then Hs rows and Te columns in percent."""
+    import csv
+    table = res["occurrence"]
+    h, t = (np.asarray(table[k], float) for k in ("hs_edges", "te_edges"))
+    hours = np.asarray(table["hours_per_year"], float)
+    if not np.all(np.isfinite(hours) & (hours >= 0)):
+        raise ValueError("invalid occurrence hours")
+    # Pad the usual 0.5 m x 1 s bins to SAM's standard grid. Retain custom centres.
+    hc, tc = (h[:-1] + h[1:]) / 2, (t[:-1] + t[1:]) / 2
+    if (np.allclose(np.diff(h), .5) and np.allclose(np.diff(t), 1) and h[0] == 0
+            and t[0] == int(t[0]) and t[0] >= 0):
+        hc = np.arange(.25, max(10, h[-1]), .5)
+        tc = np.arange(.5, max(21, t[-1]))
+        grid = np.zeros((len(hc), len(tc)))
+        grid[:len(hours), int(t[0]):int(t[-1])] = hours
+        hours = grid
+    if hours.sum() <= 0:
+        raise ValueError("no occupied Hs-Te bins")
+    pct = 100 * hours / hours.sum()
+    loc = res.get("era5_cell") or res.get("location") or {}
+    site = " ".join(str(res.get("site") or "SWAN").replace(",", " ").split())
+    notes = "Binned hours only. UTC."
+    if not loc:
+        notes += " Coordinates unavailable."
+    keys = ["Name", "City", "State", "Country", "Latitude", "Longitude", "Nearby Buoy Number",
+            "Average Power Flux (kW/m)", "Bathymetry", "Sea Bed", "Time Zone", "Data Source", "Notes"]
+    values = [site, "NA", "NA", "NA", loc.get("lat", "nan"), loc.get("lon", "nan"), "NA",
+              res["mean_power_kw"], "NA", "NA", 0, "swan-agent", notes]
+    with Path(path).open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        writer.writerows([keys, values, ["Hs/Te", *tc]])
+        for height, row in zip(hc, pct):
+            writer.writerow([height, *(f"{x:.12f}" for x in row)])
+    with Path(path).open(encoding="utf-8") as fh:
+        cells = np.array([r[1:] for r in list(csv.reader(fh))[3:]], float)
+    if cells.shape != pct.shape or not abs(cells.sum() - 100) < 1e-6:
+        raise ValueError("SAM JPD readback failed")
+
+
 def write_outputs(res: dict, out, plots: bool = True) -> list[Path]:
     """energy.json, energy.txt, occurrence tables (Markdown + CSV) and, with matplotlib, figures."""
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     files = []
-    (out / "energy.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8"); files.append(out / "energy.json")
     txt = to_text(res)
+    sam = out / "sam_jpd_hs_te.csv"
+    if np.sum(res["occurrence"]["hours_per_year"]) > 0:
+        write_sam_jpd(res, sam)
+        files.append(sam)
+    else:
+        if sam.exists():
+            raise ValueError(f"{sam}: no occupied Hs-Te bins. Move the previous JPD before rerunning.")
+        txt += "\nNo occupied Hs-Te bins. SAM JPD unavailable.\n"
+    (out / "energy.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8"); files.append(out / "energy.json")
     md = ["# " + txt.splitlines()[0], "", "```", *txt.splitlines()[1:], "```", "",
           "## Occurrence, hours per year (Hs x Te)", "", occurrence_markdown(res["occurrence"]), "",
           "## Energy, MWh/m per year (Hs x Te)", "",
