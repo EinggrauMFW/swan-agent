@@ -144,7 +144,7 @@ Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmark
 
 ### Roadmap & Help Wanted 🤝
 
-All items below are open volunteer requests with **no promised deadlines**—contributions of data,
+Open items have **no promised deadlines**—contributions of data,
 review, benchmarks, or documentation are just as welcome as code (see
 [CONTRIBUTING.md](CONTRIBUTING.md) for setup, PR checks, and Zenodo/citation credit). Browse the
 [GitHub Issue Tracker](https://github.com/EinggrauMFW/swan-agent/issues), jump straight to
@@ -173,6 +173,8 @@ flowchart LR
 | **v0.3.0** | Independent cross-machine replication of the offline synthetic reference study (`RUN-05` / `RUN-10`) | Merged (rehearsal); independent replication open | **Independent testers (Linux/macOS/Windows):** run the offline reference study on your own SWAN 41.51 build to help evaluate candidate tolerances. | [#111](https://github.com/EinggrauMFW/swan-agent/issues/111) |
 | **v0.3.0** | Resolved-input run record & batch integration (`RUN-01`) | Merged (PRs 108, 109, 119) | Review of edge cases in nested, MPI, and provider-backed batch workflows. | — |
 | **v0.3.0** | Output-file SHA-256 verification before batch reuse (`RUN-07`) | Merged (PR 123) | **SWAN power users:** review of required vs. optional output roles across SWAN deck types. | [#112](https://github.com/EinggrauMFW/swan-agent/issues/112) |
+| **v0.4** | Export SWAN point spectra to NetCDF and CSV with Parseval checks | Merged after v0.3.3 ([PR #162](https://github.com/EinggrauMFW/swan-agent/pull/162)) | — | [#159](https://github.com/EinggrauMFW/swan-agent/issues/159) |
+| **v0.4** | Spectral WEC yield, interannual energy estimates and NREL SAM wave resource export | Merged after v0.3.3 ([PR #161](https://github.com/EinggrauMFW/swan-agent/pull/161)) | — | [#160](https://github.com/EinggrauMFW/swan-agent/issues/160) |
 | **v0.4** | Nearshore buoy & ADCP/AWAC field validation | Planned | **Coastal engineers & oceanographers:** openly shareable nearshore wave buoy / ADCP / AWAC datasets paired with local bathymetry. | [#113](https://github.com/EinggrauMFW/swan-agent/issues/113) |
 | **v0.4** | Tide-gauge benchmarks & vertical datum workflows | Planned | **Hydrographers & metocean engineers:** local tide-gauge validation cases and regional vertical datum offset conventions (MSL, LAT, Chart Datum, NAVD88). | [#114](https://github.com/EinggrauMFW/swan-agent/issues/114) |
 | **v0.4** | Regional forcing & bathymetry providers | Planned | **Regional modelers & Python devs:** loaders/fetchers for regional wave/wind hindcasts (e.g., CMEMS regional waves, NOAA NDBC/CO-OPS, national bathymetry portals). | [#115](https://github.com/EinggrauMFW/swan-agent/issues/115) |
