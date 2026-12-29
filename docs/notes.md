@@ -65,7 +65,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 ## 6. Skill & agent handoff log (Claude <-> Antigravity)
 
 Short dated log so Claude and Antigravity stay in sync across sessions.
-`CLAUDE.md` imports `AGENTS.md` and points Claude here automatically.
+`CLAUDE.md` imports `AGENTS.md` and links to this log.
+
+- **2026-12-29 (Codex, #160)** added spectral WEC yield and SAM export. Use explicit
+  exceedance keys for AEP. Transfers record state assignments and selected grids.
+  SAM includes wet calm hours in the first standard bin. See `docs/kb/wave-energy.md`.
 
 - **2026-12-29 (Codex, issue 159)** added `convert --to spectra` for point spectra on all grids.
   Check the manifest for Parseval error and notices about table Hsig. CSV defaults to each site's

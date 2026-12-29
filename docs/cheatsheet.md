@@ -460,6 +460,7 @@ writes `metocean.json`, `metocean.md`, CSV appendix tables, and rose/scatter/con
   the yearly, seasonal and monthly mean power.
 - **Yearly output of a device:** `python scripts/wave_energy.py yield energy/results/points/<NAME>/energy.json --matrix device.yaml --availability 0.95 -o energy/yield`
   (needs the maker's power matrix: `hs_centres`, `te_centres`, `power_kw`).
+- **Spectral WEC yield** — `python scripts/wave_energy.py yield energy/results/points/P1 --capture-curve response.csv --states-dir energy -o yield`. Supply a measured or modelled curve. Check the matched JONSWAP matrix bias and P90 year count. Use `sam_jpd_hs_te.csv` for SAM.
 - **Just the numbers on your own record (Python):**
   `from swanagent.energy import analyse; analyse(time, hs, te=te, direction=mwd)`.
 - **Assumptions:** ERA5 is the truth offshore; nearshore states run without local wind

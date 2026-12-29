@@ -524,6 +524,38 @@ SWAN sea states whose runs give mean power maps (year, season, month) and nearsh
 statistics at every output point. `energy: true` in a request adds TMM10 and TRANSP to the
 outputs. See [docs/kb/wave-energy.md](kb/wave-energy.md).
 
+After `maps`, choose one device input. These paths assume the usual `energy/out/<state>` layout.
+
+```bash
+python scripts/wave_energy.py yield energy/results/points/P1 --matrix device.yaml -o yield-matrix
+python scripts/wave_energy.py yield energy/results/points/P1 --capture-curve response.csv --states-dir energy --axis-deg 205 --pto-eff 0.85 --rated-kw 250 --cut-in-hs 0.3 --cut-out-hs 5.5 --availability 0.94 -o yield-spectral
+```
+
+Supply the device response from tests or a hydrodynamic model. YAML uses arrays `freqs_hz` or
+`periods_s` and `capture_width_m` or `p_abs_per_a2_w` (mechanical W/m² of wave amplitude).
+For a directional table add `relative_dirs_deg` and give one response row per frequency,
+one column per relative heading. CSV uses the same headers with one row per frequency or
+frequency/heading pair. Omit duplicate 360° endpoints. Interpolation is linear in Hz with
+zero response outside the supplied band. Specify `archetype` and optional `kl_limit` in YAML
+for devices other than axisymmetric heave.
+
+Use stationary SPEC1D for omnidirectional curves. Directional tables and `--axis-deg`
+require SPEC2D with nautical coming-from headings. Relative direction is wave heading minus
+device axis (0° for an unoriented table). A 1D response with an axis uses cos². Cut-in includes
+the specified Hs, cut-out excludes it. Net power applies PTO efficiency, rated clipping and
+availability in that order. Both efficiencies are 1 unless supplied. The reference
+`power_matrix.yaml` uses aligned JONSWAP waves. Positive bias means the matrix overpredicts.
+
+The point's `transfer.npz` supplies the time series. Use `--record` for a different NPZ or CSV
+with regular UTC `time,hs,te` and optional `dry` (0/1). Spectral CSV times must match the point transfer
+to reuse reassigned states. Otherwise supply NPZ arrays `assign,p_off`. Rerun `maps` to refresh older
+transfers. The cosine-squared model accepts rear waves equally. Use a directional curve for a one-sided device.
+Records weight each represented month's mean by calendar days. Missing months may bias annual production.
+Exceedance requires two qualifying years. Treat fewer than ten with caution. The lower P90 exceedance
+estimate is `p90_exceedance_mwh`. Legacy `p90_mwh` is the ordinary 90th percentile.
+SAM includes wet calm hours without Te in the first standard cell. Set its power to zero.
+Match device dimensions to the resource grid when storms extend beyond the standard 20 by 21 bins.
+
 ### Coastal impact: sediment transport, run-up, overtopping
 
 `scripts/coastal_impact.py stations` puts shore stations along a coast (0 m contour or your

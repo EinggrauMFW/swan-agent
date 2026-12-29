@@ -262,6 +262,14 @@ def test_wave_energy_script_end_to_end(tmp_path):
     assert s["states_run"] == 4 and set(s["points"]) == {"OFF", "NEAR"}
     assert s["points"]["NEAR"]["mean_power_kw"] < s["points"]["OFF"]["mean_power_kw"]
     assert (work / "results" / "power_map_year_main_map.png").exists()
+    curve = tmp_path / "curve.csv"
+    curve.write_text("freqs_hz,capture_width_m\n0.01,1\n2,1\n", encoding="utf-8")
+    point = work / "results" / "points" / "NEAR"
+    subprocess.run([sys.executable, script, "yield", str(point), "--capture-curve", str(curve),
+                    "--axis-deg", "270", "-o", str(work / "device")], check=True)
+    device = json.loads((work / "device" / "wec_yield.json").read_text(encoding="utf-8"))
+    assert device["net_aep_mwh"] > 0 and device["interannual"]["n_years"] == 2
+    assert len(device["states"]) == 4
 
 
 def test_iec_parameters_1d_and_2d_spectra():
@@ -401,7 +409,7 @@ def test_analyse_from_tp_still_drops_hours_without_tp():
 
 # ------------------------------------------------------------------ dry output points
 
-def fake_maps_run(tmp_path, monkeypatch, points, template_extra=None, args=("--no-plot",)):
+def fake_maps_run(tmp_path, monkeypatch, points, template_extra=None, args=("--no-plot",), nested=False):
     """A states folder with two finished state runs and no SWAN. ``points`` maps a name to the
     Hs ratio near/offshore in each state. None: dry by depth (NaN, as load_run gives SWAN's
     exception values). 0: wet but no waves reach it (Hs 0, no period)."""
@@ -436,8 +444,12 @@ def fake_maps_run(tmp_path, monkeypatch, points, template_extra=None, args=("--n
         var = {"HS": np.array([[np.nan if r is None else r * states[k]["hs"] for r in near]]),
                "TMM10": np.array([[9.0 if r else np.nan for r in near]]),
                "DEP": np.array([[np.nan if r is None else 20.0 for r in near]])}
-        return [("main", NS(maps=[Map()],
-                            points=[NS(names=list(points), xy=np.zeros((len(points), 2)), var=var)]))]
+        outer = NS(name="PTS", names=list(points), xy=np.zeros((len(points), 2)), var=var)
+        runs = [("main", NS(maps=[Map()], spherical=False, points=[outer]))]
+        if nested:
+            finer = NS(name="BUOYS", names=list(points), xy=outer.xy + 1, var=dict(var, DEP=var["DEP"] / 2))
+            runs.append(("inner", NS(maps=[], spherical=False, points=[finer])))
+        return runs
 
     monkeypatch.setattr(WE, "_grids", grids)
     monkeypatch.setattr(WE, "_plot_maps", lambda *a, **k: None)
@@ -484,6 +496,9 @@ def test_maps_counts_hours_without_waves_as_zero(tmp_path, monkeypatch, capsys):
     assert (point["dropped_hours"], point["hours_without_waves"]) == (0, n // 2 * 3)
     assert all(v == pytest.approx(mean, rel=0.01) for v in point["seasonal_mean_kw"].values())
     res = json.loads((out / "points" / "LEE" / "energy.json").read_text(encoding="utf-8"))
+    assert all(src["grid"] == "main" and src["set"] == "PTS" for src in res["spectrum_sources"].values())
+    jpd = np.loadtxt(out / "points/LEE/sam_jpd_hs_te.csv", delimiter=",", skiprows=3)
+    assert jpd[0, 1] == pytest.approx(50)
     assert res["n"] == n and res["n_without_waves"] == n // 2 and res["step_h"] == 3
     occ = res["occurrence"]
     assert np.sum(occ["hours_per_year"]) == pytest.approx(8766 / 2)
@@ -605,3 +620,11 @@ def test_only_a_real_point_folder_is_ever_deleted(tmp_path, monkeypatch):
     assert (points / "GOOD").is_dir() and (points / "LINK").exists()
     WE._remove_point_folder(points, "OLD")
     assert not (points / "OLD").exists()
+
+
+def test_maps_records_winning_grid(tmp_path, monkeypatch):
+    _, out, _, _ = fake_maps_run(tmp_path, monkeypatch, {"A": (.5, .5)}, nested=True)
+    data = json.loads((out / "points/A/energy.json").read_text(encoding="utf-8"))
+    assert data["depth_m"] == 10
+    assert data["spectrum_sources"]["e000"] == {
+        "grid": "inner", "set": "BUOYS", "xy": [1, 1], "spherical": False}

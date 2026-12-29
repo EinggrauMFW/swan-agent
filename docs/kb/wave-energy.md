@@ -2,11 +2,11 @@
 workflow: wave-energy
 title: Wave energy resource
 skills: [swan-wave-energy]
-modules: [src/swanagent/energy.py]
+modules: [src/swanagent/energy.py, src/swanagent/wec.py]
 scripts: [scripts/wave_energy.py]
-tests: [tests/test_energy.py]
+tests: [tests/test_energy.py, tests/test_wec.py]
 related: [swan-runs, forcing, coastal-impact, site-report]
-verified: 2026-12-26 ec6399a
+verified: 2026-12-29 issue 160 review
 ---
 
 # Wave energy resource
@@ -19,7 +19,7 @@ Questions this workflow answers:
 - What is the mean, median, percentile (P10/P90/P99), monthly, seasonal, and annual wave power ($\text{kW/m}$) and gross annual energy ($\text{MWh/m/yr}$) offshore from ERA5?
 - What are the $H_s \times T_e$ (and $H_s \times T_p$) occurrence ($\text{h/yr}$) and energy ($\text{MWh/m/yr}$) scatter tables, exceedance curves, interannual variability, and directional energy distribution?
 - How does wave power transform nearshore across a coastal grid and at named study points, and where are the most energetic nearshore locations?
-- Given a user-supplied wave energy converter (WEC) power matrix (YAML/CSV), what is the net AEP, mean electrical power, capacity factor, capture width ratio, and cut-in persistence (`scripts/wave_energy.py yield`, `energy.wec_yield_assessment`, `energy.power_persistence`)?
+- Given a user-supplied wave energy converter (WEC) power matrix or capture curve (YAML/CSV), what is the net AEP, mean electrical power, capacity factor, capture width ratio, and cut-in persistence (`scripts/wave_energy.py yield`, `energy.wec_yield_assessment`, `energy.power_persistence`)?
 - What are the IEC TS 62600-101 parameters ($J$, $T_e$, $H_{m0}$, spectral width $\epsilon_0$, directionally resolved power $J_{\theta,\max}$, directionality coefficient $d$) and variability indices (COV, MVI, SVI)?
 
 Questions it does **not** answer:
@@ -44,6 +44,9 @@ Full CLI examples are in [`../cheatsheet.md`](../cheatsheet.md); request keys ar
 
 **Step 4 — WEC device yield (`scripts/wave_energy.py yield`):**
 - `python scripts/wave_energy.py yield ENERGY_JSON --matrix POWER_MATRIX.yaml|csv [--rated-kw P] [--availability 0.95] [--capture-width W] -o OUT`: computes gross/net AEP (MWh/yr), mean electrical power (kW), capacity factor (%), optional capture width ratio, and writes `wec_yield.json` (with `standards_meta` citing IEC TS 62600-101 Annex A) and `wec_yield.md`.
+- For a measured or modelled response use `python scripts/wave_energy.py yield POINT --capture-curve device.yaml --states-dir ENERGY -o OUT`. Point is a nearshore directory or its `energy.json`. See [usage](../usage.md#wave-energy-resource) for the schema. The CLI writes `wec_yield.json`, `wec_yield.md` and an aligned JONSWAP `power_matrix.yaml`.
+- Both modes read adjacent `transfer.npz` or `--record`. Require regular UTC steps. CSV reuses reassigned states from the matching transfer. Each state records its selected grid and point set in `spectrum_sources`. Match SPECOUT by set and name or rounded coordinates. The cosine-squared response is bilateral. Monthly mean power is weighted by calendar days (February 28.25), normalised over represented months. Missing seasons make this estimate provisional. For years covering at least 90% of 8766 h, annualise each valid mean over 8766 h. With two or more years, `p90_exceedance_mwh` is the 10th percentile and `p10_exceedance_mwh` the 90th. Legacy `p10_mwh` and `p90_mwh` remain ordinary percentiles. Below ten years flag uncertain tails. Interannual spread alone cannot establish financial confidence.
+- `sam_jpd_hs_te.csv` follows the [SAM wave resource example](https://github.com/NatLabRockies/SAM/blob/develop/deploy/wave_resource/CalWave_California_Wave-Resource.csv). Two metadata rows precede Hs rows and Te columns at bin centres. Default bins are padded to at least 20 by 21. Exclude dry samples. For default bins, place wet calm hours without Te in the first cell (set device power there to zero). Retain storm bins and warn for nonstandard dimensions or coverage under 99%. Unknown coordinates are NaN, time zone UTC.
 - Python API additions: `energy.iec_parameters(f, S, dirs_deg=..., depth=...)` (full IEC TS 62600-101 set including $\epsilon_0$, $J_{\theta,\max}$, $d$), `energy.directionality_from_series(p, direction)` (attached automatically to `analyse()` when `direction` is present), `seasonal_variability_index` (SVI), and `energy.power_persistence(time, p, cut_in_kw_m=...)`.
 
 **`standards_meta` fields:**
@@ -80,6 +83,12 @@ Running SWAN hour-by-hour for decades is impractical, so `energy.select_states` 
 - **Linear scaling within a state** holds for shoaling and refraction, not where depth-induced breaking or bottom friction dominate (transfer ratio falls as $H_s$ rises). Narrow $H_s$ bins limit the error, but the error is not quantified.
 - **Unimodal JONSWAP states** with fixed 25° spreading and $T_p = T_e / 0.90$ merge bimodal seas (swell + wind sea) into one peak and shift period for broad spectra.
 
+### Spectral device response
+
+`energy.spectral_yield_assessment` matches the point in each stationary SWAN file by name or position. Use AFREQ variance density per Hz and, for directional spectra, per nautical degree. For capture width L in m, the absorbed response per squared amplitude is 0.5 rho g cg L (W/m²) at the point depth. The mechanical kW equal 0.002 times the integral of response times variance density. Integrate trapezoidally in Hz and sum full-circle direction bins in degrees. Linear interpolation uses zero outside the frequency band and wraps relative directions. The heading projection for a 1D curve is cos². Unheaded heave curves warn above kL = 1 at the supplied knots (relative tolerance 1e-6). A declared `kl_limit` overrides that bound.
+
+Scale each state by the offshore power ratio used in `weighted_maps`, gate by local Hs, apply PTO efficiency, clip at rated electrical kW and apply availability. Both efficiencies start at 1. Without a rating there is no clipping and capacity factor is unavailable. A JONSWAP reference [@hasselmann1973jonswap] with gamma 3.3 matches the variance and energy period of each bin centre at zero relative heading. Bias is 100 (matrix AEP minus spectral AEP) / spectral AEP before availability, undefined at zero. It includes binning, spread and heading. SWAN cannot recover crossing systems omitted from offshore forcing.
+
 ## Parameters and defaults
 
 | Parameter | Value | Code | Source | Status |
@@ -104,6 +113,8 @@ Running SWAN hour-by-hour for decades is impractical, so `energy.select_states` 
 Offshore wave records come from ARCO-ERA5 [@hersbach2020era5] via `python -m swanagent.fetch era5-record --vars hs,te,tp,dir --every 3` (anonymous Google Cloud Zarr; see [`forcing.md`](forcing.md#data-sources-and-access) for host, chunking, and speeds). 3-hourly samples suffice for resource statistics; hourly records also work. Fetching 47 years of 3-hourly `te,tp,dir` took ~65 min with 8 processes (Dec 2026). `load_record` selects the nearest ERA5 cell to `(lon, lat)` with $> 90\%$ finite values across all requested variables.
 
 ## SWAN quirks and workarounds
+
+- SPEC1D can use its negative VaDens exception for empty low-frequency bins. These contribute zero. A missing wet spectrum or an entirely missing density vector stops yield assessment.
 
 - **`TRANSP` units are variance transport ($\text{m}^3/\text{s}$), not $\text{W/m}$.** SWAN writes `X-Transp`/`Y-Transp` in $\text{m}^3/\text{s}$ [@swanteam2024manual]. `energy.power_from_table(..., kind="net")` multiplies $\sqrt{P_x^2 + P_y^2}$ by $\rho g / 1000$ to obtain $\text{kW/m}$ and masks exception cells (`px <= -9` and `py <= -9`) or `hs <= 0` as `NaN`. Guarded by `tests/test_energy.py::test_power_from_table_names` and `test_swan_transp_matches_spectrum_power`.
 - **Adding `TMM10` and `TRANSP`:** setting `energy: true` in a request injects `TMM10` and `TRANSP` into all point, transect, and map tables (`tests/test_energy.py::test_request_energy_adds_tmm10_and_transp`).
@@ -132,6 +143,8 @@ Offshore wave records come from ARCO-ERA5 [@hersbach2020era5] via `python -m swa
 - **Coarse resource grids can dry out harbour points:** on the 1.1 km bay grid at Pelabuhan Ratu, the port-entrance point is dry and is left out of the resource template (`maps` would list it under `dry_points`) ([`sites/pelabuhanratu.md#wave-energy`](sites/pelabuhanratu.md#wave-energy)).
 
 ## Decisions
+
+- **2026-12-29 (#160)**: retain the matrix path and add spectral screening, annual exceedance estimates and verified SAM export. Test against a synthetic two-peak sea with the same Hs and Te as the reference.
 
 - `2026-12-17 (Claude)`: the CLIs call `swanagent.console.safe_console()` first, so a Windows cp1252 console cannot crash them (see `setup.md`). No change to methods or outputs.
 - 2026-12-10 (Claude): Added `swanagent.energy` and `scripts/wave_energy.py` using IEC TS 62600-101 omnidirectional power, 0.5 m $\times$ 1 s scatter bins, and stationary representative sea states (99% energy, max 80 states) with linear offshore-power scaling.
