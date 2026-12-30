@@ -117,7 +117,8 @@ def main(argv=None) -> int:
     p.add_argument("--no-nested", action="store_true", help="use only the outer grid")
     p.add_argument("--insitu", default=None, metavar="FILE",
                    help="in-situ buoy/ADCP/AWAC observation file (CSV, NDBC .txt, or CMEMS NetCDF)")
-    p.add_argument("--point", default=None, help="SWAN output point name to match against --insitu")
+    p.add_argument("--point", default=None, help="output point at the instrument, by its name in the request "
+                                             "(needed when the run has several points)")
     p.add_argument("--max-dt-min", type=float, default=30.0, help="in-situ colocation time tolerance in min (default 30)")
     styleopts(p)
     p = sub.add_parser("doctor", help="check that SWAN runs here; --fix-dlls adds missing Windows DLLs")
@@ -400,25 +401,23 @@ def main(argv=None) -> int:
     if a.cmd == "validate":
         if a.insitu:
             from .plots import load_run
-            from .validate import validate_insitu
-            run = load_run(a.rundirs[0])
-            pt = None
-            for p_obj in run.points:
-                if a.point is None or p_obj.name == a.point:
-                    pt = p_obj
-                    break
-            if pt is None:
-                print(f"point {a.point!r} not found in {a.rundirs[0]}", file=sys.stderr)
+            from .validate import insitu_series, validate_insitu
+            try:
+                pt = insitu_series(load_run(a.rundirs[0]), a.point)
+            except (FileNotFoundError, ValueError) as e:
+                print(f"validate: {e}", file=sys.stderr)
                 return 1
             out = Path(a.out) if a.out else Path(a.rundirs[0]) / "validation_insitu"
-            res = validate_insitu(
-                pt.times, pt.var["HS"].ravel(), a.insitu,
-                model_tp=pt.var.get("TP").ravel() if "TP" in pt.var else None,
-                model_dir=pt.var.get("DIR").ravel() if "DIR" in pt.var else None,
-                outdir=out, max_dt_min=a.max_dt_min, spinup_h=a.spinup,
-                title=a.title or f"{pt.name} vs {Path(a.insitu).name}",
-                plots=not a.no_plot, theme=a.style,
-            )
+            try:
+                res = validate_insitu(
+                    pt["time"], pt["hs"], a.insitu, model_tp=pt["tp"], model_dir=pt["dir"],
+                    outdir=out, max_dt_min=a.max_dt_min, spinup_h=a.spinup,
+                    title=a.title or f"{pt['name']} vs {Path(a.insitu).name}",
+                    plots=not a.no_plot, theme=a.style,
+                )
+            except (FileNotFoundError, ValueError) as e:
+                print(f"validate: {e}", file=sys.stderr)
+                return 1
             print((out / "insitu.md").read_text(encoding="utf-8"))
             return 0 if res["hs"].get("n") else 1
         from .validate import validate_run

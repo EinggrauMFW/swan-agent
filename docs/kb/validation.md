@@ -6,7 +6,7 @@ modules: [src/swanagent/validate.py, src/swanagent/bench.py, src/swanagent/toler
 scripts: [scripts/verify_refrac.py]
 tests: [tests/test_validate.py, tests/test_swancheck.py, tests/test_tolerances.py, tests/test_refstudy.py]
 related: [swan-runs, forcing, coastal-structures, water-levels]
-verified: 2026-12-18 RUN-10 solver-profile identity wiring (Issue #111); offline in-situ CLI example and regression
+verified: 2026-12-30 in-situ point selection, Tp and time offsets (Issue #164), checked on a SWAN 41.51AB run with several points
 ---
 
 # Validation and benchmarks
@@ -43,7 +43,9 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
   - Figures: `altimetry_scatter.png`, `altimetry_tracks.png`, `altimetry_passes.png`, `qq_hs.png`.
 
 **In-situ buoy / ADCP / AWAC validation (`swanagent validate RUNDIR --insitu FILE [--point NAME] [-o OUTDIR]` / `swanagent.validate.validate_insitu`):**
-- **Inputs:** User observation file in generic CSV (`time`, `hs`/`hm0`/`swh`, optional `tp`, `dir`), NDBC standard meteorological `.txt` (`WVHT`, `DPD`, `MWD`, filtering `99.00`/`999`/`MM`), or CMEMS In-Situ TAC NetCDF (`TIME`, `VHM0`, `VTPK`, `VMDR`, `VHM0_QC`).
+- **Inputs:** User observation file in generic CSV (`time`, `hs`/`hm0`/`swh`, optional `tp`, `dir`), NDBC standard meteorological `.txt` (`WVHT`, `DPD`, `MWD`, filtering `99.00`/`999`/`MM`), or CMEMS In-Situ TAC NetCDF (`TIME`, `VHM0`, `VTPK`, `VMDR`, `VHM0_QC`; missing samples are skipped). CSV times are UTC; an offset such as `+07:00` is converted, and other text after the time (`WIB`, `PM`) is an error.
+- **Point:** exactly one output point is scored (`insitu_series`). `--point` takes its name from the request and is required when the run has several points. For a point in a nest, give the nest's own folder as `RUNDIR`.
+- **Quantities:** `HS`, `TPS` (else `RTP`) for Tp, and `DIR`, SWAN's mean direction. Compare it with a mean direction: a peak direction from the instrument differs when wind sea and swell come from different sides.
 - **Outputs:** `insitu_stats.json`, `insitu.md`, `insitu_colocated.csv`, `insitu_qq.png` (G2), and `insitu_timeseries.png` (G3; at least three pairs, Q-Q requires five), including `bias`, `mae`, `rmse`, `si`, Hanna–Heinold `hh` [@mentaschi2013problems], Willmott `willmott_d`, Q-Q tail bias/ratios (P90/P95/P99), storm peak & timing errors (`peak_timing_stats`), and circular directional metrics (`dir_stats`).
 
 **SWAN test bench (`swanagent bench`, `python -m swancheck`, `scripts/verify_refrac.py`):**
@@ -140,6 +142,7 @@ See [docs/cheatsheet.md](../cheatsheet.md) for full CLI invocations.
 - `2026-12-17 (Antigravity, RUN-05)`: Added `src/swanagent/tolerances.py` with `CANDIDATE_POLICY` (`review_status: "candidate"`, grounded in 1 warm-up + 5 measured + 2 holdout repeat SWAN 41.51AB trials on `flat`, `beach`, and `a21` at `omp_threads=1, mpi=1` where observed spread was `0.0` and `.tab` SHA-256 hashes were identical), symmetric scalar checks, circular direction checks with negligible-$H_s$ guard, structural-first guards (nonempty declared point-table inventory, individual solver profile validation before equality, coordinate convention & X/Y coordinate unit validation against Cartesian `[m]` / Spherical `[deg]`, numeric coordinate alignment within `COORD_ATOL = 1e-4`, and `.tab` header unit parsing via public `read_run_tables` without assuming metres), read-only baseline comparison, and profile-compatibility enforcement (pending RUN-08 solver identity schema and peer review).
 - `2026-12-18 (Antigravity, Issue #111)`: Wired RUN-08 solver identity (`outcome.json -> run.solver`) into `src/swanagent/refstudy.py`: `build_reference_study` now records a path-free `baseline_profile` per case in `study_manifest.json`, and `rehearse_reference_study` extracts both `expected_profile` and `observed_profile`, passes them to `tolerances.compare_records`, records both identities in `rehearsal_report.json`/`.md`, and exposes `--strict-profile` (`allow_cross_profile=False`) alongside default cross-platform residual reporting (`allow_cross_profile=True`).
 - `2026-12-17 (Antigravity, RUN-10)`: Added `src/swanagent/refstudy.py` to package portable offline synthetic reference studies (`.zip` + external `.sha256`, `README.md` runbook, `REPLICATION_REPORT_TEMPLATE.md`, bundle + read-only `expected/`) and execute clean-room internal rehearsals (`rehearsal_mode: "INTERNAL_REHEARSAL"`, `independent_replication: False`, explicitly separating synthetic reproducibility from field validation and engineering qualification). Hardened with explicit launch-result normalization (R10-01), exclusive per-attempt directories that preserve prior evidence (R10-02), cross-checked complete baseline table inventory & SHA-256 verification against the bundled `.swn` deck, `expected_records.json`, and ZIP members (R10-03/R10-03B), real `.tab` header & coordinate unit parsing via `tolerances.read_run_tables` without fabricating metres (R10-04), and pre-launch semantic consistency validation of saved `expected_records.json` against verified raw `expected/*.tab` headers and bundled `.swn` decks so recoverable legacy omissions remain usable while contradictory units or conventions fail with `baseline_unit_conflict` and zero solver calls (R10-04B).
+- `2026-12-30 (Claude, Issue #164)`: with several output points and no `--point`, `--insitu` stops and lists the names instead of taking the first table. Earlier in-situ scores of runs with several points mixed the points and must be redone.
 
 ## References
 

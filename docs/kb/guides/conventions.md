@@ -58,6 +58,7 @@ Check before you mix sources:
 - Request times are read as naive times and taken as UTC. `providers.parse_time` drops a time
   zone offset without converting it, so `2024-03-08T06:00+07:00` is read as 06:00 UTC. Write
   request times in UTC.
+- Observation CSV times (`validate --insitu`) are UTC too, but there an offset is converted.
 - Hourly ERA5 is the base step for storms and long records; 3-hourly is used for wave-energy
   and coastal-impact sea-state statistics.
 

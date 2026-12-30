@@ -414,6 +414,13 @@ whether SWAN improves on its own boundary data. Altimeter points within 15 km of
 (`--min-coast-km`) are drawn but not scored, since land spoils the radar echo. Several run
 folders (e.g. consecutive months) are scored together. Details: [docs/kb/validation.md](kb/validation.md).
 
+## Check against a buoy or ADCP
+
+`swanagent validate RUNDIR --insitu FILE --point NAME` compares Hs, and Tp and direction when the
+file has them, with the run's output point `NAME`. The file is a CSV (`time`, `hs`, optional `tp`,
+`dir`), an NDBC `.txt` or a CMEMS NetCDF; times are UTC or carry their offset. Example:
+[docs/kb/guides/buoy-validation.md](kb/guides/buoy-validation.md).
+
 ## Data downloads
 
 `python -m swanagent.fetch era5|era5-record|openmeteo-record|gmrt|tide|altimetry|osm-land|landcover` downloads the open
