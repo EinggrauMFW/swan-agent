@@ -32,6 +32,17 @@ version: "0.3.3"
 doi: "10.5281/zenodo.25283360"
 references:
   - type: article
+    title: "swan-agent: an open toolkit for setting up, checking and reporting SWAN wave model runs through AI assistants, with traceable numbers and disclosed guesses"
+    authors:
+      - family-names: "Winawan"
+        given-names: "Muhammad Faris"
+        orcid: "https://orcid.org/0009-0008-3531-5770"
+    journal: "EarthArXiv"
+    status: preprint
+    year: 2026
+    doi: "10.31223/X5JG06"
+    url: "https://doi.org/10.31223/X5JG06"
+  - type: article
     title: "A third-generation wave model for coastal regions: 1. Model description and validation"
     authors:
       - family-names: "Booij"
