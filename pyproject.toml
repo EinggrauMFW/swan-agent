@@ -50,6 +50,7 @@ Repository = "https://github.com/EinggrauMFW/swan-agent"
 Documentation = "https://github.com/EinggrauMFW/swan-agent/blob/main/docs/kb/README.md"
 Issues = "https://github.com/EinggrauMFW/swan-agent/issues"
 DOI = "https://doi.org/10.5281/zenodo.25283360"
+Preprint = "https://doi.org/10.31223/X5JG06"
 
 [project.optional-dependencies]
 era5 = ["xarray", "pandas", "netCDF4", "zarr", "gcsfs", "numcodecs"]
