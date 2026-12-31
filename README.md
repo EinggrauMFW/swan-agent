@@ -136,6 +136,7 @@ Tests: `pytest -q` (see [tests and benchmarks](docs/usage.md#tests-and-benchmark
 | **Forcing & bathymetry** | GMRT, GEBCO, ESRI ASCII; ARCO-ERA5 parametric/wind; Open-Meteo ERA5 wave and wind records (free API for non-commercial use); ERA5 2D spectra (CDS); WW3 2D spectra; STOFS-2D-Global & GTSM water levels; OSM/Overture coastlines & land cover; bounded provider retries with attempt history | Regional forcing/bathymetry providers and local tide-gauge connectors *(planned, `v0.4`)*; CMIP6 wave-climate projections *(planned, `v0.5+`)* |
 | **Studies & checks** | Design waves (GEV/GPD, IFORM/ISORM, transfer guards), IEC 62600-101 wave energy & WEC yield, port agitation/armour/crest/downtime, CERC/Kamphuis sediment, EurOtop 2018 overtopping, Stockdon run-up, TWL/SLR screening, weather windows, 13-section site reports, split quality record, structured provenance, portable SHA-256 restore bundles, NetCDF / GeoTIFF / GeoPackage / Excel files and point spectra (`convert`) | Uncertainty propagation beyond extreme-value bootstrap *(planned, `v0.4+`)*; automated vertical datum transforms *(planned, `v0.5+`)*; formal engineering review modes *(planned, `v0.5+`)* |
 | **Validation & reproducibility** | SWAN test bench (12 runs), IMOS satellite altimetry (regular & unstructured grids), in-situ buoy/ADCP/AWAC parser & skill metrics (CSV/NDBC/CMEMS), solver identity capture, required real-SWAN CI, candidate cross-run tolerances & offline synthetic reference study | Independent cross-machine replication of the synthetic reference study to promote candidate tolerances *(open, [#111](https://github.com/EinggrauMFW/swan-agent/issues/111))*; nearshore in-situ buoy & tide-gauge field validation benchmarks and calibration workflows *(planned, `v0.4`)* |
+| **AI assistants** | Seven skills for Claude, Antigravity and other coding agents, with the knowledge base and a troubleshooting guide; `swanagent spec` previews a request without running SWAN | Stricter request checks ([#167](https://github.com/EinggrauMFW/swan-agent/issues/167)) and an assistant benchmark ([#168](https://github.com/EinggrauMFW/swan-agent/issues/168)) *(planned, `v0.4`)*; input check in SWAN and manual lookup *(under consideration, `v0.5+`)* |
 
 ### Recent release momentum
 
@@ -165,7 +166,7 @@ flowchart LR
     C["v0.3.0<br/>reproducible scientific<br/>execution"]:::done
     D["v0.3.1<br/>review and<br/>workflow fixes"]:::done
     E["v0.3.2, v0.3.3<br/>set-up and energy fixes,<br/>GIS and Excel files"]:::done
-    F["v0.4<br/>field validation"]:::now
+    F["v0.4<br/>field validation,<br/>request checks,<br/>assistant benchmark"]:::now
     G["v0.5 to v0.9<br/>review modes, datums,<br/>refactor, pilot"]:::later
     H["v1.0"]:::later
     A --> B --> C --> D --> E --> F --> G --> H
@@ -182,12 +183,15 @@ flowchart LR
 | **v0.4** | Export SWAN point spectra to NetCDF and CSV with Parseval checks | Merged after v0.3.3 ([PR #162](https://github.com/EinggrauMFW/swan-agent/pull/162)) | — | [#159](https://github.com/EinggrauMFW/swan-agent/issues/159) |
 | **v0.4** | Spectral WEC yield, interannual energy estimates and NREL SAM wave resource export | Merged after v0.3.3 ([PR #161](https://github.com/EinggrauMFW/swan-agent/pull/161)) | — | [#160](https://github.com/EinggrauMFW/swan-agent/issues/160) |
 | **v0.4** | In-situ validation scores one chosen output point, compares Tp and reads UTC offsets | Fix in review ([PR #165](https://github.com/EinggrauMFW/swan-agent/pull/165)); until it merges, in-situ scores of runs with several output points mix the points | — | [#164](https://github.com/EinggrauMFW/swan-agent/issues/164) |
+| **v0.4** | Refuse misspelt settings and impossible values in requests, with errors that name the fix | Planned; until it is fixed, misspelt settings inside `domain`, `waves`, `wind` and `physics` are ignored without a warning, and a negative wave height still runs | — | [#167](https://github.com/EinggrauMFW/swan-agent/issues/167) |
+| **v0.4** | Benchmark for AI assistants that use swan-agent, scored on the wave results as well as on whether SWAN finishes | Planned | — | [#168](https://github.com/EinggrauMFW/swan-agent/issues/168) |
 | **v0.4** | Nearshore buoy & ADCP/AWAC field validation | Planned | **Coastal engineers & oceanographers:** openly shareable nearshore wave buoy / ADCP / AWAC datasets paired with local bathymetry. | [#113](https://github.com/EinggrauMFW/swan-agent/issues/113) |
 | **v0.4** | Tide-gauge benchmarks & vertical datum workflows | Planned | **Hydrographers & metocean engineers:** local tide-gauge validation cases and regional vertical datum offset conventions (MSL, LAT, Chart Datum, NAVD88). | [#114](https://github.com/EinggrauMFW/swan-agent/issues/114) |
 | **v0.4** | Regional forcing & bathymetry providers | Planned | **Regional modelers & Python devs:** loaders/fetchers for regional wave/wind hindcasts (e.g., CMEMS regional waves, NOAA NDBC/CO-OPS, national bathymetry portals). | [#115](https://github.com/EinggrauMFW/swan-agent/issues/115) |
 | **v0.4** | SWAN_GPU as an opt-in solver for stationary runs, with a record of GPU or CPU use, batches and a Windows guide | Planned | — | [#127](https://github.com/EinggrauMFW/swan-agent/issues/127), [#138](https://github.com/EinggrauMFW/swan-agent/issues/138), [#139](https://github.com/EinggrauMFW/swan-agent/issues/139), [#140](https://github.com/EinggrauMFW/swan-agent/issues/140) |
 | **v0.4** | Worked example site outside Indonesia | Planned | — | [#141](https://github.com/EinggrauMFW/swan-agent/issues/141) |
 | **v0.4** | Documentation & worked tutorials | Done (PR 121) | **Technical writers & first-time contributors:** split `docs/kb/coastal-impact.md` (at its 24 KB limit) and add a worked buoy-validation tutorial. | [#116](https://github.com/EinggrauMFW/swan-agent/issues/116) |
+| **v0.5+** | AI assistant reliability: a quick input check in SWAN before a long run, a manual lookup command, and a reviewed record of past failures and fixes | Under consideration | — | — |
 
 ## Frequently asked questions ❓
 
