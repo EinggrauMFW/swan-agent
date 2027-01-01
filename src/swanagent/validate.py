@@ -36,6 +36,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -542,9 +543,68 @@ def _pick_col(headers: list[str], candidates: tuple[str, ...]) -> str | None:
     return None
 
 
+_OBS_TIME = re.compile(r"(\d{4}-\d{2}-\d{2})(?:[T ](\d{2})(?::(\d{2})(?::\d{2}(?:[.,]\d+)?)?)?"
+                       r"\s*(?:(Z|UTC|GMT)|([+-])(\d{2}):?(\d{2})?)?)?", re.I)
+
+
+def _obs_time(text: str) -> np.datetime64:
+    """Observation time as UTC, cut to the minute. A UTC offset is converted; without one the
+    time is taken as UTC. Anything else after the time (``WIB``, ``PM``) is an error, because
+    ignoring it would shift the series by hours."""
+    m = _OBS_TIME.fullmatch(text.strip())
+    if m is None:
+        raise ValueError(f"observation time {text!r} not understood: write YYYY-MM-DDTHH:MM in UTC, "
+                         "or add the offset from UTC, e.g. 2024-03-08T07:00+07:00")
+    day, hh, mi, _, sign, oh, om = m.groups()
+    t = np.datetime64(f"{day}T{hh or '00'}:{mi or '00'}", "m")
+    if sign:
+        off = np.timedelta64(int(oh) * 60 + int(om or 0), "m")
+        t = t - off if sign == "+" else t + off
+    return t
+
+
+def insitu_series(run, point: str | None = None) -> dict:
+    """Model series at one output point of a run loaded with ``plots.load_run``.
+
+    One SWAN point table can hold many points (the request builder writes them all to ``PTS``), so
+    ``point`` is a point's own name; the name of a table works when that table has one point.
+    Without ``point`` the run must have exactly one. Returns ``name``, ``time``, ``hs``, ``tp``,
+    ``tp_quantity`` (``TPS``, else ``RTP``) and ``dir``; raises ``ValueError`` with the names to
+    choose from.
+    """
+    found, names = [], []
+    for p in run.points:
+        for i, name in enumerate(p.names):
+            label = p.name if len(p.names) == 1 and name == f"{p.name}#1" else name
+            if any(n == label and np.array_equal(q.xy[j], p.xy[i]) for q, j, n in found):
+                continue                      # the same point in a second table
+            found.append((p, i, label))
+            names.append(label)
+    if not found:
+        raise ValueError("the run has no point output table with HS")
+    choose = "points in this run: " + ", ".join(names)
+    if point is None:
+        hits = found
+        if len(hits) > 1:
+            raise ValueError(f"the run has {len(hits)} output points; name the one at the instrument "
+                             f"with --point ({choose})")
+    else:
+        hits = [f for f in found if point in (f[2], f"{f[0].name}#{f[1] + 1}")] or \
+               [f for f in found if point == f[0].name]
+        if not hits:
+            raise ValueError(f"point {point!r} not found ({choose})")
+        if len(hits) > 1:
+            raise ValueError(f"{point!r} stands for {len(hits)} output points ({choose})")
+    p, i, label = hits[0]
+    tp = next((q for q in ("TPS", "RTP") if p.has(q)), None)
+    return dict(name=label, time=p.times, hs=p.var["HS"][:, i], tp=p.var[tp][:, i] if tp else None,
+                tp_quantity=tp, dir=p.var["DIR"][:, i] if p.has("DIR") else None)
+
+
 def read_insitu(path: str | Path, *, fmt: str = "auto", qc_ok=(1,)) -> dict:
     """Read user buoy / ADCP / AWAC observations (CSV, NDBC stdmet .txt, or CMEMS NetCDF).
 
+    Times are UTC; a CSV time with an offset (``+07:00``) is converted to UTC.
     Returns ``{"time": datetime64[m], "hs": float[], "tp": float[]|None, "dir": float[]|None,
     "source": str, "format": str}``.
     """
@@ -607,15 +667,17 @@ def read_insitu(path: str | Path, *, fmt: str = "auto", qc_ok=(1,)) -> dict:
     if fmt == "cmems":
         import netCDF4 as nc
         with nc.Dataset(p, "r") as ds:
+            def _f(name):                    # missing samples are masked: NaN, not the fill value
+                return np.ma.filled(np.ma.asarray(ds.variables[name][:], dtype=float), np.nan).reshape(-1)
             tvar = ds.variables["TIME"]
             dt_list = nc.num2date(tvar[:], units=tvar.units, calendar=getattr(tvar, "calendar", "standard"))
             times = np.array([np.datetime64(d.strftime("%Y-%m-%dT%H:%M"), "m") for d in dt_list], dtype="datetime64[m]")
-            hs = np.asarray(ds.variables["VHM0"][:], dtype=float).reshape(-1)
+            hs = _f("VHM0")
             if "VHM0_QC" in ds.variables:
                 qc = np.asarray(ds.variables["VHM0_QC"][:], dtype=int).reshape(-1)
                 hs = np.where(np.isin(qc, list(qc_ok)), hs, np.nan)
-            tp = np.asarray(ds.variables["VTPK"][:], dtype=float).reshape(-1) if "VTPK" in ds.variables else None
-            dr = np.asarray(ds.variables["VMDR"][:], dtype=float).reshape(-1) if "VMDR" in ds.variables else None
+            tp = _f("VTPK") if "VTPK" in ds.variables else None
+            dr = _f("VMDR") if "VMDR" in ds.variables else None
         return {"time": times, "hs": hs, "tp": tp, "dir": dr, "source": str(p.name), "format": "cmems"}
 
     # Generic CSV
@@ -633,7 +695,7 @@ def read_insitu(path: str | Path, *, fmt: str = "auto", qc_ok=(1,)) -> dict:
             ts = (row.get(c_time) or "").strip()
             if not ts:
                 continue
-            times.append(np.datetime64(ts.replace(" ", "T")[:16], "m"))
+            times.append(_obs_time(ts))
             hs.append(float(row[c_hs]) if row.get(c_hs) not in (None, "", "NaN", "nan") else float("nan"))
             if c_tp:
                 tp.append(float(row[c_tp]) if row.get(c_tp) not in (None, "", "NaN", "nan") else float("nan"))
@@ -727,9 +789,14 @@ def validate_insitu(
         (out / "insitu_stats.json").write_text(json.dumps(res, indent=1, default=float), encoding="utf-8")
         with (out / "insitu_colocated.csv").open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
-            w.writerow(["time", "obs_hs", "model_hs"])
-            for ti, oi, mi in zip(t_c, oh_c, mh_c):
-                w.writerow([str(ti), f"{oi:.4f}", f"{mi:.4f}"])
+            cols = {"obs_hs": oh_c, "model_hs": mh_c}
+            if col_mtp:
+                cols.update(obs_tp=col_otp, model_tp=col_mtp)
+            if col_mdr:
+                cols.update(obs_dir=col_odr, model_dir=col_mdr)
+            w.writerow(["time", *cols])
+            for ti, *vals in zip(t_c, *cols.values()):
+                w.writerow([str(ti), *(f"{v:.4f}" if np.isfinite(v) else "" for v in vals)])
         if plots and t_c.size >= 3:
             try:
                 f_ts = plot_validation_timeseries(
@@ -764,6 +831,12 @@ def validate_insitu(
                 f"| r | {hs_st['r']:.3f} |",
                 f"| Symmetric slope | {hs_st['slope']:.3f} |",
             ])
+        if tp_st and tp_st["n"]:
+            md_lines.append(f"\n- Peak period Tp (n={tp_st['n']}): bias {tp_st['bias']:+.2f} s, "
+                            f"MAE {tp_st['mae']:.2f} s, RMSE {tp_st['rmse']:.2f} s.")
+        if dr_st and dr_st["n"]:
+            md_lines.append(f"\n- Direction (n={dr_st['n']}): bias {dr_st['bias_deg']:+.1f}°, "
+                            f"MAE {dr_st['mae_deg']:.1f}°, RMSE {dr_st['rmse_deg']:.1f}°.")
         if pk_st.get("n_peaks"):
             md_lines.append(
                 f"\n- Storm peaks (n={pk_st['n_peaks']}): peak bias {pk_st['peak_bias']:+.2f} m "

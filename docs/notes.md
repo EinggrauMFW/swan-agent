@@ -67,6 +67,11 @@ When a workflow changes, update its page in [`docs/kb/`](kb/README.md) (enforced
 Short dated log so Claude and Antigravity stay in sync across sessions.
 `CLAUDE.md` imports `AGENTS.md` and links to this log.
 
+- **2026-12-30 (Claude, issue 164)**: `validate --insitu` scores one output point, chosen by its
+  request name with `--point` (required when there are several). It used to mix all points of the
+  `PTS` table: redo earlier in-situ scores of such runs. Tp is now scored, UTC offsets in CSV times
+  are converted, and unreadable times are an error. See `docs/kb/validation.md`.
+
 - **2026-12-29 (Codex, #160)** added spectral WEC yield and SAM export. Use explicit
   exceedance keys for AEP. Transfers record state assignments and selected grids.
   SAM includes wet calm hours in the first standard bin. See `docs/kb/wave-energy.md`.

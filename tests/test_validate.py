@@ -1,6 +1,7 @@
 """Altimetry validation: tile naming, sampling, colocation rules, statistics and an end-to-end
 run on a small synthetic lon/lat run with a hand-made altimetry CSV (no network)."""
 from datetime import datetime, timedelta
+import json
 from pathlib import Path
 
 import numpy as np
@@ -317,3 +318,95 @@ def test_insitu_plot_outputs_use_observations_first(tmp_path, monkeypatch, count
     assert ("insitu_qq.png" in kinds) == (count >= 5)
     for kind in kinds:
         assert (out / kind).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def _two_point_run(folder: Path, names=("Mooring", "Harbour"), quantities="TPS") -> Path:
+    """Run folder as the request builder writes it: all points in the one table PTS."""
+    folder.mkdir()
+    (folder / "demo.swn").write_text(
+        "PROJECT 'demo' 'A1'\nSET NAUTICAL\nPOINTS 'PTS' 100. 100. 200. 200.\n"
+        f"TABLE 'PTS' NOHEAD 'pts.tab' TIME XP YP HS {quantities} DIR OUTPUT 20240308.000000 1. HR\n",
+        encoding="utf-8",
+    )
+    (folder / "PTS.names").write_text("\n".join(names) + "\n", encoding="utf-8")
+    (folder / "pts.tab").write_text("".join(
+        f"20240308.{h:02d}0000 100 100 {1 + h / 10} 10 200\n20240308.{h:02d}0000 200 200 {3 + h / 10} 6 90\n"
+        for h in range(4)), encoding="utf-8")
+    return folder
+
+
+def _insitu_cli(run, obs_text, out, *extra):
+    from swanagent.cli import main
+    obs = out.parent / f"{out.name}.csv"
+    obs.write_text(obs_text, encoding="utf-8")
+    return main(["validate", str(run), "--insitu", str(obs), "--spinup", "0", "--no-plot", "-o", str(out), *extra])
+
+
+OBS_UTC = "time,hs,tp,dir\n" + "".join(f"2024-03-08T{h:02d}:00,{1 + h / 10},9,190\n" for h in range(4))
+
+
+@pytest.mark.parametrize("quantity", ["TPS", "RTP"])
+@pytest.mark.parametrize("point,bias,tp_bias,dir_bias", [("Mooring", 0, 1, 10), ("Harbour", 2, -3, -100),
+                                                         ("PTS#2", 2, -3, -100)])
+def test_insitu_cli_scores_one_point_of_a_shared_table(tmp_path, capsys, quantity, point, bias, tp_bias, dir_bias):
+    run = _two_point_run(tmp_path / "run", quantities=quantity)
+    out = tmp_path / "val"
+    assert _insitu_cli(run, OBS_UTC, out, "--point", point) == 0
+    res = json.loads((out / "insitu_stats.json").read_text(encoding="utf-8"))
+    assert (res["hs"]["n"], res["tp"]["n"], res["dir"]["n"]) == (4, 4, 4)
+    assert res["hs"]["bias"] == pytest.approx(bias)
+    assert res["tp"]["bias"] == pytest.approx(tp_bias)
+    assert res["dir"]["bias_deg"] == pytest.approx(dir_bias)
+    text = capsys.readouterr().out
+    assert "Peak period Tp (n=4)" in text and "Direction (n=4)" in text
+    rows = (out / "insitu_colocated.csv").read_text(encoding="utf-8").splitlines()
+    assert rows[0] == "time,obs_hs,model_hs,obs_tp,model_tp,obs_dir,model_dir"
+    assert len(rows) == 5
+
+
+@pytest.mark.parametrize("args", [(), ("--point", "PTS"), ("--point", "nowhere")])
+def test_insitu_cli_asks_which_point(tmp_path, capsys, args):
+    run = _two_point_run(tmp_path / "run")
+    assert _insitu_cli(run, OBS_UTC, tmp_path / "val", *args) == 1
+    err = capsys.readouterr().err
+    assert "Mooring, Harbour" in err
+    assert not (tmp_path / "val").exists()
+
+
+def test_insitu_cli_converts_local_time(tmp_path):
+    run = _two_point_run(tmp_path / "run")
+    wib = "time,hs\n" + "".join(f"2024-03-08T{h + 7:02d}:00+07:00,{1 + h / 10}\n" for h in range(4))
+    assert _insitu_cli(run, wib, tmp_path / "val", "--point", "Mooring") == 0
+    res = json.loads((tmp_path / "val" / "insitu_stats.json").read_text(encoding="utf-8"))
+    assert res["hs"]["n"] == 4
+    assert res["hs"]["rmse"] == pytest.approx(0, abs=1e-9)
+
+
+@pytest.mark.parametrize("text", [
+    "2024-03-08T07:30+07:00", "2024-03-08 07:30:59.5 +0700", "2024-03-07T19:30-05", "2024-03-08T00:30Z",
+    "2024-03-08 00:30:00 UTC", "2024-03-08T00:30", "2024-03-08 00:30:15",
+])
+def test_observation_time_is_utc(text):
+    assert V._obs_time(text) == np.datetime64("2024-03-08T00:30", "m")
+
+
+@pytest.mark.parametrize("text", ["2024-03-08 07:30 WIB", "2024-03-08 07:30 PM", "08/03/2024 07:30"])
+def test_observation_time_not_understood(text):
+    with pytest.raises(ValueError, match="offset from UTC"):
+        V._obs_time(text)
+
+
+def test_cmems_missing_samples_are_nan(tmp_path):
+    nc = pytest.importorskip("netCDF4")
+    path = tmp_path / "mooring.nc"
+    with nc.Dataset(path, "w") as ds:
+        ds.createDimension("TIME", 3)
+        ds.createVariable("TIME", "f8", ("TIME",)).units = "days since 1950-01-01T00:00:00Z"
+        ds["TIME"][:] = [27000, 27000.5, 27001]
+        for name in ("VHM0", "VTPK", "VMDR"):
+            v = ds.createVariable(name, "i2", ("TIME",), fill_value=-32768)
+            v.scale_factor = 0.01
+            v[:] = np.ma.array([1.0, 2.0, 3.0], mask=[False, True, False])
+    obs = V.read_insitu(path)
+    for key in ("hs", "tp", "dir"):
+        np.testing.assert_allclose(obs[key], [1.0, np.nan, 3.0])

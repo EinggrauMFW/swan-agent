@@ -72,6 +72,15 @@ python -m swanagent validate RUNDIR --era5 auto
    - Acknowledge IMOS when presenting altimetry results: *"Data was sourced
      from Australia's Integrated Marine Observing System (IMOS)."*
 
+### In-situ records (buoy, ADCP, AWAC)
+
+```bash
+python -m swanagent validate RUNDIR --insitu obs.csv --point NAME
+```
+`NAME` is the request's output point at the instrument, required when the run has several; for a
+point in a nest use the nest's folder. Times are UTC or carry an offset (`+07:00`): ask which time
+zone the instrument used. Formats and outputs: `docs/kb/validation.md`.
+
 ## 2. Sensitivity & A/B Run Comparisons
 
 Use the repo comparison scripts to quantify the effect of a single model change

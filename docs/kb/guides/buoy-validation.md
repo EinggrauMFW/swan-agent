@@ -35,7 +35,7 @@ Path("buoy-example.csv").write_text(
 )
 ```
 
-The CSV's `time` is in UTC and `hs` is significant wave height in metres.
+The CSV's `time` is in UTC (or carries its offset, as in `2024-03-08T07:00+07:00`) and `hs` is significant wave height in metres.
 The 01:10 sample is deliberately 10 minutes away from the nearest model output.
 The `.swn` file describes the saved output to the parser; it is not used to run a simulation.
 
@@ -47,7 +47,8 @@ swanagent validate buoy-example-run --insitu buoy-example.csv --point BUOY --spi
 
 The CLI matches each observation to the nearest model timestamp, dropping pairs
 outside the tolerance. `BUOY` names the one-location SWAN output block in this
-example. The normal 12-hour spin-up exclusion would drop every row of the tiny
+example. For a run made from a request, give the point's name in the request; it is
+required when the run has several points. Optional `tp` and `dir` columns are scored too. The normal 12-hour spin-up exclusion would drop every row of the tiny
 fixture, so the command turns it off; choose a suitable spin-up for real runs.
 Without plotting dependencies, add `--no-plot` for the same metric calculation.
 
